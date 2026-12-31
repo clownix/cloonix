@@ -1,6 +1,5 @@
 #!/bin/bash
 # Build a Rocky Linux GNOME desktop VM from rocky.qcow2.
-NET="nemo"
 VMNAME="pod"
 SRC="rocky.qcow2"
 QCOW2="rocky_gnome.qcow2"

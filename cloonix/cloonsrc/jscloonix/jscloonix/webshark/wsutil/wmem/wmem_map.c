@@ -226,29 +226,6 @@ wmem_map_insert(wmem_map_t *map, const void *key, void *value)
     return NULL;
 }
 
-bool
-wmem_map_contains(wmem_map_t *map, const void *key)
-{
-    wmem_map_item_t *item;
-
-    /* Make sure we have map and a table */
-    if (map == NULL || map->table == NULL) {
-        return false;
-    }
-
-    /* find correct slot */
-    item = map->table[HASH(map, key)];
-
-    /* scan list of items in this slot for the correct value */
-    while (item) {
-        if (map->eql_func(key, item->key)) {
-            return true;
-        }
-        item = item->next;
-    }
-
-    return false;
-}
 
 void *
 wmem_map_lookup(wmem_map_t *map, const void *key)
@@ -274,35 +251,6 @@ wmem_map_lookup(wmem_map_t *map, const void *key)
     return NULL;
 }
 
-bool
-wmem_map_lookup_extended(wmem_map_t *map, const void *key, const void **orig_key, void **value)
-{
-    wmem_map_item_t *item;
-
-    /* Make sure we have map and a table */
-    if (map == NULL || map->table == NULL) {
-        return false;
-    }
-
-    /* find correct slot */
-    item = map->table[HASH(map, key)];
-
-    /* scan list of items in this slot for the correct value */
-    while (item) {
-        if (map->eql_func(key, item->key)) {
-            if (orig_key) {
-                *orig_key = item->key;
-            }
-            if (value) {
-                *value = item->value;
-            }
-            return true;
-        }
-        item = item->next;
-    }
-
-    return false;
-}
 
 void *
 wmem_map_remove(wmem_map_t *map, const void *key)
@@ -365,76 +313,6 @@ wmem_map_steal(wmem_map_t *map, const void *key)
     return false;
 }
 
-wmem_list_t*
-wmem_map_get_keys(wmem_allocator_t *list_allocator, wmem_map_t *map)
-{
-    size_t capacity, i;
-    wmem_map_item_t *cur;
-    wmem_list_t* list = wmem_list_new(list_allocator);
-
-    if (map->table != NULL) {
-        capacity = CAPACITY(map);
-
-        /* copy all the elements into the list over from table */
-        for (i=0; i<capacity; i++) {
-            cur = map->table[i];
-            while (cur) {
-                wmem_list_prepend(list, (void*)cur->key);
-                cur = cur->next;
-            }
-        }
-    }
-
-    return list;
-}
-
-void
-wmem_map_foreach(wmem_map_t *map, GHFunc foreach_func, void * user_data)
-{
-    wmem_map_item_t *cur;
-    unsigned i;
-
-    /* Make sure we have a table */
-    if (map == NULL || map->table == NULL) {
-        return;
-    }
-
-    for (i = 0; i < CAPACITY(map); i++) {
-        cur = map->table[i];
-        while (cur) {
-            foreach_func((void *)cur->key, (void *)cur->value, user_data);
-            cur = cur->next;
-        }
-    }
-}
-
-unsigned
-wmem_map_foreach_remove(wmem_map_t *map, GHRFunc foreach_func, void * user_data)
-{
-    wmem_map_item_t **item, *tmp;
-    unsigned i, deleted = 0;
-
-    /* Make sure we have a table */
-    if (map == NULL || map->table == NULL) {
-        return 0;
-    }
-
-    for (i = 0; i < CAPACITY(map); i++) {
-        item = &(map->table[i]);
-        while (*item) {
-            if (foreach_func((void *)(*item)->key, (void *)(*item)->value, user_data)) {
-                tmp   = *item;
-                *item = tmp->next;
-                wmem_free(map->data_allocator, tmp);
-                map->count--;
-                deleted++;
-            } else {
-                item = &((*item)->next);
-            }
-        }
-    }
-    return deleted;
-}
 
 unsigned
 wmem_map_size(wmem_map_t *map)
@@ -488,28 +366,3 @@ wmem_str_hash(const void *key)
 {
     return wmem_strong_hash((const uint8_t *)key, strlen((const char *)key));
 }
-
-unsigned
-wmem_int64_hash(const void *key)
-{
-    return wmem_strong_hash((const uint8_t *)key, sizeof(uint64_t));
-}
-
-unsigned
-wmem_double_hash(const void *key)
-{
-    return wmem_strong_hash((const uint8_t *)key, sizeof(double));
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

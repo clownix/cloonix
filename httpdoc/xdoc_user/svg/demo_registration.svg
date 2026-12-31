@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 130" width="900" height="130" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+.m{font-family:monospace;font-size:11px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.w:not([font-size]){paint-order:stroke;stroke:#6666cc;stroke-width:3px;stroke-linejoin:round}
+.w.b{stroke:none}
+.k{fill:#1a1a2e;font-size:11px;font-weight:bold}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+</style>
+<rect width="900" height="130" fill="#ffffff"/>
+<path class="cab" d="M248,60 L330,60"/>
+<path class="cab" d="M398,60 L330,60"/>
+<path class="cab" d="M462,60 L530,60"/>
+<path class="cab" d="M612,60 L530,60"/>
+<circle cx="70" cy="60" r="18" fill="#f6e58d" stroke="#8a6d00" stroke-width="2"/>
+<text x="70" y="64" text-anchor="middle" class="k">lte</text>
+<text x="70" y="108" text-anchor="middle" class="m">lte1</text>
+<circle cx="230" cy="60" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="230" y="64" text-anchor="middle" class="w">srv</text>
+<circle cx="248" cy="60" r="7" fill="#27ae60" stroke="#54ff54" stroke-width="1.5"/>
+<text x="248" y="63.5" text-anchor="middle" class="w" font-size="9">0</text>
+<text x="230" y="102" text-anchor="middle" class="m">172.17.0.2</text>
+<circle cx="330" cy="60" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="330" y="41" text-anchor="middle" class="m">lan_dn</text>
+<circle cx="430" cy="60" r="18" fill="#f6e58d" stroke="#8a6d00" stroke-width="2"/>
+<text x="430" y="64" text-anchor="middle" class="k">nr</text>
+<text x="430" y="108" text-anchor="middle" class="m">nr1</text>
+<circle cx="398" cy="60" r="8" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="398" y="63.0" text-anchor="middle" class="w" font-size="8">D1</text>
+<circle cx="462" cy="60" r="8" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="462" y="63.0" text-anchor="middle" class="w" font-size="8">U1</text>
+<circle cx="530" cy="60" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="530" y="41" text-anchor="middle" class="m">lan_ue1</text>
+<circle cx="630" cy="60" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="630" y="64" text-anchor="middle" class="w">pc1</text>
+<circle cx="612" cy="60" r="7" fill="#27ae60" stroke="#54ff54" stroke-width="1.5"/>
+<text x="612" y="63.5" text-anchor="middle" class="w" font-size="9">0</text>
+<text x="630" y="102" text-anchor="middle" class="m">172.16.0.2</text>
+</svg>

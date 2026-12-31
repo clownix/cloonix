@@ -13,14 +13,6 @@
 #define __IP_OPTS_H__
 
 
-typedef enum {
-  OPT_LEN_NO_LENGTH,                /**< option has no data, hence no length */
-  OPT_LEN_FIXED_LENGTH,             /**< option always has the same length */
-  OPT_LEN_VARIABLE_LENGTH           /**< option is variable-length - optlen is minimum */
-} opt_len_type;
-
-
-
 #define QS_FUNC_MASK        0xf0
 #define QS_RATE_MASK        0x0f
 #define QS_RATE_REQUEST     0

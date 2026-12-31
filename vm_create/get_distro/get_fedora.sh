@@ -4,7 +4,7 @@
 # ./get_fedora.sh       every release of RELEASES
 # ./get_fedora.sh 45    only the releases named
 # A release gone upstream fails here and stays on disk.
-RELEASES=(44 45)
+RELEASES=(45)
 [ $# -gt 0 ] && RELEASES=("$@")
 . "$(dirname "$0")/distro_common.sh"
 UP=rsync://ftp.fau.de/fedora/linux

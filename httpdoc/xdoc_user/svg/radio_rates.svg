@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10.5px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.t{font-size:13px;font-weight:bold;fill:#0f3460}
+.r{font-size:11px;fill:#e94560}
+</style>
+<rect x="0" y="0" width="900" height="330" fill="#ffffff"/>
+
+<text class="t" x="40" y="26">more bits a symbol, the shapes closer: more snr to tell them apart</text>
+<rect x="40" y="60" width="180" height="180" fill="#f7f9fc" stroke="#c9d3df" rx="6"/>
+<line x1="50" y1="150" x2="210" y2="150" stroke="#c9d3df"/>
+<line x1="130" y1="70" x2="130" y2="230" stroke="#c9d3df"/>
+<circle cx="70.5" cy="150.0" r="6.0" fill="#0f3460"/>
+<circle cx="189.5" cy="150.0" r="6.0" fill="#0f3460"/>
+<text class="b" x="130" y="262" text-anchor="middle">BPSK</text>
+<text class="s" x="130" y="278" text-anchor="middle">1 bit a symbol, 6.5 Mb/s</text>
+<text class="r" x="130" y="294" text-anchor="middle">half through at snr 4 dB</text>
+<rect x="255" y="60" width="180" height="180" fill="#f7f9fc" stroke="#c9d3df" rx="6"/>
+<line x1="265" y1="150" x2="425" y2="150" stroke="#c9d3df"/>
+<line x1="345" y1="70" x2="345" y2="230" stroke="#c9d3df"/>
+<circle cx="285.5" cy="209.5" r="6.0" fill="#0f3460"/>
+<circle cx="285.5" cy="90.5" r="6.0" fill="#0f3460"/>
+<circle cx="404.5" cy="209.5" r="6.0" fill="#0f3460"/>
+<circle cx="404.5" cy="90.5" r="6.0" fill="#0f3460"/>
+<text class="b" x="345" y="262" text-anchor="middle">QPSK</text>
+<text class="s" x="345" y="278" text-anchor="middle">2 bits a symbol, 13 Mb/s</text>
+<text class="r" x="345" y="294" text-anchor="middle">half through at snr 7 dB</text>
+<rect x="470" y="60" width="180" height="180" fill="#f7f9fc" stroke="#c9d3df" rx="6"/>
+<line x1="480" y1="150" x2="640" y2="150" stroke="#c9d3df"/>
+<line x1="560" y1="70" x2="560" y2="230" stroke="#c9d3df"/>
+<circle cx="500.5" cy="209.5" r="4.5" fill="#0f3460"/>
+<circle cx="500.5" cy="169.8" r="4.5" fill="#0f3460"/>
+<circle cx="500.5" cy="130.2" r="4.5" fill="#0f3460"/>
+<circle cx="500.5" cy="90.5" r="4.5" fill="#0f3460"/>
+<circle cx="540.2" cy="209.5" r="4.5" fill="#0f3460"/>
+<circle cx="540.2" cy="169.8" r="4.5" fill="#0f3460"/>
+<circle cx="540.2" cy="130.2" r="4.5" fill="#0f3460"/>
+<circle cx="540.2" cy="90.5" r="4.5" fill="#0f3460"/>
+<circle cx="579.8" cy="209.5" r="4.5" fill="#0f3460"/>
+<circle cx="579.8" cy="169.8" r="4.5" fill="#0f3460"/>
+<circle cx="579.8" cy="130.2" r="4.5" fill="#0f3460"/>
+<circle cx="579.8" cy="90.5" r="4.5" fill="#0f3460"/>
+<circle cx="619.5" cy="209.5" r="4.5" fill="#0f3460"/>
+<circle cx="619.5" cy="169.8" r="4.5" fill="#0f3460"/>
+<circle cx="619.5" cy="130.2" r="4.5" fill="#0f3460"/>
+<circle cx="619.5" cy="90.5" r="4.5" fill="#0f3460"/>
+<text class="b" x="560" y="262" text-anchor="middle">16QAM</text>
+<text class="s" x="560" y="278" text-anchor="middle">4 bits a symbol, 26 Mb/s</text>
+<text class="r" x="560" y="294" text-anchor="middle">half through at snr 12 dB</text>
+<rect x="685" y="60" width="180" height="180" fill="#f7f9fc" stroke="#c9d3df" rx="6"/>
+<line x1="695" y1="150" x2="855" y2="150" stroke="#c9d3df"/>
+<line x1="775" y1="70" x2="775" y2="230" stroke="#c9d3df"/>
+<circle cx="715.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="715.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="715.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="715.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="715.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="715.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="715.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="715.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="732.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="749.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="766.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="783.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="800.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="817.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="209.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="192.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="175.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="158.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="141.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="124.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="107.5" r="3.0" fill="#0f3460"/>
+<circle cx="834.5" cy="90.5" r="3.0" fill="#0f3460"/>
+<text class="b" x="775" y="262" text-anchor="middle">64QAM</text>
+<text class="s" x="775" y="278" text-anchor="middle">6 bits a symbol, 52 Mb/s</text>
+<text class="r" x="775" y="294" text-anchor="middle">half through at snr 20 dB</text>
+</svg>

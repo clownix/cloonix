@@ -1,0 +1,276 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 528" width="900" height="528" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+.wave{stroke:#e94560;stroke-width:1.8;fill:none}
+</style>
+<rect width="900" height="528" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">Twenty-four wifi demos: one configuration, three kinds of radios</text>
+<text x="270" y="56" text-anchor="middle" class="b">containers</text>
+<text x="270" y="70" text-anchor="middle" class="ms">wifi/cnt_&lt;name&gt;.py</text>
+<text x="450" y="56" text-anchor="middle" class="b">kvm</text>
+<text x="450" y="70" text-anchor="middle" class="ms">wifi/kvm_&lt;name&gt;.py</text>
+<text x="40" y="104" class="b">open</text>
+<text x="40" y="117" class="s">every frame readable</text>
+<rect class="grn" x="190" y="86" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="109.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,109.6 L221.4,100" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,109.6 L238.6,100" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="113.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="113.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="113.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,97.5 A3.6,3.6 0 0 1 232.5,97.5"/>
+<path class="wave" d="M224.9,94.9 A7.2,7.2 0 0 1 235.1,94.9"/>
+<path class="wave" d="M222.4,92.4 A10.8,10.8 0 0 1 237.6,92.4"/>
+<text x="292" y="108" text-anchor="middle" class="ms">cnt_open</text>
+<rect class="blu" x="370" y="86" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="109.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,109.6 L401.4,100" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,109.6 L418.6,100" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="113.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="113.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="113.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,97.5 A3.6,3.6 0 0 1 412.5,97.5"/>
+<path class="wave" d="M404.9,94.9 A7.2,7.2 0 0 1 415.1,94.9"/>
+<path class="wave" d="M402.4,92.4 A10.8,10.8 0 0 1 417.6,92.4"/>
+<text x="472" y="108" text-anchor="middle" class="ms">kvm_open</text>
+<text x="40" y="146" class="b">wpa2</text>
+<text x="40" y="159" class="s">four-way handshake</text>
+<rect class="grn" x="190" y="128" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="151.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,151.6 L221.4,142" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,151.6 L238.6,142" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="155.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="155.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="155.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,139.5 A3.6,3.6 0 0 1 232.5,139.5"/>
+<path class="wave" d="M224.9,136.9 A7.2,7.2 0 0 1 235.1,136.9"/>
+<path class="wave" d="M222.4,134.4 A10.8,10.8 0 0 1 237.6,134.4"/>
+<text x="292" y="150" text-anchor="middle" class="ms">cnt_wpa2</text>
+<rect class="blu" x="370" y="128" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="151.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,151.6 L401.4,142" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,151.6 L418.6,142" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="155.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="155.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="155.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,139.5 A3.6,3.6 0 0 1 412.5,139.5"/>
+<path class="wave" d="M404.9,136.9 A7.2,7.2 0 0 1 415.1,136.9"/>
+<path class="wave" d="M402.4,134.4 A10.8,10.8 0 0 1 417.6,134.4"/>
+<text x="472" y="150" text-anchor="middle" class="ms">kvm_wpa2</text>
+<text x="40" y="188" class="b">wpa3</text>
+<text x="40" y="201" class="s">SAE, then encrypted</text>
+<rect class="grn" x="190" y="170" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="193.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,193.6 L221.4,184" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,193.6 L238.6,184" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="197.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="197.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="197.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,181.5 A3.6,3.6 0 0 1 232.5,181.5"/>
+<path class="wave" d="M224.9,178.9 A7.2,7.2 0 0 1 235.1,178.9"/>
+<path class="wave" d="M222.4,176.4 A10.8,10.8 0 0 1 237.6,176.4"/>
+<text x="292" y="192" text-anchor="middle" class="ms">cnt_wpa3</text>
+<rect class="blu" x="370" y="170" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="193.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,193.6 L401.4,184" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,193.6 L418.6,184" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="197.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="197.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="197.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,181.5 A3.6,3.6 0 0 1 412.5,181.5"/>
+<path class="wave" d="M404.9,178.9 A7.2,7.2 0 0 1 415.1,178.9"/>
+<path class="wave" d="M402.4,176.4 A10.8,10.8 0 0 1 417.6,176.4"/>
+<text x="472" y="192" text-anchor="middle" class="ms">kvm_wpa3</text>
+<text x="40" y="230" class="b">bridge</text>
+<text x="40" y="243" class="s">air to cable</text>
+<rect class="grn" x="190" y="212" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="235.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,235.6 L221.4,226" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,235.6 L238.6,226" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="239.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="239.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="239.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,223.5 A3.6,3.6 0 0 1 232.5,223.5"/>
+<path class="wave" d="M224.9,220.9 A7.2,7.2 0 0 1 235.1,220.9"/>
+<path class="wave" d="M222.4,218.4 A10.8,10.8 0 0 1 237.6,218.4"/>
+<text x="292" y="234" text-anchor="middle" class="ms">cnt_bridge</text>
+<rect class="blu" x="370" y="212" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="235.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,235.6 L401.4,226" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,235.6 L418.6,226" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="239.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="239.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="239.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,223.5 A3.6,3.6 0 0 1 412.5,223.5"/>
+<path class="wave" d="M404.9,220.9 A7.2,7.2 0 0 1 415.1,220.9"/>
+<path class="wave" d="M402.4,218.4 A10.8,10.8 0 0 1 417.6,218.4"/>
+<text x="472" y="234" text-anchor="middle" class="ms">kvm_bridge</text>
+<text x="40" y="272" class="b">roaming</text>
+<text x="40" y="285" class="s">one SSID, two cells</text>
+<rect class="grn" x="190" y="254" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="277.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,277.6 L221.4,268" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,277.6 L238.6,268" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="281.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="281.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="281.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,265.5 A3.6,3.6 0 0 1 232.5,265.5"/>
+<path class="wave" d="M224.9,262.9 A7.2,7.2 0 0 1 235.1,262.9"/>
+<path class="wave" d="M222.4,260.4 A10.8,10.8 0 0 1 237.6,260.4"/>
+<text x="292" y="276" text-anchor="middle" class="ms">cnt_roaming</text>
+<rect class="blu" x="370" y="254" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="277.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,277.6 L401.4,268" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,277.6 L418.6,268" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="281.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="281.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="281.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,265.5 A3.6,3.6 0 0 1 412.5,265.5"/>
+<path class="wave" d="M404.9,262.9 A7.2,7.2 0 0 1 415.1,262.9"/>
+<path class="wave" d="M402.4,260.4 A10.8,10.8 0 0 1 417.6,260.4"/>
+<text x="472" y="276" text-anchor="middle" class="ms">kvm_roaming</text>
+<text x="40" y="314" class="b">mesh</text>
+<text x="40" y="327" class="s">802.11s, no AP</text>
+<rect class="grn" x="190" y="296" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="319.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,319.6 L221.4,310" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,319.6 L238.6,310" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="323.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="323.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="323.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,307.5 A3.6,3.6 0 0 1 232.5,307.5"/>
+<path class="wave" d="M224.9,304.9 A7.2,7.2 0 0 1 235.1,304.9"/>
+<path class="wave" d="M222.4,302.4 A10.8,10.8 0 0 1 237.6,302.4"/>
+<text x="292" y="318" text-anchor="middle" class="ms">cnt_mesh</text>
+<rect class="blu" x="370" y="296" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="319.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,319.6 L401.4,310" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,319.6 L418.6,310" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="323.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="323.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="323.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,307.5 A3.6,3.6 0 0 1 412.5,307.5"/>
+<path class="wave" d="M404.9,304.9 A7.2,7.2 0 0 1 415.1,304.9"/>
+<path class="wave" d="M402.4,302.4 A10.8,10.8 0 0 1 417.6,302.4"/>
+<text x="472" y="318" text-anchor="middle" class="ms">kvm_mesh</text>
+<text x="40" y="356" class="b">walk</text>
+<text x="40" y="369" class="s">the signal, then the rate</text>
+<rect class="grn" x="190" y="338" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="361.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,361.6 L221.4,352" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,361.6 L238.6,352" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="365.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="365.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="365.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,349.5 A3.6,3.6 0 0 1 232.5,349.5"/>
+<path class="wave" d="M224.9,346.9 A7.2,7.2 0 0 1 235.1,346.9"/>
+<path class="wave" d="M222.4,344.4 A10.8,10.8 0 0 1 237.6,344.4"/>
+<text x="292" y="360" text-anchor="middle" class="ms">cnt_walk</text>
+<rect class="blu" x="370" y="338" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="361.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,361.6 L401.4,352" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,361.6 L418.6,352" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="365.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="365.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="365.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,349.5 A3.6,3.6 0 0 1 412.5,349.5"/>
+<path class="wave" d="M404.9,346.9 A7.2,7.2 0 0 1 415.1,346.9"/>
+<path class="wave" d="M402.4,344.4 A10.8,10.8 0 0 1 417.6,344.4"/>
+<text x="472" y="360" text-anchor="middle" class="ms">kvm_walk</text>
+<text x="40" y="398" class="b">v2x</text>
+<text x="40" y="411" class="s">two cars, 802.11p</text>
+<rect class="grn" x="190" y="380" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="403.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,403.6 L221.4,394" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,403.6 L238.6,394" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="407.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="407.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="407.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,391.5 A3.6,3.6 0 0 1 232.5,391.5"/>
+<path class="wave" d="M224.9,388.9 A7.2,7.2 0 0 1 235.1,388.9"/>
+<path class="wave" d="M222.4,386.4 A10.8,10.8 0 0 1 237.6,386.4"/>
+<text x="292" y="402" text-anchor="middle" class="ms">cnt_v2x</text>
+<rect class="blu" x="370" y="380" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="403.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,403.6 L401.4,394" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,403.6 L418.6,394" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="407.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="407.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="407.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,391.5 A3.6,3.6 0 0 1 412.5,391.5"/>
+<path class="wave" d="M404.9,388.9 A7.2,7.2 0 0 1 415.1,388.9"/>
+<path class="wave" d="M402.4,386.4 A10.8,10.8 0 0 1 417.6,386.4"/>
+<text x="472" y="402" text-anchor="middle" class="ms">kvm_v2x</text>
+<text x="40" y="440" class="b">denm</text>
+<text x="40" y="453" class="s">a warning, car to car</text>
+<rect class="grn" x="190" y="422" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="445.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,445.6 L221.4,436" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,445.6 L238.6,436" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="449.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="449.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="449.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,433.5 A3.6,3.6 0 0 1 232.5,433.5"/>
+<path class="wave" d="M224.9,430.9 A7.2,7.2 0 0 1 235.1,430.9"/>
+<path class="wave" d="M222.4,428.4 A10.8,10.8 0 0 1 237.6,428.4"/>
+<text x="292" y="444" text-anchor="middle" class="ms">cnt_denm</text>
+<rect class="blu" x="370" y="422" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="445.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,445.6 L401.4,436" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,445.6 L418.6,436" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="449.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="449.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="449.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,433.5 A3.6,3.6 0 0 1 412.5,433.5"/>
+<path class="wave" d="M404.9,430.9 A7.2,7.2 0 0 1 415.1,430.9"/>
+<path class="wave" d="M402.4,428.4 A10.8,10.8 0 0 1 417.6,428.4"/>
+<text x="472" y="444" text-anchor="middle" class="ms">kvm_denm</text>
+<text x="40" y="482" class="b">drone</text>
+<text x="40" y="495" class="s">a copter of ArduPilot</text>
+<rect class="grn" x="190" y="464" width="160" height="36" rx="6"/>
+<rect class="wbox" x="216.8" y="487.6" width="26.4" height="8.4" rx="3"/>
+<path d="M222.8,487.6 L221.4,478" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M237.2,487.6 L238.6,478" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="222.8" cy="491.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="227.6" cy="491.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="232.4" cy="491.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M227.5,475.5 A3.6,3.6 0 0 1 232.5,475.5"/>
+<path class="wave" d="M224.9,472.9 A7.2,7.2 0 0 1 235.1,472.9"/>
+<path class="wave" d="M222.4,470.4 A10.8,10.8 0 0 1 237.6,470.4"/>
+<text x="292" y="486" text-anchor="middle" class="ms">cnt_drone</text>
+<rect class="blu" x="370" y="464" width="160" height="36" rx="6"/>
+<rect class="wbox" x="396.8" y="487.6" width="26.4" height="8.4" rx="3"/>
+<path d="M402.8,487.6 L401.4,478" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M417.2,487.6 L418.6,478" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="402.8" cy="491.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="407.6" cy="491.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="412.4" cy="491.8" r="1" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M407.5,475.5 A3.6,3.6 0 0 1 412.5,475.5"/>
+<path class="wave" d="M404.9,472.9 A7.2,7.2 0 0 1 415.1,472.9"/>
+<path class="wave" d="M402.4,470.4 A10.8,10.8 0 0 1 417.6,470.4"/>
+<text x="472" y="486" text-anchor="middle" class="ms">kvm_drone</text>
+<rect class="yel" x="550" y="86" width="330" height="246" rx="8"/>
+<text x="715" y="106" text-anchor="middle" class="b">containers and kvm on one air</text>
+<text x="715" y="120" text-anchor="middle" class="ms">wifi/cntkvm_&lt;name&gt;.py</text>
+<rect class="wbox" x="564" y="134" width="302" height="40" rx="6"/>
+<text x="576" y="151" class="ms">cntkvm_home</text>
+<text x="576" y="166" class="s">a home box, addresses given over the air</text>
+<rect class="wbox" x="564" y="182" width="302" height="40" rx="6"/>
+<text x="576" y="199" class="ms">cntkvm_enterprise</text>
+<text x="576" y="214" class="s">WPA2-Enterprise, a login per user, RADIUS</text>
+<rect class="wbox" x="564" y="230" width="302" height="40" rx="6"/>
+<text x="576" y="247" class="ms">cntkvm_roaming</text>
+<text x="576" y="262" class="s">from a cnt access point to a kvm one</text>
+<rect class="wbox" x="564" y="278" width="302" height="40" rx="6"/>
+<text x="576" y="295" class="ms">cntkvm_monitor</text>
+<text x="576" y="310" class="s">a listener in monitor mode</text>
+<text x="450" y="520" text-anchor="middle" class="s">first the simplest form, cloonix/cntwifi.py, kvmwifi.py, cntkvmwifi.py of package 1; then these, package 10</text>
+</svg>

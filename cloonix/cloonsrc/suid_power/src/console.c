@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Container consoles: entering the namespaces needs root. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,8 +17,8 @@
 #include "glob_common.h"
 #include "pthexec.h"
 #include "console.h"
-#include "crun.h"
-#include "crun_utils.h"
+#include "box.h"
+#include "box_utils.h"
 #include "utils.h"
 
 #define MAX_CONSOLE_REQ_LEN 512
@@ -36,58 +36,36 @@ static char *console_sock_path(char *name)
   return path;
 }
 
-static int hand_sock_to_caller(char *path)
-{
-  int result = 0;
-  if (chown(path, get_caller_uid(), get_caller_gid()))
-    {
-    KERR("ERROR chown console socket %s %d", path, errno);
-    result = -1;
-    }
-  else if (chmod(path, S_IRUSR | S_IWUSR))
-    {
-    KERR("ERROR chmod console socket %s %d", path, errno);
-    result = -1;
-    }
-  return result;
-}
-
-static int fork_console(char *name, char *sock, int is_privileged)
+static int fork_console(char *name, char *sock, int box_pid)
 {
   int pid, status, result = -1;
-  char crun_dir[MAX_PATH_LEN];
-  char log[MAX_PATH_LEN];
-  char *argv[13];
+  char num[16];
+  char net[MAX_NAME_LEN + 16], uid[40], gid[40];
+  /* the shell is looked for inside the container */
+  char *argv[] = {pthexec_dtach_bin(), "-n", sock, pthexec_box_bin(), "exec",
+                  num, "/bin/sh", NULL};
   char *env[] = {"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
                  "/sbin:/bin", "TERM=xterm-256color", "LANG=C", "LC_ALL=C",
-                 NULL};
-  snprintf(crun_dir, MAX_PATH_LEN-1, "--root=%s/%s", g_var_root, CRUN_DIR);
-  snprintf(log, MAX_PATH_LEN-1, "--log=%s", get_var_crun_log());
-  argv[0]  = pthexec_dtach_bin();
-  argv[1]  = "-n";
-  argv[2]  = sock;
-  argv[3]  = pthexec_crun_bin();
-  argv[4]  = crun_cgroup_manager(is_privileged);
-  argv[5]  = log;
-  argv[6]  = crun_dir;
-  argv[7]  = "exec";
-  argv[8]  = "-ti";
-  argv[9]  = crun_id(name);
-  argv[10] = "/bin/sh";  /* resolved inside the container */
-  argv[11] = NULL;
+                 net, uid, gid, NULL};
+  snprintf(net, sizeof(net), "CLOONIX_NET=%s", get_net_name());
+  /* the socket of dtach is of the caller (dtach/src/main.c) */
+  snprintf(uid, sizeof(uid), "CLOONIX_CALLER_UID=%d", (int) get_caller_uid());
+  snprintf(gid, sizeof(gid), "CLOONIX_CALLER_GID=%d", (int) get_caller_gid());
+  snprintf(num, sizeof(num), "%d", box_pid);
   pid = fork();
   if (pid < 0)
-    KERR("ERROR fork console %s %d", name, errno);
+    KERR("ERROR fork console %s: %s", name, strerror(errno));
   else if (pid == 0)
     {
     signal(SIGCHLD, SIG_DFL);
+    box_utils_guest_nice(name);
     execve(argv[0], argv, env);
-    KOUT("ERROR execve %s", argv[0]);
+    KOUT("ERROR execve %s: %s", argv[0], strerror(errno));
     }
   else
     {
     if (waitpid(pid, &status, 0) < 0)
-      KERR("ERROR waitpid console %s %d", name, errno);
+      KERR("ERROR waitpid console %s: %s", name, strerror(errno));
     else if (!WIFEXITED(status))
       KERR("ERROR console %s died on signal", name);
     else if (WEXITSTATUS(status))
@@ -117,34 +95,34 @@ static int session_is_alive(char *path)
   if ((!alive) && (!access(path, F_OK)))
     {
     KERR("WARNING console socket %s is stale, a new session starts", path);
+    cloonix_as_caller(1);
     unlink(path);
+    cloonix_as_caller(0);
     }
   return alive;
 }
 
-static void console_crun_req(int fd, char *name)
+static void console_box_req(int fd, char *name)
 {
   char resp[MAX_CONSOLE_REQ_LEN];
   char *sock = console_sock_path(name);
-  int is_privileged;
+  int pid = box_get_pid(name);
   memset(resp, 0, MAX_CONSOLE_REQ_LEN);
-  if (crun_get_is_privileged(name, &is_privileged))
+  if (!pid)
     {
     KERR("ERROR console asked for unknown container %s", name);
-    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_CRUN_KO, name);
+    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_BOX_KO, name);
     }
   else if (session_is_alive(sock))
     {
     /* A session is already up for this container; attaching to it is the
        point, a second one would be a second shell. */
-    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_CRUN_OK, name, sock);
+    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_BOX_OK, name, sock);
     }
-  else if (fork_console(name, sock, is_privileged))
-    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_CRUN_KO, name);
-  else if (hand_sock_to_caller(sock))
-    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_CRUN_KO, name);
+  else if (fork_console(name, sock, pid))
+    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_BOX_KO, name);
   else
-    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_CRUN_OK, name, sock);
+    snprintf(resp, MAX_CONSOLE_REQ_LEN-1, CONSOLE_BOX_OK, name, sock);
   if (write(fd, resp, strlen(resp) + 1) != (int) (strlen(resp) + 1))
     KERR("ERROR console response %s", resp);
 }
@@ -163,13 +141,13 @@ static int console_rx_cb(int llid, int fd)
     return -1;
     }
   req[len] = 0;
-  if (sscanf(req, CONSOLE_CRUN_REQ, name) != 1)
+  if (sscanf(req, CONSOLE_BOX_REQ, name) != 1)
     KERR("ERROR bad console request: %s", req);
   else if (!name_is_sane(name))
     KERR("ERROR console refused, bad guest name: %s", req);
   else
-    console_crun_req(fd, name);
-  return 0;
+    console_box_req(fd, name);
+  return 1;
 }
 
 static void console_err_cb(int llid, int err, int from)
@@ -182,14 +160,15 @@ static int console_listen_cb(int llid, int fd)
 {
   int new_fd;
   util_fd_accept(g_listen_fd, &new_fd, __FUNCTION__);
+  /* util_fd_accept tells its errors, EAGAIN is nominal */
   if (new_fd < 0)
-    KERR("ERROR console accept %d", errno);
-  else if (msg_watch_fd(new_fd, console_rx_cb, console_err_cb, "cons") <= 0)
+    return 0;
+  if (msg_watch_fd(new_fd, console_rx_cb, console_err_cb, "cons") <= 0)
     {
-    KERR("ERROR console watch fd");
+    KERR("ERROR console fd %d not watched", new_fd);
     close(new_fd);
     }
-  return 0;
+  return 1;
 }
 
 void console_init(char *var_root)
@@ -198,14 +177,13 @@ void console_init(char *var_root)
   memset(g_var_root, 0, MAX_PATH_LEN);
   strncpy(g_var_root, var_root, MAX_PATH_LEN-1);
   snprintf(path, MAX_PATH_LEN-1, "%s/%s", var_root, CONSOLE_SOCK);
-  unlink(path);
   g_listen_fd = util_socket_listen_unix(path);
   if (g_listen_fd < 0)
     KOUT("ERROR console listen %s", path);
-  if (chown(path, get_caller_uid(), get_caller_gid()))
-    KERR("ERROR chown %s %d", path, errno);
+  cloonix_as_caller(1);
   if (chmod(path, S_IRUSR | S_IWUSR))
-    KERR("ERROR chmod %s %d", path, errno);
+    KERR("ERROR chmod %s: %s", path, strerror(errno));
+  cloonix_as_caller(0);
   g_listen_llid = msg_watch_fd(g_listen_fd, console_listen_cb,
                                console_err_cb, "conl");
   if (g_listen_llid <= 0)

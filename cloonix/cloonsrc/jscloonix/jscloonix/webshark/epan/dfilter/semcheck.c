@@ -112,8 +112,6 @@ compatible_ftypes(ftenum_t a, ftenum_t b)
 		case FT_PROTOCOL:
 		case FT_ABSOLUTE_TIME:
 		case FT_RELATIVE_TIME:
-		case FT_IEEE_11073_SFLOAT:
-		case FT_IEEE_11073_FLOAT:
 		case FT_IPv4:
 		case FT_IPv6:
 			return a == b;
@@ -130,21 +128,16 @@ compatible_ftypes(ftenum_t a, ftenum_t b)
 
 		case FT_ETHER:
 		case FT_BYTES:
-		case FT_UINT_BYTES:
 		case FT_GUID:
 		case FT_OID:
-		case FT_VINES:
-		case FT_FCWWN:
-		case FT_REL_OID:
 		case FT_SYSTEM_ID:
 
-			return (b == FT_ETHER || b == FT_BYTES || b == FT_UINT_BYTES || b == FT_GUID || b == FT_OID || b == FT_VINES || b == FT_FCWWN || b == FT_REL_OID || b == FT_SYSTEM_ID);
+			return (b == FT_ETHER || b == FT_BYTES || b == FT_GUID || b == FT_OID || b == FT_SYSTEM_ID);
 
 		case FT_UINT8:
 		case FT_UINT16:
 		case FT_UINT24:
 		case FT_UINT32:
-		case FT_CHAR:
 		case FT_FRAMENUM:
 		case FT_IPXNET:
 			return ftype_can_val_to_uinteger(b);
@@ -162,17 +155,13 @@ compatible_ftypes(ftenum_t a, ftenum_t b)
 		case FT_INT32:
 			return ftype_can_val_to_sinteger(b);
 
-		case FT_INT40:
 		case FT_INT48:
-		case FT_INT56:
 		case FT_INT64:
 			return ftype_can_val_to_sinteger64(b);
 
 		case FT_STRING:
 		case FT_STRINGZ:
-		case FT_UINT_STRING:
 		case FT_STRINGZPAD:
-		case FT_STRINGZTRUNC:
 		case FT_AX25:
 			return FT_IS_STRING(b);
 
@@ -412,34 +401,25 @@ mk_fvalue_from_val_string(dfwork_t *dfw, header_field_info *hfinfo, const char *
 		case FT_PROTOCOL: /* hfinfo->strings contains the protocol_t */
 		case FT_FLOAT:
 		case FT_DOUBLE:
-		case FT_IEEE_11073_SFLOAT:
-		case FT_IEEE_11073_FLOAT:
 		case FT_ABSOLUTE_TIME:
 		case FT_RELATIVE_TIME:
 		case FT_IPv4:
 		case FT_IPv6:
 		case FT_IPXNET:
 		case FT_AX25:
-		case FT_VINES:
-		case FT_FCWWN:
 		case FT_ETHER:
 		case FT_BYTES:
-		case FT_UINT_BYTES:
 		case FT_STRING:
 		case FT_STRINGZ:
-		case FT_UINT_STRING:
 		case FT_STRINGZPAD:
-		case FT_STRINGZTRUNC:
 		case FT_EUI64:
 		case FT_GUID:
 		case FT_OID:
-		case FT_REL_OID:
 		case FT_SYSTEM_ID:
 		case FT_FRAMENUM: /* hfinfo->strings contains ft_framenum_type_t, not strings */
 			return MK_ERROR;
 
 		case FT_BOOLEAN:
-		case FT_CHAR:
 		case FT_UINT8:
 		case FT_UINT16:
 		case FT_UINT24:
@@ -452,9 +432,7 @@ mk_fvalue_from_val_string(dfwork_t *dfw, header_field_info *hfinfo, const char *
 		case FT_INT16:
 		case FT_INT24:
 		case FT_INT32:
-		case FT_INT40:
 		case FT_INT48:
-		case FT_INT56:
 		case FT_INT64:
 			break;
 
@@ -606,15 +584,11 @@ static bool
 is_bytes_type(enum ftenum type)
 {
 	switch(type) {
-		case FT_VINES:
-		case FT_FCWWN:
 		case FT_ETHER:
 		case FT_BYTES:
-		case FT_UINT_BYTES:
 		case FT_IPv6:
 		case FT_GUID:
 		case FT_OID:
-		case FT_REL_OID:
 		case FT_SYSTEM_ID:
 			return true;
 
@@ -622,21 +596,16 @@ is_bytes_type(enum ftenum type)
 		case FT_PROTOCOL:
 		case FT_FLOAT:
 		case FT_DOUBLE:
-		case FT_IEEE_11073_SFLOAT:
-		case FT_IEEE_11073_FLOAT:
 		case FT_ABSOLUTE_TIME:
 		case FT_RELATIVE_TIME:
 		case FT_IPv4:
 		case FT_IPXNET:
 		case FT_STRING:
 		case FT_STRINGZ:
-		case FT_UINT_STRING:
 		case FT_STRINGZPAD:
-		case FT_STRINGZTRUNC:
 		case FT_AX25:
 		case FT_BOOLEAN:
 		case FT_FRAMENUM:
-		case FT_CHAR:
 		case FT_UINT8:
 		case FT_UINT16:
 		case FT_UINT24:
@@ -649,9 +618,7 @@ is_bytes_type(enum ftenum type)
 		case FT_INT16:
 		case FT_INT24:
 		case FT_INT32:
-		case FT_INT40:
 		case FT_INT48:
-		case FT_INT56:
 		case FT_INT64:
 		case FT_EUI64:
 			return false;
@@ -1586,7 +1553,7 @@ check_relation_matches(dfwork_t *dfw, stnode_t *st_node,
 	}
 
 	patt = stnode_string(st_arg2);
-	pcre = ws_regex_compile_ex(patt->str, patt->len, &errmsg, WS_REGEX_CASELESS|WS_REGEX_NEVER_UTF);
+	pcre = ws_regex_compile_ex(patt->str, patt->len, &errmsg, WS_REGEX_CASELESS);
 	if (errmsg) {
 		dfilter_fail(dfw, DF_ERROR_GENERIC, stnode_location(st_arg2), "Regex compilation error: %s.", errmsg);
 		g_free(errmsg);
@@ -1935,7 +1902,7 @@ check_arithmetic_LHS_TIME(dfwork_t *dfw, stnode_op_t st_op, stnode_t *st_node,
 			stnode_t *st_arg1, stnode_t *st_arg2,
 			ftenum_t logical_ftype)
 {
-	ftenum_t		ftype1, ftype2;
+	ftenum_t		ftype1 = FT_NONE, ftype2;
 	ArithmeticDoFunc	do_func = NULL;
 
 	sttype_oper_get(st_node, &st_op, &st_arg1, &st_arg2);

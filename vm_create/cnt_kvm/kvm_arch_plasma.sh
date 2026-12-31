@@ -1,6 +1,5 @@
 #!/bin/bash
 # Build an Arch Linux KDE Plasma desktop VM from arch.qcow2.
-NET="nemo"
 VMNAME="pod"
 SRC="arch.qcow2"
 QCOW2="arch_plasma.qcow2"

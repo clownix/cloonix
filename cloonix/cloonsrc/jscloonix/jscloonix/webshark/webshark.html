@@ -1,4 +1,4 @@
-<!-- Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 <!DOCTYPE html>
 <html lang="en">
@@ -9,53 +9,62 @@
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg:       #1e1e2e;
-  --bg2:      #181825;
-  --bg3:      #313244;
-  --sel:      #45475a;
-  --border:   #585b70;
-  --text:     #cdd6f4;
-  --text2:    #bac2de;
-  --text3:    #6c7086;
-  --green:    #a6e3a1;
-  --blue:     #89b4fa;
-  --cyan:     #89dceb;
-  --yellow:   #f9e2af;
-  --red:      #f38ba8;
-  --mauve:    #cba6f7;
-  --peach:    #fab387;
+  color-scheme: dark;
+  --bg:       #12151e;
+  --bg2:      #1b202c;
+  --bg3:      #283044;
+  --sel:      #34405a;
+  --border:   #3a445b;
+  --text:     #e8ecf4;
+  --text2:    #c3cbdb;
+  --text3:    #a3aec4;
+  --green:    #8fe0ab;
+  --blue:     #9cc4ff;
+  --cyan:     #86dce8;
+  --yellow:   #f2dc9a;
+  --red:      #ff9f98;
+  --mauve:    #cfb0ff;
+  --peach:    #ffb98a;
   --font:     'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+}
+/* the light ground of the canvas, see LOOKS of cr-topo-core.js */
+:root.light {
+  color-scheme: light;
+  --bg:       #ffffff;
+  --bg2:      #f1f4f9;
+  --bg3:      #e6ebf3;
+  --sel:      #d5e0f5;
+  --border:   #c6cfdd;
+  --text:     #1a2130;
+  --text2:    #3b465b;
+  --text3:    #4f5a70;
+  --green:    #17693a;
+  --blue:     #1a4fae;
+  --cyan:     #0c5f6e;
+  --yellow:   #6b5000;
+  --red:      #a8201a;
+  --mauve:    #6a2fb0;
+  --peach:    #8a4200;
 }
 html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; }
 #app { display: flex; flex-direction: column; height: 100vh; }
 
-/* toolbar */
+/* the filter, the capture */
 #toolbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 10px; background: var(--bg2);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 6px 8px; background: var(--bg2);
   border-bottom: 1px solid var(--border); flex-shrink: 0;
 }
-#toolbar h1 { font-size: 15px; color: var(--blue); margin-right: 8px; letter-spacing: 1px; }
 .btn {
-  padding: 4px 12px; border-radius: 4px; border: 1px solid var(--border);
-  background: var(--bg3); color: var(--text); cursor: pointer; font-family: var(--font); font-size: 12px;
-  transition: background .15s;
+  padding: 4px 11px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--bg3); color: var(--text); cursor: pointer;
+  font: 12px system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
-.btn:hover { background: var(--sel); }
-.btn.danger { background: var(--red); color: var(--bg2); border-color: var(--red); }
-.btn.danger:hover { opacity: .85; }
-.btn:disabled { opacity: .4; cursor: default; pointer-events: none; }
-#file-label { color: var(--text3); font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* filter bar */
-#filter-bar {
-  display: flex; align-items: center; gap: 6px;
-  padding: 5px 10px; background: var(--bg2);
-  border-bottom: 1px solid var(--border); flex-shrink: 0;
-}
+.btn:hover { border-color: var(--blue); }
+.btn:disabled { opacity: .5; cursor: default; pointer-events: none; }
 #filter-input {
-  flex: 1; padding: 4px 8px; border-radius: 4px;
-  border: 1px solid var(--border); background: var(--bg3);
+  flex: 1 1 200px; min-width: 0; padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg);
   color: var(--text); font-family: var(--font); font-size: 13px; outline: none;
 }
 #filter-input:focus { border-color: var(--blue); }
@@ -65,18 +74,27 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 #panes { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
 #packet-pane { flex: 3; overflow: auto; border-bottom: 2px solid var(--border); }
 #lower-panes  { display: flex; flex: 2; overflow: hidden; }
-#tree-pane    { flex: 1; overflow: auto; border-right: 2px solid var(--border); padding: 4px; }
-#hex-pane     { flex: 1; overflow: auto; padding: 4px; }
+#tree-pane    { flex: 1; min-width: 220px; overflow: auto; border-right: 2px solid var(--border); padding: 4px; }
+#hex-pane     { flex: 0 1 auto; min-width: 180px; overflow: auto; padding: 4px 8px; }
+@media (max-width: 560px) {
+  #lower-panes { flex-direction: column; flex: 3; }
+  #tree-pane   { border-right: 0; border-bottom: 2px solid var(--border); }
+  #hex-pane    { flex: 1; }
+}
 
 /* packet table */
-#packet-table { width: 100%; border-collapse: collapse; }
+#packet-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 #packet-table th {
   position: sticky; top: 0; background: var(--bg2);
   padding: 4px 8px; text-align: left; font-weight: 600;
   border-bottom: 1px solid var(--border); color: var(--text2); white-space: nowrap;
 }
-#packet-table td { padding: 2px 8px; white-space: nowrap; border-bottom: 1px solid var(--bg3); }
-#packet-table tr:hover td { background: var(--bg3); cursor: pointer; }
+/* 20px a row, the ROW of the script */
+#packet-table td { height: 20px; padding: 2px 8px; line-height: 15px; white-space: nowrap;
+                   border-bottom: 1px solid var(--bg3); }
+#packet-table .gap td { height: 0; padding: 0; border: 0; }
+#packet-table th:last-child { width: 100%; }
+#packet-tbody tr:hover td { background: var(--bg3); cursor: pointer; }
 #packet-table tr.selected td { background: var(--sel); color: var(--blue); }
 
 .proto-tcp   { color: var(--green);  }
@@ -87,6 +105,23 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .proto-icmp  { color: var(--red);    }
 .proto-arp   { color: var(--blue);   }
 .proto-other { color: var(--text2);  }
+/* the sky of a sat or an lte: its transmissions by kind, a loss in red */
+.proto-dvbs2 { color: var(--green);  }
+.proto-rcs2  { color: var(--peach);  }
+.proto-sa    { color: var(--mauve);  }
+.proto-sig   { color: var(--blue);   }
+.proto-scpc  { color: var(--cyan);   }
+.proto-ltedl { color: var(--green);  }
+.proto-lteul { color: var(--peach);  }
+.proto-ltera { color: var(--mauve);  }
+.proto-ltebc { color: var(--text3);  }
+.proto-ltecn { color: var(--blue);   }
+.proto-ltegt { color: var(--cyan);   }
+#packet-table tr.sky-lost td { color: var(--red); }
+#sky-bar { display: none; gap: 6px; align-items: center; }
+#sky-bar.on { display: flex; }
+#sky-bar .btn.on { background: var(--sel); color: var(--blue); border-color: var(--blue); }
+#ladder { display: none; width: 100%; height: 100%; cursor: crosshair; }
 
 /* proto tree */
 .tree-node { padding: 1px 0; }
@@ -98,10 +133,10 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .tree-field { color: var(--cyan); }
 
 /* hex */
-#hex-view { font-family: var(--font); font-size: 12px; line-height: 1.5; }
+#hex-view { font: 11px/1.5 var(--font); white-space: pre; }
 .hex-row { display: flex; gap: 10px; }
-.hex-offset { color: var(--text3); min-width: 50px; }
-.hex-bytes  { color: var(--green); letter-spacing: 1px; min-width: 310px; }
+.hex-offset { color: var(--text3); }
+.hex-bytes  { color: var(--green); }
 .hex-ascii  { color: var(--text2); }
 
 /* status bar */
@@ -152,16 +187,19 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 #save-buttons { display: flex; gap: 8px; justify-content: flex-end;
                 flex-wrap: wrap; }
 </style>
+<script>
+// the ground chosen on the canvas, followed when it changes there
+function look() {
+  try {
+    document.documentElement.className = localStorage.getItem('cloonix-look') || '';
+  } catch (e) {}
+}
+look();
+window.addEventListener('storage', look);
+</script>
 </head>
 <body>
 <div id="app">
-
-  <div id="toolbar">
-    <h1>⋄ webshark</h1>
-    <button id="btn-stop" class="btn danger" onclick="UI.stopCapture()">■ Stop</button>
-    <button id="btn-save" class="btn" onclick="UI.saveFile()" disabled>⬇ Save</button>
-    <span id="file-label"></span>
-  </div>
 
   <div id="save-overlay" onmousedown="if(event.target===this) UI.saveCancel()">
     <div id="save-box">
@@ -185,9 +223,8 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
     </div>
   </div>
 
-  <div id="filter-bar">
-    <span style="color:var(--text3)">Filter:</span>
-    <input id="filter-input" type="text" placeholder="e.g. ip.addr == 192.168.1.1 or tcp.port == 80"
+  <div id="toolbar">
+    <input id="filter-input" type="text" placeholder="a filter: ip.addr == 10.0.0.1, tcp.port == 80, dns"
            spellcheck="false"
            onkeydown="if(event.key==='Enter') UI.applyFilter()">
     <button class="btn" onclick="UI.applyFilter()">Apply</button>
@@ -195,17 +232,23 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
     <button class="btn" id="data-toggle" style="display:none"
             title="802.11: only the data frames that carry a payload, clear or encrypted, handshake left out; then all again."
             onclick="UI.toggleData()">Data only</button>
+    <span id="sky-bar"></span>
+    <button id="btn-stop" class="btn" title="the capture ends, its packets stay" onclick="UI.stopCapture()">Stop</button>
+    <button id="btn-save" class="btn" title="once stopped, as a pcap" onclick="UI.saveFile()" disabled>Save</button>
   </div>
 
   <div id="flow-bar"></div>
 
   <div id="panes">
     <div id="packet-pane">
-      <div class="placeholder" id="packet-placeholder">Waiting for packets…</div>
+      <div class="placeholder" id="packet-placeholder">Waiting for packets: a ping in the shell of a machine makes some</div>
       <table id="packet-table" style="display:none">
         <thead id="packet-thead"></thead>
+        <tbody class="gap"><tr><td id="rows-above"></td></tr></tbody>
         <tbody id="packet-tbody"></tbody>
+        <tbody class="gap"><tr><td id="rows-below"></td></tr></tbody>
       </table>
+      <canvas id="ladder" onclick="Sky.click(event)" onwheel="Sky.zoom(event)"></canvas>
     </div>
     <div id="lower-panes">
       <div id="tree-pane">
@@ -246,11 +289,13 @@ const WS = (() => {
     /* wss over https: a hardcoded ws:// is silently blocked as mixed content. */
     const proto  = (location.protocol === 'https:') ? 'wss://' : 'ws://';
     ws = new WebSocket(`${proto}${host}${base}/ws`);
-    ws.onopen = () => { UI.setConnected(true); notifyParent('connected'); };
+    ws.onopen = () => { UI.newCapture(); UI.setConnected(true); notifyParent('connected'); };
     ws.onclose = () => { UI.setConnected(false); notifyParent('disconnected'); setTimeout(connect, 2000); };
     ws.onerror = () => { ws.close(); };
     ws.onmessage = (ev) => {
-      let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+      let msg;
+      try { msg = JSON.parse(ev.data); }
+      catch (e) { console.error('no json from webshark:', ev.data.slice(0, 200)); return; }
       Handlers.dispatch(msg);
     };
   }
@@ -263,8 +308,11 @@ const WS = (() => {
   return { send };
 })();
 
-// Rows kept in the table (an unbounded table degrades on every insert).
+// Rows kept
 const MAX_ROWS = 20000;
+// The rows of the view alone are in the page, MORE around them: a table of
+// 20000 took 0.13 s of the browser at each batch. The height of one, of the css.
+const ROW = 20, MORE = 30;
 // Rows allowed to wait for a frame; past this the oldest go.
 const MAX_PENDING = 20000;
 
@@ -275,14 +323,15 @@ const State = {
   packets:     [],
   colHeaders:  [],
   protoIdx:    -1,
-  selectedRow: null,
-  currentFile: null,
+  selected:    null, // the number of a packet
   total:       0,    // packets the server holds
   truncated:   false,// the server sent the tail of its history, not all of it
   srvDropped:  0,    // rows the server gave up for this viewer
   srcDropped:  0,    // packets given up before dissection
   uiDropped:   0,    // rows this browser gave up before drawing
   xoff:        false,
+  asked:       false,// a filter sent, its rows or its refusal to come
+  sky:         null, // the profile of a sat or lte capture
 };
 
 // Batches are drawn per animation frame: one insert and one layout.
@@ -290,8 +339,12 @@ const Render = {
   queue: [],
   rows:  0,
   raf:   0,
+  last:  0,                      // the number of the last row given
 
   push(pkts) {
+    if (pkts[0].num <= this.last)
+      console.error(`row ${pkts[0].num} comes after row ${this.last}`);
+    this.last = pkts[pkts.length - 1].num;
     this.queue.push(pkts);
     this.rows += pkts.length;
     while (this.rows > MAX_PENDING && this.queue.length > 1) {
@@ -311,10 +364,69 @@ const Render = {
                                            : [].concat(...this.queue);
     this.clear();
     State.packets = State.packets.concat(pkts);
-    if (State.packets.length > MAX_ROWS)
-      State.packets.splice(0, State.packets.length - MAX_ROWS);
-    UI.appendRows(pkts);
+    const gone = Math.max(0, State.packets.length - MAX_ROWS);
+    State.packets.splice(0, gone);
+    Rows.moved(gone);
     UI.setStatus(UI.statusLine());
+    if (Sky.on) Sky.draw();
+  },
+};
+
+const Rows = {
+  from: 0, to: 0,                // those of State.packets in the page
+
+  clear() {
+    this.from = this.to = 0;
+    document.getElementById('packet-tbody').innerHTML = '';
+    this.gaps();
+  },
+
+  gaps() {
+    const high = (id, nb) =>
+      { document.getElementById(id).style.height = nb * ROW + 'px'; };
+    high('rows-above', this.from);
+    high('rows-below', State.packets.length - this.to);
+  },
+
+  // more at the end, gone at the head: the last one stays in view if it was,
+  // else what is in view does not move
+  moved(gone) {
+    const pane = document.getElementById('packet-pane');
+    const atBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40;
+    this.from -= gone;
+    this.to -= gone;
+    if (this.from < 0) this.clear();
+    this.gaps();
+    if (atBottom) pane.scrollTop = pane.scrollHeight;
+    else if (gone) pane.scrollTop -= gone * ROW;
+    this.draw();
+    // a first row may bring the bar under the table
+    if (atBottom) pane.scrollTop = pane.scrollHeight;
+  },
+
+  draw() {
+    const pane = document.getElementById('packet-pane'), n = State.packets.length;
+    const a = Math.max(0, Math.min(n, Math.floor(pane.scrollTop / ROW)));
+    const b = Math.min(n, a + Math.ceil(pane.clientHeight / ROW));
+    if ((a >= this.from) && (b <= this.to)) return;
+    this.from = Math.max(0, a - MORE);
+    this.to = Math.min(n, b + MORE);
+    document.getElementById('packet-tbody').innerHTML =
+      State.packets.slice(this.from, this.to).map(UI.rowHTML).join('');
+    this.gaps();
+    // a column does not shrink under the eye; the last one takes what is left
+    document.querySelectorAll('#packet-thead th:not(:last-child)').forEach(th => {
+      th.style.minWidth = th.offsetWidth + 'px'; });
+  },
+
+  // the packet at i of State.packets selected, in view
+  go(i) {
+    const pane = document.getElementById('packet-pane'), top = i * ROW;
+    const head = document.getElementById('packet-thead').offsetHeight;
+    pane.scrollTop = Math.min(top, Math.max(pane.scrollTop,
+                                            top + ROW + head - pane.clientHeight));
+    this.draw();
+    UI.selectPacket(State.packets[i].num);
   },
 };
 
@@ -328,6 +440,17 @@ function protoClass(proto) {
   if (p.includes('TLS') || p.includes('SSL')) return 'proto-tls';
   if (p.includes('ICMP')) return 'proto-icmp';
   if (p === 'ARP') return 'proto-arp';
+  if (p === 'DVB-S2') return 'proto-dvbs2';
+  if (p === 'DVB-RCS2') return 'proto-rcs2';
+  if (p === 'SA') return 'proto-sa';
+  if (p === 'SIG') return 'proto-sig';
+  if (p === 'SCPC') return 'proto-scpc';
+  if (p === 'DL-SCH') return 'proto-ltedl';
+  if ((p === 'UL-SCH') || (p === 'PUCCH')) return 'proto-lteul';
+  if ((p === 'RAR') || (p === 'PRACH') || (p === 'PCH')) return 'proto-ltera';
+  if (p === 'BCCH') return 'proto-ltebc';
+  if ((p === 'S1AP') || (p === 'X2AP')) return 'proto-ltecn';
+  if ((p === 'GTP-U') || (p === 'X2-U')) return 'proto-ltegt';
   return 'proto-other';
 }
 
@@ -338,12 +461,12 @@ const Handlers = {
       case 'flow':        this.flow(msg);       break;
       case 'proto_tree':  this.protoTree(msg);  break;
       case 'bytes':       this.bytes(msg);       break;
-      case 'status':      UI.setStatus(msg.msg); break;
       case 'link':        UI.setLink(msg.linktype); break;
-      case 'error':       UI.setStatus('⚠ ' + msg.msg, true); break;
+      case 'error':       UI.onError(msg.msg);    break;
       case 'stopped':     UI.onStopped(msg);      break;
       case 'saved':       UI.onSaved(msg);        break;
       case 'save_where':  UI.saveAsk(msg);        break;
+      default: console.error('webshark message of no known type:', msg.type);
     }
   },
 
@@ -357,6 +480,7 @@ const Handlers = {
 
     // A replay ((re)connect or filter) replaces the table.
     if (msg.replay) UI.resetTable();
+    if (msg.replay || !State.total) State.asked = false;
 
     if (typeof msg.total === 'number') State.total = msg.total;
     if (typeof msg.filter === 'string')
@@ -368,10 +492,6 @@ const Handlers = {
     if (pkts.length) Render.push(pkts);
     else            UI.setStatus(UI.statusLine());
 
-    if (msg.file) {
-      State.currentFile = msg.file;
-      document.getElementById('file-label').textContent = msg.file;
-    }
   },
 
   // Where the server says it cannot keep the stream to us whole.
@@ -407,8 +527,19 @@ const UI = {
     const el = document.getElementById('conn-status');
     el.textContent = ok ? '● connected' : '● disconnected';
     el.className   = ok ? 'conn-ok'     : 'conn-bad';
-    if (ok) UI.setStatus('Connected — loading…');
+    if (ok) UI.setStatus('Connected, no packet yet');
     else    UI.setStatus('Disconnected — retrying…');
+  },
+
+  // a filter refused: the rows and the filter before it stay, the reason too,
+  // the status line being written again with every batch
+  onError(txt) {
+    if (State.asked) {
+      document.getElementById('filter-input').classList.add('bad');
+      UI.setFlow('⚠ filter refused: ' + txt, true);
+    }
+    State.asked = false;
+    UI.setStatus('⚠ ' + txt, true);
   },
 
   setStatus(msg, isErr = false) {
@@ -437,9 +568,20 @@ const UI = {
 
   resetTable() {
     Render.clear();
+    Render.last = 0;
     State.packets = [];
-    State.selectedRow = null;
-    document.getElementById('packet-tbody').innerHTML = '';
+    State.selected = null;
+    Rows.clear();
+  },
+
+  // maybe another capture than before the cut: the server tells what it holds
+  newCapture() {
+    UI.resetTable();
+    Object.assign(State, { total: 0, truncated: false, srvDropped: 0,
+                           srcDropped: 0, uiDropped: 0, xoff: false });
+    UI.setFlow('', false);
+    document.getElementById('btn-stop').disabled = false;
+    document.getElementById('btn-save').disabled = true;
   },
 
   stopCapture() {
@@ -452,6 +594,9 @@ const UI = {
   // Server confirms the capture has halted: now a save is meaningful.
   onStopped(msg) {
     const frames = (msg && typeof msg.frames === 'number') ? msg.frames : null;
+    if (msg && msg.reason === 'ended')
+      UI.setFlow('the capture ended by itself: sniff off, or its interface '
+                 + 'gone', true);
     if (msg && msg.reason === 'capacity')
       UI.setFlow(`the capture stopped itself at ${frames} packets, which is `
                  + `all this viewer holds — save it, then start another`, true);
@@ -462,10 +607,16 @@ const UI = {
     if (saveBtn) saveBtn.disabled = (frames === 0);  // nothing to save if empty
   },
 
-  // Ask the server for the default path: the file lands on the capture machine.
-  saveFile() {
-    WS.send({ cmd: 'save_where' });
+  // The gui server writes the file: webshark, which reads what the guests
+  // send, writes none. No path: it answers with the default one.
+  saveHere(ask) {
+    ask.sock = location.pathname.replace(/^.*\/ws-([^\/]+).*$/, '$1');
+    fetch('/ctl/webshark-save', { method: 'POST', body: JSON.stringify(ask) })
+      .then(r => r.json()).then(m => Handlers.dispatch(m))
+      .catch(e => UI.onError('no answer to the save: ' + e.message));
   },
+
+  saveFile() { UI.saveHere({}); },
 
   saveAsk(msg) {
     const box = document.getElementById('save-path');
@@ -483,40 +634,30 @@ const UI = {
     const path = document.getElementById('save-path').value.trim();
     if (!path) return;
     this.saveCancel();
-    WS.send({ cmd: 'save', path: path });
+    UI.saveHere({ path });
     UI.setStatus('Saving on the cloonix machine…');
   },
 
-  // No path: temp file served over http, the only way for a remote browser.
   saveDownload() {
     this.saveCancel();
     WS.send({ cmd: 'save' });
     UI.setStatus('Preparing the download for this browser…');
   },
 
-  // The url is resolved against this document (served under /ws-<sock>/):
-  // an absolute /save.pcap would hit the gui server root and 404.
+  // With a path the file is on the machine; without, the browser gets it.
   onSaved(msg) {
-    // Saved on the machine: there is no download, just a path to report.
-    if (msg && msg.path) {
-      const frames = (typeof msg.frames === 'number') ? msg.frames : null;
-      UI.setStatus(frames != null
-                   ? `Saved ${frames} packets on the cloonix machine, at ${msg.path}`
-                   : `Saved on the cloonix machine, at ${msg.path}`);
+    if (msg.path) {
+      UI.setStatus(`Saved ${msg.frames} packets on the cloonix machine, at ${msg.path}`);
       return;
     }
-    const raw  = (msg && msg.url)  || 'save.pcap';
-    const name = (msg && msg.name) || 'capture.pcap';
-    const url  = new URL(String(raw).replace(/^\/+/, ''), document.baseURI);
-    url.searchParams.set('t', Date.now());   // cache-bust
-    const a = document.createElement('a');
-    a.href = url.href;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    const frames = (msg && typeof msg.frames === 'number') ? msg.frames : null;
-    UI.setStatus(frames != null ? `Saved ${frames} packets` : 'Saved');
+    // in a frame: chrome gives no file to a link of kind download where the
+    // certificate was accepted by hand; relative: under /ws-<sock>/
+    const f = document.getElementById('save-frame') || document.createElement('iframe');
+    f.id = 'save-frame';
+    f.style.display = 'none';
+    f.src = 'save.pcap?t=' + Date.now();
+    document.body.appendChild(f);
+    UI.setStatus(`Saved ${msg.frames} packets`);
   },
 
   buildTableHeader() {
@@ -524,45 +665,36 @@ const UI = {
     const table       = document.getElementById('packet-table');
     const thead       = document.getElementById('packet-thead');
     placeholder.style.display = 'none';
-    table.style.display = '';
+    table.style.display = Sky.on ? 'none' : '';
     thead.innerHTML = '<tr>' + State.colHeaders.map(h => `<th>${esc(h)}</th>`).join('') + '</tr>';
   },
 
-  appendRows(pkts) {
-    const tbody = document.getElementById('packet-tbody');
-    const pane  = document.getElementById('packet-pane');
-    const atBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 40;
-
-    const html = pkts.map(pkt => {
-      const proto = pkt.cols[State.protoIdx] || '';
-      const cls   = protoClass(proto);
-      const cols  = pkt.cols.map((c, ci) => {
-        const cc = (ci === State.protoIdx) ? ` class="${cls}"` : '';
-        return `<td${cc}>${esc(c)}</td>`;
-      }).join('');
-      return `<tr data-num="${pkt.num}">${cols}</tr>`;
+  rowHTML(pkt) {
+    const proto = pkt.cols[State.protoIdx] || '';
+    const cols  = pkt.cols.map((c, ci) => {
+      const cc = (ci === State.protoIdx) ? ` class="${protoClass(proto)}"` : '';
+      return `<td${cc}>${esc(c)}</td>`;
     }).join('');
-
-    tbody.insertAdjacentHTML('beforeend', html);
-    // Ring: drop the oldest rows so the table stays the size it started at.
-    let over = tbody.childElementCount - MAX_ROWS;
-    while ((over-- > 0) && tbody.firstElementChild)
-      tbody.removeChild(tbody.firstElementChild);
-    if (atBottom) pane.scrollTop = pane.scrollHeight;
+    const lost = State.sky && State.sky.lost.test(pkt.cols[pkt.cols.length - 1] || '');
+    return `<tr data-num="${pkt.num}" class="${lost ? 'sky-lost' : ''}${
+            pkt.num === State.selected ? ' selected' : ''}">${cols}</tr>`;
   },
 
-  selectPacket(frameNum, row) {
-    if (State.selectedRow) State.selectedRow.classList.remove('selected');
-    row.classList.add('selected');
-    State.selectedRow = row;
-    WS.send({ cmd: 'select', frame: frameNum });
-    WS.send({ cmd: 'bytes',  frame: frameNum });
+  selectPacket(num) {
+    State.selected = num;
+    document.querySelectorAll('#packet-tbody tr').forEach(row =>
+      row.classList.toggle('selected', +row.dataset.num === num));
+    WS.send({ cmd: 'select', frame: num });
+    WS.send({ cmd: 'bytes',  frame: num });
   },
 
   // 105: 802.11, 127: 802.11 with radiotap, the capture of an air
   setLink(linktype) {
     const air = (linktype === 105) || (linktype === 127);
     document.getElementById('data-toggle').style.display = air ? '' : 'none';
+    // 147, 148, 149: the sky of a sat, of an lte, of an nr
+    State.sky = SKY[linktype] || null;
+    Sky.bar();
   },
 
   // Flip-flop: the data frames with a payload (Data, QoS Data), the 4-way
@@ -593,36 +725,35 @@ const UI = {
   applyFilter() {
     const expr = document.getElementById('filter-input').value.trim();
     if (State.dataOnly && expr !== DATA_FILTER) UI.dataToggleOff();
-    document.getElementById('filter-input').classList.remove('bad');
-    // Reset state for new filter result
-    UI.resetTable();
-    State.colHeaders = []; State.protoIdx = -1;
-    document.getElementById('packet-thead').innerHTML = '';
-    document.getElementById('packet-table').style.display = 'none';
-    document.getElementById('packet-placeholder').style.display = '';
-    document.getElementById('packet-placeholder').textContent = 'Filtering…';
+    document.querySelectorAll('#sky-bar .btn.on[data-f]').forEach(b => {
+      if (b.dataset.f !== expr) b.classList.remove('on'); });
+    UI.sendFilter(expr);
+  },
+
+  // the answer replaces the rows
+  sendFilter(expr) {
+    const inp = document.getElementById('filter-input');
+    if (inp.classList.contains('bad')) UI.setFlow('', false);
+    inp.classList.remove('bad');
+    State.asked = true;
+    UI.setStatus('Filtering…');
     WS.send({ cmd: 'filter', expr });
   },
 
   clearFilter() {
     if (State.dataOnly) UI.dataToggleOff();
+    document.querySelectorAll('#sky-bar .btn[data-f]').forEach(b => b.classList.remove('on'));
     document.getElementById('filter-input').value = '';
-    document.getElementById('filter-input').classList.remove('bad');
-    UI.resetTable();
-    State.colHeaders = []; State.protoIdx = -1;
-    document.getElementById('packet-thead').innerHTML = '';
-    document.getElementById('packet-table').style.display = 'none';
-    document.getElementById('packet-placeholder').style.display = '';
-    document.getElementById('packet-placeholder').textContent = 'Waiting for packets…';
     // Re-request the full (unfiltered) list from the server's retained history.
-    WS.send({ cmd: 'filter', expr: '' });
+    UI.sendFilter('');
   },
 
   renderProtoTree(tree) {
     document.getElementById('tree-placeholder').style.display = 'none';
     const view = document.getElementById('tree-view');
     view.style.display = '';
-    view.innerHTML = tree.map(n => nodeHTML(n)).join('');
+    // the columns are in the list already
+    view.innerHTML = tree.filter(n => n.abbrev !== '_ws.col').map(nodeHTML).join('');
   },
 
   renderHex(hexStr, totalLen) {
@@ -657,9 +788,8 @@ function nodeHTML(node) {
     ? `<span class="tree-toggle" onclick="toggleNode('${id}')">▶</span>`
     : `<span class="tree-toggle"> </span>`;
   const abbrev  = node.abbrev && node.abbrev !== 'null' ? node.abbrev : '';
-  const labelSpan = abbrev
-    ? `<span class="tree-label"><span class="tree-field">${esc(abbrev)}: </span>${esc(node.label||'')}</span>`
-    : `<span class="tree-label">${esc(node.label||'')}</span>`;
+  const labelSpan = `<span class="tree-label"${hasKids ? ` onclick="toggleNode('${id}')"` : ''}>` +
+    (abbrev ? `<span class="tree-field">${esc(abbrev)}: </span>` : '') + `${esc(node.label||'')}</span>`;
   let html = `<div class="tree-node">${toggle}${labelSpan}`;
   if (hasKids)
     html += `<div class="tree-children collapsed" id="${id}">` +
@@ -676,23 +806,241 @@ function toggleNode(id) {
     tog.textContent = collapsed ? '▶' : '▼';
 }
 
-// Event delegation for packet row clicks
 document.getElementById('packet-tbody').addEventListener('click', e => {
   const row = e.target.closest('tr[data-num]');
-  if (!row) return;
-  UI.selectPacket(parseInt(row.dataset.num, 10), row);
+  if (row) UI.selectPacket(+row.dataset.num);
 });
+document.getElementById('packet-pane').addEventListener('scroll', () => Rows.draw());
 
-// Set page title from URL path: /ws-sock_Cnt2_0/ → "shark_Cnt2_0"
-(function() {
-  const m = location.pathname.match(/\/ws-([^\/]+)/);
-  if (m) {
-    // sock_Cnt2_0 → Cnt2_0, then prefix "shark_"
-    const base = m[1].replace(/^sock_/, '');
-    document.title = 'shark_' + base;
-    document.querySelector('#file-label').textContent = base.replace(/_(\d+)$/, '_Eth$1');
-  }
-})();
+// /ws-sock_Cnt2_0/ is named shark_Cnt2_0
+document.title = 'shark_' + (/\/ws-(?:sock_)?([^\/]+)/.exec(location.pathname) || ['', ''])[1];
+
+// a colour of the page, for a canvas
+const ink = name => getComputedStyle(document.documentElement)
+                      .getPropertyValue('--' + name).trim();
+
+// The sky of a sat or an lte: its quick filters, and a ladder of the shown
+// rows, time down, a transmission drawn from its emission to its reception,
+// through the hub of the sky if it has one, a loss dashed red. A click on an
+// arrival selects its row.
+const SKY = {
+  // the gateways left, the satellite in the middle, the terminals right
+  147: {
+    quick: [['Signalling', 'satsig', 'the signalling: logon, SAC, TTP, CNI, acks'],
+            ['No TTP', '!(satsig.type == 3)', 'all but the TTP of every superframe'],
+            ['Data', 'sat.kind != 5', 'the frames that carry data: BBFrames, bursts, aloha replicas'],
+            ['Losses', 'sat.verdict != 0', 'what a receiver lost: under its threshold, on the uplink, collided']],
+    hub: 'sat',
+    lost: / (LOST|COLLIDED)/,
+    colors: { 'DVB-S2': 'green', 'DVB-RCS2': 'peach', 'SA': 'mauve',
+              'SIG': 'blue', 'SCPC': 'cyan' },
+    order(name) {
+      const m = /^(gw|st)([0-9]+)$/.exec(name);
+      if (name === 'sat') return 500;
+      return m ? (m[1] === 'gw' ? 0 : 1000) + parseInt(m[2]) : 2000;
+    },
+    // arrival time, emission time, sender, receiver, kind, lost, label
+    parse(p) {
+      const c = p.cols, info = c[c.length - 1] || '';
+      const d = /([0-9.]+) ms(?= \||$)/.exec(info);
+      const t = parseFloat(c[1]) * 1000;
+      if (!d || isNaN(t)) return null;
+      const proto = c[4] || '';
+      const label = proto === 'SIG' ? info.split(',')[0].replace(/ request| response/, '') :
+                    (/ (QPSK|8PSK|16APSK|32APSK|64APSK|128APSK|256APSK|8APSK)[-0-9/L]*/.exec(info) ||
+                     / wf[0-9]+/.exec(info) || [''])[0].trim();
+      return { num: p.num, t, e: t - parseFloat(d[1]), src: c[2], rx: c[3], proto,
+               lost: this.lost.test(info), label };
+    },
+  },
+  // the ues left, the cells, the mme and the sgw right; a tti from emission
+  148: {
+    quick: [['Signalling', 'lterrc || nas-eps || ltes1', 'the rrc, the nas, the s1 and x2 messages'],
+            ['No SI', '!(lte.rnti_kind == 3)', 'all but the system information of every 20 ms'],
+            ['Core', 'lte.kind >= 5', 's1, x2 and gtp-u, the air left out'],
+            ['HARQ', 'lte.ntx > 1', 'the harq retransmissions'],
+            ['Losses', 'lte.verdict != 0', 'what a receiver lost: its crc failed, collided, missed']],
+    hub: null,
+    lost: / (LOST|COLLIDED|MISSED)/,
+    colors: { 'DL-SCH': 'green', 'UL-SCH': 'peach', 'PUCCH': 'peach',
+              'RAR': 'mauve', 'PRACH': 'mauve', 'PCH': 'mauve', 'BCCH': 'text3',
+              'S1AP': 'blue', 'X2AP': 'blue', 'GTP-U': 'cyan', 'X2-U': 'cyan' },
+    order(name) {
+      const m = /^(ue|enb)([0-9]+)$/.exec(name);
+      if (name === 'all') return 0;
+      if (name === 'mme') return 2000;
+      if (name === 'sgw') return 2001;
+      return m ? (m[1] === 'ue' ? 0 : 1000) + parseInt(m[2]) : 3000;
+    },
+    parse(p) { return cellParse(p, this.lost, 1); },
+  },
+  // the ues left, the cells, the amf and the upf right; a slot of 30 kHz
+  // from emission
+  149: {
+    quick: [['Signalling', 'nrrrc || nas-5gs || nrng', 'the rrc, the nas, the ng and xn messages'],
+            ['No SI', '!(nr.rnti_kind == 3)', 'all but the system information'],
+            ['Core', 'nr.kind >= 5', 'ng, xn and gtp-u, the air left out'],
+            ['HARQ', 'nr.ntx > 1', 'the harq retransmissions'],
+            ['Losses', 'nr.verdict != 0', 'what a receiver lost: its crc failed, collided, missed']],
+    hub: null,
+    lost: / (LOST|COLLIDED|MISSED)/,
+    colors: { 'DL-SCH': 'green', 'UL-SCH': 'peach', 'PUCCH': 'peach',
+              'RAR': 'mauve', 'PRACH': 'mauve', 'PCH': 'mauve', 'BCCH': 'text3',
+              'NGAP': 'blue', 'XnAP': 'blue', 'GTP-U': 'cyan', 'Xn-U': 'cyan' },
+    order(name) {
+      const m = /^(ue|gnb)([0-9]+)$/.exec(name);
+      if (name === 'all') return 0;
+      if (name === 'amf') return 2000;
+      if (name === 'upf') return 2001;
+      return m ? (m[1] === 'ue' ? 0 : 1000) + parseInt(m[2]) : 3000;
+    },
+    parse(p) { return cellParse(p, this.lost, 0.5); },
+  },
+};
+
+// a row of an lte or an nr: its nas or rrc message, the name of an s1, x2,
+// ng or xn message, the preamble of a prach; emitted one slot before
+function cellParse(p, lost, slot) {
+  const c = p.cols, info = c[c.length - 1] || '';
+  const t = parseFloat(c[1]) * 1000;
+  if (isNaN(t)) return null;
+  const proto = c[4] || '';
+  const nas = /\| NAS ([^|]+)/.exec(info), rrc = /\| RRC ([^|]+)/.exec(info);
+  let label = nas ? nas[1] : rrc ? rrc[1] : '';
+  if (!label && /AP$/.test(proto)) label = info.split(' ')[0];
+  if (!label && (proto === 'PRACH')) label = info.split(' ').slice(0, 2).join(' ');
+  return { num: p.num, t, e: t - slot, src: c[2], rx: c[3], proto,
+           lost: lost.test(info), label: label.trim() };
+}
+
+const Sky = {
+  on: false,
+  hits: [],
+  NB: 400,
+  SPAN: 1500,
+
+  // the buttons of the sky of the capture, none for another capture
+  bar() {
+    const bar = document.getElementById('sky-bar'), sky = State.sky;
+    bar.classList.toggle('on', !!sky);
+    bar.innerHTML = sky ? sky.quick.map(([n, f, t]) =>
+      `<button class="btn" data-f="${esc(f)}" title="${esc(t)}" onclick="Sky.quick(this)">${esc(n)}</button>`).join('') +
+      `<button class="btn" id="ladder-btn" title="the shown rows as a time sequence between the stations" onclick="Sky.toggleLadder()">Ladder</button>` : '';
+    if (!sky && this.on) this.toggleLadder();
+  },
+
+  quick(btn) {
+    const inp = document.getElementById('filter-input');
+    const was = btn.classList.contains('on');
+    document.querySelectorAll('#sky-bar .btn[data-f]').forEach(b => b.classList.remove('on'));
+    if (was) { UI.clearFilter(); return; }
+    btn.classList.add('on');
+    inp.value = btn.dataset.f;
+    UI.applyFilter();
+  },
+
+  toggleLadder() {
+    this.on = !this.on;
+    const btn = document.getElementById('ladder-btn');
+    if (btn) btn.classList.toggle('on', this.on);
+    document.getElementById('ladder').style.display = this.on ? 'block' : 'none';
+    document.getElementById('packet-table').style.display =
+      (this.on || !State.colHeaders.length) ? 'none' : '';
+    if (this.on) { this.draw(); return; }
+    const pane = document.getElementById('packet-pane');
+    pane.scrollTop = pane.scrollHeight;
+    Rows.draw();
+  },
+
+  // the rows of the last SPAN ms of the shown ones, the wheel zooms
+  draw() {
+    const sky = State.sky;
+    const cv = document.getElementById('ladder');
+    const pane = document.getElementById('packet-pane');
+    const W = cv.width = pane.clientWidth, H = cv.height = pane.clientHeight;
+    const g = cv.getContext('2d');
+    let rows = sky ? State.packets.slice(-this.NB).map(p => sky.parse(p)).filter(r => r) : [];
+    g.fillStyle = ink('bg'); g.fillRect(0, 0, W, H);
+    this.hits = [];
+    if (rows.length) {
+      const last = Math.max(...rows.map(r => r.t));
+      rows = rows.filter(r => r.t >= last - this.SPAN);
+    }
+    if (!rows.length) {
+      g.fillStyle = ink('text3'); g.font = '13px monospace';
+      g.fillText('no transmission shown', 20, 30);
+      return;
+    }
+    const hub = sky.hub;
+    const st = [...new Set(rows.flatMap(r => [r.src, r.rx]).concat(hub ? [hub] : []))]
+                .sort((a, b) => sky.order(a) - sky.order(b));
+    const x = {}, top = 40, bot = H - 16, side = 130;
+    st.forEach((n, i) => { x[n] = Math.round(side + i * (W - 2 * side) / Math.max(1, st.length - 1)); });
+    const mid = hub ? x[hub] : W / 2;
+    const t0 = Math.min(...rows.map(r => r.e)), t1 = Math.max(...rows.map(r => r.t));
+    const y = t => top + (bot - top) * (t - t0) / Math.max(1, t1 - t0);
+    g.font = '12px monospace'; g.textAlign = 'center';
+    st.forEach(n => {
+      g.strokeStyle = n === hub ? ink('yellow') : ink('border');
+      g.lineWidth = n === hub ? 2 : 1;
+      g.beginPath(); g.moveTo(x[n], top - 6); g.lineTo(x[n], bot); g.stroke();
+      g.fillStyle = n === hub ? ink('yellow') : ink('text2');
+      g.fillText(n, x[n], 18);
+    });
+    g.textAlign = 'left'; g.fillStyle = ink('text3');
+    g.fillText(`${(t0 / 1000).toFixed(3)} s`, 4, top - 10);
+    g.fillText(`${(t1 / 1000).toFixed(3)} s`, 4, bot + 12);
+    g.fillText(`${rows.length} shown, the last ${this.SPAN} ms (wheel to zoom)`, W - 330, H - 4);
+    rows.forEach(r => {
+      if (!(r.src in x) || !(r.rx in x)) return;
+      const ya = y(r.e), yb = y(r.t), xa = x[r.src], xb = x[r.rx];
+      const sel = r.num === State.selected;
+      g.strokeStyle = r.lost ? ink('red') : ink(sky.colors[r.proto] || 'text2');
+      g.lineWidth = sel ? 3 : 1.2;
+      g.setLineDash(r.lost ? [5, 4] : []);
+      g.beginPath(); g.moveTo(xa, ya);
+      if (hub && (r.src !== hub) && (r.rx !== hub)) g.lineTo(x[hub], (ya + yb) / 2);
+      g.lineTo(xb, yb); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = g.strokeStyle;
+      if (r.lost) {
+        g.beginPath(); g.moveTo(xb - 4, yb - 4); g.lineTo(xb + 4, yb + 4);
+        g.moveTo(xb + 4, yb - 4); g.lineTo(xb - 4, yb + 4); g.stroke();
+      } else {
+        g.beginPath(); g.arc(xb, yb, sel ? 4 : 2.5, 0, 2 * Math.PI); g.fill();
+      }
+      if (r.label) {
+        const w = g.measureText(r.label).width;
+        // away from the middle, but where it would be cut
+        const out = xb >= mid ? xb + 7 + w < W : xb - 7 - w < 0;
+        g.fillText(r.label, xb + (out ? 7 : -7 - w), yb + 4);
+      }
+      this.hits.push({ num: r.num, x: xb, y: yb });
+    });
+  },
+
+  zoom(ev) {
+    ev.preventDefault();
+    this.SPAN = Math.round(Math.min(60000, Math.max(200,
+                this.SPAN * (ev.deltaY > 0 ? 1.5 : 1 / 1.5))));
+    this.draw();
+  },
+
+  click(ev) {
+    const cv = document.getElementById('ladder');
+    const b = cv.getBoundingClientRect(), mx = ev.clientX - b.left, my = ev.clientY - b.top;
+    let best = null, bd = 64;
+    this.hits.forEach(h => {
+      const d = (h.x - mx) ** 2 + (h.y - my) ** 2;
+      if (d < bd) { bd = d; best = h; }
+    });
+    if (!best) return;
+    UI.selectPacket(best.num);
+    this.draw();
+  },
+};
+
+window.addEventListener('resize', () => { if (Sky.on) Sky.draw(); else Rows.draw(); });
 
 function esc(s) {
   if (s == null) return '';
@@ -709,8 +1057,15 @@ window.addEventListener('message', e => {
   UI.applyFilter();
 });
 
+// / goes to the filter, the arrows to the packet before and after
 document.addEventListener('keydown', e => {
-  if (e.key === '/' && !e.ctrlKey) { e.preventDefault(); document.getElementById('filter-input').focus(); }
+  if (e.target.tagName === 'INPUT' || e.ctrlKey) return;
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  const at = State.packets.findIndex(p => p.num === State.selected);
+  if (e.key === '/') document.getElementById('filter-input').focus();
+  else if (step && (at >= 0) && State.packets[at + step]) Rows.go(at + step);
+  else return;
+  e.preventDefault();
 });
 </script>
 </body>

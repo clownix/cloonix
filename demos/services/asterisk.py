@@ -58,27 +58,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, erase_net, in_parallel,
-    net_answers, show, step, story, trace, trace_ssh, wait_ready, unavailable,
-    needs_subuid)
+    ACK_FAST, CLOONIX, NET, capturable, cli, erase_net, failed, guarded,
+    in_parallel, needs_subuid, net_answers, put, ssh, step, story,
+    tools_present, trace, unavailable, wait_ready)
 
 # asterisk_trixie only.
 ROOTFS_CHOICES = ("asterisk_trixie",)
 
 HISTORY = """\
-SIP was published by Henning Schulzrinne, Mark Handley, Eve Schooler
-and Jonathan Rosenberg as RFC 2543 in 1999 and rewritten as RFC 3261
-in 2002: a text protocol built like HTTP, INVITE, 200 OK, ACK, BYE,
-that sets up a call and lets RTP, RFC 1889 of 1996, carry the audio.
-Asterisk was started by Mark Spencer in 1999 in Huntsville, Alabama,
-because a PBX for his linux support company cost more than writing
-one; it became the product of Digium and is published today by
-Sangoma. SIPp, the traffic generator on the two phones, was written at
-Hewlett-Packard by Richard Gayraud and Olivier Jacques in 2004.
+SIP, of 1999, sets up a call with messages like those of HTTP, INVITE, 200 OK,
+ACK, BYE, and RTP carries the sound. Mark Spencer started Asterisk the same
+year, in Alabama, because a telephone exchange cost more than writing one.
 
-Today: SIP carries business telephony and the voice of 4G and 5G networks
-(VoLTE); Asterisk and its FreePBX distribution run the switchboards of small
-companies and call centres worldwide.
+Today: SIP carries the telephones of companies and the voice of 4G and 5G;
+Asterisk runs the exchanges of small companies and call centres.
 """
 
 LAN = "lan1"
@@ -195,57 +188,6 @@ exten => 200,2,Hangup()
 
 # cloonix plumbing, the same shape the frr demos use.
 
-def ssh(node, cmd, check=True, log=None):
-    """Run one command in a guest.
-
-    A command whose output has been redirected into a file says nothing on
-    failure, and the bare "-> " that produced said nothing. When
-    the caller names the log, it is fetched and shown instead.
-    """
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
-
 def create_cnt(node, rootfs):
     """Create one container, and check that the server took it.
 
@@ -266,7 +208,7 @@ def create_cnt(node, rootfs):
     """
     last = ""
     for attempt in range(6):
-        r = cli("add", "cnt", node, ETH, rootfs)
+        r = cli("add", "cnt", node, ETH, rootfs, check=False)
         if r.returncode == 0:
             if attempt:
                 trace("%s created on attempt %d", node, attempt + 1)
@@ -291,7 +233,7 @@ def choose_rootfs():
                  "  the client said: %s\n"
                  "  A demo takes the net name as its first argument and\n"
                  "  falls back to nemo, so this is what to check first:\n"
-                 "    ./asterisk.py <net>\n"
+                 "./asterisk.py <net>\n"
                  "  The nets this machine knows are in\n"
                  "  /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg"
                  % (NET, why or "nothing at all"))
@@ -299,7 +241,6 @@ def choose_rootfs():
     for cand in ROOTFS_CHOICES:
         trace("probing the server with a throwaway cnt on %s", cand)
         r = cli("add", "cnt", "probe_rootfs", PROBE_ETH, cand, ack=240)
-        trace_ssh("probe returned %d", r.returncode)
         if r.returncode == 0:
             # Nothing depends on the answer to this one.
             cli("del", "probe_rootfs", ack=ACK_FAST)
@@ -309,12 +250,9 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  If /var/lib/cloonix/bulk/%s is not there, fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "asterisk_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get asterisk_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_asterisk_trixie.sh\n"
+             "cd vm_create/cnt_kvm_demo && ./cnt_asterisk_trixie.sh\n"
              "  If it IS there, the tree is the thing to look at. An image\n"
              "  is only offered when it has an init the server recognises:\n"
              "    ls -l /var/lib/cloonix/bulk/%s/sbin/init\n"
@@ -322,17 +260,6 @@ def choose_rootfs():
              "    ls -ld /var/lib/cloonix/bulk/trixie"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing",
                 ROOTFS_CHOICES[0], ROOTFS_CHOICES[0]))
-
-def tools_present(node, *tools):
-    """Fail early and clearly rather than at the first missing file."""
-    for t in tools:
-        r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node,
-                            "command -v %s >/dev/null 2>&1" % t],
-                           capture_output=True, stdin=subprocess.DEVNULL)
-        if r.returncode:
-            sys.exit("%s has no %s: the image carries no SIP tools.\n"
-                     "  build one with"
-                     " vm_create/cnt_kvm_demo/cnt_asterisk_trixie.sh" % (node, t))
 
 def address(node):
     trace("%s gets %s", node, IP[node])
@@ -395,7 +322,6 @@ def start_asterisk():
         if r.returncode == 0 and "Asterisk" in r.stdout:
             trace("the console answers")
             return r.stdout.strip().split("\n")[0]
-        trace_ssh("the console does not answer yet")
         time.sleep(1)
     raise RuntimeError("asterisk never came up, see /var/log/asterisk on pbx")
 
@@ -754,11 +680,14 @@ def main():
                  " its log is in the history"
                  "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
 
+    step("act 1: phone1 dials 100, asterisk answers it")
     ok_a = place_call("100", "asterisk answers and plays a tone")
+    step("act 2: phone1 dials 200, asterisk bridges it to phone2")
     ok_b = place_call("200", "asterisk switches the call through to phone2")
 
     ssh(P2, "pkill sipp", check=False)
 
+    step("act 3: a call set up and released, watched on the wire")
     cli("cnf", PBX, "eth0", "sniff=on", ack=ACK_FAST)
     ok_c = watched_call()
 
@@ -768,13 +697,13 @@ def main():
     story(cdr if cdr else "no CDR file, cdr_csv did not load")
 
     if not (ok_a and ok_b and ok_c):
-        sys.exit("\none of the calls failed, see /tmp/uac.log on phone1")
+        failed("\none of the calls failed, see /tmp/uac.log on phone1")
 
     story("\nthe network is left up. To watch a call as it happens, open a")
     story("terminal on pbx from the canvas and run:   sngrep")
     story("then place another one from phone1:")
-    story("  cloonix cli %s ssh %s \"sipp -sn uac -m 1 -r 1 -d %d -rtp_echo"
+    story("cloonix cli %s ssh %s \"sipp -sn uac -m 1 -r 1 -d %d -rtp_echo"
           " -i %s -p 5060 -s 100 %s:5060\""
           % (NET, P1, CALL_MS, IP[P1], IP[PBX]))
 
-main()
+guarded(main, [PBX, P1, P2])

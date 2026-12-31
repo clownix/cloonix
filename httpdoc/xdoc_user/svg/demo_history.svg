@@ -2,28 +2,14 @@
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
 <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
-<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
 </defs>
 <style>
 text{fill:#1a1a2e;font-size:12px}
 .m{font-family:monospace;font-size:11.5px;fill:#0f3460}
-.w{fill:#ffffff;font-size:11px;font-weight:bold}
 .s{font-size:10px;fill:#5a6472}
-.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
-.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
-.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
-.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
 .yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
-.zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
-.zoner{fill:#fff5f7;stroke:#e94560;stroke-width:1.5;stroke-dasharray:7 4}
-.zoneg{fill:#f6f7f8;stroke:#7a8695;stroke-width:1.5;stroke-dasharray:7 4}
-.cab{stroke:#3498db;stroke-width:2.5;fill:none}
 .arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
-.arr2{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a);marker-start:url(#a)}
 .arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
-.arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ag)}
-.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
-.cross{stroke:#e94560;stroke-width:3}
 </style>
 <rect width="900" height="400" fill="#ffffff"/>
 <rect x="20" y="150" width="150" height="92" rx="6" class="yel"/>
@@ -37,11 +23,12 @@ text{fill:#1a1a2e;font-size:12px}
 <text x="95" y="290" text-anchor="middle" class="s">"#story# ..."</text><text x="95" y="303" text-anchor="middle" class="s">marked: to the panel</text>
 <rect x="235" y="20" width="300" height="150" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
 <rect x="235" y="20" width="300" height="20" rx="6" fill="#161b22"/>
-<circle cx="247" cy="30" r="4" fill="#3fb950"/><text x="258" y="34" style="fill:#8b949e;font-size:10px">Demo — script player</text>
-<rect x="243" y="46" width="38" height="16" rx="3" fill="#0f3460"/><text x="262" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Play</text>
-<rect x="283" y="46" width="60" height="16" rx="3" fill="#0f3460"/><text x="313" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Commands</text>
-<rect x="345" y="46" width="86" height="16" rx="3" fill="#0f3460"/><text x="388" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Clear Screen</text>
-<rect x="433" y="46" width="74" height="16" rx="3" fill="#0f3460"/><text x="470" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Comments off</text>
+<circle cx="247" cy="30" r="4" fill="#3fb950"/><text x="258" y="34" style="fill:#8b949e;font-size:10px">Demo</text>
+<rect x="243" y="46" width="36" height="16" rx="3" fill="#0f3460"/><text x="261" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Play</text>
+<rect x="282" y="46" width="62" height="16" rx="3" fill="#17492f"/><text x="313" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Comments</text>
+<rect x="347" y="46" width="44" height="16" rx="3" fill="#17492f"/><text x="369" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Sound</text>
+<rect x="394" y="46" width="86" height="16" rx="3" fill="#5c2226"/><text x="437" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Stop and delete</text>
+<rect x="483" y="46" width="48" height="16" rx="3" fill="#283044"/><text x="507" y="58" text-anchor="middle" style="fill:#e6edf3;font-size:10px">Edit lab</text>
 <text x="245" y="82" style="font-family:monospace;font-size:10px;fill:#e6edf3">$ cloonix cli nemo add cnt gwA eth=2 wg_trixie</text>
 <text x="245" y="97" style="font-family:monospace;font-size:10px;fill:#e6edf3">$ cloonix cli nemo plug gwA eth1 lanC</text>
 <text x="245" y="112" style="font-family:monospace;font-size:10px;fill:#e6edf3">$ cloonix cli nemo ssh gwA &quot;wg-quick up wg0&quot;</text>
@@ -92,6 +79,6 @@ text{fill:#1a1a2e;font-size:12px}
 <text x="672" y="264" font-weight="bold" style="font-size:11px">About</text>
 <text x="672" y="277" class="s">the docstring: the network, the acts,</text>
 <text x="672" y="289" class="s">the packet to catch</text>
-<text x="672" y="310" font-weight="bold" style="font-size:11px">Comments on / off</text>
+<text x="672" y="310" font-weight="bold" style="font-size:11px">The button Comments</text>
 <text x="672" y="323" class="s">opens it again, nothing lost, or closes it</text>
 </svg>

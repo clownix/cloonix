@@ -122,10 +122,6 @@ static sip_header_t sip_headers[] = {
     { "WWW-Authenticate",    NULL, false, -1 },
 };
 
-static const char *sip_methods[] = {
-    "ACK", "BYE", "CANCEL", "INFO", "INVITE", "MESSAGE", "NOTIFY", "OPTIONS",
-    "PRACK", "PUBLISH", "REFER", "REGISTER", "SUBSCRIBE", "UPDATE", NULL
-};
 
 typedef enum { SIP_OTHER, SIP_REQUEST, SIP_STATUS } sip_line_t;
 
@@ -418,7 +414,7 @@ proto_register_sip(void)
             NULL, HFILL }},
         { &hf_sip_method,
           { "Method", "sip.Method", FT_STRING, BASE_NONE, NULL, 0x0,
-            "SIP Method", HFILL }},
+            NULL, HFILL }},
         { &hf_sip_ruri,
           { "Request-URI", "sip.r-uri", FT_STRING, BASE_NONE, NULL, 0x0,
             NULL, HFILL }},
@@ -427,7 +423,7 @@ proto_register_sip(void)
             NULL, HFILL }},
         { &hf_sip_status_code,
           { "Status-Code", "sip.Status-Code", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "SIP Status Code", HFILL }},
+            NULL, HFILL }},
         { &hf_sip_msg_hdr,
           { "Message Header", "sip.msg_hdr", FT_NONE, BASE_NONE, NULL, 0x0,
             NULL, HFILL }},
@@ -489,8 +485,8 @@ proto_reg_handoff_sip(void)
 {
     text_lines_handle = find_dissector("data-text-lines");
     media_type_table = find_dissector_table("media_type");
-    dissector_add_uint_with_preference("udp.port", SIP_PORT, sip_handle);
-    dissector_add_uint_with_preference("tcp.port", SIP_PORT, sip_tcp_handle);
+    dissector_add_uint("udp.port", SIP_PORT, sip_handle);
+    dissector_add_uint("tcp.port", SIP_PORT, sip_tcp_handle);
     heur_dissector_add("udp", dissect_sip_heur, "SIP over UDP", "sip_udp", proto_sip,
                        HEURISTIC_ENABLE);
     heur_dissector_add("tcp", dissect_sip_tcp_heur, "SIP over TCP", "sip_tcp", proto_sip,
@@ -499,16 +495,3 @@ proto_reg_handoff_sip(void)
     dissector_add_string("media_type", "application/simple-message-summary", text_lines_handle);
     dissector_add_string("media_type", "message/sipfrag", text_lines_handle);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

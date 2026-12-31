@@ -18,8 +18,6 @@
 stnode_t *
 sttype_slice_entity(stnode_t *node);
 
-drange_t *
-sttype_slice_drange(stnode_t *node);
 
 drange_t *
 sttype_slice_drange_steal(stnode_t *node);
@@ -31,8 +29,6 @@ sttype_slice_set(stnode_t *node, stnode_t *field, GSList* drange_list);
 void
 sttype_slice_set1(stnode_t *node, stnode_t *field, drange_node *rn);
 
-void
-sttype_slice_set_drange(stnode_t *node, stnode_t *field, drange_t *dr);
 
 /* Clear the 'drange' variable to remove responsibility for
  * freeing it. */

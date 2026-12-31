@@ -19,9 +19,6 @@
 #include <wsutil/ws_assert.h>
 #include <wsutil/inet_cidr.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /* Types of "global" addresses Wireshark knows about. */
 /* Address types can be added here if there are many dissectors that use them or just
@@ -30,9 +27,6 @@ extern "C" {
  * For dissector address types, just use the address_type_dissector_register function
  * from address_types.h
  *
- * AT_NUMERIC - a numeric address type can consist of a uint8_t, uint16_t, uint32_t or uint64_t
- * value. If no correct length is provided, to avoid data bleed, a uint8_t is
- * assumed. Only representation (aka conversion of value to string) is implemented for this type.
  */
 typedef enum {
     AT_NONE,               /* no link-layer address */
@@ -40,15 +34,9 @@ typedef enum {
     AT_IPv4,               /* IPv4 */
     AT_IPv6,               /* IPv6 */
     AT_IPX,                /* IPX */
-    AT_FC,                 /* Fibre Channel */
-    AT_FCWWN,              /* Fibre Channel WWN */
     AT_STRINGZ,            /* null-terminated string */
     AT_EUI64,              /* IEEE EUI-64 */
-    AT_IB,                 /* Infiniband GID/LID */
     AT_AX25,               /* AX.25 */
-    AT_VINES,              /* Banyan Vines address */
-    AT_NUMERIC,            /* Numeric address type. */
-    AT_MCTP,               /* MCTP */
 
     AT_END_OF_LIST         /* Must be last in list */
 } address_type;
@@ -243,24 +231,6 @@ addresses_equal(const address *addr1, const address *addr2) {
     return false;
 }
 
-/** Check the data of two addresses for equality.
- *
- * Given two addresses, return "true" if they have the same length and,
- * their data is equal, "false" otherwise.
- * The address types are ignored. This can be used to compare custom
- * address types defined with address_type_dissector_register.
- *
- * @param addr1 [in] The first address to compare.
- * @param addr2 [in] The second address to compare.
- * @return true if the addresses are equal, false otherwise.
- */
-static inline bool
-addresses_data_equal(const address *addr1, const address *addr2) {
-    if ( addr1->len == addr2->len
-            && memcmp(addr1->data, addr2->data, addr1->len) == 0
-            ) return true;
-    return false;
-}
 
 /** Perform a shallow copy of the address (both addresses point to the same
  * memory location).
@@ -343,27 +313,6 @@ add_address_to_hash(unsigned hash_val, const address *addr) {
     return hash_val;
 }
 
-/** Hash an address into a hash value (which must already have been set).
- *  64-bit version of add_address_to_hash().
- *
- * @param hash_val The existing hash value.
- * @param addr The address to add.
- * @return The new hash value.
- */
-static inline uint64_t
-add_address_to_hash64(uint64_t hash_val, const address *addr) {
-    const uint8_t *hash_data = (const uint8_t *)(addr)->data;
-    int idx;
-
-    for (idx = 0; idx < (addr)->len; idx++) {
-        hash_val += hash_data[idx];
-        hash_val += ( hash_val << 10 );
-        hash_val ^= ( hash_val >> 6 );
-    }
-    return hash_val;
-}
-
- unsigned address_to_bytes(const address *addr, uint8_t *buf, unsigned buf_len);
 
 /* Types of port numbers Wireshark knows about. */
 typedef enum {
@@ -383,21 +332,5 @@ typedef enum {
     PT_MCTP
 } port_type;
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __ADDRESS_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

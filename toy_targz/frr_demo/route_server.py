@@ -237,10 +237,10 @@ def main():
 the network is left up. Things to try:
 
   the sessions of the route server:
-    cloonix cli %s ssh rs "vtysh -c 'show bgp view RS ipv6 unicast summary'"
+cloonix cli %s ssh rs "vtysh -c 'show bgp view RS ipv6 unicast summary'"
 
   a route as rc sees it:
-    cloonix cli %s ssh rc "vtysh -c 'show bgp ipv6 unicast 2001:db8:aaaa:1::/64'"
+cloonix cli %s ssh rc "vtysh -c 'show bgp ipv6 unicast 2001:db8:aaaa:1::/64'"
 """ % (NET, NET))
 
 main()

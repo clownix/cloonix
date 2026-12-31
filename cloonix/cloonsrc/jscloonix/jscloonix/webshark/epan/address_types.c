@@ -41,7 +41,6 @@ struct _address_type_t {
 #define MAX_ADDR_TYPE_VALUE (AT_END_OF_LIST+MAX_DISSECTOR_ADDR_TYPE)
 
 static int num_dissector_addr_type;
-static address_type_t dissector_type_addresses[MAX_DISSECTOR_ADDR_TYPE];
 
 /* Keep track of address_type_t's via their id number */
 static address_type_t* type_list[MAX_ADDR_TYPE_VALUE + 1];
@@ -82,58 +81,6 @@ static void address_type_register(int addr_type, address_type_t *at)
     type_list[addr_type] = at;
 }
 
-int address_type_dissector_register(const char* name, const char* pretty_name,
-                                    AddrValueToString to_str_func, AddrValueToStringLen str_len_func,
-                                    AddrValueToByte to_bytes_func, AddrColFilterString col_filter_str_func, AddrFixedLen fixed_len_func,
-                                    AddrNameResolutionToString name_res_str_func, AddrNameResolutionLen name_res_len_func)
-{
-    int addr_type;
-
-    /* Ensure valid data/functions for required fields */
-    ws_assert(name);
-    ws_assert(pretty_name);
-    ws_assert(to_str_func);
-    ws_assert(str_len_func);
-    /* Either have both or neither */
-    ws_assert(((name_res_str_func != NULL) && (name_res_len_func != NULL)) ||
-                     ((name_res_str_func == NULL) && (name_res_len_func == NULL)));
-
-    /* This shouldn't happen, so flag it for fixing */
-    ws_assert(num_dissector_addr_type < MAX_DISSECTOR_ADDR_TYPE);
-
-    addr_type = AT_END_OF_LIST+num_dissector_addr_type;
-    dissector_type_addresses[num_dissector_addr_type].addr_type = addr_type;
-    dissector_type_addresses[num_dissector_addr_type].name = name;
-    dissector_type_addresses[num_dissector_addr_type].pretty_name = pretty_name;
-    dissector_type_addresses[num_dissector_addr_type].addr_to_str = to_str_func;
-    dissector_type_addresses[num_dissector_addr_type].addr_str_len = str_len_func;
-    dissector_type_addresses[num_dissector_addr_type].addr_to_byte = to_bytes_func;
-    dissector_type_addresses[num_dissector_addr_type].addr_col_filter = col_filter_str_func;
-    dissector_type_addresses[num_dissector_addr_type].addr_fixed_len = fixed_len_func;
-    dissector_type_addresses[num_dissector_addr_type].addr_name_res_str = name_res_str_func;
-    dissector_type_addresses[num_dissector_addr_type].addr_name_res_len = name_res_len_func;
-
-    type_list[addr_type] = &dissector_type_addresses[num_dissector_addr_type];
-
-    num_dissector_addr_type++;
-
-    return addr_type;
-}
-
-int address_type_get_by_name(const char* name)
-{
-    address_type_t** addr;
-
-    for (addr = type_list; *addr != NULL; addr++)
-    {
-        if (!strcmp((*addr)->name, name))
-        {
-            return (*addr)->addr_type;
-        }
-    }
-
-    return -1;
-}
 
 /******************************************************************************
  * AT_NONE
@@ -260,11 +207,6 @@ static int ipv4_len(void)
 }
 
 
-static int ipv4_name_res_len(void)
-{
-    return MAX_ADDR_STR_LEN; /* XXX - This can be lower */
-}
-
 /******************************************************************************
  * AT_IPv6
  ******************************************************************************/
@@ -293,11 +235,6 @@ static int ipv6_len(void)
 }
 
 
-static int ipv6_name_res_len(void)
-{
-    return MAX_ADDR_STR_LEN; /* XXX - This can be lower */
-}
-
 /******************************************************************************
  * AT_IPX
  ******************************************************************************/
@@ -325,45 +262,9 @@ static int ipx_len(void)
     return 10;
 }
 
-/******************************************************************************
- * AT_FC
- ******************************************************************************/
-static int fc_to_str(const address* addr, char *buf, int buf_len)
-{
-    _addr_return_if_nospace(9, buf, buf_len);
 
-    char *bufp = buf;
-
-    bufp = bytes_to_hexstr_punct(bufp, (const uint8_t *)addr->data, 3, '.');
-    *bufp++ = '\0'; /* NULL terminate */
-
-    return (int)(bufp - buf);
-}
-
-static int fc_str_len(const address* addr )
-{
-    return 9;
-}
-
-static int fc_len(void)
-{
-    return 3;
-}
-
-/******************************************************************************
- * AT_FCWWN
- * XXX - Doubles as a "field type", should it be defined here?
- ******************************************************************************/
 /* FC Network Header Network Address Authority Identifiers */
-#define FC_NH_NAA_IEEE          1   /* IEEE 802.1a */
-#define FC_NH_NAA_IEEE_E        2   /* IEEE Extended */
-#define FC_NH_NAA_LOCAL         3
-#define FC_NH_NAA_IP            4   /* 32-bit IP address */
-#define FC_NH_NAA_IEEE_R        5   /* IEEE Registered */
-#define FC_NH_NAA_IEEE_R_E      6   /* IEEE Registered Extended */
 /* according to FC-PH 3 draft these are now reclaimed and reserved */
-#define FC_NH_NAA_CCITT_INDV    12  /* CCITT 60 bit individual address */
-#define FC_NH_NAA_CCITT_GRP     14  /* CCITT 60 bit group address */
 
 
 /******************************************************************************
@@ -402,30 +303,6 @@ static int eui64_len(void)
     return 8;
 }
 
-/******************************************************************************
- * AT_IB
- ******************************************************************************/
-static int
-ib_addr_to_str(const address *addr, char *buf, int buf_len)
-{
-    char buf_ip6[WS_INET6_ADDRSTRLEN];
-
-    if (addr->len >= 16) { /* GID is 128bits */
-        ws_inet_ntop6((const ws_in6_addr *)addr->data, buf_ip6, sizeof(buf_ip6));
-        snprintf(buf, buf_len, "GID: %s", buf_ip6);
-    }
-    else {
-        /* this is a LID (16 bits) */
-        snprintf(buf,buf_len,"LID: %u", *(const uint16_t *)addr->data);
-    }
-
-    return (int)(strlen(buf)+1);
-}
-
-static int ib_str_len(const address* addr )
-{
-    return MAX_ADDR_STR_LEN; /* XXX - This is overkill */
-}
 
 /******************************************************************************
  * AT_AX25
@@ -474,104 +351,10 @@ static int ax25_len(void)
     return AX25_ADDR_LEN;
 }
 
-/******************************************************************************
- * AT_VINES
- ******************************************************************************/
-
-static int vines_addr_to_str(const address* addr, char *buf, int buf_len)
-{
-    _addr_return_if_nospace(14, buf, buf_len);
-    const uint8_t *addr_data = (const uint8_t *)addr->data;
-    char *bufp = buf;
-
-    bufp = dword_to_hex(bufp, pntoh32(&addr_data[0])); /* 8 bytes */
-    *bufp++ = '.'; /* 1 byte */
-    bufp = word_to_hex(bufp, pntoh16(&addr_data[4])); /* 4 bytes */
-    *bufp++ = '\0'; /* NULL terminate */
-
-    return (int)(bufp - buf);
-}
-
-static int vines_addr_str_len(const address* addr )
-{
-    return 14;
-}
-
-static int vines_len(void)
-{
-    return VINES_ADDR_LEN;
-}
-
-/******************************************************************************
- * AT_NUMERIC
- ******************************************************************************/
-
-/* UINT64_MAX is defined as 0xffffffffffffffffU which in itself represents
- * 18,446,744,073,709,551,615 as decimal, which has 20 characters. Adding 21
- * as for null-byte termination.
- * All values are derived from the counterparts defined in glib/basic-types */
-const size_t MAX_UINT64_WIDTH = 21;
-const size_t MAX_UINT32_WIDTH = 11;
-const size_t MAX_UINT16_WIDTH = 6;
-const size_t MAX_UINT8_WIDTH = 4;
-
-static int numeric_addr_str_len(const address* addr)
-{
-    if (addr->len == (int) sizeof(uint64_t)) {
-        return (int) MAX_UINT64_WIDTH;
-    } else if (addr->len == (int) sizeof(uint32_t)) {
-        return (int) MAX_UINT32_WIDTH;
-    } else if (addr->len == (int) sizeof(uint16_t)) {
-        return (int) MAX_UINT16_WIDTH;
-    }
-
-    return (int) MAX_UINT8_WIDTH;
-}
-
-static int numeric_addr_to_str(const address* addr, char *buf, int buf_len)
-{
-    int ret;
-
-    if (addr->len == (int) sizeof(uint64_t)) {
-        ret = snprintf(buf, buf_len, "%"PRIu64, *(uint64_t *)addr->data);
-    } else if (addr->len == (int) sizeof(uint32_t)) {
-        ret = snprintf(buf, buf_len, "%"PRIu32, *(uint32_t *)addr->data);
-    } else if (addr->len == (int) sizeof(uint16_t)) {
-        ret = snprintf(buf, buf_len, "%"PRIu16, *(uint16_t *)addr->data);
-    } else {
-        ret = snprintf(buf, buf_len, "%"PRIu8,  *(uint8_t *)addr->data);
-    }
-
-    return ret + 1;
-}
-
-/******************************************************************************
- * AT_MCTP
- ******************************************************************************/
-
-static int mctp_addr_to_str(const address* addr, char *buf, int buf_len )
-{
-	const uint8_t *addr_data = (const uint8_t *)addr->data;
-	char *bufp = buf;
-
-	return snprintf(bufp, 4, "%d", addr_data[0]);
-}
-
-static int mctp_addr_str_len(const address* addr )
-{
-	return 4;
-}
-
-static int mctp_len(void)
-{
-	return 1;
-}
 
 /******************************************************************************
  * END OF PROVIDED ADDRESS TYPES
  ******************************************************************************/
-
-
 
 
 void address_types_initialize(void)
@@ -641,19 +424,6 @@ void address_types_initialize(void)
         NULL,               /* addr_name_res_len */
     };
 
-    static address_type_t fc_address = {
-        AT_FC,          /* addr_type */
-        "AT_FC",        /* name */
-        "FC address",   /* pretty_name */
-        fc_to_str,      /* addr_to_str */
-        fc_str_len,     /* addr_str_len */
-        NULL,           /* addr_to_byte */
-        NULL,           /* addr_col_filter */
-        fc_len,         /* addr_fixed_len */
-        NULL,           /* addr_name_res_str */
-        NULL,           /* addr_name_res_len */
-    };
-
     static address_type_t stringz_address = {
         AT_STRINGZ,          /* addr_type */
         "AT_STRINGZ",        /* name */
@@ -680,19 +450,6 @@ void address_types_initialize(void)
         NULL,              /* addr_name_res_len */
     };
 
-    static address_type_t ib_address = {
-        AT_IB,           /* addr_type */
-        "AT_IB",         /* name */
-        "Infiniband GID/LID",   /* pretty_name */
-        ib_addr_to_str,  /* addr_to_str */
-        ib_str_len,      /* addr_str_len */
-        NULL,              /* addr_to_byte */
-        NULL,              /* addr_col_filter */
-        NULL,              /* addr_fixed_len */
-        NULL,              /* addr_name_res_str */
-        NULL,              /* addr_name_res_len */
-    };
-
     static address_type_t ax25_address = {
         AT_AX25,          /* addr_type */
         "AT_AX25",        /* name */
@@ -705,44 +462,6 @@ void address_types_initialize(void)
         NULL,              /* addr_name_res_str */
         NULL,              /* addr_name_res_len */
     };
-    static address_type_t vines_address = {
-        AT_VINES,          /* addr_type */
-        "AT_VINES",        /* name */
-        "Banyan Vines Address",  /* pretty_name */
-        vines_addr_to_str, /* addr_to_str */
-        vines_addr_str_len,/* addr_str_len */
-        NULL,             /* addr_to_byte */
-        NULL,              /* addr_col_filter */
-        vines_len,         /* addr_fixed_len */
-        NULL,              /* addr_name_res_str */
-        NULL,              /* addr_name_res_len */
-    };
-
-    static address_type_t numeric_address = {
-        AT_NUMERIC,          /* addr_type */
-        "AT_NUMERIC",        /* name */
-        "Simple numeric address",   /* pretty_name */
-        numeric_addr_to_str, /* addr_to_str */
-        numeric_addr_str_len, /* addr_str_len */
-        NULL,              /* addr_to_byte */
-        NULL,              /* addr_col_filter */
-        NULL,              /* addr_fixed_len */
-        NULL,              /* addr_name_res_str */
-        NULL,              /* addr_name_res_len */
-    };
-    static address_type_t mctp_address = {
-        AT_MCTP,           /* addr_type */
-        "AT_MCTP" ,        /* name */
-        "MCTP Address",    /* pretty_name */
-        mctp_addr_to_str,  /* addr_to_str */
-        mctp_addr_str_len, /* addr_str_len */
-        NULL,              /* addr_to_byte */
-        NULL,              /* addr_col_filter */
-        mctp_len,          /* addr_fixed_len */
-        NULL,              /* addr_name_res_str */
-        NULL,              /* addr_name_res_len */
-    };
-
     num_dissector_addr_type = 0;
 
     /* Initialize the type array.  This is mostly for handling
@@ -754,14 +473,9 @@ void address_types_initialize(void)
     address_type_register(AT_IPv4, &ipv4_address );
     address_type_register(AT_IPv6, &ipv6_address );
     address_type_register(AT_IPX, &ipx_address );
-    address_type_register(AT_FC, &fc_address );
     address_type_register(AT_STRINGZ, &stringz_address );
     address_type_register(AT_EUI64, &eui64_address );
-    address_type_register(AT_IB, &ib_address );
     address_type_register(AT_AX25, &ax25_address );
-    address_type_register(AT_VINES, &vines_address );
-    address_type_register(AT_NUMERIC, &numeric_address );
-    address_type_register(AT_MCTP, &mctp_address );
 }
 
 /* Given an address type id, return an address_type_t* */
@@ -815,33 +529,6 @@ void address_to_str_buf(const address* addr, char *buf, int buf_len)
 }
 
 
-unsigned address_to_bytes(const address *addr, uint8_t *buf, unsigned buf_len)
-{
-    address_type_t *at;
-    unsigned copy_len = 0;
-
-    if (!buf || !buf_len)
-        return 0;
-
-    ADDR_TYPE_LOOKUP(addr->type, at);
-
-    if (at == NULL)
-        return 0;
-
-    if (at->addr_to_byte == NULL)
-    {
-        /* If a specific function isn't provided, just do a memcpy */
-        copy_len = MIN(((unsigned)addr->len), buf_len);
-        memcpy(buf, addr->data, copy_len);
-    }
-    else
-    {
-        copy_len = at->addr_to_byte(addr, buf, buf_len);
-    }
-
-    return copy_len;
-}
-
 const char *
 address_to_name(const address *addr)
 {
@@ -894,90 +581,6 @@ address_to_display(wmem_allocator_t *allocator, const address *addr)
     return str;
 }
 
-static void address_with_resolution_to_str_buf(const address* addr, char *buf, int buf_len)
-{
-    address_type_t *at;
-    int addr_len;
-    size_t pos;
-
-    if (!buf || !buf_len)
-        return;
-
-    ADDR_TYPE_LOOKUP(addr->type, at);
-
-    if (at == NULL)
-    {
-        buf[0] = '\0';
-        return;
-    }
-
-#if 0 /* XXX - If this remains a static function, we've already made this check in the only
-         function that can call it.  If this function becomes "public", need to put this
-         check back in */
-    /* No name resolution support, just return address string */
-    if (at->addr_name_res_str == NULL)
-        return address_to_str_buf(addr, buf, buf_len);
-#endif
-
-    /* Copy the resolved name */
-    g_strlcpy(buf, at->addr_name_res_str(addr), buf_len);
-
-    /* Get the length of the copied resolved name */
-    pos = strlen(buf);
-
-    /* Get an upper bound on the length of the address string. */
-    addr_len = at->addr_str_len(addr);
-    /*
-     * That includes the terminating '\0', so we subtract 1
-     * to get the length prior to the terminator.
-     */
-    addr_len--;
-
-    /*
-     * If the upper bound is 0, that means that the address string is
-     * empty, so don't add it after the resolved name.
-     */
-    if (addr_len == 0)
-        return;
-
-    /*
-     * If the resolved name is an empty string, don't wrap parentheses
-     * around the address string.
-     */
-    if (pos == 0) {
-        /*
-         * The resolved name is an empty string.
-         * Make sure there's room in the buffer for the address string;
-         * addr_len + 1 includes the terminating '\0', and buf_len
-         * includes room for the terminating '\0', so if the former
-         * is greater than the latter, there isn't room.
-         */
-        if (addr_len + 1 > buf_len)
-            return;
-
-        /* There is; just put the address string into the buffer. */
-        at->addr_to_str(addr, buf, buf_len);
-    } else {
-        /*
-         * Make sure there is enough room for the maximum length of the
-         * address string wrapped in parentheses.  That's pos (the
-         * length of the resolved name plus 2 (for " (" plus addr_len
-         * (the length of the address string) plus 2 (for ")\0");
-         * it must not be greater than the buffer length.
-         */
-        if ((int)(pos + 4 + addr_len) > buf_len)
-            return;
-
-        buf[pos++] = ' ';
-        buf[pos++] = '(';
-
-        addr_len = at->addr_to_str(addr, &buf[pos], (int)(buf_len-pos));
-        pos += addr_len - 1; /* addr_len includes the trailing '\0' */
-
-        buf[pos++] = ')';
-        buf[pos++] = '\0';
-    }
-}
 
 char* address_with_resolution_to_str(wmem_allocator_t *scope, const address *addr)
 {
@@ -988,20 +591,6 @@ char* address_with_resolution_to_str(wmem_allocator_t *scope, const address *add
     return address_to_str(scope, addr);
 }
 
-
-const char* address_type_column_filter_string(const address* addr, bool src)
-{
-    address_type_t *at;
-
-    ADDR_TYPE_LOOKUP(addr->type, at);
-
-    if ((at == NULL) || (at->addr_col_filter == NULL))
-    {
-        return "";
-    }
-
-    return at->addr_col_filter(addr, src);
-}
 
 char*
 tvb_address_to_str(wmem_allocator_t *scope, tvbuff_t *tvb, int type, const int offset)
@@ -1029,14 +618,6 @@ tvb_address_to_str(wmem_allocator_t *scope, tvbuff_t *tvb, int type, const int o
     return address_to_str(scope, &addr);
 }
 
-char* tvb_address_var_to_str(wmem_allocator_t *scope, tvbuff_t *tvb, address_type type, const int offset, int length)
-{
-    address addr;
-
-    set_address_tvb(&addr, type, length, tvb, offset);
-
-    return address_to_str(scope, &addr);
-}
 
 char*
 tvb_address_with_resolution_to_str(wmem_allocator_t *scope, tvbuff_t *tvb, int type, const int offset)
@@ -1063,17 +644,3 @@ tvb_address_with_resolution_to_str(wmem_allocator_t *scope, tvbuff_t *tvb, int t
 
     return address_with_resolution_to_str(scope, &addr);
 }
-
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

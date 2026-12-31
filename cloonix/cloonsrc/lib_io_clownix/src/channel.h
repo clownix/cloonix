@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #define IOCMLC 1
 enum {
      kind_client = 0,
@@ -7,9 +7,7 @@ enum {
      kind_server,
      kind_server_doors,
      kind_server_proxy_traf_inet,
-     kind_server_proxy_traf_unix,
-     kind_server_proxy_sig,
-     kind_glib_managed
+     kind_server_proxy_sig
      };
 
 int channel_create(int fd, int kind, char *little_name,
@@ -22,6 +20,8 @@ void channel_loop(void);
 void channel_init(void);
 int channel_check_llid(int llid, const char *fct);
 int get_fd_with_cidx(int cidx);
+int channel_bytes_left(int fd);
 void channel_heartbeat_ms_set (int heartbeat_ms);
-void called_from_channel_free_llid(int llid);
+/* of doorways_sock.c, that only a program of the doors takes, openssl with it */
+void called_from_channel_free_llid(int llid) __attribute__((weak));
 

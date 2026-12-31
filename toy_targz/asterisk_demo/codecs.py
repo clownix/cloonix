@@ -92,10 +92,12 @@ def call(src, user):
     phone_cmd(src, "dial", "sip:6002@%s" % ip_of(PBX))
     until(lambda: "established" in phone_log(src), 15, 1)
     size, out = udp_len(src)
-    stats = channelstats(PBX)
+    # one leg alone was seen in the list once, just after the answer
+    until(lambda: len(channelstats(PBX)) == 2, 5, 0.5)
+    legs = rx(PBX, "pjsip show channelstats")
     phone_cmd(src, "hangup")
     until(lambda: "terminated" in phone_log(src), 10, 1)
-    return size, out, stats
+    return size, out, legs
 
 
 def main():
@@ -108,15 +110,14 @@ def main():
     phone_start(P3, "6003", ip_of(PBX), codecs=("gsm",), tone=600)
     until(lambda: all(registered(PBX, u) for u in ("6001", "6002", "6003")), 20, 1)
     step("act 1: G.722 calls G.711, asterisk translates")
-    size1, out1, stats1 = call(P1, "6001")
-    codecs1 = sorted(r["codec"] for r in stats1.values())
-    ok_two = "g722" in codecs1 and "ulaw" in codecs1
+    size1, out1, legs1 = call(P1, "6001")
+    ok_two = "g722" in legs1 and "ulaw" in legs1
     proof("pbx, the two legs and their codecs; phone1, its RTP on the wire:",
-          rx(PBX, "core show translation paths g722") + "\n" + str(codecs1)
+          rx(PBX, "core show translation paths g722") + "\n" + legs1
           + "\n" + out1)
     hold()
     step("act 2: GSM calls G.711: smaller packets, heavier headers")
-    size3, out3, stats3 = call(P3, "6003")
+    size3, out3, _legs3 = call(P3, "6003")
     proof("phone3, its GSM RTP on the wire:", out3)
     story("    G.722 and G.711: %d bytes of UDP, %d bytes of frame, %.1f kbit/s"
           % (size1, size1 + 42, (size1 + 42) * 8 * 50 / 1000.0))

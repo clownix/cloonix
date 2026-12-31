@@ -1,50 +1,39 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Airs of the net, the names radios are on: suid_power writes snf/<air>_0,
-   served by a cloonix-dumpcap as capture "<air> 0"; cnt radios start on
-   cntwifi, kvm radios on kvmwifi. */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Airs of the net, the names radios are on: suid_power serves the capture
+   "<air> 0"; cnt radios start on cntwifi, kvm radios on kvmwifi. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <signal.h>
-#include <errno.h>
 #include <stdint.h>
-#include <sys/stat.h>
 #include "io_clownix.h"
 #include "rpc_clownix.h"
 #include "commun_daemon.h"
 #include "cfg_store.h"
 #include "cnt.h"
 #include "lan_to_name.h"
-#include "pid_clone.h"
+#include "ack_pending.h"
 #include "suid_power.h"
 #include "utils_cmd_line_maker.h"
+#include "c2c.h"
+#include "c2c_chainlan.h"
 #include "wifi_air.h"
 #include "doorways_mngt.h"
 #include "doors_rpc.h"
-#include "ovs_a2b.h"
-#include "ovs_c2c.h"
-#include "ovs_nat_main.h"
-#include "ovs_phy.h"
-#include "ovs_tap.h"
+#include "a2b.h"
+#include "pcap_relay.h"
 
 #define MAX_AIRS 32
-#define AIR_RESTART_MAX 5
-#define AIR_FIFO_WAIT 10
 
+/* the capture of an air: asked, served, why it is not */
 typedef struct t_air_cap
 {
   char name[MAX_NAME_LEN];
-  int pid;
-  int serial;
-  int restarts;
-  int no_fifo;
   int snf;
-  int settle;
+  int up;
+  char why[MAX_PATH_LEN];
 } t_air_cap;
 
 static t_air_cap g_air[MAX_AIRS];
-static int g_serial;
 
 /* A guest being deleted has left its air. */
 static int cnt_radio_air(char *air)
@@ -89,216 +78,127 @@ static t_air_cap *cap_find(char *air)
   return NULL;
 }
 
+/* served: a webshark subscribes */
 int wifi_air_is_up(char *air)
 {
   t_air_cap *cap = cap_find(air);
-  return ((cap) && (cap->pid != 0));
+  return ((cap) && (cap->snf) && (cap->up));
 }
-
-static void fifo_path(char *air, char *path);
-static void air_snf_tell(char *air, int on);
-
-/* the capture record of an air, born not captured, gone with the air */
-static void cap_ensure(char *air)
-{
-  int i;
-  if (cap_find(air))
-    return;
-  for (i = 0; (i < MAX_AIRS) && (g_air[i].name[0]); i++);
-  if (i == MAX_AIRS)
-    KERR("WARNING air %s: %d airs captured already, not this one",
-         air, MAX_AIRS);
-  else
-    strncpy(g_air[i].name, air, MAX_NAME_LEN-1);
-}
-
-static void dumpcap_death(void *data, int status, char *name)
-{
-  int i, serial = (int) (intptr_t) data;
-  char fifo[MAX_PATH_LEN];
-  struct stat st;
-  for (i = 0; i < MAX_AIRS; i++)
-    {
-    if ((g_air[i].name[0]) && (g_air[i].serial == serial))
-      {
-      g_air[i].pid = 0;
-      fifo_path(g_air[i].name, fifo);
-      /* the last radio left the air: suid_power took its fifo away */
-      if (!wifi_air_in_use(g_air[i].name))
-        continue;
-      if (stat(fifo, &st))
-        {
-        KERR("WARNING air %s: its dumpcap ended (status %d), %s is gone "
-             "while a radio is on the air", g_air[i].name, status, fifo);
-        continue;
-        }
-      g_air[i].restarts += 1;
-      KERR("WARNING air %s: its dumpcap ended (status %d)%s", g_air[i].name,
-           status, (g_air[i].restarts >= AIR_RESTART_MAX) ?
-           ", nothing captures it now" : ", started again");
-      /* the writer is mid-stream: reopened, the next dumpcap gets a header */
-      if (g_air[i].restarts < AIR_RESTART_MAX)
-        {
-        air_snf_tell(g_air[i].name, 1);
-        g_air[i].settle = 1;
-        }
-      }
-    }
-}
-
-static void fifo_path(char *air, char *path)
-{
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1, "%s/%s_0", utils_get_snf_pcap_dir(), air);
-}
-
-static void dumpcap_start(t_air_cap *cap)
-{
-  static char *argv[4];
-  static char fifo[MAX_PATH_LEN];
-  char *bin = utils_get_dumpcap_bin_dir();
-  struct stat st;
-  fifo_path(cap->name, fifo);
-  /* made by suid_power with the first radio on the air, within a beat */
-  if ((stat(fifo, &st)) || (!S_ISFIFO(st.st_mode)))
-    {
-    cap->no_fifo += 1;
-    if (cap->no_fifo == AIR_FIFO_WAIT)
-      KERR("WARNING air %s: %s is not there after %d s, the air is not "
-           "captured until it is", cap->name, fifo, AIR_FIFO_WAIT);
-    return;
-    }
-  if (cap->no_fifo >= AIR_FIFO_WAIT)
-    KERR("WARNING air %s: %s is there now, captured", cap->name, fifo);
-  cap->no_fifo = 0;
-  if (access(bin, X_OK))
-    {
-    KERR("ERROR air %s: %s not found, the air is not captured", cap->name,
-         bin);
-    cap->restarts = AIR_RESTART_MAX;
-    return;
-    }
-  argv[0] = bin;
-  argv[1] = "-i";
-  argv[2] = fifo;
-  argv[3] = NULL;
-  g_serial += 1;
-  cap->serial = g_serial;
-  cap->pid = pid_clone_launch(utils_execv, dumpcap_death, NULL,
-                              (void *) argv, (void *) (intptr_t) g_serial,
-                              NULL, cap->name, -1, 1);
-  if (cap->pid <= 0)
-    {
-    KERR("ERROR air %s: could not start %s -i %s", cap->name, bin, fifo);
-    cap->pid = 0;
-    cap->restarts += 1;
-    }
-}
-
-/* Once a second from the heartbeat. */
-void wifi_air_beat(void)
-{
-  int i, j, nb;
-  t_cnt *cur = cnt_get_first_cnt(&nb);
-  t_vm *vm = cfg_get_first_vm(&nb);
-  t_air_cap *cap;
-  for (i = 0; i < MAX_AIRS; i++)
-    {
-    if ((g_air[i].name[0]) && (!wifi_air_in_use(g_air[i].name)))
-      {
-      if ((g_air[i].pid) && (kill(g_air[i].pid, SIGTERM)))
-        KERR("WARNING air %s: its dumpcap pid %d could not be stopped: %s",
-             g_air[i].name, g_air[i].pid, strerror(errno));
-      if (g_air[i].snf)
-        air_snf_tell(g_air[i].name, 0);
-      memset(&(g_air[i]), 0, sizeof(t_air_cap));
-      }
-    }
-  while (cur)
-    {
-    for (j = 0; (!cur->poweroff_done) && (j < cur->cnt.nb_tot_nb_vwif); j++)
-      {
-      if (cur->cnt.vwif_air[j][0])
-        cap_ensure(cur->cnt.vwif_air[j]);
-      }
-    cur = cur->next;
-    }
-  while (vm)
-    {
-    for (j = 0; (!vm->vm_to_be_killed) && (j < vm->kvm.nb_tot_nb_vwif); j++)
-      {
-      if (vm->kvm.vwif_air[j][0])
-        cap_ensure(vm->kvm.vwif_air[j]);
-      }
-    vm = vm->next;
-    }
-  for (i = 0; i < MAX_AIRS; i++)
-    {
-    cap = &(g_air[i]);
-    /* a beat skipped after a death: suid_power has closed its writer */
-    if (cap->settle)
-      cap->settle = 0;
-    else if ((cap->name[0]) && (cap->snf) && (!cap->pid) &&
-             (cap->restarts < AIR_RESTART_MAX))
-      dumpcap_start(cap);
-    }
-}
-
-static void refuse_air(int llid, int tid, char *txt);
 
 static void air_snf_tell(char *air, int on)
 {
   char req[MAX_PATH_LEN];
   memset(req, 0, MAX_PATH_LEN);
   snprintf(req, MAX_PATH_LEN-1, "cloonsuid_air_snf air=%s on=%d", air, on);
-  if (suid_power_air_req(req))
+  if (suid_power_ask(req))
     KERR("ERROR air %s: suid_power not reachable, capture %s not told", air,
          on ? "on" : "off");
 }
 
+/* suid_power serves the capture of an air, or no more, or could not */
+void wifi_air_snf_done(char *line)
+{
+  char air[MAX_NAME_LEN];
+  t_air_cap *cap;
+  int on, n = 0;
+  if ((sscanf(line, "cloonsuid_air_snf_resp air=%63s on=%d %n", air, &on,
+              &n) != 2) || (!n))
+    {
+    KERR("ERROR air capture answer unknown: %.100s", line);
+    return;
+    }
+  cap = cap_find(air);
+  /* its last radio left it meanwhile */
+  if (!cap)
+    return;
+  cap->up = on;
+  snprintf(cap->why, sizeof(cap->why), "%s", line + n);
+  if (cap->why[0])
+    cap->snf = 0;
+  cfg_hysteresis_send_topo_info();
+}
+
+/* Once a second from the heartbeat: the capture of an air that no radio is
+   on any more goes with it. */
+void wifi_air_beat(void)
+{
+  int i;
+  for (i = 0; i < MAX_AIRS; i++)
+    if ((g_air[i].name[0]) && (!wifi_air_in_use(g_air[i].name)))
+      {
+      pcap_relay_gone(g_air[i].name, 0);
+      air_snf_tell(g_air[i].name, 0);
+      memset(&(g_air[i]), 0, sizeof(t_air_cap));
+      }
+}
+
+typedef struct t_air_ctx
+{
+  char air[MAX_NAME_LEN];
+  int on;
+} t_air_ctx;
+
+static int air_snf_test(void *ctx, char *err)
+{
+  t_air_ctx *c = (t_air_ctx *) ctx;
+  t_air_cap *cap = cap_find(c->air);
+  int up = cap && cap->up;
+  if (cap && cap->why[0])
+    {
+    snprintf(err, MAX_PATH_LEN-1, "%s", cap->why);
+    return -2;
+    }
+  if (c->on && ((!cap) || (!cap->snf)))
+    {
+    snprintf(err, MAX_PATH_LEN-1, "its capture was stopped or its air went "
+             "meanwhile");
+    return -2;
+    }
+  if ((!c->on) && cap && cap->snf)
+    {
+    snprintf(err, MAX_PATH_LEN-1, "switched on meanwhile");
+    return -2;
+    }
+  snprintf(err, MAX_PATH_LEN-1, "suid_power did not answer");
+  return (up == c->on);
+}
+
+static void refuse_air(int llid, int tid, char *txt);
+
 /* cnf <air> sniff=on|off: the capture of an air, off at its birth; ok once
-   its dumpcap runs, or is stopped */
+   suid_power serves it, or no more */
 void wifi_air_snf(int llid, int tid, char *air, int on)
 {
-  t_air_cap *cap;
-  char err[MAX_PATH_LEN];
-  memset(err, 0, MAX_PATH_LEN);
-  cap_ensure(air);
-  cap = cap_find(air);
+  t_air_cap *cap = cap_find(air);
+  char what[MAX_PATH_LEN];
+  t_air_ctx *c;
+  int i;
+  for (i = 0; (!cap) && (i < MAX_AIRS); i++)
+    if (!g_air[i].name[0])
+      cap = &(g_air[i]);
   if (!cap)
-    snprintf(err, MAX_PATH_LEN-1, "cnf %s sniff=on refused: %d airs captured "
+    {
+    snprintf(what, MAX_PATH_LEN-1, "cnf %s sniff=on refused: %d airs captured "
              "already", air, MAX_AIRS);
-  else if (on)
-    {
-    cap->snf = 1;
-    cap->restarts = 0;
-    cap->no_fifo = 0;
-    /* a running dumpcap is kept: telling would cut its stream */
-    if (!cap->pid)
-      {
-      air_snf_tell(air, 1);
-      dumpcap_start(cap);
-      }
-    if (!cap->pid)
-      snprintf(err, MAX_PATH_LEN-1, "cnf %s sniff=on: its capture did not "
-               "start, the reason is in the syslog", air);
+    refuse_air(llid, tid, what);
+    return;
     }
-  else
-    {
-    cap->snf = 0;
-    air_snf_tell(air, 0);
-    if ((cap->pid) && (kill(cap->pid, SIGTERM)))
-      KERR("WARNING air %s: its dumpcap pid %d could not be stopped: %s",
-           air, cap->pid, strerror(errno));
-    cap->pid = 0;
-    cap->serial = 0;
-    }
+  strncpy(cap->name, air, MAX_NAME_LEN-1);
+  cap->snf = on;
+  memset(cap->why, 0, sizeof(cap->why));
+  if (!on)
+    pcap_relay_gone(air, 0);
+  air_snf_tell(air, on);
   /* the topology carries it, in the radios on the air */
   cfg_hysteresis_send_topo_info();
-  if (err[0])
-    refuse_air(llid, tid, err);
-  else
-    send_status_ok(llid, tid, "OK");
+  c = (t_air_ctx *) malloc(sizeof(t_air_ctx));
+  if (!c)
+    KOUT("ERROR air %s: out of memory", air);
+  memset(c, 0, sizeof(t_air_ctx));
+  strncpy(c->air, air, MAX_NAME_LEN-1);
+  c->on = on;
+  snprintf(what, MAX_PATH_LEN-1, "cnf %s sniff=%s", air, on ? "on" : "off");
+  ack_pending(llid, tid, 10000, what, air_snf_test, c);
 }
 
 int wifi_air_snf_on(char *air)
@@ -355,13 +255,15 @@ int wifi_air_num(char *name, int num)
 }
 
 /* An interface as the user writes it: eth<i>/wlan<i> of a guest, A/B of an
-   a2b, nothing for a tap, nat, c2c or phy. */
+   a2b, gw<k>/st<k> of a sat, pdn<k>/ue<k> of an lte, nothing for a tap,
+   nat, c2c or phy. */
 char *wifi_air_iface(char *name, int num)
 {
   static char buf[4][MAX_NAME_LEN];
   static int turn;
   char *s = buf[turn];
   int nb_eth, nb_vwif;
+  t_a2b *a2b;
   turn = (turn + 1) % 4;
   memset(s, 0, MAX_NAME_LEN);
   if (num >= WLAN_NUM_BASE)
@@ -373,8 +275,12 @@ char *wifi_air_iface(char *name, int num)
     else
       snprintf(s, MAX_NAME_LEN-1, " eth%d", num);
     }
-  else if (ovs_a2b_exists(name) && ((num == 0) || (num == 1)))
-    snprintf(s, MAX_NAME_LEN-1, " %c", 'A' + num);
+  else if ((a2b = a2b_exists(name)) != NULL)
+    {
+    /* the satellite of a sat, the air of an lte or a bt, is the item */
+    if (((!a2b->sat) && (!a2b->lte) && (!a2b->bt)) || (num != SAT_SKY_NUM))
+      snprintf(s, MAX_NAME_LEN-1, " %s", a2b_side_word(name, num));
+    }
   else if (num != 0)
     snprintf(s, MAX_NAME_LEN-1, " %d", num);
   return s;
@@ -450,7 +356,7 @@ static int kvm_air_send(char *name, int idx, char *air)
   snprintf(req, MAX_PATH_LEN-1, "cloonsuid_air_kvm name=%s idx=%d "
            "mac=%02x:%02x:%02x:%02x:%02x:%02x air=%s", name, idx, m[0], m[1],
            m[2], m[3], m[4], (m[5] + idx) & 0xff, air[0] ? air : "-");
-  return suid_power_air_req(req);
+  return suid_power_ask(req);
 }
 
 /* the air set at once, the answer on the word of doorways */
@@ -498,11 +404,12 @@ void wifi_air_kvm_done(char *line)
     ok = 0;
   else
     {
-    KERR("ERROR %s", line);
+    KERR("ERROR kvm air answer unknown: %.100s", line);
     return;
     }
   if (!ok)
-    KERR("ERROR %s", line);
+    KERR("ERROR guest %s wlan%d: air change refused: %s", name, idx,
+         why ? why + 7 : line);
   cfg_hysteresis_send_topo_info();
   p = pend_find(name, idx);
   if (p)
@@ -514,7 +421,6 @@ void wifi_air_kvm_done(char *line)
       {
       snprintf(txt, MAX_PATH_LEN-1, "%s wlan%d: %s", name, idx,
                why ? why + 7 : "ko");
-      KERR("ERROR %s", txt);
       send_status_ko(p->llid, p->tid, txt);
       }
     memset(p, 0, sizeof(t_pend));
@@ -550,7 +456,7 @@ void wifi_air_kvm_gone(t_vm *vm)
   memset(req, 0, MAX_PATH_LEN);
   snprintf(req, MAX_PATH_LEN-1, "cloonsuid_air_kvm_del name=%s",
            vm->kvm.name);
-  if (suid_power_air_req(req))
+  if (suid_power_ask(req))
     KERR("ERROR %s: suid_power not reachable, its radios stay there",
          vm->kvm.name);
 }
@@ -577,7 +483,7 @@ void wifi_air_plug(int llid, int tid, char *name, int num, char *air,
 {
   t_cnt *cnt = find_cnt(name);
   t_vm *vm = cfg_get_vm(name);
-  char err[MAX_PATH_LEN];
+  char err[MAX_PATH_LEN], use[MAX_PATH_LEN];
   char *now = NULL;
   int idx;
   memset(err, 0, MAX_PATH_LEN);
@@ -598,14 +504,15 @@ void wifi_air_plug(int llid, int tid, char *name, int num, char *air,
   else if ((add) && (!name_is_sane(air)))
     snprintf(err, MAX_PATH_LEN-1, "plug %s wlan%d %s refused: bad air "
              "name", name, idx, air);
-  else if ((add) && (lan_get_with_name(air)))
+  else if ((add) && (lan_get_with_name(air) || shadown_lan_named(air)))
     snprintf(err, MAX_PATH_LEN-1, "plug %s wlan%d %s refused: %s is a lan "
              "of eths, a wlan goes on an air", name, idx, air, air);
   else if ((add) && cfg_name_is_iface(air))
     snprintf(err, MAX_PATH_LEN-1, "plug %s wlan%d %s refused: %s is the word "
              "of an interface, an air cannot take it", name, idx, air, air);
-  else if ((add) && (!air_reserved(air)) && cfg_name_is_in_use(0, air, err))
-    ;
+  else if ((add) && (!air_reserved(air)) && cfg_name_is_in_use(1, air, use))
+    snprintf(err, MAX_PATH_LEN-1, "plug %s wlan%d %s refused: %s", name, idx,
+             air, use);
   else if ((add) && (!strcmp(now, air)))
     {
     send_status_ok(llid, tid, "already on this air");
@@ -614,7 +521,7 @@ void wifi_air_plug(int llid, int tid, char *name, int num, char *air,
   else if (vm)
     kvm_air_ask(llid, tid, vm, idx, add ? air : "", err);
   else
-    suid_power_air_cnt(llid, tid, name, idx, add ? air : "", err);
+    cnt_air(llid, tid, name, idx, add ? air : "", err);
   if (err[0])
     refuse_air(llid, tid, err);
 }

@@ -15,9 +15,6 @@
 #include <epan/reassemble.h>
 #include <epan/wmem_scopes.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /* TCP flags */
 #define TH_FIN  0x0001
@@ -42,38 +39,6 @@ extern "C" {
 #define LE_SEQ(x, y) ((int32_t)((x) - (y)) <= 0)
 #define EQ_SEQ(x, y) (x) == (y)
 
-/* mh as in mptcp header */
-struct mptcpheader {
-
-	bool mh_mpc;         /* true if seen an mp_capable option */
-	bool mh_join;        /* true if seen an mp_join option */
-	bool mh_dss;         /* true if seen a dss */
-	bool mh_add;         /* true if seen an MP_ADD */
-	bool mh_remove;      /* true if seen an MP_REMOVE */
-	bool mh_prio;        /* true if seen an MP_PRIO */
-	bool mh_fail;        /* true if seen an MP_FAIL */
-	bool mh_fastclose;   /* true if seen a fastclose */
-	bool mh_tcprst;      /* true if seen a MP_TCPRST */
-
-	uint8_t mh_capable_flags; /* to get hmac version for instance */
-	uint8_t mh_dss_flags; /* data sequence signal flag */
-	uint32_t mh_dss_ssn; /* DSS Subflow Sequence Number */
-	uint64_t mh_dss_rawdsn; /* DSS Data Sequence Number */
-	uint64_t mh_dss_rawack; /* DSS raw data ack */
-	uint16_t mh_dss_length;  /* mapping/DSS length */
-
-	uint64_t mh_key; /* Sender key in MP_CAPABLE */
-	uint32_t mh_token; /* seen in MP_JOIN. Should be a hash of the initial key */
-
-	uint32_t mh_stream; /* this stream index field is included to help differentiate when address/port pairs are reused */
-
-	/* Data Sequence Number of the current segment. It needs to be computed from previous mappings
-	 * and as such is not necessarily set
-	 */
-	uint64_t mh_rawdsn64;
-	/* DSN formatted according to  the wireshark MPTCP options */
-	uint64_t mh_dsn;
-};
 
 /* the tcp header structure, passed to tap listeners */
 typedef struct tcpheader {
@@ -101,7 +66,6 @@ typedef struct tcpheader {
 	uint32_t sack_right_edge[MAX_TCP_SACK_RANGES];
 
 	/* header for TCP option Multipath Operation */
-	struct mptcpheader *th_mptcp;
 } tcp_info_t;
 
 /*
@@ -190,36 +154,9 @@ struct tcp_multisegment_pdu {
 	uint32_t first_frame_with_seq;   /* The frame that contains the first frame that matches 'seq'
 					   (same as 'first_frame', larger than 'first_frame' for OoO segments) */
 	uint32_t flags;
-#define MSP_FLAGS_REASSEMBLE_ENTIRE_SEGMENT	0x00000001
 /* Whether this MSP is finished and no more segments can be added. */
-#define MSP_FLAGS_GOT_ALL_SEGMENTS		0x00000002
 /* Whether the first segment of this MSP was not yet seen. */
-#define MSP_FLAGS_MISSING_FIRST_SEGMENT		0x00000004
 };
-
-
-/* Represents the MPTCP DSS option mapping part
- It allows to map relative subflow sequence number (ssn) to global MPTCP sequence numbers
- under their 64 bits form
-*/
-typedef struct _mptcp_dss_mapping_t {
-
-/* In DSS, SSN are enumerated with relative seq_nb, i.e. starting from 0 */
-
-	uint32_t ssn_low;
-	uint32_t ssn_high;
-
-/* Ideally the dsn should always be registered with the extended version
- * but it may not be possible if we don't know the 32 MSB of the base_dsn
- */
-	bool extended_dsn; /* true if MPTCP_DSS_FLAG_DATA_8BYTES */
-
-	uint64_t rawdsn;    /* matches the low member of range
-                    should be converted to the 64 bits version before being registered
-                */
-/* to check if mapping was sent before or after packet */
-uint32_t frame;
-} mptcp_dss_mapping_t;
 
 
 /* Structure used in mptcp meta member 'dsn_map'
@@ -229,76 +166,6 @@ typedef struct _mptcp_dsn2packet_mapping_t {
 	struct tcp_analysis* subflow;   /* in order to get statistics */
 } mptcp_dsn2packet_mapping_t;
 
-
-/* Should basically look like a_tcp_flow_t but for mptcp with 64bit sequence number.
-The meta is specific to a direction of the communication and aggregates information of
-all the subflows
-*/
-typedef struct _mptcp_meta_flow_t {
-
-	uint8_t static_flags;	/* remember which fields are set */
-
-	/* flags exchanged between hosts during 3WHS. Gives checksum/extensibility/hmac information */
-	uint8_t flags;
-	uint64_t base_dsn;	/* first data seq number (used by relative sequence numbers) seen. */
-	uint64_t nextseq;	/* highest seen nextseq */
-	uint64_t dfin;		/* data fin */
-
-	uint8_t version;		/* negotiated mptcp version */
-
-	uint64_t key;		/* if it was set */
-
-	/* expected token sha1 digest of keys, truncated to 32 most significant bits
-	 derived from key. Stored to speed up subflow/MPTCP connection mapping */
-	uint32_t token;
-
-	uint32_t nextseqframe;	/* frame number for segment with highest sequence number */
-
-	/* highest seen continuous seq number (without hole in the stream)  */
-	uint64_t maxseqtobeacked;
-
-	uint64_t fin;		/* frame number of the final dataFIN */
-
-	/* first addresses registered */
-	address ip_src;
-	address ip_dst;
-	uint32_t sport;
-	uint32_t dport;
-} mptcp_meta_flow_t;
-
-/* MPTCP data specific to this subflow direction */
-struct mptcp_subflow {
-	uint8_t static_flags; /* flags stating which of the flow */
-	uint32_t nonce;       /* used only for MP_JOIN */
-	uint8_t address_id;   /* sent during an MP_JOIN */
-
-
-	/* map DSN to packets
-	 * Used when looking for reinjections across subflows
-	 */
-	wmem_itree_t *dsn2packet_map;
-
-	/* Map SSN to a DSS mappings
-	 * a DSS can map DSN to SSNs possibily over several packets,
-	 * hence some packets may have been mapped by previous DSS,
-	 * whence the necessity to be able to look for SSN -> DSN */
-	wmem_itree_t *ssn2dsn_mappings;
-	/* meta flow to which it is attached. Helps setting forward and backward meta flow */
-	mptcp_meta_flow_t *meta;
-};
-
-
-typedef enum {
-	MPTCP_HMAC_NOT_SET = 0,
-	/* this is either SHA1 for MPTCP v0 or sha256 for MPTCP v1 */
-	MPTCP_HMAC_SHA = 1,
-	MPTCP_HMAC_LAST
-} mptcp_hmac_algorithm_t;
-
-
-#define MPTCP_CAPABLE_CRYPTO_MASK           0x3F
-
-#define MPTCP_CHECKSUM_MASK                 0x80
 
 /* Information in a flow that is only used when tcp_analyze_seq preference
  * is enabled, so save the memory when it isn't
@@ -389,31 +256,8 @@ typedef struct _tcp_flow_t {
 	/* Process info, currently discovered via IPFIX */
 	tcp_process_info_t* process_info;
 
-	/* MPTCP subflow intel */
-	struct mptcp_subflow *mptcp_subflow;
 } tcp_flow_t;
 
-/* Stores common information between both hosts of the MPTCP connection*/
-struct mptcp_analysis {
-
-	uint16_t mp_flags; /* MPTCP meta analysis related, see MPTCP_META_* in packet-tcp.c */
-
-	/*
-	 * For other subflows, they link the meta via mptcp_subflow_t::meta_flow
-	 * according to the validity of the token.
-	 */
-	mptcp_meta_flow_t meta_flow[2];
-
-	uint32_t stream; /* Keep track of unique mptcp stream (per MP_CAPABLE handshake) */
-	uint8_t hmac_algo;  /* hmac decided after negotiation */
-	wmem_list_t* subflows;	/* List of subflows (tcp_analysis) */
-
-	/* identifier of the tcp stream that saw the initial 3WHS with MP_CAPABLE option */
-	struct tcp_analysis *master;
-
-	/* Keep track of the last TCP operations seen in order to avoid false DUP ACKs */
-	uint8_t mp_operations;
-};
 
 struct tcp_analysis {
 	/* These two structs are managed based on comparing the source
@@ -491,11 +335,6 @@ struct tcp_analysis {
 	/* Remembers which side is currently sending data. */
 	int8_t flow_direction : 2;
 
-	/* allocated only when mptcp enabled
-	 * several tcp_analysis may refer to the same mptcp_analysis
-	 * can exist without any meta
-	 */
-	struct mptcp_analysis* mptcp_analysis;
 
 	/* Track the TCP conversation completeness, as the capture might
 	 * contain all parts of a TCP flow (establishment, data, clearing) or
@@ -523,16 +362,6 @@ struct tcp_per_packet_data_t {
 	uint8_t		tcp_snd_manual_analysis;
 };
 
-/* Structure that keeps per packet data. Some operations are cpu-intensive and are
- * best cached into this structure
- */
-typedef struct mptcp_per_packet_data_t_ {
-
-	/* Mapping that covers this packet content */
-	mptcp_dss_mapping_t *mapping;
-
-} mptcp_per_packet_data_t;
-
 
  void dissect_tcp_payload(tvbuff_t *tvb, packet_info *pinfo, int offset,
 				uint32_t seq, uint32_t nxtseq, uint32_t sport,
@@ -551,39 +380,5 @@ typedef struct mptcp_per_packet_data_t_ {
 
  bool decode_tcp_ports(tvbuff_t *, int, packet_info *, proto_tree *, int, int, struct tcp_analysis *, struct tcpinfo *);
 
-/** Associate process information with a given flow
- *
- * @param frame_num The frame number
- * @param local_addr The local IPv4 or IPv6 address of the process
- * @param remote_addr The remote IPv4 or IPv6 address of the process
- * @param local_port The local TCP port of the process
- * @param remote_port The remote TCP port of the process
- * @param uid The numeric user ID of the process
- * @param pid The numeric PID of the process
- * @param username Ephemeral string containing the full or partial process name
- * @param command Ephemeral string containing the full or partial process name
- */
-extern void add_tcp_process_info(uint32_t frame_num, address *local_addr, address *remote_addr, uint16_t local_port, uint16_t remote_port, uint32_t uid, uint32_t pid, char *username, char *command);
-
-/** Get the current number of TCP streams
- *
- * @return The number of TCP streams
- */
- uint32_t get_tcp_stream_count(void);
-
-/** Get the current number of MPTCP streams
- *
- * @return The number of MPTCP streams
- */
- uint32_t get_mptcp_stream_count(void);
-
-/* Follow Stream functionality shared with HTTP (and SSL?) */
-extern char *tcp_follow_conv_filter(epan_dissect_t *edt, packet_info *pinfo, unsigned *stream, unsigned *sub_stream);
-extern char *tcp_follow_index_filter(unsigned stream, unsigned sub_stream);
-extern char *tcp_follow_address_filter(address *src_addr, address *dst_addr, int src_port, int dst_port);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif

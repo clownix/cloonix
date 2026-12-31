@@ -28,13 +28,9 @@
 
 /* %not-for-header */
 
-#define FLEX_SCANNER
 #define YY_FLEX_MAJOR_VERSION 2
 #define YY_FLEX_MINOR_VERSION 6
 #define YY_FLEX_SUBMINOR_VERSION 4
-#if YY_FLEX_SUBMINOR_VERSION > 0
-#define FLEX_BETA
-#endif
 
 /* %if-c++-only */
 /* %endif */
@@ -288,12 +284,6 @@
 #endif
 
 #include <inttypes.h>
-typedef int8_t flex_int8_t;
-typedef uint8_t flex_uint8_t;
-typedef int16_t flex_int16_t;
-typedef uint16_t flex_uint16_t;
-typedef int32_t flex_int32_t;
-typedef uint32_t flex_uint32_t;
 #else
 typedef signed char flex_int8_t;
 typedef short int flex_int16_t;
@@ -384,15 +374,7 @@ typedef void* yyscan_t;
 
 /* Size of default input buffer. */
 #ifndef YY_BUF_SIZE
-#ifdef __ia64__
-/* On IA-64, the buffer size is 16k, not 8k.
- * Moreover, YY_BUF_SIZE is 2*YY_READ_BUF_SIZE in the general case.
- * Ditto for the __ia64__ case accordingly.
- */
-#define YY_BUF_SIZE 32768
-#else
 #define YY_BUF_SIZE 16384
-#endif /* __ia64__ */
 #endif
 
 #ifndef YY_TYPEDEF_YY_BUFFER_STATE
@@ -486,7 +468,6 @@ void yy_switch_to_buffer ( YY_BUFFER_STATE new_buffer , yyscan_t yyscanner );
 YY_BUFFER_STATE yy_create_buffer ( FILE *file, int size , yyscan_t yyscanner );
 void yy_delete_buffer ( YY_BUFFER_STATE b , yyscan_t yyscanner );
 void yy_flush_buffer ( YY_BUFFER_STATE b , yyscan_t yyscanner );
-void yypush_buffer_state ( YY_BUFFER_STATE new_buffer , yyscan_t yyscanner );
 void yypop_buffer_state ( yyscan_t yyscanner );
 
 YY_BUFFER_STATE yy_scan_buffer ( char *base, yy_size_t size , yyscan_t yyscanner );
@@ -505,7 +486,6 @@ void yyfree ( void * , yyscan_t yyscanner );
 #define df_yywrap(yyscanner) (/*CONSTCOND*/1)
 #define YY_SKIP_YYWRAP
 
-#define FLEX_DEBUG
 
 #define yytext_ptr yytext_r
 
@@ -513,14 +493,6 @@ void yyfree ( void * , yyscan_t yyscanner );
 
 /* %endif */
 
-#ifdef YY_HEADER_EXPORT_START_CONDITIONS
-#define INITIAL 0
-#define RANGE 1
-#define LAYER 2
-#define DQUOTE 3
-#define SQUOTE 4
-
-#endif
 
 #ifndef YY_NO_UNISTD_H
 /* Special case for "unistd.h", since it is non-ANSI. We include it way
@@ -547,7 +519,6 @@ void yyfree ( void * , yyscan_t yyscanner );
 
 int yylex_init (yyscan_t* scanner);
 
-int yylex_init_extra ( YY_EXTRA_TYPE user_defined, yyscan_t* scanner);
 
 /* %endif */
 
@@ -558,33 +529,12 @@ int yylex_init_extra ( YY_EXTRA_TYPE user_defined, yyscan_t* scanner);
 
 int yylex_destroy ( yyscan_t yyscanner );
 
-int yyget_debug ( yyscan_t yyscanner );
 
 void yyset_debug ( int debug_flag , yyscan_t yyscanner );
 
-YY_EXTRA_TYPE yyget_extra ( yyscan_t yyscanner );
 
 void yyset_extra ( YY_EXTRA_TYPE user_defined , yyscan_t yyscanner );
 
-FILE *yyget_in ( yyscan_t yyscanner );
-
-void yyset_in  ( FILE * _in_str , yyscan_t yyscanner );
-
-FILE *yyget_out ( yyscan_t yyscanner );
-
-void yyset_out  ( FILE * _out_str , yyscan_t yyscanner );
-
-			int yyget_leng ( yyscan_t yyscanner );
-
-char *yyget_text ( yyscan_t yyscanner );
-
-int yyget_lineno ( yyscan_t yyscanner );
-
-void yyset_lineno ( int _line_number , yyscan_t yyscanner );
-
-int yyget_column  ( yyscan_t yyscanner );
-
-void yyset_column ( int _column_no , yyscan_t yyscanner );
 
 /* %if-bison-bridge */
 /* %endif */
@@ -594,11 +544,7 @@ void yyset_column ( int _column_no , yyscan_t yyscanner );
  */
 
 #ifndef YY_SKIP_YYWRAP
-#ifdef __cplusplus
-extern "C" int yywrap ( yyscan_t yyscanner );
-#else
 extern int yywrap ( yyscan_t yyscanner );
-#endif
 #endif
 
 /* %not-for-header */
@@ -609,9 +555,6 @@ extern int yywrap ( yyscan_t yyscanner );
 static void yy_flex_strncpy ( char *, const char *, int , yyscan_t yyscanner);
 #endif
 
-#ifdef YY_NEED_STRLEN
-static int yy_flex_strlen ( const char * , yyscan_t yyscanner);
-#endif
 
 #ifndef YY_NO_INPUT
 /* %if-c-only Standard (non-C++) definition */
@@ -626,12 +569,7 @@ static int yy_flex_strlen ( const char * , yyscan_t yyscanner);
 
 /* Amount of stuff to slurp up with each read. */
 #ifndef YY_READ_BUF_SIZE
-#ifdef __ia64__
-/* On IA-64, the buffer size is 16k, not 8k */
-#define YY_READ_BUF_SIZE 16384
-#else
 #define YY_READ_BUF_SIZE 8192
-#endif /* __ia64__ */
 #endif
 
 /* Number of entries by which start-condition stack grows. */
@@ -779,18 +717,10 @@ extern int yylex (yyscan_t yyscanner);
 #ifndef df_yywrap_ALREADY_DEFINED
 #undef yywrap
 #endif
-#ifndef df_yyget_lval_ALREADY_DEFINED
 #undef yyget_lval
-#endif
-#ifndef df_yyset_lval_ALREADY_DEFINED
 #undef yyset_lval
-#endif
-#ifndef df_yyget_lloc_ALREADY_DEFINED
 #undef yyget_lloc
-#endif
-#ifndef df_yyset_lloc_ALREADY_DEFINED
 #undef yyset_lloc
-#endif
 #ifndef df_yyalloc_ALREADY_DEFINED
 #undef yyalloc
 #endif
@@ -800,33 +730,15 @@ extern int yylex (yyscan_t yyscanner);
 #ifndef df_yyfree_ALREADY_DEFINED
 #undef yyfree
 #endif
-#ifndef df_yytext_ALREADY_DEFINED
 #undef yytext
-#endif
-#ifndef df_yyleng_ALREADY_DEFINED
 #undef yyleng
-#endif
-#ifndef df_yyin_ALREADY_DEFINED
 #undef yyin
-#endif
-#ifndef df_yyout_ALREADY_DEFINED
 #undef yyout
-#endif
-#ifndef df_yy_flex_debug_ALREADY_DEFINED
 #undef yy_flex_debug
-#endif
-#ifndef df_yylineno_ALREADY_DEFINED
 #undef yylineno
-#endif
-#ifndef df_yytables_fload_ALREADY_DEFINED
 #undef yytables_fload
-#endif
-#ifndef df_yytables_destroy_ALREADY_DEFINED
 #undef yytables_destroy
-#endif
-#ifndef df_yyTABLES_NAME_ALREADY_DEFINED
 #undef yyTABLES_NAME
-#endif
 
 #line 577 "/root/tainted_wireshark/epan/dfilter/scanner.l"
 

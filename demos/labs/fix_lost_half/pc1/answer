@@ -1,0 +1,5 @@
+r1 has two routes that hold 10.0.2.200: 10.0.2.0/24 toward r2, and 10.0.2.128/25
+which throws away. The most precise one wins, the /25, whatever their order;
+10.0.2.10 is in the /24 alone. The old one goes away:
+
+    r1# ip route del blackhole 10.0.2.128/25

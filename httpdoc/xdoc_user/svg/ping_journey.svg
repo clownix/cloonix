@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.gb{font-size:11px;font-weight:bold;fill:#27ae60}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
+.arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#ag)}
+.thin{stroke:#0f3460;stroke-width:1;fill:none}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">One ping, four frames</text>
+<rect class="box" x="130" y="44" width="140" height="28" rx="6"/>
+<text x="200" y="62" text-anchor="middle" class="b">cnt1  1.1.1.1</text>
+<path class="thin" d="M200,72 L200,288"/>
+<rect class="box" x="490" y="44" width="140" height="28" rx="6"/>
+<text x="560" y="62" text-anchor="middle" class="b">cnt2  1.1.1.2</text>
+<path class="thin" d="M560,72 L560,288"/>
+<path class="arrr" d="M204,96 L556,96"/>
+<text x="380" y="91" text-anchor="middle" class="ms">1  ARP: who has 1.1.1.2?  (broadcast)</text>
+<path class="arrg" d="M556,130 L204,130"/>
+<text x="380" y="125" text-anchor="middle" class="ms">2  ARP: 1.1.1.2 is at &lt;mac&gt;</text>
+<path class="arr" d="M204,164 L556,164"/>
+<text x="380" y="159" text-anchor="middle" class="ms">3  ICMP echo request, seq=1</text>
+<path class="arr" d="M556,198 L204,198"/>
+<text x="380" y="193" text-anchor="middle" class="ms">4  ICMP echo reply, seq=1</text>
+<path class="arr" d="M204,232 L556,232"/>
+<text x="380" y="227" text-anchor="middle" class="ms">   echo request, seq=2  (the mac is known now)</text>
+<path class="arr" d="M556,266 L204,266"/>
+<text x="380" y="261" text-anchor="middle" class="ms">   echo reply, seq=2</text>
+<circle cx="130" cy="140" r="8" fill="#ffffff" stroke="#27ae60" stroke-width="2.5"/>
+<path d="M136,146 L144,154" fill="none" stroke="#27ae60" stroke-width="3.5"/>
+<text x="80" y="170" text-anchor="middle" class="gb">the sniffer</text>
+<text x="80" y="184" text-anchor="middle" class="s">on cnt1 eth0</text>
+<text x="80" y="198" text-anchor="middle" class="s">sees all four</text>
+<rect class="zone" x="660" y="90" width="225" height="160" rx="8"/>
+<text x="672" y="110" class="ms">typed on cnt1:</text>
+<text x="672" y="125" class="ms"></text>
+<text x="672" y="140" class="ms">ping -c 5 1.1.1.2</text>
+<text x="672" y="155" class="ms"></text>
+<text x="672" y="170" class="ms">printed by ping:</text>
+<text x="672" y="185" class="ms">64 bytes from 1.1.1.2:</text>
+<text x="672" y="200" class="ms">icmp_seq=1 ttl=64</text>
+<text x="672" y="215" class="ms">time=0.1 ms</text>
+<text x="450" y="318" text-anchor="middle" class="s">the reply of each echo request is the proof that the path works both ways</text>
+</svg>

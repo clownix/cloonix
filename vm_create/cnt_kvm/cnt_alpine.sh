@@ -1,35 +1,12 @@
 #!/bin/bash
 # Alpine container rootfs (directory, no kernel/grub).
-ALPINE0="/var/lib/cloonix/bulk/alpine"
-WK="${ALPINE0}"
+. "$(dirname "$0")/cnt_common.sh"
+WK=$(cnt_common_tree alpine)
 REPO="http://127.0.0.1/alpine"
 CNTREPO="http://10.117.0.1/alpine"
 ARCH="x86_64"
 MINIROOT_URL="${REPO}/releases/${ARCH}/alpine-minirootfs-latest-${ARCH}.tar.gz"
-# chroot lives in /usr/sbin, which is not on a normal user's PATH.
-CHROOT=/usr/sbin/chroot
-[ -x ${CHROOT} ] || CHROOT=/sbin/chroot
-[ -x ${CHROOT} ] || CHROOT=$(command -v chroot 2>/dev/null)
-[ -n "${CHROOT}" ] && [ -x "${CHROOT}" ] || { echo "ERROR: chroot not found"; exit 1; }
-CPATH="PATH=/usr/sbin:/usr/bin:/sbin:/bin"
-# NOTE: --map-auto needs /etc/subuid and /etc/subgid entries for you, e.g.
-if [ -z "${CLOONIX_IN_USERNS}" ]; then
-  for t in wget unshare openssl tar; do
-    command -v $t >/dev/null 2>&1 || { echo "ERROR: $t required"; exit 1; }
-  done
-  [ -e ${ALPINE0} ] || [ -e ${ALPINE0}.tar.gz ] && { echo "ERROR ${ALPINE0} or ${ALPINE0}.tar.gz exists, please erase"; exit 1; }
-  wget -q --spider ${REPO}/main/${ARCH}/ || \
-    { echo "${REPO}/main/${ARCH} not reachable"; exit 1; }
-  wget -q --spider "${MINIROOT_URL}" || \
-    { echo "ERROR: ${MINIROOT_URL} not reachable"
-      echo "       run get_alpine.sh to mirror the minirootfs tarball,"
-      echo "       then check_www_links.sh to publish it"
-      exit 1; }
-  mkdir -p $(dirname ${ALPINE0}) 2>/dev/null || true
-  export CLOONIX_IN_USERNS=1
-  exec unshare --map-root-user --user --map-auto --mount -- "$0" "$@"
-fi
-set -e
+cnt_common_begin "${REPO}/main/${ARCH}/ ${MINIROOT_URL}" tar
 mkdir -p ${WK}
 # Fetched at each build: a kept copy would outlive an update of the mirror.
 MINIROOT=$(mktemp --suffix=.tar.gz)
@@ -114,7 +91,6 @@ chmod -R u+w ${WK}
 set -e
 # rsyslog, locale, hosts and the accounts: written into the image here, not by
 # cloonixsbininit at every boot.
-. "$(dirname "$0")/cnt_common.sh"
 cnt_common_config "${WK}" || exit 1
 echo "rootfs ready in ${WK}"
 cnt_common_pack "${WK}" || exit 1

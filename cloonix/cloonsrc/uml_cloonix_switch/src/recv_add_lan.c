@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -10,86 +10,49 @@
 #include <signal.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <time.h>
 
 #include "io_clownix.h"
 #include "rpc_clownix.h"
 #include "cfg_store.h"
 #include "commun_daemon.h"
-#include "heartbeat.h"
-#include "machine_create.h"
-#include "event_subscriber.h"
-#include "pid_clone.h"
-#include "system_callers.h"
-#include "automates.h"
-#include "lan_to_name.h"
 #include "utils_cmd_line_maker.h"
-#include "file_read_write.h"
-#include "qmp.h"
-#include "doorways_mngt.h"
-#include "doors_rpc.h"
 #include "hop_event.h"
-#include "ovs.h"
 #include "kvm.h"
-#include "suid_power.h"
-#include "list_commands.h"
 #include "cnt.h"
-#include "ovs_snf.h"
-#include "ovs_nat_main.h"
-#include "ovs_a2b.h"
-#include "ovs_tap.h"
-#include "ovs_phy.h"
-#include "ovs_c2c.h"
-#include "msg.h"
-#include "crun.h"
-#include "proxymous.h"
-#include "cloonix_conf_info.h"
+#include "nat.h"
+#include "a2b.h"
+#include "tap.h"
+#include "phy.h"
+#include "c2c.h"
+#include "c2c_chainlan.h"
+#include "mactopo.h"
 #include "wifi_air.h"
+#include "ack_pending.h"
+#include "stall_detect.h"
 
 static void local_add_lan(int llid, int tid, char *name, int num, char *lan);
-int get_inhib_new_clients(void);
-int get_uml_cloonix_started(void);
+static void redo_del_lan(int llid, int tid, char *name, int num, char *lan);
 
-#define LAN_TRACE 0
+/* A plug waits first for the creations of kvm that run and for a kvm of
+   that name being deleted, then for its endpoint. */
+#define LOCK_WAIT_MS 500000
+#define ENDP_WAIT_MS 100000
+/* an endpoint that is not there comes within that, or never */
+#define ENDP_ABSENT_MS 1000
 
-#if LAN_TRACE
-static int g_lan_seen;
-static int g_lan_done;
-#define LLOG(fmt, ...) KERR("LANTRACE " fmt, ##__VA_ARGS__)
-#else
-#define LLOG(fmt, ...) do {} while(0)
-#endif
-
-#define COHERENCY_WAIT_MAX 500
-
-typedef struct t_coherency_delay
-{   
-  int llid;
-  int tid;
-  char name[MAX_NAME_LEN];
-  int  num;
-  char lan[MAX_NAME_LEN];
-  int  count;
-  struct t_coherency_delay *prev;
-  struct t_coherency_delay *next;
-} t_coherency_delay;
-typedef struct t_timer_endp
+typedef struct t_plug
 {
-  int existed_when_asked;
-  int  timer_lan_ko_resp;
+  int  existed_when_asked;
   int  llid;
   int  tid;
   char name[MAX_NAME_LEN];
   int  num;
   char lan[MAX_NAME_LEN];
-  int  count;
-  unsigned long asked_at_ms;
-  /* Set when the name is not in the config at all (not merely unready). */
-  int waited_while_absent;
+  long long asked_at_ms;
   int  cancelled;
-  struct t_timer_endp *prev;
-  struct t_timer_endp *next;
-} t_timer_endp;
+  struct t_plug *prev;
+  struct t_plug *next;
+} t_plug;
 typedef struct t_shadown_lan
 {
   char name[MAX_NAME_LEN];
@@ -98,14 +61,9 @@ typedef struct t_shadown_lan
   struct t_shadown_lan *prev;
   struct t_shadown_lan *next;
 } t_shadown_lan;
-static t_coherency_delay *g_head_coherency;
-static t_timer_endp *g_head_timer;
+static t_plug *g_head_plug;
 static int glob_coherency;
-static int glob_coherency_fail_count;
-static long long g_coherency_abs_beat_timer;
-static int g_coherency_ref_timer;
 static t_shadown_lan *g_head_shadown_lan;
-static int g_nb_shadown_lan;
 
 static void shadown_lan_alloc(char *name, int num, char *lan)
 {
@@ -114,22 +72,12 @@ static void shadown_lan_alloc(char *name, int num, char *lan)
   strncpy(cur->name, name, MAX_NAME_LEN-1);
   strncpy(cur->lan, lan, MAX_NAME_LEN-1);
   cur->num = num;
-  if (g_head_shadown_lan)
-    g_head_shadown_lan->prev = cur;
-  cur->next = g_head_shadown_lan;
-  g_head_shadown_lan = cur;
-  g_nb_shadown_lan += 1;
+  CHAIN_IN(g_head_shadown_lan, cur);
 }
 
 static void shadown_lan_free(t_shadown_lan *cur)
 {
-  if (cur->prev)
-    cur->prev->next = cur->next;
-  if (cur->next)
-    cur->next->prev = cur->prev;
-  if (g_head_shadown_lan == cur)
-    g_head_shadown_lan = g_head_shadown_lan->next;
-  g_nb_shadown_lan -= 1;
+  CHAIN_OUT(g_head_shadown_lan, cur);
   free(cur);
 }
 
@@ -164,43 +112,36 @@ void shadown_lan_del_all(void)
 static t_shadown_lan *shadown_lan_find(char *name, int num, char *lan)
 {
   t_shadown_lan *cur = g_head_shadown_lan;
-  while (cur)
-    {
-    if ((strlen(name)) && (strlen(lan)) &&
-        (!strcmp(cur->name, name)) &&
-        (cur->num == num) &&
-        (!strcmp(cur->lan, lan)))
-      break;
+  while (cur && (strcmp(cur->name, name) || (cur->num != num) ||
+                 strcmp(cur->lan, lan)))
     cur = cur->next;
-    }
   return cur;
 }
 
 int shadown_lan_exists(char *name, int num, char *lan)
 {
-  int result = 0;
   t_shadown_lan *cur = g_head_shadown_lan;
   memset(lan, 0, MAX_NAME_LEN);
-  while (cur)
-    {
-    if ((!strcmp(cur->name, name)) &&
-        (cur->num == num))
-      break;
+  while (cur && (strcmp(cur->name, name) || (cur->num != num)))
     cur = cur->next;
-    }
   if (cur)
-    {
-    strncpy(lan, cur->lan, MAX_NAME_LEN-1); 
-    result = 1;
-    }
-  return result;
+    strncpy(lan, cur->lan, MAX_NAME_LEN-1);
+  return (cur != NULL);
 }
- 
+
+int shadown_lan_named(char *lan)
+{
+  t_shadown_lan *cur = g_head_shadown_lan;
+  while (cur && (strcmp(cur->lan, lan) || (!c2c_exists(cur->name))))
+    cur = cur->next;
+  return (cur != NULL);
+}
+
 void recv_coherency_unlock(void)
 {
   glob_coherency -= 1;
   if (glob_coherency < 0)
-    KOUT(" ");
+    KOUT("ERROR coherency lock count below zero");
 } 
   
 void recv_coherency_lock(void)
@@ -208,251 +149,76 @@ void recv_coherency_lock(void)
   glob_coherency += 1;
 }
 
-static t_timer_endp *timer_find(char *name, int num)
+static t_plug *plug_find(char *name, int num)
 {
-  t_timer_endp *cur = NULL;
-  if (name[0])
-    {
-    cur = g_head_timer;
-    while(cur)
-      {
-      if ((!strcmp(cur->name, name)) && (cur->num == num))
-        break;
-      cur = cur->next;
-      }
-    }
+  t_plug *cur = g_head_plug;
+  while (cur && (strcmp(cur->name, name) || (cur->num != num)))
+    cur = cur->next;
   return cur;
 }
 
-static void timer_free(t_timer_endp *timer)
+/* a kvm whose delete runs: refused at once, at the ask or in the wait */
+static void refuse_zombie(int llid, int tid, char *name, int num, char *lan)
 {
-  if (timer->prev)
-    timer->prev->next = timer->next;
-  if (timer->next)
-    timer->next->prev = timer->prev;
-  if (timer == g_head_timer)
-    g_head_timer = timer->next;
-  clownix_free(timer, __FUNCTION__);
+  KERR("WARNING plug %s %d %s refused: its delete is running", name, num, lan);
+  send_status_ko(llid, tid, "its delete is running");
 }
 
-static int recv_coherency_locked(void)
-{
-  if (glob_coherency > 0)
-    glob_coherency_fail_count += 1;
-  else 
-    glob_coherency_fail_count = 0;
-  if  ((glob_coherency_fail_count > 0) &&
-       (glob_coherency_fail_count % 300 == 0))
-    KERR("ERROR LOCK TOO LONG %d", glob_coherency_fail_count);
-  return glob_coherency;
-}
-
-static t_coherency_delay *coherency_add_chain(int llid, int tid,
-                                              char *name, int num,
-                                              char *lan)
-{
-  t_coherency_delay *cur, *elem;
-  elem = (t_coherency_delay *) clownix_malloc(sizeof(t_coherency_delay), 16);
-  memset(elem, 0, sizeof(t_coherency_delay));
-  elem->llid = llid;
-  elem->tid = tid;
-  elem->num = num;
-  strcpy(elem->name, name);
-  strcpy(elem->lan, lan);
-  if (g_head_coherency)
-    {
-    cur = g_head_coherency;
-    while (cur && cur->next)
-      cur = cur->next;
-    cur->next = elem;
-    elem->prev = cur;
-    }
-  else
-    g_head_coherency = elem;
-  return g_head_coherency;
-}
-
-static void coherency_del_chain(t_coherency_delay *cd)
-{
-  if (cd->prev)
-    cd->prev->next = cd->next;
-  if (cd->next)
-    cd->next->prev = cd->prev;
-  if (cd == g_head_coherency)
-    g_head_coherency = cd->next;
-  clownix_free(cd, __FUNCTION__);
-}
-
-#define ENDP_POLL_BEATS 4
-#define ENDP_NOT_READY_MAX 2500
-
-#define ENDP_TRACE 0
-
-static void trace_endp_expiry(t_timer_endp *te, char *what)
-{
-  char use[MAX_PATH_LEN];
-  int known;
-  unsigned long waited;
-  if (!ENDP_TRACE)
-    return;
-  memset(use, 0, MAX_PATH_LEN);
-  known = cfg_name_is_in_use(0, te->name, use);
-  waited = te->asked_at_ms ? (cloonix_now_ms() - te->asked_at_ms) : 0;
-  KTRC_ON(ENDP_TRACE,
-          "%s %d lan %s %s after %lu ms and %d tries. At the request the "
-          "endpoint was %s; the config now says %s; a delete arrived for it "
-          "while waiting: %s",
-          te->name, te->num, te->lan, what, waited, te->count,
-          te->existed_when_asked ? "there" : "absent",
-          known ? use : "nothing has that name",
-          te->cancelled ? "yes" : "no");
-  KTRC_ON(ENDP_TRACE, "%s: kvm=%d cnt=%d tap=%d phy=%d nat=%d a2b=%d",
-          te->name,
-          kvm_exists(te->name, te->num) ? 1 : 0,
-          cnt_name_exists(te->name, &known) ? 1 : 0,
-          ovs_tap_exists(te->name) ? 1 : 0,
-          ovs_phy_exists_vhost(te->name) ? 1 : 0,
-          ovs_nat_main_exists(te->name) ? 1 : 0,
-          ovs_a2b_exists(te->name) ? 1 : 0);
-}
-
-/* How long to keep a lan waiting for an endpoint that is not in the config. */
-#define ENDP_WAIT_C2C 250
-#define ENDP_WAIT_OTHER 25
-
-static int endp_wait_ceiling(t_timer_endp *te)
-{
-  if (ovs_c2c_exists(te->name))
-    return ENDP_WAIT_C2C;
-  return ENDP_WAIT_OTHER;
-}
-
-static unsigned long g_wait_appeared;
-static unsigned long g_wait_expired;
-
-static void timer_endp(void *data)
-{
-  t_timer_endp *te = (t_timer_endp *) data;
-  int endp_kvm, nb_eth, nb_eth_unused, cnt_exists, cnt_present;
-  t_eth_table *eth_tab;
-  t_ovs_tap *tap_exists;
-  t_ovs_phy *phy_exists;
-  t_ovs_nat_main *nat_exists;
-  t_ovs_a2b *a2b_exists;
-  if (te->cancelled)
-    {
-    KERR("WARNING %s %d %s: the add was cancelled by a delete, not "
-         "attaching", te->name, te->num, te->lan);
-    timer_free(te);
-    return;
-    }
-  endp_kvm = kvm_exists(te->name, te->num);
-  cnt_exists = cnt_info(te->name, &nb_eth, &eth_tab);
-  cnt_present = cnt_name_exists(te->name, &nb_eth_unused);
-  tap_exists = ovs_tap_exists(te->name);
-  phy_exists = ovs_phy_exists_vhost(te->name);
-  nat_exists = ovs_nat_main_exists(te->name);
-  a2b_exists = ovs_a2b_exists(te->name);
-
-  if (endp_kvm || cnt_exists || tap_exists ||
-      phy_exists || nat_exists || a2b_exists)
-    {
-    if (te->waited_while_absent)
-      g_wait_appeared += 1;
-    local_add_lan(te->llid, te->tid, te->name, te->num, te->lan);
-    timer_free(te);
-    }
-  else
-    {
-    te->count++;
-    if (cnt_present || kvm_eth_present(te->name, te->num))
-      {
-      /* Present but not ready yet: booting cnt, or an eth just declared. */
-      if (te->count >= ENDP_NOT_READY_MAX)
-        {
-        KERR("ERROR %s %d %s: the endpoint exists but never became ready, "
-             "the lan is NOT attached", te->name, te->num, te->lan);
-        send_status_ko(te->llid, te->tid, "machine never became ready");
-        timer_free(te);
-        }
-      else
-        {
-        if ((te->count % 500) == 0)
-          KERR("WARNING %s %d %s: still waiting for the endpoint to be "
-               "ready, try %d", te->name, te->num, te->lan, te->count);
-        clownix_timeout_add(ENDP_POLL_BEATS, timer_endp, (void *) te,
-                          NULL, NULL);
-        }
-      }
-    else if (te->count >= endp_wait_ceiling(te))
-      {
-      te->waited_while_absent = 1;
-      /* Deleted, or not made yet? */
-      if (te->existed_when_asked)
-        {
-        KERR("ERROR %s %d %s: the endpoint was there when the lan was asked "
-             "for and is gone now, so it was deleted underneath the request. "
-             "The lan is REFUSED rather than filed in the shadow list",
-             te->name, te->num, te->lan);
-        trace_endp_expiry(te, "REFUSED");
-        send_status_ko(te->llid, te->tid, "endpoint was deleted");
-        timer_free(te);
-        return;
-        }
-      /* The shadow list is read back only for a c2c whose far end has not
-         connected yet. */
-      if (ovs_c2c_exists(te->name))
-        {
-        g_wait_expired += 1;
-        KERR("WARNING %s %d %s: the c2c is not connected yet after %d "
-             "tries, the lan goes into the shadow list until it is. Of the "
-             "waits like this one, %lu ended with the endpoint appearing "
-             "and %lu ran out", te->name, te->num, te->lan, te->count,
-             g_wait_appeared, g_wait_expired);
-        trace_endp_expiry(te, "SHADOWED");
-        send_status_ok(te->llid, te->tid, "ok");
-        shadown_lan_alloc(te->name, te->num, te->lan);
-        }
-      else
-        {
-        char use[MAX_PATH_LEN];
-        int known = cfg_name_is_in_use(0, te->name, use);
-        g_wait_expired += 1;
-        /* a name gone from the config was deleted meanwhile (warning); a known
-                   name that never came is an error */
-        KERR("%s %s %d %s: no endpoint of that name after %d tries and "
-             "it is not a c2c, so this cable can never exist. The config "
-             "says: %s. REFUSED rather than answered ok. Of the waits like "
-             "this one, %lu ended with the endpoint appearing and %lu ran "
-             "out", known ? "ERROR" : "WARNING",
-             te->name, te->num, te->lan, te->count,
-             known ? use : "nothing has that name",
-             g_wait_appeared, g_wait_expired);
-        trace_endp_expiry(te, "REFUSED, never appeared");
-        send_status_ko(te->llid, te->tid, "endpoint never appeared");
-        }
-      timer_free(te);
-      }
-    else
-      {
-      te->waited_while_absent = 1;
-      clownix_timeout_add(ENDP_POLL_BEATS, timer_endp, (void *) te,
-                          NULL, NULL);
-      }
-    }
-}
-
+/* its item, ready or not: a cnt with a request in flight, a kvm whose tap is
+   not there yet */
 static int endpoint_is_there(char *name, int num)
 {
-  int nb_eth;
-  t_eth_table *eth_tab;
-  return (kvm_exists(name, num) ||
-          cnt_info(name, &nb_eth, &eth_tab) ||
-          cnt_name_exists(name, &nb_eth) ||
-          (ovs_tap_exists(name) != NULL) ||
-          (ovs_phy_exists_vhost(name) != NULL) ||
-          (ovs_nat_main_exists(name) != NULL) ||
-          (ovs_a2b_exists(name) != NULL));
+  return (kvm_eth(name, num) || find_cnt(name) || tap_exists(name) ||
+          phy_exists_vhost(name) || nat_exists(name) || a2b_exists(name));
+}
+
+static int endpoint_ready(char *name, int num)
+{
+  if (find_cnt(name))
+    return (cnt_busy(name, num) == 0);
+  if (kvm_eth(name, num))
+    return kvm_exists(name, num);
+  return endpoint_is_there(name, num);
+}
+
+static int plug_ready(void *ctx)
+{
+  t_plug *p = *((t_plug **) ctx);
+  return (p->cancelled || endpoint_ready(p->name, p->num) ||
+          cfg_is_a_zombie(p->name) ||
+          ((!endpoint_is_there(p->name, p->num)) &&
+           (stall_now_ms() - p->asked_at_ms > ENDP_ABSENT_MS)));
+}
+
+static void plug_go(int llid, int tid, void *ctx)
+{
+  t_plug *p = *((t_plug **) ctx);
+  char use[MAX_PATH_LEN], *why;
+  int known, fault;
+  CHAIN_OUT(g_head_plug, p);
+  /* cancelled: answered by the unplug that did it */
+  if ((!p->cancelled) && endpoint_ready(p->name, p->num))
+    local_add_lan(llid, tid, p->name, p->num, p->lan);
+  else if ((!p->cancelled) && cfg_is_a_zombie(p->name))
+    refuse_zombie(llid, tid, p->name, p->num, p->lan);
+  else if (!p->cancelled)
+    {
+    /* a delete meanwhile is no fault */
+    fault = known = cfg_name_is_in_use(0, p->name, use);
+    why = "endpoint never appeared";
+    if (endpoint_is_there(p->name, p->num))
+      why = "machine never became ready";
+    else if (p->existed_when_asked)
+      {
+      why = "deleted during the plug";
+      fault = 0;
+      }
+    KERR("%s plug %s %d %s refused: %s, the config says %s",
+         fault ? "ERROR" : "WARNING", p->name, p->num, p->lan, why,
+         known ? use : "nothing has that name");
+    send_status_ko(llid, tid, why);
+    }
+  clownix_free(p, __FUNCTION__);
 }
 
 /* Every add answers ok once its item exists: a name nothing has at the plug
@@ -460,430 +226,283 @@ static int endpoint_is_there(char *name, int num)
 static int nothing_has_name(char *name, int num)
 {
   char use[MAX_PATH_LEN];
-  return ((!endpoint_is_there(name, num)) && (!kvm_eth_present(name, num)) &&
-          (!ovs_c2c_exists(name)) && (!cfg_name_is_in_use(0, name, use)));
+  return ((!endpoint_is_there(name, num)) && (!c2c_exists(name)) &&
+          (!cfg_name_is_in_use(0, name, use)));
 }
 
-static void timer_endp_init(int llid, int tid, char *name, int num, char *lan)
-{       
-  t_timer_endp *te = timer_find(name, num);
-  if (te) 
-    { 
-    send_status_ko(llid, tid, "endpoint already waiting");
-    KERR("WARNING %s %d %s refused: a plug on that eth is still "
-         "waiting for its endpoint", name, num, lan);
-    }
+/* 1 while a plug of name num waits for its endpoint */
+static int plug_waits(char *name, int num)
+{
+  return (plug_find(name, num) != NULL);
+}
+
+static void plug_endp(int llid, int tid, char *name, int num, char *lan)
+{
+  t_plug *p;
+  char what[MAX_PATH_LEN];
+  snprintf(what, MAX_PATH_LEN-1, "plug %s%s %s", name,
+           wifi_air_iface(name, num), lan);
+  if (plug_waits(name, num))
+    /* another plug of it waits: this one waits its turn */
+    lan_when_free(llid, tid, name, num, lan, what, 0, plug_waits, plug_endp);
   else if (nothing_has_name(name, num))
     {
-    KERR("WARNING %s %d %s refused: nothing has that name", name, num, lan);
+    KERR("WARNING plug %s %d %s refused: nothing has that name",
+         name, num, lan);
     send_status_ko(llid, tid, "nothing has that name");
     }
+  else if (cfg_is_a_zombie(name))
+    refuse_zombie(llid, tid, name, num, lan);
   else
     {
-    te = (t_timer_endp *)clownix_malloc(sizeof(t_timer_endp), 4); 
-    memset(te, 0, sizeof(t_timer_endp));
-    strncpy(te->name, name, MAX_NAME_LEN-1);
-    strncpy(te->lan, lan, MAX_NAME_LEN-1);
-    te->num = num;
-    te->llid = llid;
-    te->tid = tid;
-    te->existed_when_asked = endpoint_is_there(name, num);
-    te->asked_at_ms = cloonix_now_ms();
-    if (g_head_timer)
-      g_head_timer->prev = te;
-    te->next = g_head_timer;
-    g_head_timer = te;
-    clownix_timeout_add(ENDP_POLL_BEATS, timer_endp, (void *) te,
-                          NULL, NULL);
+    p = (t_plug *) clownix_malloc(sizeof(t_plug), 4);
+    memset(p, 0, sizeof(t_plug));
+    strncpy(p->name, name, MAX_NAME_LEN-1);
+    strncpy(p->lan, lan, MAX_NAME_LEN-1);
+    p->num = num;
+    p->llid = llid;
+    p->tid = tid;
+    p->existed_when_asked = endpoint_is_there(name, num);
+    p->asked_at_ms = stall_now_ms();
+    CHAIN_IN(g_head_plug, p);
+    go_when(llid, tid, ENDP_WAIT_MS, what, plug_ready, plug_go, &p,
+            sizeof(p));
     }
-} 
+}
 
-static void delayed_coherency_cmd_timeout(void *data)
+typedef struct t_plug_ask
 {
-  t_coherency_delay *next, *cur;
-  (void) data;
-  g_coherency_abs_beat_timer = 0;
-  g_coherency_ref_timer = 0;
+  char name[MAX_NAME_LEN];
+  int  num;
+  char lan[MAX_NAME_LEN];
+} t_plug_ask;
 
-  if (recv_coherency_locked())
+static int no_kvm_moves(void *ctx)
+{
+  return ((glob_coherency == 0) &&
+          (!cfg_is_a_zombie(((t_plug_ask *) ctx)->name)));
+}
+
+static void plug_ask_go(int llid, int tid, void *ctx)
+{
+  t_plug_ask *a = (t_plug_ask *) ctx;
+  if (glob_coherency)
     {
-    clownix_timeout_add(20, delayed_coherency_cmd_timeout, NULL,
-                        &g_coherency_abs_beat_timer, &g_coherency_ref_timer);
+    KERR("ERROR plug %s %d %s refused: the creation of a kvm runs since %d s",
+         a->name, a->num, a->lan, LOCK_WAIT_MS / 1000);
+    send_status_ko(llid, tid, "the creation of a kvm does not end");
+    }
+  else
+    plug_endp(llid, tid, a->name, a->num, a->lan);
+}
+
+/* 1 while a request on the item of name num is in flight, -1 nothing has
+   that name, 0 free */
+static int item_busy(char *name, int num)
+{
+  int st = cnt_busy(name, num);
+  if (st == -1)
+    st = kvm_eth_busy(name, num);
+  if (st == -1)
+    st = tap_busy(name);
+  if (st == -1)
+    st = phy_busy(name);
+  if (st == -1)
+    st = nat_busy(name);
+  if (st == -1)
+    st = a2b_busy(name);
+  return st;
+}
+
+/* nothing has that name, or what has it has not that interface */
+static void refuse_iface(int llid, int tid, char *verb, char *name, int num,
+                         char *lan)
+{
+  char info[MAX_PATH_LEN], use[MAX_PATH_LEN], *on = wifi_air_iface(name, num);
+  t_vm *vm = cfg_get_vm(name);
+  t_a2b *a2b = a2b_exists(name);
+  int len, nb_eth = vm ? vm->kvm.nb_tot_eth : 0;
+  int machine = vm || cnt_name_exists(name, &nb_eth);
+  len = snprintf(info, MAX_PATH_LEN-1, "%s %s%s%s%s refused: ", verb, name,
+                 on, lan[0] ? " " : "", lan);
+  if (!cfg_name_is_in_use(0, name, use))
+    {
+    KERR("WARNING %snothing has that name", info);
+    send_status_ko(llid, tid, "nothing has that name");
     return;
     }
-  cur = g_head_coherency;
-  while (cur)
-    {
-    next = cur->next;
-    if (cfg_is_a_zombie(cur->name))
-      {
-      cur->count += 1;
-      if (cur->count >= COHERENCY_WAIT_MAX)
-        {
-        KERR("ERROR %s %d %s: still a zombie after %d tries, the lan is "
-             "NOT attached", cur->name, cur->num, cur->lan, cur->count);
-        send_status_ko(cur->llid, cur->tid, "machine is a zombie");
-        coherency_del_chain(cur);
-        }
-      else if ((cur->count % 100) == 0)
-        KERR("WARNING %s %d %s: waiting for a zombie to go, try %d",
-             cur->name, cur->num, cur->lan, cur->count);
-      }
-    else
-      {
-      timer_endp_init(cur->llid, cur->tid, cur->name, cur->num, cur->lan);
-      coherency_del_chain(cur);
-      }
-    cur = next;
-    }
-  if (g_head_coherency)
-    clownix_timeout_add(20, delayed_coherency_cmd_timeout, NULL,
-                        &g_coherency_abs_beat_timer, &g_coherency_ref_timer);
-}   
+  if (nb_eth > num)
+    snprintf(info + len, MAX_PATH_LEN-1 - len, "%s starts or goes", name);
+  else if (nb_eth)
+    snprintf(info + len, MAX_PATH_LEN-1 - len, "%s has no%s, %d eth in all",
+             name, on, nb_eth);
+  else if (machine)
+    snprintf(info + len, MAX_PATH_LEN-1 - len, "%s has no eth, it was made "
+             "without: eth=1 in its add makes one", name);
+  else if (a2b && a2b->bt)
+    snprintf(info + len, MAX_PATH_LEN-1 - len, "%s is a bt, no cable goes "
+             "to it, a kvm does: cnf <kvm> bt=%s", name, name);
+  else if (a2b)
+    snprintf(info + len, MAX_PATH_LEN-1 - len, "%s has no%s", name, on);
+  else
+    snprintf(info + len, MAX_PATH_LEN-1 - len, "%s has one end, its name is "
+             "enough", name);
+  KERR("ERROR %s", info);
+  send_status_ko(llid, tid, info);
+}
 
 static void local_add_lan(int llid, int tid, char *name, int num, char *lan)
 {
-  t_vm *vm = cfg_get_vm(name);
-  t_eth_table *eth_tab = NULL;
-  int nb_eth;
-  int endp_kvm = kvm_exists(name, num);
-  int cnt_exists = cnt_info(name, &nb_eth, &eth_tab);
-  t_ovs_tap *tap_exists = ovs_tap_exists(name);
-  t_ovs_phy *phy_exists = ovs_phy_exists_vhost(name);
-  t_ovs_nat_main *nat_exists = ovs_nat_main_exists(name);
-  t_ovs_a2b *a2b_exists = ovs_a2b_exists(name);
-  char info[MAX_PATH_LEN];
-  if (vm != NULL)
-    eth_tab = vm->kvm.eth_table;
+  t_leg *l = leg_find(name, num);
+  char info[MAX_PATH_LEN], use[MAX_PATH_LEN];
 
   if (get_inhib_new_clients())
+    KERR_WARN_KO(&llid, &tid, "plug %s%s %s refused: %s", name,
+                 wifi_air_iface(name, num), lan, inhib_reason());
+  else if (cfg_name_is_in_use(1, lan, use))
+    KERR_KO(&llid, &tid, "plug %s%s %s refused: %s", name,
+            wifi_air_iface(name, num), lan, use);
+  else if (item_busy(name, num) == 1)
     {
-    send_status_ko(llid, tid, "AUTODESTRUCT_ON");
-    KERR("ERROR plug %s%s %s refused: the net is stopping", name,
-         wifi_air_iface(name, num), lan);
+    /* a request on it in flight: this one waits its turn */
+    snprintf(info, MAX_PATH_LEN-1, "plug %s%s %s", name,
+             wifi_air_iface(name, num), lan);
+    lan_when_free(llid, tid, name, num, lan, info, 0, item_busy,
+                  local_add_lan);
     }
-  else if (cfg_name_is_in_use(1, lan, info))
-    {
-    send_status_ko(llid, tid, info);
-    KERR("ERROR %s %d %s: %s", name, num, lan, info);
-    }
-  else if (cnt_exists)
-    {
-    if (nb_eth <= num)
-      {
-      send_status_ko(llid, tid, "eth does not exist");
-      KERR("ERROR %s %d %s: eth %d does not exist", name, num, lan, num);
-      }
-    else
-      {
-#if LAN_TRACE
-      g_lan_done += 1;
-      LLOG("%d ATTACHING %s %d %s", g_lan_done, name, num, lan);
-#endif
-      if (cnt_add_lan(llid, tid, name, num, lan, info))
-        {
-        send_status_ko(llid, tid, info);
-        }
-      }
-    }
-  else if ((endp_kvm == endp_type_eths) ||
-           (endp_kvm == endp_type_ethv))
-    {
-    if ((vm == NULL) ||
-        ((eth_tab[num].endp_type != endp_type_eths) && 
-         (eth_tab[num].endp_type != endp_type_ethv)) ||
-        (num >= vm->kvm.nb_tot_eth))
-      {
-      send_status_ko(llid, tid, "eth does not exist or is not a lan eth");
-      KERR("ERROR %s %d %s: eth %d of the kvm is absent or not a lan eth",
-           name, num, lan, num);
-      }
-    else
-      {
-      if (kvm_add_lan(llid, tid, name, num, lan, endp_kvm, eth_tab, info))
-        {
-        send_status_ko(llid, tid, info);
-        KERR("ERROR %s", info);
-        }
-      }
-    }
-  else if ((tap_exists) && (num == 0))
-    ovs_tap_add_lan(llid, tid, name, lan);
-  else if ((phy_exists) && (num == 0))
-    ovs_phy_add_lan(llid, tid, name, lan);
-  else if ((nat_exists) && (num == 0))
-    ovs_nat_main_add_lan(llid, tid, name, lan);
-  else if ((a2b_exists) && ((num == 0) || (num == 1)))
-    ovs_a2b_add_lan(llid, tid, name, num, lan);
+  else if (l && endpoint_ready(name, num))
+    leg_plug(l, llid, tid, lan);
   else
-    {
-    KERR("ERROR %s %d %s: no endpoint of that name and eth", name, num, lan);
-    send_status_ko(llid, tid, "no endpoint of that name and eth");
-    }
+    refuse_iface(llid, tid, "plug", name, num, lan);
 }
 
 void recv_add_lan_endp(int llid, int tid, char *name, int wire_num,
                        char *lan)
 {
-  char info[MAX_PATH_LEN], use[MAX_PATH_LEN];
+  char on[MAX_NAME_LEN], use[MAX_PATH_LEN];
   int idx, num = wifi_air_num(name, wire_num);
-  t_shadown_lan *cur = shadown_lan_find(name, num, lan);
-  t_ovs_c2c *c2c_exists = ovs_c2c_exists(name);
+  t_c2c *c2c = c2c_exists(name);
+  t_plug_ask ask;
 
-#if LAN_TRACE
-  g_lan_seen += 1;
-  LLOG("%d ARRIVED %s %d %s", g_lan_seen, name, num, lan);
-#endif
+  KTRC("%s %d: the add of lan %s arrived", name, num, lan);
 
-  if (!get_uml_cloonix_started())
-    {
-    send_status_ko(llid, tid, "SERVER NOT READY");
-    KERR("ERROR SERVER NOT READY");
+  if (refuse_not_ready(llid, tid))
     return;
-    }
 
   if (get_inhib_new_clients())
-    {
-    send_status_ko(llid, tid, "AUTODESTRUCT_ON");
-    KERR("ERROR plug %s%s %s refused: the net is stopping", name,
-         wifi_air_iface(name, num), lan);
-    }
+    KERR_WARN_KO(&llid, &tid, "plug %s%s %s refused: %s", name,
+                 wifi_air_iface(name, num), lan, inhib_reason());
   else if (num < 0)
-    {
-    snprintf(info, MAX_PATH_LEN-1, "plug %s%s %s refused: %s has no%s",
-             name, wifi_air_iface(name, wire_num), lan, name,
-             wifi_air_iface(name, wire_num));
-    KERR("ERROR %s", info);
-    send_status_ko(llid, tid, info);
-    }
+    KERR_KO(&llid, &tid, "plug %s%s %s refused: %s has no%s", name,
+            wifi_air_iface(name, wire_num), lan, name,
+            wifi_air_iface(name, wire_num));
   else if (wifi_air_wlan(name, num, &idx))
     wifi_air_plug(llid, tid, name, num, lan, 1);
+  else if (wifi_air_in_use(name))
+    KERR_KO(&llid, &tid, "plug %s %s refused: %s is an air, the wlans of the "
+            "guests are plugged onto it", name, lan, name);
   else if (wifi_air_in_use(lan))
-    {
-    snprintf(info, MAX_PATH_LEN-1, "plug %s%s %s refused: %s is an air "
-             "of wlans, an eth goes on a lan", name,
-             wifi_air_iface(name, num), lan, lan);
-    KERR("ERROR %s", info);
-    send_status_ko(llid, tid, info);
-    }
+    KERR_KO(&llid, &tid, "plug %s%s %s refused: %s is an air of wlans, an eth "
+            "goes on a lan", name, wifi_air_iface(name, num), lan, lan);
   else if (cfg_name_is_in_use(1, lan, use))
-    {
-    snprintf(info, MAX_PATH_LEN-1, "plug %s%s%s%s refused: %s", name,
-             wifi_air_iface(name, num), lan[0] ? " " : "", lan, use);
-    KERR("ERROR %s", info);
-    send_status_ko(llid, tid, info);
-    }
+    KERR_KO(&llid, &tid, "plug %s%s%s%s refused: %s", name,
+            wifi_air_iface(name, num), lan[0] ? " " : "", lan, use);
   else if ((!strlen(name)) || (!strlen(lan)))
-    {
-    snprintf(info, MAX_PATH_LEN-1, "plug refused: the %s is empty",
-             strlen(name) ? "lan" : "endpoint name");
-    KERR("ERROR %s", info);
-    send_status_ko(llid, tid, info);
-    }
-  else if (cur)
-    {
-    strcpy(info, "Already exists in shadow_lan");
-    send_status_ko(llid, tid, info);
-    KERR("ERROR %s", info);
-    }
-  else if (c2c_exists && shadown_lan_exists(name, num, info))
-    {
-    char txt[MAX_PATH_LEN];
-    snprintf(txt, MAX_PATH_LEN-1, "c2c %s is already cabled to lan %s, "
-             "unplug it first", name, info);
-    send_status_ko(llid, tid, txt);
-    KERR("ERROR %s", txt);
-    }
+    KERR_KO(&llid, &tid, "plug refused: the %s is empty",
+            strlen(name) ? "lan" : "endpoint name");
+  else if (c2c && mactopo_macvlan_on(lan))
+    KERR_KO(&llid, &tid, "plug %s %s refused: the lan has a macvlan phy, "
+            "which has nothing but its one guest beside it", name, lan);
+  else if (c2c && shadown_lan_exists(name, num, on))
+    KERR_KO(&llid, &tid, "c2c %s is already cabled to lan %s, unplug it "
+            "first", name, on);
   else 
     {
-    if (c2c_exists)
+    if (c2c)
       {
-      LLOG("%s %d %s -> c2c shadow", name, num, lan);
-      send_status_ok(llid, tid, "ok");
+      KTRC("%s %d: lan %s goes to the shadow of its c2c", name, num, lan);
       shadown_lan_alloc(name, num, lan);
+      c2c_chainlan_ack_plug(llid, tid, name, lan);
       }
     else
       {
-      if ((recv_coherency_locked()) || cfg_is_a_zombie(name))
-        {
-        LLOG("%s %d %s -> delayed (locked=%d zombie=%d)", name, num, lan,
-             recv_coherency_locked(), (cfg_is_a_zombie(name) != NULL));
-        g_head_coherency = coherency_add_chain(llid, tid, name, num, lan);
-        if (!g_coherency_abs_beat_timer)
-          {
-          clownix_timeout_add(20, delayed_coherency_cmd_timeout, NULL,
-                              &g_coherency_abs_beat_timer,
-                              &g_coherency_ref_timer);
-          }
-        }  
-      else
-        {
-        LLOG("%s %d %s -> timer_endp_init", name, num, lan);
-        timer_endp_init(llid, tid, name, num, lan);
-        }
+      memset(&ask, 0, sizeof(ask));
+      strncpy(ask.name, name, MAX_NAME_LEN-1);
+      strncpy(ask.lan, lan, MAX_NAME_LEN-1);
+      ask.num = num;
+      go_when(llid, tid, LOCK_WAIT_MS, "plug", no_kvm_moves, plug_ask_go,
+              &ask, sizeof(ask));
       }
     }
 }
 
-/* A delete arriving while the container is busy is retried, not refused. */
-typedef struct t_del_retry
+/* shadow: the unplug freed a shadow lan of name, the plug of a c2c not
+   connected yet */
+static void local_del_lan(int llid, int tid, char *name, int num, char *lan,
+                          int shadow)
 {
-  int llid;
-  int tid;
-  char name[MAX_NAME_LEN];
-  int num;
-  char lan[MAX_NAME_LEN];
-  int count;
-} t_del_retry;
+  char info[MAX_PATH_LEN], on[MAX_NAME_LEN];
+  t_leg *l = leg_find(name, num);
+  t_plug *pending = plug_find(name, num);
 
-static void timer_del_retry(void *data)
-{
-  t_del_retry *dr = (t_del_retry *) data;
-  int nb_eth;
-  t_eth_table *eth_tab = NULL;
-  if (cnt_info(dr->name, &nb_eth, &eth_tab))
+  if ((pending) && (!strcmp(pending->lan, lan)))
     {
-    KERR("WARNING %s %d %s: the eth was busy, the delete is going through "
-         "now after %d tries", dr->name, dr->num, dr->lan, dr->count);
-    recv_del_lan_endp(dr->llid, dr->tid, dr->name, dr->num, dr->lan);
-    clownix_free(dr, __FUNCTION__);
+    pending->cancelled = 1;
+    KERR("WARNING unplug %s%s %s during its plug: the plug refused",
+         name, wifi_air_iface(name, num), lan);
+    utils_send_status_ko(&(pending->llid), &(pending->tid),
+                         "unplugged during the plug");
+    send_status_ok(llid, tid, "OK");
     }
-  else if (!cnt_name_exists(dr->name, &nb_eth))
+  else if (item_busy(name, num) == 1)
     {
-    KERR("WARNING %s %d %s: the container went while the unplug waited, "
-         "its cable went with it", dr->name, dr->num, dr->lan);
-    if (dr->llid)
-      send_status_ok(dr->llid, dr->tid, "OK");
-    clownix_free(dr, __FUNCTION__);
+    /* a request on it in flight: this one waits its turn */
+    snprintf(info, MAX_PATH_LEN-1, "unplug %s%s %s", name,
+             wifi_air_iface(name, num), lan);
+    lan_when_free(llid, tid, name, num, lan, info, 1, item_busy,
+                  redo_del_lan);
     }
-  else if (dr->count >= 20)
+  else if (l && endpoint_ready(name, num))
+    leg_unplug(l, llid, tid, lan);
+  else if (shadow && c2c_exists(name))
+    c2c_chainlan_ack_unplug(llid, tid, name, lan);
+  else if (shadow)
+    send_status_ok(llid, tid, "ok");
+  else if (c2c_exists(name) && (num == 0))
     {
-    KERR("ERROR %s %d %s: the eth stayed busy for %d tries, refusing the "
-         "delete", dr->name, dr->num, dr->lan, dr->count);
-    if (dr->llid)
-      send_status_ko(dr->llid, dr->tid, "eth operation ongoing");
-    clownix_free(dr, __FUNCTION__);
+    shadown_lan_exists(name, num, on);
+    if (!utils_unplug_answered(llid, tid, name, num, on, lan))
+      send_status_ok(llid, tid, "ok");
     }
   else
-    {
-    dr->count += 1;
-    clownix_timeout_add(100, timer_del_retry, (void *) dr, NULL, NULL);
-    }
+    refuse_iface(llid, tid, "unplug", name, num, lan);
 }
 
-static void del_retry_init(int llid, int tid, char *name, int num, char *lan)
+
+static void redo_del_lan(int llid, int tid, char *name, int num, char *lan)
 {
-  t_del_retry *dr = (t_del_retry *) clownix_malloc(sizeof(t_del_retry), 4);
-  memset(dr, 0, sizeof(t_del_retry));
-  dr->llid = llid;
-  dr->tid = tid;
-  strncpy(dr->name, name, MAX_NAME_LEN-1);
-  dr->num = num;
-  strncpy(dr->lan, lan, MAX_NAME_LEN-1);
-  dr->count = 1;
-  clownix_timeout_add(100, timer_del_retry, (void *) dr, NULL, NULL);
+  local_del_lan(llid, tid, name, num, lan, 0);
 }
 
 void recv_del_lan_endp(int llid, int tid, char *name, int wire_num,
                        char *lan)
 {
-  char info[MAX_PATH_LEN];
   int num = wifi_air_num(name, wire_num);
-  int endp_kvm = kvm_exists(name, num);
-  t_eth_table *eth_tab = NULL;
-  int nb_eth;
-  int cnt_exists = cnt_info(name, &nb_eth, &eth_tab);
-  t_ovs_tap *tap_exists = ovs_tap_exists(name);
-  t_ovs_phy *phy_exists = ovs_phy_exists_vhost(name);
-  t_ovs_nat_main *nat_exists = ovs_nat_main_exists(name);
-  t_ovs_a2b *a2b_exists = ovs_a2b_exists(name);
   t_shadown_lan *cur = shadown_lan_find(name, num, lan);
   int idx;
 
-  if (!get_uml_cloonix_started())
-    {
-    send_status_ko(llid, tid, "SERVER NOT READY");
-    KERR("ERROR SERVER NOT READY");
+  if (refuse_not_ready(llid, tid))
     return;
-    }
   if (num < 0)
-    {
-    snprintf(info, sizeof(info), "unplug %s%s %s refused: %s has no%s",
-             name, wifi_air_iface(name, wire_num), lan, name,
-             wifi_air_iface(name, wire_num));
-    KERR("ERROR %s", info);
-    send_status_ko(llid, tid, info);
-    return;
-    }
-  if (wifi_air_wlan(name, num, &idx))
-    {
+    KERR_KO(&llid, &tid, "unplug %s%s %s refused: %s has no%s", name,
+            wifi_air_iface(name, wire_num), lan, name,
+            wifi_air_iface(name, wire_num));
+  else if (wifi_air_wlan(name, num, &idx))
     wifi_air_plug(llid, tid, name, num, lan, 0);
-    return;
-    }
-
-  if (cur)
-    shadown_lan_free(cur);
-  if (cnt_name_exists(name, &nb_eth))
-    {
-    if (!cnt_exists)
-      {
-      t_timer_endp *pending = timer_find(name, num);
-      if (pending)
-        {
-        pending->cancelled = 1;
-        KERR("WARNING %s %d %s: delete arrived while the add was still "
-             "waiting, cancelling the add", name, num, lan);
-        send_status_ok(llid, tid, "OK");
-        }
-      else
-        {
-        del_retry_init(llid, tid, name, num, lan);
-        }
-      }
-    else if (nb_eth <= num)
-      {
-      send_status_ko(llid, tid, "eth does not exist");
-      KERR("ERROR %s %d %s: eth %d does not exist", name, num, lan, num);
-      }
-    else
-      {
-      if (cnt_del_lan(llid, tid, name, num, lan, info))
-        {
-        send_status_ko(llid, tid, info);
-        }
-      }
-    }
-  else if ((endp_kvm == endp_type_eths) ||
-           (endp_kvm == endp_type_ethv))
-    {
-    if (kvm_del_lan(llid, tid, name, num, lan, endp_kvm))
-      {
-      KERR("ERROR unplug %s from guest %s eth %d refused", lan, name, num);
-      send_status_ko(llid, tid, "failure");
-      }
-    }
-  else if ((tap_exists) && (num == 0))
-    ovs_tap_del_lan(llid, tid, name, lan);
-  else if ((phy_exists) && (num == 0))
-    ovs_phy_del_lan(llid, tid, name, lan);
-  else if ((nat_exists) && (num == 0))
-    ovs_nat_main_del_lan(llid, tid, name, lan);
-  else if ((a2b_exists) && ((num == 0) || (num == 1)))
-    ovs_a2b_del_lan(llid, tid, name, num, lan);
   else
     {
     if (cur)
-      send_status_ok(llid, tid, "ok");
-    else
-      {
-      /* Neither an endpoint nor a lan of that name: unknown to the config. */
-      KERR("ERROR unplug %s%s %s refused: %s is not an endpoint of any kind "
-           "and no lan of that name is known", name, wifi_air_iface(name, num),
-           lan, name);
-      snprintf(info, sizeof(info), "unplug %s%s %s failed", name,
-               wifi_air_iface(name, num), lan);
-      send_status_ko(llid, tid, info);
-      }
+      shadown_lan_free(cur);
+    local_del_lan(llid, tid, name, num, lan, (cur != NULL));
     }
 }
-

@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.hd{font-size:13px;font-weight:bold;fill:#ffffff}
+.b{font-size:13px;font-weight:bold;fill:#16202a}
+.t{font-size:12px;fill:#16202a}
+.s{font-size:11px;fill:#45525f}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">Four settings of the host stop a first run: what you see, what fixes it</text>
+<rect x="20" y="50" width="204" height="330" rx="10" fill="#fff" stroke="#d62d45" stroke-width="1.6"/>
+<path d="M30,50 h184 a10,10 0 0 1 10,10 v16 h-204 v-16 a10,10 0 0 1 10,-10 z" fill="#d62d45"/>
+<g transform="translate(28,54.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/><rect x="8" y="7.5" width="8" height="5" rx=".5"/></g>
+<text x="52" y="68.0" class="hd">kvm</text>
+<text x="32" y="98" class="s">needs</text>
+<text x="32" y="116" class="t">/dev/kvm /dev/vhost-net</text>
+<text x="32" y="132" class="t">/dev/net/tun, read and write</text>
+<rect x="30" y="148" width="184" height="92" rx="8" fill="#fdeaed" stroke="#d62d45" stroke-width="1.2"/>
+<g transform="translate(38,156) scale(0.6667)" fill="none" stroke="#d62d45" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></g>
+<text x="60" y="169" class="b" style="fill:#a3182c;font-size:12px">you see</text>
+<text x="38" y="190" class="m" style="font-size:10.4px">/dev/kvm closed to you</text>
+<rect x="30" y="252" width="184" height="116" rx="8" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<g transform="translate(38,260) scale(0.6667)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.6a5 5 0 0 0-5.9 6.9L3.4 15.7a2 2 0 0 0 2.9 2.9l5.2-5.2a5 5 0 0 0 6.9-5.9l-3 3-2.7-.7-.7-2.7z"/></g>
+<text x="60" y="273" class="b" style="fill:#0c6e44;font-size:12px">the fix</text>
+<text x="38" y="294" class="m" style="font-size:10px">sudo setfacl -m u:${USER}:rw</text>
+<text x="38" y="309" class="m" style="font-size:10.4px">/dev/kvm /dev/vhost-net</text>
+<text x="38" y="324" class="m" style="font-size:10.4px">/dev/net/tun</text>
+<rect x="240" y="50" width="204" height="330" rx="10" fill="#fff" stroke="#13915a" stroke-width="1.6"/>
+<path d="M250,50 h184 a10,10 0 0 1 10,10 v16 h-204 v-16 a10,10 0 0 1 10,-10 z" fill="#13915a"/>
+<g transform="translate(248,54.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></g>
+<text x="272" y="68.0" class="hd">the toy</text>
+<text x="252" y="98" class="s">needs</text>
+<text x="252" y="116" class="t">unprivileged user</text>
+<text x="252" y="132" class="t">namespaces</text>
+<rect x="250" y="148" width="184" height="92" rx="8" fill="#fdeaed" stroke="#d62d45" stroke-width="1.2"/>
+<g transform="translate(258,156) scale(0.6667)" fill="none" stroke="#d62d45" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></g>
+<text x="280" y="169" class="b" style="fill:#a3182c;font-size:12px">you see</text>
+<text x="258" y="190" class="m" style="font-size:10.4px">does this host let a user</text>
+<text x="258" y="205" class="m" style="font-size:10.4px">have a user namespace ?</text>
+<rect x="250" y="252" width="184" height="116" rx="8" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<g transform="translate(258,260) scale(0.6667)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.6a5 5 0 0 0-5.9 6.9L3.4 15.7a2 2 0 0 0 2.9 2.9l5.2-5.2a5 5 0 0 0 6.9-5.9l-3 3-2.7-.7-.7-2.7z"/></g>
+<text x="280" y="273" class="b" style="fill:#0c6e44;font-size:12px">the fix</text>
+<text x="258" y="294" class="m" style="font-size:10.4px">sudo sysctl -w, Ubuntu:</text>
+<text x="258" y="309" class="m" style="font-size:10.4px">kernel.apparmor_restrict_</text>
+<text x="258" y="324" class="m" style="font-size:10.4px">unprivileged_userns=0</text>
+<text x="258" y="339" class="m" style="font-size:10.4px">until the next boot</text>
+<rect x="460" y="50" width="204" height="330" rx="10" fill="#fff" stroke="#b9790a" stroke-width="1.6"/>
+<path d="M470,50 h184 a10,10 0 0 1 10,10 v16 h-204 v-16 a10,10 0 0 1 10,-10 z" fill="#b9790a"/>
+<g transform="translate(468,54.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g>
+<text x="492" y="68.0" class="hd">cnt with systemd</text>
+<text x="472" y="98" class="s">needs</text>
+<text x="472" y="116" class="t">five inotify instances</text>
+<text x="472" y="132" class="t">each, 128 per user</text>
+<rect x="470" y="148" width="184" height="92" rx="8" fill="#fdeaed" stroke="#d62d45" stroke-width="1.2"/>
+<g transform="translate(478,156) scale(0.6667)" fill="none" stroke="#d62d45" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></g>
+<text x="500" y="169" class="b" style="fill:#a3182c;font-size:12px">you see</text>
+<text x="478" y="190" class="m" style="font-size:10.4px">no message: the container</text>
+<text x="478" y="205" class="m" style="font-size:10.4px">dies a second after</text>
+<text x="478" y="220" class="m" style="font-size:10.4px">it started</text>
+<rect x="470" y="252" width="184" height="116" rx="8" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<g transform="translate(478,260) scale(0.6667)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.6a5 5 0 0 0-5.9 6.9L3.4 15.7a2 2 0 0 0 2.9 2.9l5.2-5.2a5 5 0 0 0 6.9-5.9l-3 3-2.7-.7-.7-2.7z"/></g>
+<text x="500" y="273" class="b" style="fill:#0c6e44;font-size:12px">the fix</text>
+<text x="478" y="294" class="m" style="font-size:10.4px">sudo sysctl -w</text>
+<text x="478" y="309" class="m" style="font-size:10.4px">fs.inotify.</text>
+<text x="478" y="324" class="m" style="font-size:10.4px">max_user_instances=8192</text>
+<rect x="680" y="50" width="204" height="330" rx="10" fill="#fff" stroke="#0f8fa3" stroke-width="1.6"/>
+<path d="M690,50 h184 a10,10 0 0 1 10,10 v16 h-204 v-16 a10,10 0 0 1 10,-10 z" fill="#0f8fa3"/>
+<g transform="translate(688,54.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.2"/></g>
+<text x="712" y="68.0" class="hd">cnt with wlan=</text>
+<text x="692" y="98" class="s">needs</text>
+<text x="692" y="116" class="t">mac80211_hwsim,</text>
+<text x="692" y="132" class="t">a module of the host</text>
+<rect x="690" y="148" width="184" height="92" rx="8" fill="#fdeaed" stroke="#d62d45" stroke-width="1.2"/>
+<g transform="translate(698,156) scale(0.6667)" fill="none" stroke="#d62d45" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></g>
+<text x="720" y="169" class="b" style="fill:#a3182c;font-size:12px">you see</text>
+<text x="698" y="190" class="m" style="font-size:10.4px">host module missing:</text>
+<text x="698" y="205" class="m" style="font-size:10.4px">sudo modprobe ...</text>
+<rect x="690" y="252" width="184" height="116" rx="8" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<g transform="translate(698,260) scale(0.6667)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.6a5 5 0 0 0-5.9 6.9L3.4 15.7a2 2 0 0 0 2.9 2.9l5.2-5.2a5 5 0 0 0 6.9-5.9l-3 3-2.7-.7-.7-2.7z"/></g>
+<text x="720" y="273" class="b" style="fill:#0c6e44;font-size:12px">the fix</text>
+<text x="698" y="294" class="m" style="font-size:10.4px">sudo modprobe</text>
+<text x="698" y="309" class="m" style="font-size:10.4px">mac80211_hwsim radios=0</text>
+</svg>

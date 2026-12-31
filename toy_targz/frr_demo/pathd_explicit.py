@@ -64,8 +64,8 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import NET, count_on, frr_setup, hold, in_parallel, reached, \
     step, story
-from frrlib import conf, forwarding, has, mpls_on, opening, ping, proof, \
-    until, verdict, vtysh
+from frrlib import conf, forwarding, has, mpls_on, opening, ping, pings, \
+    proof, until, verdict, vtysh
 
 HISTORY = """\
 Traffic engineering, sending traffic where the shortest path would not,
@@ -81,6 +81,7 @@ color, a cheap one, a disjoint one, the routes of BGP choosing among them.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("mpls_router", "mpls_iptunnel")
 
 H1, H4 = "h1", "h4"
 R1, R2, R3, R4, R5 = "r1", "r2", "r3", "r4", "r5"
@@ -204,7 +205,7 @@ def count(node, num, filt):
     return got["count"] > 0, got["out"]
 
 def main():
-    opening("mpls_router", "mpls_iptunnel")
+    opening(*HOST_MODULES)
 
     step("act 1: no policy yet, h1 reaches h4 over r2")
     in_parallel(configure, list(ROUTERS), "frr start")
@@ -225,6 +226,8 @@ def main():
     ok_long = until(route_via("10.0.15.5", "16003/16004"), 30)
     proof("r1, its route to h4, now through the policy:",
           vtysh(R1, "show ip route 10.10.4.0/24"))
+    # r1 r5 r3 r4 never carried a packet: a first echo before the count
+    until(lambda: pings(H1, "10.10.4.10"), 30)
     ok_stack, out = count(R5, 0, "mpls 16003 and mpls 16004")
     ok_r3, _o = count(R3, 0, "mpls 16004")
     proof("h1 -> h4, the long way:", out)
@@ -257,13 +260,13 @@ the network is left up, the policy without candidate path. Things worth
 trying:
 
   the policy back:
-    cloonix cli %s ssh r1 "vtysh -c 'conf t' -c 'segment-routing' -c 'traffic-eng' -c 'policy color 1 endpoint 4.4.4.4' -c '%s'"
+cloonix cli %s ssh r1 "vtysh -c 'conf t' -c 'segment-routing' -c 'traffic-eng' -c 'policy color 1 endpoint 4.4.4.4' -c '%s'"
 
   the label stack pushed by the kernel of r1:
-    cloonix cli %s ssh r1 "ip route show 10.10.4.0/24"
+cloonix cli %s ssh r1 "ip route show 10.10.4.0/24"
 
   the two labels on the wire:
-    cloonix cli %s sniff r5 eth0 --dump "mpls"
+cloonix cli %s sniff r5 eth0 --dump "mpls"
 """ % (NET, CANDIDATE, NET, NET))
 
 main()

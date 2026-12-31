@@ -122,10 +122,10 @@ def main():
 the network is left up. Things to try:
 
   the http events of eve.json, method and uri per request:
-    cloonix cli %s ssh sen "grep http /var/log/suricata/eve.json"
+cloonix cli %s ssh sen "grep http /var/log/suricata/eve.json"
 
   the rule, as loaded:
-    cloonix cli %s ssh sen "cat /etc/suricata/rules/demo.rules"
+cloonix cli %s ssh sen "cat /etc/suricata/rules/demo.rules"
 """ % (NET, NET))
 
 main()

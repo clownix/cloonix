@@ -131,13 +131,6 @@ sttype_field_ftenum(stnode_t *node)
 	return field->hfinfo->type;
 }
 
-drange_t *
-sttype_field_drange(stnode_t *node)
-{
-	field_t *field = node->data;
-	ws_assert_magic(field, FIELD_MAGIC);
-	return field->drange;
-}
 
 bool
 sttype_field_raw(stnode_t *node)
@@ -212,17 +205,6 @@ sttype_field_set_value_string(stnode_t *node, bool is_vs)
 	field->value_string = is_vs;
 }
 
-char *
-sttype_field_set_number(stnode_t *node, const char *number_str)
-{
-	char *err_msg = NULL;
-	drange_node *rn = drange_node_from_str(number_str, &err_msg);
-	if (err_msg != NULL)
-		return err_msg;
-
-	sttype_field_set_range1(node, rn);
-	return NULL;
-}
 
 void
 sttype_register_field(void)
@@ -245,16 +227,3 @@ sttype_register_field(void)
 	sttype_register(&field_type);
 	sttype_register(&reference_type);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

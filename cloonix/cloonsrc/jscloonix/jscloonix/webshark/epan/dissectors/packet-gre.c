@@ -13,7 +13,6 @@
 
 #include <epan/packet.h>
 #include <epan/tfs.h>
-#include <epan/capture_dissectors.h>
 #include <epan/etypes.h>
 #include <epan/in_cksum.h>
 #include <epan/expert.h>
@@ -21,7 +20,6 @@
 #include <epan/llcsaps.h>
 #include "packet-gre.h"
 
-#include <epan/decode_as.h>
 
 #define GRE_IN_UDP_PORT 4754
 
@@ -29,7 +27,6 @@ void proto_register_gre(void);
 void proto_reg_handoff_gre(void);
 
 static dissector_handle_t gre_handle;
-static capture_dissector_handle_t gre_cap_handle;
 
 
 /*
@@ -311,12 +308,6 @@ dissect_gre_wccp2_redirect_header(tvbuff_t *tvb, int offset, proto_tree *tree)
     proto_tree_add_item(rh_tree, hf_gre_wccp_primary_bucket, tvb, offset +3, 1, ENC_BIG_ENDIAN);
 }
 
-static bool
-capture_gre(const unsigned char *pd , int offset , int len , capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header )
-{
-    capture_dissector_increment_count(cpinfo, proto_gre);
-    return true;
-}
 
 static int
 dissect_gre(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
@@ -512,11 +503,6 @@ dissect_gre(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
     return tvb_captured_length(tvb);
 }
 
-static void
-gre_prompt(packet_info *pinfo , char* result)
-{
-  snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "GRE proto as");
-}
 
 void
 proto_register_gre(void)
@@ -525,32 +511,32 @@ proto_register_gre(void)
         { &hf_gre_proto,
           { "Protocol Type", "gre.proto",
             FT_UINT16, BASE_HEX, VALS(gre_typevals), 0x0,
-            "The protocol that is GRE encapsulated", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_flags_and_version,
           { "Flags and Version", "gre.flags_and_version",
             FT_UINT16, BASE_HEX, NULL, 0x0,
-            "The GRE flags are encoded in the first two octets", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_flags_checksum,
           { "Checksum Bit", "gre.flags.checksum",
             FT_BOOLEAN, 16, TFS(&tfs_yes_no), GRE_CHECKSUM,
-            "Indicates if the Checksum field is present", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_flags_routing,
           { "Routing Bit", "gre.flags.routing",
             FT_BOOLEAN, 16, TFS(&tfs_yes_no), GRE_ROUTING,
-            "Indicates if the Routing and Checksum/Offset field are present", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_flags_key,
           { "Key Bit", "gre.flags.key",
             FT_BOOLEAN, 16, TFS(&tfs_yes_no), GRE_KEY,
-            "Indicates if the Key field is present", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_flags_sequence_number,
           { "Sequence Number Bit", "gre.flags.sequence_number",
             FT_BOOLEAN, 16, TFS(&tfs_yes_no), GRE_SEQUENCE,
-            "Indicates if the Sequence Number field is present", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_flags_strict_source_route,
           { "Strict Source Route Bit", "gre.flags.strict_source_route",
@@ -565,7 +551,7 @@ proto_register_gre(void)
         { &hf_gre_flags_ack,
           { "Acknowledgment", "gre.flags.ack",
             FT_BOOLEAN, 16, TFS(&tfs_yes_no), GRE_ACK,
-            "Indicates if the packet contains an Acknowledgment Number to be used for acknowledging previously transmitted data", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_flags_reserved,
           { "Flags (Reserved)", "gre.flags.reserved",
@@ -585,7 +571,7 @@ proto_register_gre(void)
         { &hf_gre_checksum,
           { "Checksum", "gre.checksum",
             FT_UINT16, BASE_HEX, NULL, 0x0,
-            "The Checksum field contains the IP (one's complement) checksum of the GRE header and the payload packet", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_checksum_status,
           { "Checksum Status", "gre.checksum.status",
@@ -595,57 +581,57 @@ proto_register_gre(void)
         { &hf_gre_offset,
           { "Offset", "gre.offset",
             FT_UINT16, BASE_DEC, NULL, 0x0,
-            "The offset field indicates the octet offset from the start of the Routing field to the first octet of the active Source Route Entry to be examined", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_key,
           { "Key", "gre.key",
             FT_UINT32, BASE_HEX, NULL, 0x0,
-            "The Key field contains a four octet number which was inserted by the encapsulator", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_key_payload_length,
           { "Payload Length", "gre.key.payload_length",
             FT_UINT16, BASE_DEC, NULL, 0x0,
-            "Size of the payload, not including the GRE header", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_key_call_id,
           { "Call ID", "gre.key.call_id",
             FT_UINT16, BASE_DEC, NULL, 0x0,
-            "Contains the Peer's Call ID for the session to which this packet belongs.", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_sequence_number,
           { "Sequence Number", "gre.sequence_number",
             FT_UINT32, BASE_DEC, NULL, 0x0,
-            "The Sequence Number field contains an unsigned 32 bit integer which is inserted by the encapsulator", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_ack_number,
           { "Acknowledgment Number", "gre.ack_number",
             FT_UINT32, BASE_DEC, NULL, 0x0,
-            "Contains the sequence number of the highest numbered GRE packet received by the sending peer for this user session", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_routing,
           { "Routing", "gre.routing",
             FT_NONE, BASE_NONE, NULL, 0x0,
-            "The Routing field is a list of Source Route Entries (SREs)", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_routing_address_family,
           { "Address Family", "gre.routing.address_family",
             FT_UINT16, BASE_DEC, NULL, 0x0,
-            "The Address Family field contains a two octet value which indicates the syntax and semantics of the Routing Information field", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_routing_sre_offset,
           { "SRE Offset", "gre.routing.sre_offset",
             FT_UINT8, BASE_DEC, NULL, 0x0,
-            "The Address Family field contains a two octet value which indicates the syntax and semantics of the Routing Information field", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_routing_sre_length,
           { "SRE Length", "gre.routing.src_length",
             FT_UINT8, BASE_DEC, NULL, 0x0,
-            "The SRE Length field contains the number of octets in the SRE", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_routing_information,
           { "Routing Information", "gre.routing.information",
             FT_BYTES, BASE_NONE, NULL, 0x0,
-            "The Routing Information field contains data which may be used in routing this packet", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_3gpp2_attrib,
           { "3GPP2 Attributes", "gre.3gpp2_attrib",
@@ -665,7 +651,7 @@ proto_register_gre(void)
         { &hf_gre_3gpp2_sdi,
           { "SDI/DOS", "gre.3gpp2_sdi",
             FT_BOOLEAN, 16, TFS(&gre_3gpp2_sdi_val), 0x8000,
-            "Short Data Indicator(SDI)/Data Over Signaling (DOS)", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_3gpp2_fci,
           { "Flow Control Indicator", "gre.3gpp2_fci",
@@ -711,17 +697,17 @@ proto_register_gre(void)
         { &hf_gre_wccp_service_id,
           { "Service ID", "gre.wccp.service_id",
             FT_UINT8, BASE_DEC, VALS(service_id_vals), 0x00,
-            "Service Group identifier", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_wccp_alternative_bucket,
           { "Alternative Bucket", "gre.wccp.alternative_bucket",
             FT_UINT8, BASE_DEC, NULL, 0x0,
-            "Alternative bucket index used to redirect the packet.", HFILL }
+            NULL, HFILL }
         },
         { &hf_gre_wccp_primary_bucket,
           { "Primary Bucket", "gre.wccp.primary_bucket",
             FT_UINT8, BASE_DEC, NULL, 0x0,
-            "Primary bucket index used to redirect the packet.", HFILL  }
+            NULL, HFILL  }
         },
     };
     static int *ett[] = {
@@ -743,7 +729,6 @@ proto_register_gre(void)
     proto_gre = proto_register_protocol("Generic Routing Encapsulation",
                                         "GRE", "gre");
     gre_handle = register_dissector("gre", dissect_gre, proto_gre);
-    gre_cap_handle = register_capture_dissector("gre", capture_gre, proto_gre);
     proto_register_field_array(proto_gre, hf, array_length(hf));
     proto_register_subtree_array(ett, array_length(ett));
     expert_gre = expert_register_protocol(proto_gre);
@@ -771,8 +756,8 @@ proto_register_gre(void)
     gre_dissector_table = register_dissector_table("gre.proto",
                                                    "GRE protocol type", proto_gre, FT_UINT16, BASE_HEX);
 
-    gre_subdissector_table = register_decode_as_next_proto(proto_gre, "gre.subproto",
-                                                                "GRE protocol type", gre_prompt);
+    gre_subdissector_table = register_dissector_table("gre.subproto",
+                                                                "GRE protocol type", proto_gre, FT_NONE, BASE_NONE);
 }
 
 void
@@ -780,18 +765,4 @@ proto_reg_handoff_gre(void)
 {
     dissector_add_uint("ip.proto", IP_PROTO_GRE, gre_handle);
     dissector_add_uint("udp.port", GRE_IN_UDP_PORT, gre_handle);
-    capture_dissector_add_uint("ip.proto", IP_PROTO_GRE, gre_cap_handle);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

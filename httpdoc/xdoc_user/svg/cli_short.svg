@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a_green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#13915a"/></marker>
+</defs>
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.hd{font-size:13px;font-weight:bold;fill:#ffffff}
+.t{font-size:12px;fill:#16202a}
+.s{font-size:11px;fill:#45525f}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">Typed short, typed half: the client completes or asks</text>
+<rect x="20" y="46" width="420" height="230" rx="10" fill="#fff" stroke="#13915a" stroke-width="1.6"/>
+<path d="M30,46 h400 a10,10 0 0 1 10,10 v16 h-420 v-16 a10,10 0 0 1 10,-10 z" fill="#13915a"/>
+<g transform="translate(28,50.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></g>
+<text x="52" y="64.0" class="hd">a word of three letters or more</text>
+<rect x="32" y="84" width="200" height="24" rx="12.0" fill="#eef1f4" stroke="#56626f" stroke-width="1.2"/>
+<text x="132.0" y="100.5" class="m" text-anchor="middle" style="fill:#39424c;font-size:10.5px">cloonix sta nemo</text>
+<path d="M236,96 L262,96" stroke="#13915a" stroke-width="1.8" fill="none" marker-end="url(#a_green)"/>
+<rect x="266" y="84" width="160" height="24" rx="12.0" fill="#13915a"/>
+<text x="346.0" y="100.5" class="m" text-anchor="middle" style="fill:#fff;font-size:10.5px">start nemo</text>
+<rect x="32" y="120" width="200" height="24" rx="12.0" fill="#eef1f4" stroke="#56626f" stroke-width="1.2"/>
+<text x="132.0" y="136.5" class="m" text-anchor="middle" style="fill:#39424c;font-size:10.5px">cli nemo dum top</text>
+<path d="M236,132 L262,132" stroke="#13915a" stroke-width="1.8" fill="none" marker-end="url(#a_green)"/>
+<rect x="266" y="120" width="160" height="24" rx="12.0" fill="#13915a"/>
+<text x="346.0" y="136.5" class="m" text-anchor="middle" style="fill:#fff;font-size:10.5px">dump topo</text>
+<rect x="32" y="156" width="200" height="24" rx="12.0" fill="#eef1f4" stroke="#56626f" stroke-width="1.2"/>
+<text x="132.0" y="172.5" class="m" text-anchor="middle" style="fill:#39424c;font-size:10.5px">cli nemo tra jso</text>
+<path d="M236,168 L262,168" stroke="#13915a" stroke-width="1.8" fill="none" marker-end="url(#a_green)"/>
+<rect x="266" y="156" width="160" height="24" rx="12.0" fill="#13915a"/>
+<text x="346.0" y="172.5" class="m" text-anchor="middle" style="fill:#fff;font-size:10.5px">trace json_cli</text>
+<rect x="32" y="192" width="200" height="24" rx="12.0" fill="#eef1f4" stroke="#56626f" stroke-width="1.2"/>
+<text x="132.0" y="208.5" class="m" text-anchor="middle" style="fill:#39424c;font-size:10.5px">cli nemo unp cnt1 eth0 lan1</text>
+<path d="M236,204 L262,204" stroke="#13915a" stroke-width="1.8" fill="none" marker-end="url(#a_green)"/>
+<rect x="266" y="192" width="160" height="24" rx="12.0" fill="#13915a"/>
+<text x="346.0" y="208.5" class="m" text-anchor="middle" style="fill:#fff;font-size:10.5px">unplug ...</text>
+<text x="32" y="258" class="s">a short word fitting two verbs, or under three letters, stays as typed</text>
+<rect x="460" y="46" width="420" height="230" rx="10" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+<path d="M470,46 h400 a10,10 0 0 1 10,10 v16 h-420 v-16 a10,10 0 0 1 10,-10 z" fill="#8a3fb0"/>
+<g transform="translate(468,50.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></g>
+<text x="492" y="64.0" class="hd">a line short of a word</text>
+<rect x="474" y="86" width="392" height="124" rx="8" fill="#172033"/>
+<text x="486" y="108" class="m" style="fill:#9fe6a8;font-size:10.5px">~$ cloonix cli nemo add cnt</text>
+<text x="486" y="128" class="m" style="fill:#dbe7ff;font-size:10.5px">cloonix cli nemo add cnt &lt;name&gt; [eth=N]</text>
+<text x="486" y="144" class="m" style="fill:#dbe7ff;font-size:10.5px">  [--persistent] [startup_env=VAR=val]</text>
+<text x="486" y="160" class="m" style="fill:#dbe7ff;font-size:10.5px">  [vmount=spec] [wlan=N] ... &lt;directory&gt;</text>
+<text x="486" y="182" class="m" style="fill:#ffd27a;font-size:10.5px">  for example:  cnt1</text>
+<text x="472" y="232" class="t" style="font-size:11.5px">from a terminal: a prompt with the choices, then it runs</text>
+<text x="472" y="252" class="t" style="font-size:11.5px">from a pipe or a script: nothing asks, the line fails</text>
+</svg>

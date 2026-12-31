@@ -1,62 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 350" width="900" height="350" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
-<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
 <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
 </defs>
 <style>
 text{fill:#1a1a2e;font-size:12px}
-.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
-.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.b{font-size:12.5px;font-weight:bold;fill:#0f3460}
 .s{font-size:10px;fill:#5a6472}
 .box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
 .acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
 .gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
 .grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
-.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
 .zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
-.zoner{fill:#fff5f7;stroke:#e94560;stroke-width:1.5;stroke-dasharray:7 4}
-.zoneg{fill:#f6f7f8;stroke:#7a8695;stroke-width:1.5;stroke-dasharray:7 4}
-.cab{stroke:#3498db;stroke-width:2.5;fill:none}
 .arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
-.arr2{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a);marker-start:url(#a)}
-.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
 .arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ag)}
-.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
-.cross{stroke:#e94560;stroke-width:3}
 </style>
-<rect width="900" height="330" fill="#ffffff"/>
-<rect class="zone" x="20" y="20" width="860" height="290" rx="12"/>
-<text x="30" y="36" text-anchor="start" class="s">host</text>
-<rect class="acc" x="40" y="60" width="170" height="40" rx="6"/>
-<text x="125" y="80" text-anchor="middle" class="m">45211 tcp</text>
-<text x="125" y="92" text-anchor="middle" class="s">tls, hmac every frame</text>
-<rect class="acc" x="40" y="140" width="170" height="40" rx="6"/>
-<text x="125" y="160" text-anchor="middle" class="m">4444 https</text>
-<text x="125" y="172" text-anchor="middle" class="s">tls, name and password</text>
-<rect class="box" x="240" y="100" width="140" height="40" rx="6"/>
-<text x="310" y="120" text-anchor="middle" class="m">cloonix-proxymous</text>
-<text x="310" y="132" text-anchor="middle" class="s">tls ends here</text>
-<rect class="box" x="400" y="100" width="110" height="40" rx="6"/>
-<text x="455" y="120" text-anchor="middle" class="m">doorways</text>
-<text x="455" y="132" text-anchor="middle" class="s">hmac</text>
-<path class="arr" d="M210,80 L240,110"/>
-<path class="arr" d="M210,160 L240,130"/>
-<path class="arr" d="M380,120 L400,120"/>
-<rect class="zoneg" x="520" y="40" width="340" height="250" rx="12"/>
-<text x="530" y="56" text-anchor="start" class="s">/var/lib/cloonix/nemo  unix sockets</text>
-<rect class="box" x="540" y="70" width="300" height="36" rx="6"/>
-<text x="690" y="92" text-anchor="middle" class="m">cloonix-main-server  (user uid)</text>
-<rect class="acc" x="540" y="120" width="300" height="36" rx="6"/>
-<text x="690" y="142" text-anchor="middle" class="m">cloonix-suid-power  (the one setuid)</text>
-<rect class="box" x="540" y="170" width="140" height="36" rx="6"/>
-<text x="610" y="192" text-anchor="middle" class="m">netns ovs</text>
-<rect class="box" x="700" y="170" width="140" height="36" rx="6"/>
-<text x="770" y="192" text-anchor="middle" class="m">userns cnt</text>
-<rect class="box" x="540" y="220" width="300" height="36" rx="6"/>
-<text x="690" y="242" text-anchor="middle" class="m">cloonfs: no host library</text>
-<path class="arr" d="M510,120 L540,95"/>
-<path class="arr" d="M690,106 L690,120"/>
-<path class="arr" d="M690,156 L690,170"/>
-<text x="300" y="260" text-anchor="middle" class="s">nothing listens per guest</text>
+<rect width="900" height="350" fill="#ffffff"/>
+<rect class="zone" x="614" y="34" width="272" height="306" rx="12"/>
+<text x="112" y="24" text-anchor="middle" class="b">who tries</text>
+<text x="400" y="24" text-anchor="middle" class="b">what stands in the way</text>
+<text x="750" y="24" text-anchor="middle" class="b">what is behind</text>
+<rect class="acc" x="14" y="44" width="196" height="60" rx="6"/>
+<text x="112" y="71" text-anchor="middle" class="b">somebody on the network</text>
+<text x="112" y="87" text-anchor="middle" class="s">no password</text>
+<rect class="grn" x="240" y="44" width="336" height="60" rx="6"/>
+<text x="408" y="65" text-anchor="middle" class="b">the two ports, 45211 and 4444</text>
+<text x="408" y="80" text-anchor="middle" class="s">tls, the password on each message</text>
+<text x="408" y="93" text-anchor="middle" class="s">256 and 128 connections, the oldest without it gives its place</text>
+<path class="arr" d="M210,74 L240,74"/>
+<path class="arg" d="M576,74 L614,74"/>
+<rect class="acc" x="14" y="116" width="196" height="60" rx="6"/>
+<text x="112" y="143" text-anchor="middle" class="b">another account</text>
+<text x="112" y="159" text-anchor="middle" class="s">of the same machine</text>
+<rect class="grn" x="240" y="116" width="336" height="60" rx="6"/>
+<text x="408" y="137" text-anchor="middle" class="b">the directories of the net, 0700</text>
+<text x="408" y="152" text-anchor="middle" class="s">cloonix-suid-power: a fixed list of requests,</text>
+<text x="408" y="165" text-anchor="middle" class="s">its caller checked</text>
+<path class="arr" d="M210,146 L240,146"/>
+<path class="arg" d="M576,146 L614,146"/>
+<rect class="acc" x="14" y="188" width="196" height="60" rx="6"/>
+<text x="112" y="215" text-anchor="middle" class="b">a container</text>
+<text x="112" y="231" text-anchor="middle" class="s">its root, its programs</text>
+<rect class="grn" x="240" y="188" width="336" height="60" rx="6"/>
+<text x="408" y="209" text-anchor="middle" class="b">a user namespace: its root is you</text>
+<text x="408" y="224" text-anchor="middle" class="s">no disk, /proc and /sys masked,</text>
+<text x="408" y="237" text-anchor="middle" class="s">no new right, seccomp</text>
+<path class="arr" d="M210,218 L240,218"/>
+<path class="arg" d="M576,218 L614,218"/>
+<rect class="acc" x="14" y="260" width="196" height="60" rx="6"/>
+<text x="112" y="287" text-anchor="middle" class="b">a virtual machine</text>
+<text x="112" y="303" text-anchor="middle" class="s">its kernel, its image, its frames</text>
+<rect class="grn" x="240" y="260" width="336" height="60" rx="6"/>
+<text x="408" y="281" text-anchor="middle" class="b">cloonix-kvm, webshark: not root</text>
+<text x="408" y="296" text-anchor="middle" class="s">the files and the calls they need, no other:</text>
+<text x="408" y="309" text-anchor="middle" class="s">landlock, seccomp in cloonix-kvm</text>
+<path class="arr" d="M210,290 L240,290"/>
+<path class="arg" d="M576,290 L614,290"/>
+<rect class="box" x="630" y="52" width="240" height="150" rx="6"/>
+<text x="750" y="74" text-anchor="middle" class="b">your account</text>
+<text x="750" y="96" text-anchor="middle" class="s">the programs of the net</text>
+<text x="750" y="113" text-anchor="middle" class="s">the guests, a root shell in each</text>
+<text x="750" y="130" text-anchor="middle" class="s">your files</text>
+<text x="750" y="160" text-anchor="middle" class="s">who has the password is here</text>
+<text x="750" y="176" text-anchor="middle" class="s">without a wall</text>
+<path class="arr" d="M750,202 L750,236"/>
+<text x="758" y="223" text-anchor="start" class="s">a fixed list of requests</text>
+<rect class="gry" x="630" y="236" width="240" height="88" rx="6"/>
+<text x="750" y="258" text-anchor="middle" class="b">root of the host</text>
+<text x="750" y="278" text-anchor="middle" class="s">cloonix-suid-power, the one setuid</text>
+<text x="750" y="294" text-anchor="middle" class="s">cloonix-lan, the lans</text>
+<text x="750" y="310" text-anchor="middle" class="s">in a toy: nothing</text>
 </svg>

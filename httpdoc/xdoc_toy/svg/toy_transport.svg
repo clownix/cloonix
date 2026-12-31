@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="sans-serif" font-size="13">
+  <text x="20" y="22" text-anchor="start" font-size="12" fill="#222">most demos: one cable, its delay, loss or rate per direction</text>
+  <line x1="140" y1="62" x2="300" y2="62" stroke="#555" stroke-width="2"/>
+  <line x1="460" y1="62" x2="620" y2="62" stroke="#555" stroke-width="2"/>
+  <rect x="30" y="40" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="85" y="59" text-anchor="middle" fill="#222">client</text><text x="85" y="75" text-anchor="middle" fill="#222">10.0.0.1</text>
+  <rect x="300" y="40" width="160" height="44" rx="6" fill="#fdf2e0" stroke="#336" stroke-width="1.5"/>
+  <text x="380" y="59" text-anchor="middle" fill="#222">cable, an a2b</text><text x="380" y="75" text-anchor="middle" fill="#222">A2B to the server</text>
+  <rect x="620" y="40" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="675" y="59" text-anchor="middle" fill="#222">server, web</text><text x="675" y="75" text-anchor="middle" fill="#222">10.0.0.2</text>
+  <text x="220" y="56" text-anchor="middle" font-size="12" fill="#444">lanA</text>
+  <text x="540" y="56" text-anchor="middle" font-size="12" fill="#444">lanB</text>
+  <text x="20" y="132" text-anchor="start" font-size="12" fill="#222">mptcp_*.py, sctp_multihoming.py: two networks</text>
+  <line x1="140" y1="165" x2="300" y2="165" stroke="#555" stroke-width="2"/>
+  <line x1="460" y1="165" x2="620" y2="165" stroke="#555" stroke-width="2"/>
+  <line x1="140" y1="205" x2="300" y2="205" stroke="#555" stroke-width="2"/>
+  <line x1="460" y1="205" x2="620" y2="205" stroke="#555" stroke-width="2"/>
+  <rect x="30" y="150" width="110" height="70" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="85" y="182" text-anchor="middle" fill="#222">client</text><text x="85" y="198" text-anchor="middle" fill="#222">10.0.1.1, 10.0.2.1</text>
+  <rect x="300" y="150" width="160" height="30" rx="6" fill="#fdf2e0" stroke="#336" stroke-width="1.5"/>
+  <text x="380" y="170" text-anchor="middle" fill="#222">path1, lan1</text>
+  <rect x="300" y="190" width="160" height="30" rx="6" fill="#fdf2e0" stroke="#336" stroke-width="1.5"/>
+  <text x="380" y="210" text-anchor="middle" fill="#222">path2, lan2</text>
+  <rect x="620" y="150" width="110" height="70" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="675" y="182" text-anchor="middle" fill="#222">server</text><text x="675" y="198" text-anchor="middle" fill="#222">10.0.1.2, 10.0.2.2</text>
+  <text x="220" y="159" text-anchor="middle" font-size="12" fill="#444">eth0</text>
+  <text x="220" y="199" text-anchor="middle" font-size="12" fill="#444">eth1</text>
+  <text x="540" y="159" text-anchor="middle" font-size="12" fill="#444">eth0</text>
+  <text x="540" y="199" text-anchor="middle" font-size="12" fill="#444">eth1</text>
+  <text x="20" y="262" text-anchor="start" font-size="12" fill="#222">migration.py: a NAT that rebinds</text>
+  <line x1="140" y1="302" x2="230" y2="302" stroke="#555" stroke-width="2"/>
+  <line x1="340" y1="302" x2="410" y2="302" stroke="#555" stroke-width="2"/>
+  <line x1="540" y1="302" x2="620" y2="302" stroke="#555" stroke-width="2"/>
+  <rect x="30" y="280" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="85" y="299" text-anchor="middle" fill="#222">client</text><text x="85" y="315" text-anchor="middle" fill="#222">10.0.1.2</text>
+  <rect x="230" y="280" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="285" y="299" text-anchor="middle" fill="#222">nat</text><text x="285" y="315" text-anchor="middle" fill="#222">.2.1, then .2.3</text>
+  <rect x="410" y="280" width="130" height="44" rx="6" fill="#fdf2e0" stroke="#336" stroke-width="1.5"/>
+  <text x="475" y="299" text-anchor="middle" fill="#222">cable</text><text x="475" y="315" text-anchor="middle" fill="#222">200 kB/s</text>
+  <rect x="620" y="280" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="675" y="299" text-anchor="middle" fill="#222">server</text><text x="675" y="315" text-anchor="middle" fill="#222">10.0.2.2</text>
+  <text x="185" y="296" text-anchor="middle" font-size="12" fill="#444">lan1</text>
+  <text x="375" y="296" text-anchor="middle" font-size="12" fill="#444">lan2</text>
+  <text x="580" y="296" text-anchor="middle" font-size="12" fill="#444">lan3</text>
+  <text x="380" y="370" text-anchor="middle" font-size="13" fill="#222">QUIC with HAProxy, curl and aioquic; Multipath TCP; SCTP; CUBIC and BBR</text>
+  <text x="380" y="392" text-anchor="middle" font-size="12" fill="#444">the three topologies of transport_demo</text>
+</svg>

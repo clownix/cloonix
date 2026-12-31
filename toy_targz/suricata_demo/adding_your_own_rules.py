@@ -127,10 +127,10 @@ def main():
 the network is left up. Things to try:
 
   the rules suricata loaded, counted in its log:
-    cloonix cli %s ssh sen "grep -i rules /var/log/suricata/suricata.log"
+cloonix cli %s ssh sen "grep -i rules /var/log/suricata/suricata.log"
 
   the page again:
-    cloonix cli %s ssh cl "curl -s http://203.0.113.10/gossip.html"
+cloonix cli %s ssh cl "curl -s http://203.0.113.10/gossip.html"
 """ % (NET, NET))
 
 main()

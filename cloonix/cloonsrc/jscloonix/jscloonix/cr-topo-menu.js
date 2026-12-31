@@ -2,57 +2,134 @@
 // WebSocket connections and init.
 
 const VMF_PERSISTENT = 0x00001,
-      VMF_FULL_VIRT  = 0x00008, VMF_INSTALL_CDROM = 0x00020,
-      VMF_NO_REBOOT  = 0x00040, VMF_WINDOWS = 0x00400,
-      VMF_UEFI       = 0x00800, VMF_DERIVED_BACKING = 0x10000;
+      VMF_NO_REBOOT  = 0x00040, VMF_DERIVED_BACKING = 0x10000;
 
 let ctxMenu = null;
 function removeCtxMenu() {
   if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; }
-  document.querySelectorAll(".ctx-submenu").forEach(el=>el.remove());
+  document.querySelectorAll(".menu").forEach(el => el.remove());
 }
 
-function menuItem(label, onClick) {
-  const el = document.createElement("div");
-  el.style.cssText = "padding:7px 18px; cursor:pointer; white-space:nowrap;";
-  el.textContent = label;
-  el.addEventListener("mouseenter", ()=>{ el.style.background="#0f3460"; });
-  el.addEventListener("mouseleave", ()=>{ el.style.background=""; });
-  if (onClick) el.addEventListener("mouseup", e=>{ e.stopPropagation(); removeCtxMenu(); onClick(); });
-  return el;
+// A press outside closes the menu (not a mouseleave: leaving toward a submenu
+// must not tear the menu down).
+let g_menu_shut = false;         // by the press that goes on, the second one of
+                                 // a double click leaves it
+document.addEventListener("mousedown", ev => {
+  g_menu_shut = !!ctxMenu && !(ev.target.closest && ev.target.closest(".menu"));
+  if (g_menu_shut && ev.detail < 2) removeCtxMenu();
+}, true);
+
+// On linux the menu is up at the press of the right button: its release with
+// no move chooses nothing, a menu kept in the window being under the mouse; nor
+// does the second click of a double one.
+let g_menu_at = [0, 0, 0];
+function menuPressOnly(e) {
+  return (e.button === 2 || Date.now() - g_menu_at[2] < 400) &&
+         Math.hypot(e.clientX - g_menu_at[0], e.clientY - g_menu_at[1]) < 5;
 }
 
-function menuSep() {
-  const el = document.createElement("div");
-  el.style.cssText = "height:1px; background:#0f3460; margin:3px 0;";
-  return el;
+// An entry: what it does, a word of why beside it.
+function menuItem(label, onClick, why) {
+  const item = el("div", ".menu-item", label);
+  if (why) item.appendChild(el("span", "", why));
+  item.tabIndex = -1;
+  if (onClick) item.addEventListener("mouseup", e => {
+    e.stopPropagation();
+    if (menuPressOnly(e)) return;
+    removeCtxMenu();
+    onClick();
+  });
+  return item;
 }
 
-function menuRadio(label, checked, onChange) {
-  const wrap = document.createElement("div");
-  wrap.style.cssText = "display:flex; align-items:center; padding:5px 18px; cursor:pointer; gap:6px;";
-  const rb = document.createElement("input");
-  rb.type="radio"; rb.name="brand"; rb.checked=checked; rb.style.cursor="pointer";
-  wrap.appendChild(rb); wrap.appendChild(document.createTextNode(label));
-  wrap.addEventListener("mouseenter",()=>wrap.style.background="#0f3460");
-  wrap.addEventListener("mouseleave",()=>wrap.style.background="");
-  wrap.addEventListener("mouseup", e=>{ e.stopPropagation(); rb.checked=true; onChange(); });
-  return wrap;
+// The arrows and Enter in a menu, as the mouse; > goes in the one beside.
+function menuKey(e) {
+  const at = document.activeElement, way = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (e.key === "Enter" && at.matches(".menu-item"))
+    at.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  else if (e.key === "ArrowRight" && at.more) at.more.firstChild.focus();
+  else if (way) {
+    const all = [...(at.closest(".menu") || ctxMenu).querySelectorAll(".menu-item")];
+    all[(Math.max(all.indexOf(at), way < 0 ? 0 : -1) + way + all.length) %
+        all.length].focus();
+  } else return;
+  e.preventDefault();
 }
 
-function menuToggleDot(label, isOn, onClick) {
-  const wrap = document.createElement("div");
-  wrap.style.cssText = "display:flex; align-items:center; padding:7px 18px; cursor:pointer; gap:8px; white-space:nowrap;";
-  const dot = document.createElement("span");
-  dot.style.cssText = `width:9px; height:9px; border-radius:50%; flex-shrink:0;
-    background:${isOn ? "#2ecc71" : "#e74c3c"};
-    box-shadow:0 0 4px ${isOn ? "#2ecc7188" : "#e74c3c88"};`;
-  wrap.appendChild(dot);
-  wrap.appendChild(document.createTextNode(label));
-  wrap.addEventListener("mouseenter",()=>wrap.style.background="#0f3460");
-  wrap.addEventListener("mouseleave",()=>wrap.style.background="");
-  wrap.addEventListener("mouseup", e=>{ e.stopPropagation(); removeCtxMenu(); onClick(); });
-  return wrap;
+function menuSep() { return el("div", ".menu-sep"); }
+
+// the item of the menu: its name, what it is
+function menuHead(name, what) {
+  const head = menuItem(name, null, what);
+  head.className = "menu-head";
+  return head;
+}
+
+// A lan goes with its cables.
+function itemDelete(it) {
+  if (g_leaving.has(it.name)) return;       // asked already
+  const ends = () => scene().ends.get(it.name) || [];
+  const go = () => {
+    if (it.type) { post("/ctl/del-node", { name: it.name }); return; }
+    ends().forEach(e =>
+      post("/ctl/del-edge", { name: e.name, num: e.num, lan: it.name }));
+    if (g_pending_lans.includes(it.name)) post("/ctl/del-lan", { name: it.name });
+    g_pending_lans = g_pending_lans.filter(n => n !== it.name);
+  };
+  // the text of a net has no lan without a cable: no undo of it
+  if (it.type || ends().length) teachUndo(`del ${it.name}`, [it.name], go);
+  else go();
+}
+
+// What every item has, after what is its own. A lock is as cnf x= y= does, on
+// the server too.
+function menuOfAll(menu, it) {
+  menu.append(menuItem("Note…", () => noteEdit(it.name), "a comment under it"),
+              it._locked ? menuItem("Unlock", () => {
+                it._locked = false;
+                reviveLayout(120);
+                draw();
+              }, "it places itself") : menuItem("Lock into place", () => {
+                it._locked = true;
+                reportItemPos(it);
+                draw();
+              }));
+  if (it.type) menu.appendChild(menuItem("Info", () => showNodeInfo(it)));
+  menu.append(menuSep(), menuItem("Delete", () => itemDelete(it),
+                                    g_touch ? "" : "or the key Delete"));
+}
+
+// A capture, num as for openCapture().
+function menuCapture(menu, on, name, num) {
+  menu.appendChild(menuItem(on ? "Webshark" : "Sniff on",
+    () => openCapture(name, num), on ? "its packets, decoded" :
+                                       "then its packets in webshark"));
+  if (on) menu.appendChild(menuItem("Sniff off",
+                                    () => snfSet(name, num || 0, 0)));
+}
+function menuAir(menu, air) {
+  menuCapture(menu, g_air_snf.has(air), air, null);
+}
+
+// The cable of a port, asked on one or on the other; a guest loses its
+// carrier when it is cut.
+function menuCable(menu, edge) {
+  const nd = scene().node.get(edge.name), num = edge.num;
+  if (nd && (nd.type === "cnt" || nd.type === "kvm") && !isWlan(nd, num)) {
+    const cut = isCut(nd, num);
+    menu.appendChild(menuItem(cut ? "Mend the cable" : "Cut the cable",
+      () => post("/ctl/link", { name: edge.name, num, up: cut ? 1 : 0 }),
+      cut ? "" : "it stays there, dead"));
+  }
+  menu.appendChild(menuItem(`Unplug from ${edge.lan}`, () => unplug(edge)));
+}
+function unplug(edge) {
+  const nd = scene().node.get(edge.name);
+  teachUndo(`unplug ${nd ? portName(nd, edge.num) : edge.name}`, [], () => {
+    if ((scene().ends.get(edge.lan) || []).length === 1)
+      g_pending_lans = g_pending_lans.filter(n => n !== edge.lan);
+    post("/ctl/del-edge", { name: edge.name, num: edge.num, lan: edge.lan });
+  });
 }
 
 function clampToViewport(el, clientX, clientY) {
@@ -63,565 +140,321 @@ function clampToViewport(el, clientX, clientY) {
   let left = clientX, top = clientY;
   if (left + rect.width  > vw - M) left = Math.max(M, vw - rect.width  - M);
   if (top  + rect.height > vh - M) top  = Math.max(M, vh - rect.height - M);
-  if (rect.height > vh - 2*M) {
-    el.style.maxHeight = (vh - 2*M) + "px";
-    el.style.overflowY = "auto";
-    top = M;
-  }
   el.style.left = left + "px";
   el.style.top  = top  + "px";
 }
 
 function makeMenu(clientX, clientY) {
-  const menu = document.createElement("div");
-  menu.style.cssText = `
-    position:fixed; left:${clientX}px; top:${clientY}px; visibility:hidden;
-    background:#16213e; border:1px solid #0f3460; border-radius:4px;
-    font-family:monospace; font-size:12px; color:#e0e0e0;
-    z-index:1000; min-width:200px; box-shadow:0 4px 16px #000c; padding:4px 0;`;
-  // Dismiss on click outside (not on mouseleave — leaving toward a submenu
-  // must not tear the menu down).
-  setTimeout(()=>{
-    const dismiss = ev => {
-      if (ctxMenu && !ctxMenu.contains(ev.target) &&
-          !(ev.target.closest && ev.target.closest(".ctx-submenu"))) {
-        removeCtxMenu();
-        document.removeEventListener("mousedown", dismiss, true);
-      }
-    };
-    document.addEventListener("mousedown", dismiss, true);
-  }, 0);
+  const menu = el("div", ".menu");
+  menu.style.visibility = "hidden";
   document.body.appendChild(menu);
   ctxMenu = menu;
+  g_menu_at = [clientX, clientY, Date.now()];
   requestAnimationFrame(()=>{ clampToViewport(menu, clientX, clientY);
                               menu.style.visibility = "visible"; });
   return menu;
 }
 
+// An entry that opens a menu beside it, under the mouse or a finger.
+function menuMore(menu, label, items) {
+  const sub = el("div", ".menu"), btn = menuItem(label + "  ▸", null);
+  let timer = null;
+  sub.style.display = "none";
+  sub.append(...items);
+  btn.more = sub;
+  document.body.appendChild(sub);
+  const show = () => {
+    clearTimeout(timer);
+    sub.style.display = "block";
+    const r = btn.getBoundingClientRect(), w = sub.offsetWidth;
+    clampToViewport(sub, r.right + w > window.innerWidth ?
+                         Math.max(0, r.left - w) : r.right - 4, r.top);
+  };
+  const hide = () => { timer = setTimeout(() => {
+    sub.style.display = "none"; }, 260); };
+  [sub, btn].forEach(el => {
+    ["mouseenter", "focusin"].forEach(on => el.addEventListener(on, show));
+    ["mouseleave", "focusout"].forEach(on => el.addEventListener(on, hide));
+  });
+  menu.appendChild(btn);
+}
+
 function buildCtxMenu(mx, my, clientX, clientY) {
-  const ehit = (typeof ethAt === "function") ? ethAt(mx, my) : null;
+  const menu = makeMenu(clientX, clientY);
+  const ehit = ethAt(mx, my);
   if (ehit) {
-    const nd = ehit.node, i = ehit.ethIdx;
+    const nd = ehit.node, i = ehit.ethIdx, edge = edgeOf(nd, i);
     const etype = (nd.etype && nd.etype[i]) || "eths";
-    const isEthv = etype === "ethv";
-    const isEths = etype === "eths";
-    const menu = makeMenu(clientX, clientY);
+    menu.appendChild(menuHead(portName(nd, i), edge ? "on " + edge.lan :
+                                                      "no cable"));
     if (etype === "wlan") {
       // a wlan is captured with its air: the choices of the air
-      const air = airOf(nd, i);
-      if (!air) {
-        const dead = menuItem(`wlan${wlanIdx(nd, i)}: on no air`, null);
-        dead.style.opacity = "0.5"; dead.style.cursor = "default";
-        menu.appendChild(dead);
-      } else if (!g_air_snf.has(air)) {
-        menu.appendChild(menuItem(`Sniff on  (capture the air ${air}, open webshark)`,
-          ()=> snfSet(air, 0, 1, ()=> websharkWhenSniffable(air, null))));
-      } else {
-        menu.appendChild(menuItem(`Webshark  the air ${air}`,
-          ()=> openAirWebshark(air, g_lans.find(l => l.name === air))));
-        menu.appendChild(menuItem(`Sniff off  (stop capturing the air ${air})`,
-          ()=> snfSet(air, 0, 0)));
-      }
-      return;
-    }
-
-    // PlotTraffic — sniffable only.
-    if (isEths) {
-      menu.appendChild(menuItem(`PlotTraffic  ${nd.name} eth${i}`, ()=>{
-        if (typeof openTrafficPanel === "function")
-          openTrafficPanel(nd.name, i, nd);
-      }));
-    } else {
-      const dead = menuItem(`eth${i}: not sniffable (no traffic plot)`, null);
-      dead.style.opacity = "0.5"; dead.style.cursor = "default";
-      menu.appendChild(dead);
-    }
-
-    // Sniffable toggle — only for real veth/seth interfaces (eths/ethv), not
-    // for "none"/special endpoints which have no snf capability to flip.
-    if (isEths || isEthv) {
-      menu.appendChild(menuSep());
-      if (isEths)
-        menu.appendChild(menuItem(`Sniff off  (make non-sniffable)`,
-          ()=> snfSet(nd.name, i, 0)));
-      else
-        menu.appendChild(menuItem(`Sniff on  (make sniffable, open webshark)`,
-          ()=> snfSet(nd.name, i, 1, ()=> websharkWhenSniffable(nd.name, i))));
-    }
+      if (edge) menuAir(menu, edge.lan);
+    } else if (etype === "eths" || etype === "ethv")
+      menuCapture(menu, etype === "eths", nd.name, i);
+    if (etype === "eths")
+      menu.appendChild(menuItem("Plot the rate",
+        () => openTrafficPanel(nd.name, i, nd), "live"));
+    menu.appendChild(menuSep());
+    if (edge && (nd.type === "cnt" || nd.type === "kvm"))
+      menu.appendChild(menuItem("Give an address",
+        () => addressGive(portName(nd, i)), "a free one, or that of its nat"));
+    if (edge) menuCable(menu, edge);
+    else menu.appendChild(menuItem("Plug…", () => {
+      g_wire = { node: nd, ethIdx: i, x: null };
+      draw();
+    }, "then click a port, a machine or a lan"));
     return;
   }
 
   const lhit = lanAt(mx, my);
   if (lhit) {
-    const menu = makeMenu(clientX, clientY);
-    menu.appendChild(menuToggleDot(
-      lhit._locked ? "Locked (click to unlock)" : "Lock into place",
-      !!lhit._locked,
-      ()=>{ lhit._locked = !lhit._locked;
-            if (!lhit._locked) reviveLayout(120);
-            if (typeof draw === "function") draw(); }));
-    menu.appendChild(menuItem(`Note\u2026  a comment on ${lhit.name}`,
-      ()=> noteEdit(lhit.name)));
+    const air = isAir(lhit.name);
+    menu.appendChild(menuHead(lhit.name, air ? "an air, of wlans" : "a lan"));
+    if (air) menuAir(menu, lhit.name);
+    menu.appendChild(menuItem("Select", () => {
+      g_selected_lan = lhit.name;
+      draw();
+    }, `then a ${air ? "wlan" : "port"}: plugged, or unplugged`));
+    if (!air) settingsLanMenu(menu, lhit.name);
     menu.appendChild(menuSep());
-    if (isAir(lhit.name)) {
-      // an air is born not captured: cnf <air> sniff=on|off
-      if (!g_air_snf.has(lhit.name))
-        menu.appendChild(menuItem(`Sniff on  (capture the air, open webshark)`,
-          ()=> snfSet(lhit.name, 0, 1,
-                      ()=> websharkWhenSniffable(lhit.name, null))));
-      else {
-        menu.appendChild(menuItem(`Sniff off  (stop capturing it)`,
-          ()=> snfSet(lhit.name, 0, 0)));
-        menu.appendChild(menuItem(`Webshark  the air ${lhit.name}`,
-          ()=> openAirWebshark(lhit.name, lhit)));
-      }
-      menu.appendChild(menuItem(`Select, to plug or unplug a wlan`,
-        ()=>{ g_selected_lan = lhit.name; draw(); }));
-      menu.appendChild(menuSep());
-    }
-    menu.appendChild(menuItem(`Delete LAN "${lhit.name}"`, ()=>{
-      const links = g_edges.filter(e => e.lan === lhit.name);
-      links.forEach(e =>
-        post("/ctl/del-edge", { name:e.name, num:e.num, lan:lhit.name }));
-      g_pending_lans = g_pending_lans.filter(n => n !== lhit.name);
-    }));
+    menuOfAll(menu, lhit);
     return;
   }
 
-  const edgeHit = edgeAt(mx, my);
-  if (edgeHit) {
-    const menu = makeMenu(clientX, clientY);
-    menu.appendChild(menuItem(
-      `Delete link  ${edgeHit.name}/${edgeHit.num} — ${edgeHit.lan}`,
-      ()=>{
-        post("/ctl/del-edge",
-             { name:edgeHit.name, num:edgeHit.num, lan:edgeHit.lan });
-        const remaining = g_edges.filter(e =>
-          e.lan === edgeHit.lan &&
-          !(e.name === edgeHit.name && e.num === edgeHit.num));
-        if (remaining.length === 0) {
-          g_pending_lans = g_pending_lans.filter(n => n !== edgeHit.lan);
-        }
-      }));
-    return;
-  }
-
-  // Right-click on node.
   const nhit = nodeAt(mx, my);
-  if (nhit) {
-    const menu = makeMenu(clientX, clientY);
-
-    menu.appendChild(menuToggleDot(
-      nhit._locked ? "Locked (click to unlock)" : "Lock into place",
-      !!nhit._locked,
-      ()=>{ nhit._locked = !nhit._locked;
-            if (!nhit._locked) reviveLayout(120);
-            if (typeof draw === "function") draw(); }));
-    menu.appendChild(menuItem(`Note\u2026  a comment on ${nhit.name}`,
-      ()=> noteEdit(nhit.name)));
-    menu.appendChild(menuSep());
-
-    if (nhit.type === "kvm") {
-      // node context menu order: Desktop, Console, Save, Reboot, Delete, Info
-      menu.appendChild(menuItem("Desktop", ()=>{
-        fetch("/ctl/vnc-desktop", {
-          method:"POST",
-          headers:{"Content-Type":"application/json"},
-          body: JSON.stringify({ name: nhit.name, vm_id: nhit.vm_id||0 })
-        })
-        .then(r => r.json())
-        .then(j => openVncPanel(nhit.name, j.url, nhit))
-        .catch(()=> openVncPanel(nhit.name, `/vnc-${nhit.name}/`, nhit));
-      }));
-
-      menu.appendChild(menuItem("Console", ()=>{
-        openSshPanel(nhit.name, g_net, nhit);
-      }));
-
-      // Save — node_sav_whole
-      menu.appendChild(menuItem("Save", ()=>{
-        const dflt = `/var/lib/cloonix/${g_net}/save/${nhit.name}.qcow2`;
-        const path = window.prompt(`Save ${nhit.name} rootfs to:`, dflt);
-        if (path) post("/ctl/save-vm", { name: nhit.name, path });
-      }));
-
-      // Reboot — node_qreboot_vm
-      menu.appendChild(menuItem("Reboot", ()=>{
-        post("/ctl/reboot-vm", { name: nhit.name });
-      }));
-
-      // Delete — node_item_delete
-      menu.appendChild(menuItem("Delete",
-        ()=>post("/ctl/del-node",{name:nhit.name})));
-
-      // Info — node_item_info
-      menu.appendChild(menuItem("Info", ()=> showNodeInfo(nhit)));
-    } else if (nhit.type === "cnt") {
-      // cnt: remote console (container shell), info, delete
-      menu.appendChild(menuItem("remote console", ()=>{
-        openSshPanel(nhit.name, g_net, nhit);
-      }));
-      menu.appendChild(menuItem("info", ()=> showNodeInfo(nhit)));
-      menu.appendChild(menuItem("delete",
-        ()=>post("/ctl/del-node",{name:nhit.name})));
-    } else {
-      if (nhit.type === "a2b") {
-        menu.appendChild(menuItem(`Tune a2b "${nhit.name}"`, ()=>{
-          if (typeof openA2bPanel === "function") openA2bPanel(nhit.name);
-        }));
-        menu.appendChild(menuSep());
-      }
-      // Special endpoints (tap / nat / a2b / c2c / phy): delete.
-      menu.appendChild(menuItem(`delete ${nhit.type} "${nhit.name}"`,
-        ()=>post("/ctl/del-node",{name:nhit.name})));
-    }
+  const edgeHit = nhit ? null : edgeAt(mx, my);
+  if (edgeHit) {
+    const nd = scene().node.get(edgeHit.name);
+    menu.appendChild(menuHead(nd ? portName(nd, edgeHit.num) : edgeHit.name,
+                              "on " + edgeHit.lan));
+    menuCable(menu, edgeHit);
     return;
   }
 
-  // Right-click on canvas background: full creation menu
-  const menu = makeMenu(clientX, clientY);
-
-  function curImages() {
-    if (g_brand==="brandkvm") return g_images.kvm;
-    return g_images.cnt;   // brandcnt — zip removed
-  }
-  function curCfg() { return g_brand==="brandkvm" ? g_kvm_cfg : g_cnt_cfg; }
-  function curImage() {
-    const imgs=curImages(), cfg=curCfg();
-    if (!cfg.image && imgs.length) cfg.image=imgs[0];
-    return cfg.image || "(no image)";
-  }
-
-  function createAtMouse() {
-    if (g_brand==="brandkvm") {
-      const cfg=g_kvm_cfg;
-      const name="Cloon"+(cfg.counter++);
-      post("/ctl/add-vm",{name, image:cfg.image||curImages()[0]||"",
-        cpu:cfg.cpu, mem:cfg.mem, nb_eth:cfg.nb_eth,
-        eth:Array.from({length:cfg.nb_eth},()=>({type:"ethv"})),
-        persistent:0, no_qemu_ga:0, windows:cfg.windows||0,
-        cisco:cfg.cisco||0, freebsd:cfg.freebsd||0, nb_vwif:cfg.nb_vwif||0});
-    } else {
-      const cfg=g_cnt_cfg;
-      const name="Cnt"+(cfg.counter++);
-      post("/ctl/add-cnt",{name, brandtype:g_brand,
-        image:cfg.image||curImages()[0]||"", nb_eth:cfg.nb_eth,
-        eth:Array.from({length:cfg.nb_eth},()=>({type:"ethv"})),
-        nb_vwif:cfg.nb_vwif, persistent:cfg.persistent,
-        startup_env:cfg.startup_env, vmount:cfg.vmount});
+  if (nhit) {
+    const type = nhit.type, guest = type === "kvm" || type === "cnt";
+    const kind = nhit.nr ? "nr" : type;
+    const image = String(nhit.image || nhit.rootfs || "").replace(/.*\//, "");
+    menu.appendChild(menuHead(nhit.name, `${kind} ${image}`));
+    if (guest) {
+      menu.append(
+        menuItem("Shell", () => openSshPanel(nhit.name, g_net, nhit, "ssh"),
+                 "root, as a double-click"),
+        menuItem("Console", () => openSshPanel(nhit.name, g_net, nhit),
+                 type === "kvm" ? "its serial line" : ""));
+      if (type === "kvm") menu.appendChild(menuItem("Desktop", () =>
+        openDesktop(nhit), "its screen"));
+      menu.append(menuItem("Follow a ping to…", () => walkAsk(nhit),
+                           "where it passes, where it dies"), menuSep());
     }
+    if (type === "a2b")
+      menu.appendChild(menuItem("Tune a2b", () => openA2bPanel(nhit.name),
+                                "delay, loss, rate"));
+    else if (type === "sat")
+      menu.appendChild(menuItem("Tune sat", () => openSatPanel(nhit.name)));
+    else if (type === "lte")
+      menu.appendChild(menuItem(`Tune ${kind}`, () => openLtePanel(nhit.name)));
+    if (type === "sat" || type === "lte" || type === "bt")
+      menuCapture(menu, nhit.sky, nhit.name, SAT_SKY_NUM);
+    settingsMenu(menu, nhit);
+    if (type === "kvm")
+      menu.append(menuItem("Save…", () => askLine(
+        `The disk of ${nhit.name}, saved on the host as`,
+        `/var/lib/cloonix/${g_net}/save/${nhit.name}.qcow2`, path => {
+          if (!path) return "the path of a file";
+          post("/ctl/save-vm", { name: nhit.name, path });
+        }), "its disk"), menuItem("Reboot", () =>
+        post("/ctl/reboot-vm", { name: nhit.name })));
+    if (!guest) menu.appendChild(menuSep());
+    menuOfAll(menu, nhit);
+    return;
   }
 
-  // Top item: current image name = creates immediately
-  const topItem = menuItem(curImage(), createAtMouse);
-  topItem.style.fontWeight = "bold";
-  menu.appendChild(topItem);
-
-  // "List Other Choices" submenu, flush against the main menu (no gap to cross).
-  const subImg = document.createElement("div");
-  subImg.className = "ctx-submenu";
-  subImg.style.cssText=`display:none; position:fixed; left:${clientX+196}px; top:${clientY}px;
-    background:#16213e; border:1px solid #0f3460; border-radius:4px;
-    z-index:1002; min-width:160px; padding:4px 0; box-shadow:0 4px 16px #000c;`;
-  let subHideTimer = null;
-  const subShow = ()=>{
-    if(subHideTimer){clearTimeout(subHideTimer);subHideTimer=null;}
-    subImg.style.display="block";
-    const M = 6, vw = window.innerWidth, vh = window.innerHeight;
-    const mr = menu.getBoundingClientRect();
-    const sr = subImg.getBoundingClientRect();
-    let left = mr.right - 4;
-    if (left + sr.width > vw - M) left = mr.left - sr.width + 4; // flip left
-    if (left < M) left = M;
-    let top = mr.top;
-    if (top + sr.height > vh - M) top = Math.max(M, vh - sr.height - M);
-    if (sr.height > vh - 2*M) {
-      subImg.style.maxHeight = (vh - 2*M) + "px";
-      subImg.style.overflowY = "auto";
-      top = M;
-    }
-    subImg.style.left = left + "px";
-    subImg.style.top  = top  + "px";
+  // The empty canvas: what can be added.
+  const kvm = g_brand === "brandkvm";
+  const images = kvm ? g_images.kvm : g_images.cnt;
+  const cfg = kvm ? g_kvm_cfg : g_cnt_cfg;
+  if (images.length && !images.includes(cfg.image)) cfg.image = images[0];
+  const again = () => buildCtxMenu(mx, my, clientX, clientY);
+  const add = () => {
+    const eth = Array.from({ length: cfg.nb_eth }, () => ({ type: "ethv" }));
+    const body = { name: newName(cfg.name, 0), image: cfg.image,
+                   nb_eth: cfg.nb_eth, eth, nb_vwif: cfg.nb_vwif || 0,
+                   persistent: cfg.persistent || 0 };
+    post(kvm ? "/ctl/add-vm" : "/ctl/add-cnt", Object.assign(body, kvm ?
+      { cpu: cfg.cpu, mem: cfg.mem, no_qemu_ga: 0 } :
+      { startup_env: cfg.startup_env, vmount: cfg.vmount }));
   };
-  const subHideSoon = ()=>{ if(subHideTimer)clearTimeout(subHideTimer); subHideTimer=setTimeout(()=>{subImg.style.display="none";},260); };
-  subImg.addEventListener("mouseenter", subShow);
-  subImg.addEventListener("mouseleave", subHideSoon);
-  (curImages().length?curImages():["(no image)"]).forEach(img=>{
-    const it=menuItem(img,()=>{
-      curCfg().image=img; removeCtxMenu();
-      buildCtxMenu(mx,my,clientX,clientY);
-    });
-    if(img===curImage()) it.style.color="#58d68d";
-    subImg.appendChild(it);
-  });
-  document.body.appendChild(subImg);
+  const top = cfg.image ? menuItem("Add " + cfg.image, add, kvm ?
+      "a virtual machine" : cfg.image === "self_rootfs" ?
+      "a container, of the files of the toy" : "a container")
+    : menuItem("no image: cloonix get trixie, on the host", null);
+  top.style.fontWeight = "600";
+  menu.appendChild(top);
+  if (images.length > 1) menuMore(menu, "Other image", images.map(img => {
+    const it = menuItem(img, () => { cfg.image = img; again(); });
+    if (img === cfg.image) it.style.color = "var(--ok)";
+    return it;
+  }));
+  // Two kinds of machine, kvm and cnt; cnt alone when there is no kvm.
+  if (!g_kvm_absent) menu.appendChild(menuItem(
+    kvm ? "Containers instead" : "Virtual machines instead", () => {
+      g_brand = kvm ? "brandcnt" : "brandkvm";
+      again();
+    }, kvm ? "cnt" : "kvm"));
+  menu.append(menuItem("Options…", () => showConfigDialog(g_brand),
+                       kvm ? "cpu, ram, ports" : "ports, wifi"),
+              menuSep());
 
-  const listBtn=menuItem("List Other Choices ▶", null);
-  listBtn.addEventListener("mouseenter", subShow);
-  listBtn.addEventListener("mouseleave", subHideSoon);
-  menu.appendChild(listBtn);
-
-  menu.appendChild(menuItem(g_brand==="brandkvm"?"kvm config":"cnt config",
-    ()=>showConfigDialog(g_brand)));
-
-  // Two node kinds, kvm and cnt; cnt alone when there is no kvm.
-  if (!g_kvm_absent) {
-    menu.appendChild(menuSep());
-    [["brandkvm","kvm"],["brandcnt","cnt"]].forEach(([b,lbl])=>{
-      menu.appendChild(menuRadio(lbl, g_brand===b, ()=>{
-        g_brand=b; removeCtxMenu(); subImg.remove();
-        buildCtxMenu(mx,my,clientX,clientY);
-      }));
-    });
-  }
-
-  menu.appendChild(menuSep());
-  menu.appendChild(menuItem("lan", ()=>{
-    const name=`lan${String(g_lan_counter++).padStart(2,"0")}`;
-    post("/ctl/add-lan",{name});
+  const named = (kind, why) => menu.appendChild(menuItem(kind, () =>
+    post("/ctl/add-" + kind, { name: newName(kind, 2) }), why));
+  const counted = (kind, why, asks, dflt, min, max, keys) =>
+    menu.appendChild(menuItem(kind, () => askLine(asks, dflt, t => {
+      const nb = t.split(/\s+/), body = {};
+      if (nb.length < min || nb.length > max || !nb.every(x => /^\d+$/.test(x)))
+        return `numbers apart by spaces, as ${dflt}`;
+      body.name = newName(kind, 2);
+      keys.forEach((k, i) => { body[k] = +(nb[i] || 0); });
+      post("/ctl/add-" + kind, body);
+    }), why));
+  menu.appendChild(menuItem("lan", () => {
+    const name = newName("lan", 2);
+    post("/ctl/add-lan", { name });
     g_pending_lans.push(name);
     if (g_last_topo) applyTopo(g_last_topo, false);
     else draw();
-  }));
-  menu.appendChild(menuItem("tap", ()=>{
-    post("/ctl/add-tap",{name:`tap${String(g_tap_counter++).padStart(2,"0")}`});
-  }));
-  menu.appendChild(menuItem("nat", ()=>{
-    post("/ctl/add-nat",{name:`nat${String(g_nat_counter++).padStart(2,"0")}`});
-  }));
-  menu.appendChild(menuItem("a2b", ()=>{
-    post("/ctl/add-a2b",{name:`a2b${String(g_a2b_counter++).padStart(2,"0")}`});
-  }));
-  {
-    const phys = (g_last_topo && g_last_topo.info_phy) || [];
-    const subPhy = document.createElement("div");
-    subPhy.className = "ctx-submenu";
-    subPhy.style.cssText = `display:none; position:fixed; left:${clientX+196}px; top:${clientY}px;
-      background:#16213e; border:1px solid #0f3460; border-radius:4px;
-      font-family:monospace; font-size:12px; color:#e0e0e0;
-      z-index:1002; min-width:160px; padding:4px 0; box-shadow:0 4px 16px #000c;`;
-    let phyTimer = null;
-    const phyShow = ()=>{
-      if (phyTimer) clearTimeout(phyTimer);
-      subPhy.style.display = "block";
-      const r = phyBtn.getBoundingClientRect();
-      let left = r.right, top = r.top;
-      const sw = subPhy.offsetWidth, sh = subPhy.offsetHeight;
-      if (left + sw > window.innerWidth)  left = Math.max(0, r.left - sw);
-      if (top + sh > window.innerHeight)  top  = Math.max(0, window.innerHeight - sh);
-      subPhy.style.left = left + "px"; subPhy.style.top = top + "px";
-    };
-    const phyHideSoon = ()=>{ if(phyTimer)clearTimeout(phyTimer); phyTimer=setTimeout(()=>{subPhy.style.display="none";},260); };
-    subPhy.addEventListener("mouseenter", phyShow);
-    subPhy.addEventListener("mouseleave", phyHideSoon);
-    if (!phys.length) {
-      const none = menuItem("(no host interface known)", null);
-      none.style.opacity = "0.5"; none.style.cursor = "default";
-      subPhy.appendChild(none);
-    }
-    phys.forEach(name => {
-      ["absorb", "macvlan"].forEach(type => {
-        subPhy.appendChild(menuItem(`${name}  ${type}`, ()=>{
-          post("/ctl/add-phy", { name, type });
-        }));
-      });
-    });
-    document.body.appendChild(subPhy);
-    const phyBtn = menuItem("phy ▶", null);
-    phyBtn.addEventListener("mouseenter", phyShow);
-    phyBtn.addEventListener("mouseleave", phyHideSoon);
-    menu.appendChild(phyBtn);
-    const obsPhy = new MutationObserver(()=>{
-      if(!document.body.contains(menu)){ subPhy.remove(); obsPhy.disconnect(); }
-    });
-    obsPhy.observe(document.body, {childList:true});
-  }
-  menu.appendChild(menuItem("c2c", ()=>{
-    removeCtxMenu();
-    const dest = window.prompt("c2c destination cluster name:", "");
-    if (dest && dest.trim()) {
-      post("/ctl/add-c2c",
-        { name:`c2c${String(g_c2c_counter++).padStart(2,"0")}`, dest:dest.trim() });
-    }
-  }));
+  }, "for three machines or more"));
+  named("nat", "the internet");
+  named("a2b", "a line with delay and loss");
+  named("tap", "an interface of the host");
+  const phys = (g_last_topo && g_last_topo.info_phy) || [];
+  if (phys.length) menuMore(menu, "phy", phys.flatMap(name =>
+    ["macvlan", "absorb"].map(type => menuItem(name, () =>
+      post("/ctl/add-phy", { name, type }), type))));
+  menu.append(menuItem("c2c", () => askLine(
+    "A cable to which net? One of cloonix list", "", dest => {
+      if (!dest) return "the name of a running net";
+      post("/ctl/add-c2c", { name: newName("c2c", 2), dest });
+    }), "a cable to another net"), menuSep());
+  counted("sat", "a satellite", "A sat: gateways, terminals", "1 1", 2, 2,
+          ["gateways", "terminals"]);
+  counted("lte", "4G, cells and phones", "An lte: enbs, pdns, ues, and gnbs if any", "1 1 2",
+          3, 4, ["enbs", "pdns", "ues", "gnbs"]);
+  counted("nr", "5G, cells and phones", "An nr: gnbs, dns, ues", "1 1 2", 3, 3,
+          ["enbs", "pdns", "ues"]);
+  // a kvm joins it by cnf <kvm> bt=<air>
+  named("bt", "a Bluetooth air");
+  menu.append(menuSep(),
+    menuItem("Give addresses", () => addressGive(), "to the ports that have none"),
+    menuItem(g_addresses_on ? "Hide the addresses" : "Show the addresses",
+             () => addressShow(!g_addresses_on)),
+    menuItem("Tidy", tidyAsked, "placed again, no cable crossed"),
+    menuItem("Fit the view", () => { g_has_fitted = false; reviveLayout(2); }),
+    menuItem("Save the picture…", savePicture, "svg or png"),
+    menuItem("Save the lab", () => labSave(teachSay), "a file, to drop here again"));
+}
 
-  const obs=new MutationObserver(()=>{
-    if(!document.body.contains(menu)){ subImg.remove(); obs.disconnect(); }
+function openDesktop(nd) {
+  send("/ctl/vnc-desktop", { name: nd.name }).then(r => r.json())
+    .then(j => openVncPanel(nd.name, j.url, nd))
+    .catch(e => sayNo(`Desktop of ${nd.name}: ${e.message}`));
+}
+
+// A dialog closed by a click beside it, its buttons at the end:
+// [text, kind, what it does before it closes] each
+function itemDialog(title) {
+  const dialog = panelDialog(title);
+  dialog.box.parentElement.addEventListener("click", e => {
+    if (!dialog.box.contains(e.target)) dialog.close();
   });
-  obs.observe(document.body,{childList:true,subtree:true});
+  const buttons = list => {
+    const row = el("div", ".row end");
+    list.forEach(([text, kind, onClick]) => row.appendChild(
+      pageButton(text, kind, () => { onClick(); dialog.close(); })));
+    dialog.box.appendChild(row);
+  };
+  return { dlg: dialog.box, buttons };
 }
 
 // Config dialog
 function showConfigDialog(brand) {
   const isKvm=brand==="brandkvm";
   const cfg=isKvm?g_kvm_cfg:g_cnt_cfg;
-  const overlay=document.createElement("div");
-  overlay.style.cssText=`position:fixed;inset:0;background:#0008;
-    display:flex;align-items:center;justify-content:center;z-index:2000;`;
-  const dlg=document.createElement("div");
-  dlg.style.cssText=`background:#16213e;border:1px solid #0f3460;border-radius:6px;
-    padding:20px;min-width:340px;font-family:monospace;font-size:12px;
-    color:#e0e0e0;max-height:80vh;overflow-y:auto;`;
-  const title=document.createElement("h3");
-  title.textContent=isKvm?"KVM Config":"Container Config";
-  title.style.cssText="margin:0 0 14px;color:#e94560;font-size:14px;";
-  dlg.appendChild(title);
+  const { dlg, buttons }=itemDialog(isKvm?"The next kvm":"The next cnt");
 
   function row(label,widget){
-    const r=document.createElement("div");
-    r.style.cssText="display:flex;align-items:center;gap:8px;margin:5px 0;";
-    const l=document.createElement("label");
-    l.textContent=label; l.style.cssText="width:110px;flex-shrink:0;color:#aaa;";
-    r.appendChild(l); r.appendChild(widget); dlg.appendChild(r); return widget;
+    const r=el("label", ".row", label);
+    r.style.justifyContent="space-between";
+    r.appendChild(widget); dlg.appendChild(r); return widget;
   }
   function inp(val){
-    const el=document.createElement("input"); el.value=val;
-    el.style.cssText=`background:#0f3460;border:1px solid #5dade2;color:#e0e0e0;
-      padding:4px 6px;border-radius:3px;font-family:monospace;width:180px;`; return el;
+    const one=el("input", ".field"); one.value=val;
+    one.style.width="190px"; return one;
   }
   function spn(min,max,val){
-    const el=document.createElement("input"); el.type="number"; el.min=min; el.max=max; el.value=val;
-    el.style.cssText=`background:#0f3460;border:1px solid #5dade2;color:#e0e0e0;
-      padding:4px 6px;border-radius:3px;font-family:monospace;width:80px;`; return el;
-  }
-  function chk(label,checked){
-    const el=document.createElement("input"); el.type="checkbox"; el.checked=!!checked; el.style.marginRight="6px";
-    const w=document.createElement("label"); w.style.cssText="display:flex;align-items:center;cursor:pointer;";
-    w.appendChild(el); w.appendChild(document.createTextNode(label)); return{w,el};
+    return Object.assign(inp(val), { type:"number", min, max });
   }
 
-  const inpName=row("Name:",inp(cfg.name));
-  let inpCpu,inpMem,cbPers,cbWin,cbCisco,cbBsd,inpWif,inpEnv,inpNbEth;
-
+  const inpName=row("name",inp(cfg.name));
+  let inpCpu,inpMem,cbPers,inpEnv;
   const MAX_ETH = 8;
-
   if(isKvm){
-    inpCpu=row("CPU:",spn(1,32,cfg.cpu));
-    inpMem=row("RAM (MB):",spn(128,50000,cfg.mem));
-    inpNbEth=row("Nb eth:",spn(0,MAX_ETH,cfg.nb_eth));
-    // one tick for the whole windows set: --windows and --uefi
-    {
-      const{w,el}=chk("windows",!!cfg.windows); cbWin=el;
-      const fr=document.createElement("div"); fr.style.cssText="margin:5px 0 5px 118px;";
-      fr.appendChild(w); dlg.appendChild(fr);
-    }
-    {
-      const{w,el}=chk("cisco",!!cfg.cisco); cbCisco=el;
-      const fr=document.createElement("div"); fr.style.cssText="margin:5px 0 5px 118px;";
-      fr.appendChild(w); dlg.appendChild(fr);
-    }
-    {
-      const{w,el}=chk("freebsd",!!cfg.freebsd); cbBsd=el;
-      const fr=document.createElement("div"); fr.style.cssText="margin:5px 0 5px 118px;";
-      fr.appendChild(w); dlg.appendChild(fr);
-    }
-    inpWif=row("Wifi:",spn(0,3,cfg.nb_vwif));
-  } else {
-    const{w,el}=chk("persistent",!!cfg.persistent); cbPers=el;
-    const fr=document.createElement("div"); fr.style.cssText="margin:5px 0 5px 118px;";
-    fr.appendChild(w); dlg.appendChild(fr);
-    inpNbEth=row("Nb eth:",spn(0,MAX_ETH,cfg.nb_eth));
-    inpWif=row("Wifi:",spn(0,3,cfg.nb_vwif));
-    inpEnv=row("startup_env:",inp(cfg.startup_env));
+    inpCpu=row("cpu",spn(1,32,cfg.cpu));
+    inpMem=row("ram, MB",spn(128,50000,cfg.mem));
+  }
+  const inpNbEth=row("eth, its ports",spn(0,MAX_ETH,cfg.nb_eth));
+  const inpWif=row("wlan, its radios",spn(0,3,cfg.nb_vwif));
+  if(!isKvm){
+    cbPers=document.createElement("input"); cbPers.type="checkbox";
+    cbPers.checked=!!cfg.persistent;
+    row("--persistent, its files are kept",cbPers);
+    inpEnv=row("startup_env",inp(cfg.startup_env));
   }
 
-  const btns=document.createElement("div");
-  btns.style.cssText="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;";
-  const btnOk=document.createElement("button");
-  btnOk.textContent="OK";
-  btnOk.style.cssText=`background:#1a5276;border:1px solid #5dade2;color:#e0e0e0;
-    padding:5px 14px;border-radius:3px;cursor:pointer;font-family:monospace;`;
-  const btnCancel=document.createElement("button");
-  btnCancel.textContent="Cancel";
-  btnCancel.style.cssText=`background:#2c3e50;border:1px solid #7f8c8d;color:#e0e0e0;
-    padding:5px 14px;border-radius:3px;cursor:pointer;font-family:monospace;`;
-  btns.appendChild(btnCancel); btns.appendChild(btnOk); dlg.appendChild(btns);
-
-  btnCancel.addEventListener("click",()=>overlay.remove());
-  btnOk.addEventListener("click",()=>{
+  buttons([["Cancel","",()=>{}],["OK","main",()=>{
     cfg.name=inpName.value.trim()||cfg.name;
     cfg.nb_eth=Math.max(0, Math.min(MAX_ETH, parseInt(inpNbEth.value)|0));
-    if(isKvm){ cfg.cpu=parseInt(inpCpu.value); cfg.mem=parseInt(inpMem.value);
-               cfg.windows=cbWin.checked?1:0; cfg.cisco=cbCisco.checked?1:0;
-               cfg.freebsd=cbBsd.checked?1:0; cfg.nb_vwif=parseInt(inpWif.value); }
-    else { cfg.nb_vwif=parseInt(inpWif.value); cfg.persistent=cbPers.checked?1:0;
-           cfg.startup_env=inpEnv.value; }
-    overlay.remove();
-  });
-
-  overlay.appendChild(dlg); document.body.appendChild(overlay);
-  overlay.addEventListener("click",e=>{ if(e.target===overlay) overlay.remove(); });
+    cfg.nb_vwif=parseInt(inpWif.value)|0;
+    if(isKvm){ cfg.cpu=parseInt(inpCpu.value)||cfg.cpu; cfg.mem=parseInt(inpMem.value)||cfg.mem; }
+    else { cfg.persistent=cbPers.checked?1:0; cfg.startup_env=inpEnv.value; }
+  }]]);
 }
 
-// Node Info dialog
+// What an item is, a line each thing.
 function showNodeInfo(nd) {
-  const overlay = document.createElement("div");
-  overlay.style.cssText = `position:fixed;inset:0;background:#0008;
-    display:flex;align-items:center;justify-content:center;z-index:2000;`;
-
-  const dlg = document.createElement("div");
-  dlg.style.cssText = `background:#16213e;border:1px solid #0f3460;border-radius:6px;
-    padding:20px;min-width:340px;max-width:520px;font-family:monospace;font-size:12px;
-    color:#e0e0e0;max-height:80vh;overflow-y:auto;white-space:pre-wrap;`;
-
-  const title = document.createElement("h3");
-  title.textContent = nd.name;
-  title.style.cssText = "margin:0 0 12px;color:#e94560;font-size:14px;";
-  dlg.appendChild(title);
-
-  const body = document.createElement("div");
-  const lines = [];
-
-  if (nd.type === "kvm") {
-    const f = nd.vm_config_flags || 0;
-    lines.push("QEMU_KVM");
-    if (f & VMF_WINDOWS) lines.push("WINDOWS");
-    if (f & VMF_UEFI) lines.push("UEFI (OVMF)");
-    lines.push((f & VMF_PERSISTENT) ? "PERSISTENT" : "EVANESCENT");
-    if (f & VMF_FULL_VIRT) lines.push("FULL VIRT");
-    if (f & VMF_DERIVED_BACKING) {
-      lines.push("DERIVED FROM BACKING");
-      lines.push(`Derived: ${nd.rootfs_used || nd.rootfs || "?"}`);
-      lines.push(`Backing: ${nd.rootfs_backing || "?"}`);
-    } else {
-      lines.push("SOLO ROOTFS");
-      lines.push(`Rootfs: ${nd.rootfs_used || nd.rootfs || "?"}`);
-    }
-    lines.push(`CPU: ${nd.cpu ?? "?"}`);
-    lines.push(`MEM: ${nd.mem ?? "?"} MB`);
-    if (f & VMF_INSTALL_CDROM) lines.push("INSTALL_CDROM");
-    if (f & VMF_NO_REBOOT) lines.push("NO_REBOOT");
-    if (f & 0x08000) lines.push("WITH_PXE");
-    if (f & 0x00080) lines.push("ADDED_CDROM");
-    if (f & 0x00100) lines.push("ADDED_DISK");
-    if (f & 0x00200) lines.push("NO_QEMU_GA");
-  } else {
-    lines.push("CONTAINER");
-    lines.push(`Brand: ${nd.brandtype || "?"}`);
-    lines.push(`Image: ${nd.image || "?"}`);
-    lines.push(nd.persistent ? "PERSISTENT" : "EVANESCENT");
+  const { dlg, buttons } = itemDialog(nd.name), f = nd.vm_config_flags || 0;
+  const line = (name, value) => {
+    const row = el("div", ".row"), told = el("span", "overflow-wrap:anywhere;", value);
+    row.append(el("span", "flex:0 0 76px;color:var(--soft);", name), told);
+    if (value) dlg.appendChild(row);
+  };
+  const kvm = nd.type === "kvm", cnt = nd.type === "cnt";
+  line("kind", kvm ? "kvm, a virtual machine" : cnt ? "cnt, a container" :
+               nd.nr ? "nr" : nd.type);
+  if (cnt) line("image", nd.image);
+  if (kvm) {
+    line("image", nd.rootfs_used || nd.rootfs);
+    if (f & VMF_DERIVED_BACKING) line("over", nd.rootfs_backing);
+    line("cpu, ram", `${nd.cpu}, ${nd.mem} MB`);
+    line("more", [[VMF_NO_REBOOT, "no reboot"], [0x80, "a cdrom"], [0x100, "a disk"],
+                  [0x200, "no qemu guest agent"]].filter(([bit]) => f & bit)
+                                                  .map(one => one[1]).join(", "));
   }
-  lines.push(`vm_id: ${nd.vm_id ?? "?"}`);
-  lines.push(`nb_eth: ${nd.nb_eth ?? "?"}`);
-
-  body.textContent = lines.join("\n");
-  dlg.appendChild(body);
-
-  const btns = document.createElement("div");
-  btns.style.cssText = "display:flex;justify-content:flex-end;margin-top:14px;";
-  const btnOk = document.createElement("button");
-  btnOk.textContent = "Close";
-  btnOk.style.cssText = `background:#1a5276;border:1px solid #5dade2;color:#e0e0e0;
-    padding:5px 14px;border-radius:3px;cursor:pointer;font-family:monospace;`;
-  btnOk.addEventListener("click", ()=> overlay.remove());
-  btns.appendChild(btnOk); dlg.appendChild(btns);
-
-  overlay.appendChild(dlg); document.body.appendChild(overlay);
-  overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
+  if (kvm || cnt) {
+    line("its files", (kvm ? f & VMF_PERSISTENT : nd.persistent) ?
+                      "kept, --persistent" : "lost when it goes");
+    line("vm_id", nd.vm_id);
+  }
+  line("ports", [...Array(nd.nb_eth).keys()].filter(i => itemSlot(nd, i))
+    .map(i => (portItf(nd, i) + (edgeOf(nd, i) ? " on " + edgeOf(nd, i).lan : "")).trim())
+    .filter(Boolean).join(", "));
+  buttons([["Close", "main", () => {}]]);
 }
 
 function startDrag(obj, wx, wy) {
   dragging=obj;
+  runLayout();
   dragOffX = obj.x - wx;
   dragOffY = obj.y - wy;
 }
@@ -632,7 +465,7 @@ const BEAT_DEAD_MS = 4000;
 
 let g_last_beat = Date.now();
 let g_overlay = null;
-let g_topo_ws = null;
+let g_topo_ws = null, g_images_ws = null;
 let g_dead_confirm = 0;
 
 let g_srv_build = null;
@@ -640,22 +473,22 @@ let g_srv_build = null;
 function overlayShow(title, detail) {
   if (!g_overlay) {
     g_overlay = document.createElement("div");
-    // Opaque, not 0.88 with a blur behind it.
-    g_overlay.style.cssText =
-      "position:fixed;inset:0;z-index:99999;display:flex;" +
-      "flex-direction:column;align-items:center;justify-content:center;" +
-      "background:#0a0c14;color:#e74c3c;" +
-      "font-family:monospace;text-align:center;user-select:none";
-    g_overlay.innerHTML =
-      '<div id="ovl-t" style="font-size:44px;font-weight:bold;' +
-      'letter-spacing:2px"></div>' +
-      '<div id="ovl-d" style="font-size:17px;color:#c8ccd4;' +
-      'margin-top:18px;line-height:1.6"></div>';
+    g_overlay.id = "overlay";
+    g_overlay.innerHTML = '<div id="ovl-t"></div><div id="ovl-d"></div>';
     document.body.appendChild(g_overlay);
   }
   g_overlay.querySelector("#ovl-t").textContent = title;
   g_overlay.querySelector("#ovl-d").innerHTML = detail;
   g_overlay.style.display = "flex";
+}
+
+// The net does not answer: said first, with what starts it, then emptied.
+let g_lost_net = "&lt;net&gt;";
+function lostShow(title, why) {
+  g_lost_net = g_net || g_lost_net;
+  overlayShow(title, `${why}<br><br>if the net was stopped, this starts it: ` +
+              `<b>cloonix start ${g_lost_net}</b><br>the page comes back by itself`);
+  try { clearServerState(); } catch (e) { console.error("clear failed", e); }
 }
 
 function overlayHide() {
@@ -671,13 +504,12 @@ setInterval(() => {
   if (open && g_dead_confirm < 1) { g_dead_confirm++; return; }
   g_dead_confirm = 0;
 
-  // The overlay goes up BEFORE the clearing, not after.
-  overlayShow("UNABLE TO CONNECT",
-    "no answer from the cloonix server for " +
-    Math.floor(silent / 1000) + " seconds<br><br>" +
-    "the net may have been stopped with <b>cloonix stop &lt;net&gt;</b>" +
-    "<br>this page reconnects on its own as soon as it is back");
-  try { clearServerState(); } catch(e) { console.error("clear failed", e); }
+  lostShow("UNABLE TO CONNECT", "no answer from the cloonix server for " +
+                                Math.floor(silent / 1000) + " seconds");
+  // a websocket open and silent, its peer lost with no word: a new one is made
+  [g_topo_ws, g_images_ws].forEach(ws => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+  });
 }, 1000);
 
 // WebSocket connections: a server still starting is not a failure.
@@ -690,13 +522,39 @@ let g_srv_down_count = 0;
 let g_reconnect_ms = RECONNECT_MIN_MS;
 let g_reconnect_overlay_timer = null;
 
+// A browser delays a websocket to a host:port where websockets failed,
+// firefox up to a minute: fetch, not delayed, waits for the server first.
+function whenServerUp(connect, ms) {
+  setTimeout(() => {
+    fetch("/favicon.ico", {cache: "no-store"}).then(() => connect(),
+      () => whenServerUp(connect, Math.min(ms * 2, RECONNECT_MAX_MS)));
+  }, ms);
+}
+
+// what the server said of a cnf, to the panel or the dialog that sent it
+const ANSWERS = {
+  a2b_answer: (ok, txt) => a2bAnswer(ok, txt),
+  sat_answer: (ok, txt) => satAnswer(ok, txt),
+  lte_answer: (ok, txt) => lteAnswer(ok, txt),
+  map_answer: (ok, txt) => mapAnswer(ok, txt),
+  setting_answer: (ok, txt) => settingAnswer(ok, txt),
+};
+
+// The net and the state of its link, in the header.
+function statusSay(trouble) {
+  if (trouble !== undefined) statusEl.trouble = trouble;
+  const text = statusEl.trouble || g_net || "connected";
+  if (statusEl.textContent !== text) statusEl.textContent = text;
+  statusEl.className = statusEl.trouble ? "bad" : "";
+}
+
 function connectTopo() {
-  const proto=location.protocol==="https:"?"wss":"ws";
-  const ws=new WebSocket(`${proto}://${location.host}/topo`);
+  const ws=new WebSocket(wsUrl("/topo"));
   g_topo_ws = ws;
   ws.addEventListener("open",()=>{
-    statusEl.textContent="connected"; statusEl.style.color="#58d68d";
+    statusSay("");
     g_last_beat = Date.now();
+    g_cleared = false;
     g_reconnect_ms = RECONNECT_MIN_MS;
     if (g_reconnect_overlay_timer !== null) {
       clearTimeout(g_reconnect_overlay_timer);
@@ -717,7 +575,7 @@ function connectTopo() {
               "the cloonix server has been rebuilt since this page was " +
               "loaded<br><br>this page is still running the older " +
               "javascript<br>press <b>ctrl-shift-R</b> to pick up the new " +
-              "one<br><br><span style=\'font-size:13px\'>page: " +
+              "one<br><br><span>page: " +
               g_srv_build + " &nbsp;&nbsp; server: " + m.bld + "</span>");
             return;
           }
@@ -725,15 +583,12 @@ function connectTopo() {
         if (m.srv !== 0) {
           g_srv_down_count = 0;
           overlayHide();
+          // emptied: the topology comes with a new websocket, or on a change
+          if (g_cleared) ws.close();
+          placesCheck();
         }
-        else if (++g_srv_down_count >= SRV_DOWN_BEATS) {
-          overlayShow("NET IS DOWN",
-            "the web server is answering but the cloonix net behind it is " +
-            "not<br><br>start it again with <b>cloonix start &lt;net&gt;</b>" +
-            "<br>this page picks it up on its own");
-          try { clearServerState(); }
-          catch(e) { console.error("clear failed", e); }
-        }
+        else if (++g_srv_down_count >= SRV_DOWN_BEATS)
+          lostShow("NET IS DOWN", "the web server answers, the net behind it does not");
         return;
       }
       if(m.type==="topo") applyTopo(m, true);
@@ -742,21 +597,20 @@ function connectTopo() {
       }
       else if(m.type==="usage") {
         (m.evts||[]).forEach(e => setUsage(e.name, e.ram, e.cpu));
-        draw();
       }
       else if(m.type==="traffic") {
-        // Feed any open PlotTraffic windows (cr-traffic.js).
-        if (typeof trafficFeed === "function")
-          (m.evts||[]).forEach(e => trafficFeed(e.name, e.num, e.ms, e.btx, e.brx));
+        // Feed any open plot (cr-traffic.js).
+        (m.evts||[]).forEach(e => trafficFeed(e.name, e.num, e.ms, e.btx, e.brx));
       }
       else if(m.type==="webshark_error") {
         // Capture refused by the switch: close the panel rather than wait for ever.
         const p = g_webshark_panels[`${m.name}_${m.num}`];
         if (p && p.refused) p.refused();
       }
+      else if(ANSWERS[m.type]) ANSWERS[m.type](m.ok, m.txt || "");
       else if(m.type==="vmstate") {
         g_vm_states[m.name] = m.state;
-        draw();
+        drawSoon();
       }
       else if(m.type==="itempos") applyItemPos(m.name, m.x, m.y);
       else if(m.type==="itemposeth") applyItemPosEth(m.name, m.num, m.deg);
@@ -767,44 +621,121 @@ function connectTopo() {
         if (g_last_topo) applyTopo(g_last_topo, false);
         else draw();
       }
+      else console.error("topo message of no known type:", m.type);
     } catch(e){ console.error("topo message handling failed:", e, ev.data && ev.data.slice ? ev.data.slice(0,200) : ev.data); }
   });
   ws.addEventListener("close",()=>{
-    statusEl.textContent="disconnected — reconnecting…"; statusEl.style.color="#e74c3c";
+    statusSay("reconnecting…");
     // The overlay is not raised on the spot.
     if (g_reconnect_overlay_timer === null) {
       g_reconnect_overlay_timer = setTimeout(() => {
         g_reconnect_overlay_timer = null;
-        overlayShow("UNABLE TO CONNECT",
-          "the connection to the cloonix server was closed<br><br>" +
-          "the net may have been stopped with <b>cloonix stop &lt;net&gt;</b>" +
-          "<br>this page reconnects on its own as soon as it is back");
-        try { clearServerState(); } catch(e) { console.error("clear failed", e); }
+        lostShow("UNABLE TO CONNECT", "the connection to the cloonix server was closed");
       }, RECONNECT_QUIET_MS);
     }
-    setTimeout(connectTopo, g_reconnect_ms);
+    whenServerUp(connectTopo, g_reconnect_ms);
     g_reconnect_ms = Math.min(g_reconnect_ms * 2, RECONNECT_MAX_MS);
   });
   ws.addEventListener("error",()=>ws.close());
 }
 
+// trixie, the plain one, is proposed first, the others by name
+function imageOrder(list) {
+  const later = name => !/^trixie(\.|$)/.test(name);
+  return (list || []).sort((a, b) => later(a) - later(b) || tidyNames(a, b));
+}
+
 function connectImages() {
-  const proto=location.protocol==="https:"?"wss":"ws";
-  const ws=new WebSocket(`${proto}://${location.host}/images`);
+  const ws=new WebSocket(wsUrl("/images"));
+  g_images_ws = ws;
   ws.addEventListener("message",ev=>{
     try {
       const m=JSON.parse(ev.data);
       if(m.type==="images"){
-        g_images.kvm=m.kvm||[]; g_images.cnt=m.cnt||[];
+        g_images.kvm=imageOrder(m.kvm); g_images.cnt=imageOrder(m.cnt);
         g_kvm_absent=!!m.kvm_absent;
-        if(g_kvm_absent) g_brand="brandcnt";
+        // no kvm, or at first containers alone: a container is proposed
+        if(g_kvm_absent || (!g_kvm_cfg.image&&!g_images.kvm.length&&
+                            !g_cnt_cfg.image&&g_images.cnt.length))
+          g_brand="brandcnt";
         if(!g_kvm_cfg.image&&g_images.kvm.length) g_kvm_cfg.image=g_images.kvm[0];
         if(!g_cnt_cfg.image&&g_images.cnt.length) g_cnt_cfg.image=g_images.cnt[0];
       }
-    } catch(e){}
+    } catch(e){ console.error("images message handling failed:", e); }
   });
-  ws.addEventListener("close",()=>setTimeout(connectImages,5000));
+  ws.addEventListener("close",()=>whenServerUp(connectImages,5000));
   ws.addEventListener("error",()=>ws.close());
+}
+
+function zoomAt(factor, sx, sy) {
+  const nz = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, g_zoom * factor));
+  g_pan_x = sx - (sx - g_pan_x) * (nz / g_zoom);
+  g_pan_y = sy - (sy - g_pan_y) * (nz / g_zoom);
+  g_zoom  = nz;
+  drawSoon();
+}
+
+// A finger on the canvas as the mouse: a tap clicks, two make a double click,
+// one held opens the menu, one that moves takes the item under it or the whole
+// drawing, two of them zoom.
+const HOLD_MS = 500, TWICE_MS = 350, FINGER = 10;
+function touchAsMouse() {
+  let from = null, at = null, button = -1, hold = null, tap = null, apart = 0;
+  const far = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  const fire = (type, p, b) => canvas.dispatchEvent(new MouseEvent(type,
+    { clientX: p.clientX, clientY: p.clientY, button: b, bubbles: true,
+      cancelable: true }));
+  const stop = () => {
+    clearTimeout(hold);
+    if (button >= 0) fire("mouseup", at, button);
+    from = null; button = -1;
+  };
+  canvas.addEventListener("touchstart", e => {
+    e.preventDefault();
+    stop();
+    apart = e.touches.length === 2 ? far(e.touches[0], e.touches[1]) : 0;
+    if (e.touches.length > 1) return;
+    from = at = e.touches[0];
+    hold = setTimeout(() => {
+      const p = from;
+      from = null;
+      fire("contextmenu", p, 2);
+    }, HOLD_MS);
+  }, { passive: false });
+  canvas.addEventListener("touchmove", e => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    if (apart && e.touches.length === 2) {
+      const [a, b] = e.touches, now = far(a, b);
+      zoomAt(now / apart, (a.clientX + b.clientX) / 2 - r.left,
+             (a.clientY + b.clientY) / 2 - r.top);
+      apart = now;
+      return;
+    }
+    if (!from) return;
+    at = e.touches[0];
+    if (button < 0) {
+      if (far(from, at) < FINGER) return;
+      clearTimeout(hold);
+      const w = screenToWorld(from.clientX - r.left, from.clientY - r.top);
+      button = ethAt(w.x, w.y) || lanAt(w.x, w.y) || nodeAt(w.x, w.y) ? 0 : 1;
+      fire("mousedown", from, button);
+    }
+    fire("mousemove", at, button);
+  }, { passive: false });
+  canvas.addEventListener("touchend", e => {
+    e.preventDefault();
+    const p = from, taps = p && button < 0;
+    stop();
+    if (!taps) return;
+    fire("mousedown", p, 0);
+    fire("mouseup", p, 0);
+    if (tap && Date.now() - tap.when < TWICE_MS && far(tap.p, p) < 3 * FINGER) {
+      fire("dblclick", p, 0);
+      tap = null;
+    } else tap = { when: Date.now(), p };
+  }, { passive: false });
+  canvas.addEventListener("touchcancel", stop);
 }
 
 // Init
@@ -813,58 +744,78 @@ document.addEventListener("DOMContentLoaded",()=>{
   ctx=canvas.getContext("2d");
   statusEl=document.getElementById("status");
   if(!canvas||!ctx||!statusEl){ console.error("DOM elements not found"); return; }
+  g_touch = matchMedia("(pointer: coarse)").matches;
 
-  try {
-    const b = document.createElement("span");
-    b.id = "page-build";
-    b.style.cssText = "margin-left:14px;font-size:11px;color:#5a6472;" +
-                      "font-family:monospace";
-    b.textContent = "js " + PAGE_BUILD;
-    b.title = "build of the javascript this page is running";
-    statusEl.parentNode.appendChild(b);
+  setInterval(() => {
+    const s = (Date.now() - g_last_beat) / 1000;
+    statusEl.title = "the last word of the server " + s.toFixed(1) +
+                     " s ago, the page built " + PAGE_BUILD;
+    if (!statusEl.trouble || /^no word/.test(statusEl.trouble))
+      statusSay(s > 2.5 ? `no word for ${Math.round(s)} s` : "");
+  }, 500);
 
-    const age = document.createElement("span");
-    age.id = "beat-age";
-    age.style.cssText = "margin-left:10px;font-size:11px;color:#5a6472;" +
-                        "font-family:monospace";
-    age.title = "seconds since the last message from the server";
-    statusEl.parentNode.appendChild(age);
-    setInterval(() => {
-      const s = (Date.now() - g_last_beat) / 1000;
-      age.textContent = "beat " + s.toFixed(1) + "s";
-      age.style.color = (s > 2) ? "#e74c3c" : "#5a6472";
-    }, 200);
-  } catch(e) {}
-
-  // Zoom: mouse wheel
+  // the wheel zooms where the mouse is, a notch of 100 pixels or 3 lines, the
+  // small steps of a touchpad as they come
   canvas.addEventListener("wheel", e=>{
     e.preventDefault();
-    const sx = canvas.width  / 2;
-    const sy = canvas.height / 2;
-    const factor = e.deltaY < 0 ? 1.12 : 1/1.12;
-    const nz = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, g_zoom * factor));
-    g_pan_x = sx - (sx - g_pan_x) * (nz / g_zoom);
-    g_pan_y = sy - (sy - g_pan_y) * (nz / g_zoom);
-    g_zoom  = nz;
-    draw(); // draw() calls updatePanelPositions()
+    const r = canvas.getBoundingClientRect();
+    const lines = e.deltaMode !== 0;          // firefox: read before deltaY
+    const notch = e.deltaY / (lines ? 3 : 100);
+    zoomAt(1.12 ** -Math.max(-2, Math.min(2, notch)), e.clientX - r.left,
+           e.clientY - r.top);
   }, { passive: false });
+  touchAsMouse();
 
-  // Pan: middle-button drag
-  let panning=false, panSX=0, panSY=0, panOX=0, panOY=0;
+  // The ground dragged, or the middle button anywhere, moves the drawing:
+  // { x, y } from where, { px, py } the pan it had, far: no mere click.
+  let pan = null;
+  const panFrom = e => { pan = { x: e.clientX, y: e.clientY, px: g_pan_x,
+                                 py: g_pan_y, far: false }; };
 
-  // Track mousedown world position to distinguish click from drag
-  let mdWorldX = 0, mdWorldY = 0;
+  // Track mousedown world position to distinguish click from drag; a click
+  // counts when it began on the canvas, not in a panel or a dialog over it
+  let mdWorldX = 0, mdWorldY = 0, mdCanvas = false;
+  let dragFar = false;            // the item held has left its place
+
+  function movedFromPress(w) {
+    const tol=5/g_zoom;
+    return Math.abs(w.x-mdWorldX)>tol || Math.abs(w.y-mdWorldY)>tol;
+  }
+
+  // Let go, by a release or by leaving the canvas: where the user put it is
+  // where dump commands must put it back.
+  function letGo(moved) {
+    const d = dragging;
+    dragging = null;
+    if (!d) return;
+    if (d.type !== "ethrot") moved = dragFar;
+    if (!moved) { if (d.type !== "ethrot") draw(); return; }
+    if (d.type === "ethrot") {
+      const w = g_wire;
+      if (!wireDrop()) {
+        if (w) d.node.ethRot = Math.atan2(w.y-d.node.y, w.x-d.node.x) - d.slotAngle;
+        reportNodeEths(d.node);
+      }
+      draw();
+      return;
+    }
+    d.vx = 0; d.vy = 0;
+    if (g_tidied) tidyRoom(d);
+    reviveLayout(120);
+    reportItemPos(d);
+  }
 
   canvas.addEventListener("mousedown", e=>{
     if(e.button===1){
       e.preventDefault();
-      panning=true; panSX=e.clientX; panSY=e.clientY;
-      panOX=g_pan_x; panOY=g_pan_y; return;
+      panFrom(e);
+      return;
     }
     if(e.button!==0) return;
     const r=canvas.getBoundingClientRect();
     const w=screenToWorld(e.clientX-r.left, e.clientY-r.top);
-    mdWorldX=w.x; mdWorldY=w.y;
+    mdWorldX=w.x; mdWorldY=w.y; mdCanvas=true;
+    dragFar = false;
 
     const border = panelBorderAtScreen(e.clientX, e.clientY);
     if (border) { border.panel._take(); border.panel._resize(e, border.dir); return; }
@@ -881,45 +832,72 @@ document.addEventListener("DOMContentLoaded",()=>{
       const pnl = panelAtScreen(e.clientX, e.clientY);
       if (pnl) { pnl._take(); e.preventDefault(); return; }
       lowerAllPanels();
+      panFrom(e);
+      return;
     }
     if(hitEth){
       const nd=hitEth.node;
       // Offset between the grabbed eth's current angle and its "slot" angle,
       // so the dot follows the mouse exactly while others stay evenly spaced.
       const slotAngle = (2*Math.PI*hitEth.ethIdx)/(nd.nb_eth||1) - Math.PI/2;
-      const mouseAngle = Math.atan2(w.y-nd.y, w.x-nd.x);
-      dragging = { type:"ethrot", node:nd, slotAngle };
-      nd.ethRot = mouseAngle - slotAngle;
-      draw();
+      dragging = { type:"ethrot", node:nd, slotAngle, num:hitEth.ethIdx,
+                   was:nd.ethRot };
       return;
     }
     if(hitLan){ startDrag(hitLan,w.x,w.y); return; }
     if(hitNode){ startDrag(hitNode,w.x,w.y); return; }
   });
 
+  // The canvas in a selection of the page, as a double click leaves it: the
+  // browser would drag the text and keep the release, the item left half way.
+  document.addEventListener("dragstart", e => {
+    if (dragging || pan || e.target.nodeName === "CANVAS") e.preventDefault();
+  });
+
   document.addEventListener("mousemove", e=>{
-    if(panning){
-      g_pan_x=panOX+(e.clientX-panSX);
-      g_pan_y=panOY+(e.clientY-panSY);
-      draw(); return;  // draw() calls updatePanelPositions()
+    // a release that never came here, another window had it; a finger says no
+    // button
+    if ((dragging || pan) && e.isTrusted && !e.buttons) {
+      g_wire = null;
+      letGo(true);
+      pan = null;
+    }
+    if (pan) {
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      if (!pan.far && Math.hypot(dx, dy) < 4) return;
+      pan.far = true;
+      canvas.style.cursor = "grabbing";
+      g_pan_x = pan.px + dx;
+      g_pan_y = pan.py + dy;
+      drawSoon();
+      return;
     }
     if(!dragging) return;
     const r=canvas.getBoundingClientRect();
     const w=screenToWorld(e.clientX-r.left, e.clientY-r.top);
     if(dragging.type==="ethrot"){
-      const nd=dragging.node;
-      const mouseAngle = Math.atan2(w.y-nd.y, w.x-nd.x);
-      nd.ethRot = mouseAngle - dragging.slotAngle;
-      draw();
+      // along its machine a port turns, away from it a cable comes out
+      const nd = dragging.node;
+      if (!movedFromPress(w)) return;
+      nd.ethRot = wireMove(nd, dragging.num, w.x, w.y) ? dragging.was :
+                  Math.atan2(w.y-nd.y, w.x-nd.x) - dragging.slotAngle;
+      runLayout();
+      drawSoon();
       return;
     }
+    // a click does not move it: another page may be placing it
+    if (!dragFar && !movedFromPress(w)) return;
+    dragFar = true;
     dragging.x=w.x+dragOffX;
     dragging.y=w.y+dragOffY;
-    draw();
+    if (g_tidied) tidyLinks(dragging);
+    drawSoon();
   });
 
   document.addEventListener("mouseup", e=>{
-    if(e.button===1){ panning=false; return; }
+    const panned = pan && pan.far;
+    pan = null;
+    if (e.button === 1) return;
     if(e.button!==0){
       if (!(dragging && dragging.x !== undefined && dragging.type !== "ethrot"))
         dragging = null;
@@ -927,22 +905,13 @@ document.addEventListener("DOMContentLoaded",()=>{
     }
     const r=canvas.getBoundingClientRect();
     const w=screenToWorld(e.clientX-r.left, e.clientY-r.top);
-    const tol=5/g_zoom;
-    const wasEthRot = dragging && dragging.type==="ethrot";
-    const wasDrag = dragging &&
-      (Math.abs(w.x-mdWorldX)>tol || Math.abs(w.y-mdWorldY)>tol);
-    const draggedNode = (dragging && dragging.x !== undefined) ? dragging : null;
-    const ethRotNode = wasEthRot ? dragging.node : null;
-    dragging=null;
-    if (wasDrag && draggedNode) {
-      if (typeof reviveLayout === "function") reviveLayout(120);
-      else { g_layout_settled = false; g_layout_wake = 120; }
-      draggedNode.vx = 0; draggedNode.vy = 0;
-      // Where the user put it is where dump commands must put it back.
-      reportItemPos(draggedNode);
-    }
-    if (wasEthRot && ethRotNode) reportNodeEths(ethRotNode);
-    if(!wasDrag && !wasEthRot) handleClick(w.x, w.y);
+    const moved = movedFromPress(w);
+    const click = mdCanvas && !moved && !panned;
+    mdCanvas = false;
+    letGo(moved);
+    // on an empty net the left button is for its menu too
+    if (click && !wireClick(w.x, w.y) && !g_menu_shut && !g_nodes.length &&
+        !g_lans.length) openMenu(w, e);
   });
 
   canvas.addEventListener("dblclick",e=>{
@@ -951,10 +920,50 @@ document.addEventListener("DOMContentLoaded",()=>{
     handleDblClick(w.x,w.y);
   });
 
-  canvas.addEventListener("mouseleave",()=>{ dragging=null; panning=false; });
+  canvas.addEventListener("mouseleave",e=>{
+    g_hover = null;
+    const r=canvas.getBoundingClientRect();
+    letGo(movedFromPress(screenToWorld(e.clientX-r.left, e.clientY-r.top)));
+    pan = null;
+  });
+
+  // The mouse alone: over a port or the border of a panel under the canvas,
+  // its cursor says that it can be taken; a cable begun follows it.
+  canvas.addEventListener("mousemove", e => {
+    if (e.buttons) return;
+    const r = canvas.getBoundingClientRect();
+    const w = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+    const b = panelBorderAtScreen(e.clientX, e.clientY);
+    canvas.style.cursor = b ? getComputedStyle(b.panel.querySelector(
+      `[data-rdir="${b.dir}"]`)).cursor : ethAt(w.x, w.y) ? "crosshair" : "";
+    hoverAt(w.x, w.y);
+    if (!g_wire) return;
+    Object.assign(g_wire, w, { to: wireTarget(w.x, w.y) });
+    drawSoon();
+  });
+  document.addEventListener("keydown", e => {
+    if (ctxMenu) menuKey(e);
+    if (e.key !== "Escape") return;
+    if (!(g_wire || g_selected_lan || ctxMenu || g_walk)) {
+      const last = [...document.querySelectorAll(".window")].pop();
+      if (last && !e.target.closest(".veil,.panel,input,textarea")) last.close();
+      return;
+    }
+    if (!ctxMenu && g_walk) walkClose();
+    removeCtxMenu();
+    g_wire = g_selected_lan = null;
+    draw();
+  });
+
+  // w: where in the drawing, what is added goes there
+  function openMenu(w, e) {
+    g_click_x = w.x; g_click_y = w.y;
+    buildCtxMenu(w.x, w.y, e.clientX, e.clientY);
+  }
 
   canvas.addEventListener("contextmenu",e=>{
     e.preventDefault();
+    g_wire = null;
     removeCtxMenu();
     const r=canvas.getBoundingClientRect();
     const w=screenToWorld(e.clientX-r.left, e.clientY-r.top);
@@ -967,12 +976,12 @@ document.addEventListener("DOMContentLoaded",()=>{
       draw();
       return;          // no menu — the gesture's whole purpose was to lock
     }
-    g_click_x=w.x; g_click_y=w.y;
-    buildCtxMenu(w.x,w.y,e.clientX,e.clientY);
+    openMenu(w, e);
   });
 
-  window.addEventListener("resize",resize);
   resize();
+  // the window, or a header on two lines
+  new ResizeObserver(resize).observe(canvas.parentElement);
   connectTopo();
   connectImages();
 });

@@ -1,0 +1,32 @@
+name: fix_closed_port
+about: |
+    exercise, find the fault: a rule opens the port 80 of www, it stays closed
+
+    office -- fw -- www
+
+    fw/etc/nftables.conf has the rule that lets office ask the page of www,
+    and the page does not come. The port 23 of www, which answers too, must
+    stay closed.
+
+defaults: {image: nft_trixie}
+
+nodes:
+    office:
+    fw:  {run: [sysctl -qw net.ipv4.ip_forward=1, nft -f /etc/nftables.conf]}
+    www: {run: sh /etc/pages.sh}
+
+links:
+    lan1: [office 10.0.1.10/24 gw 10.0.1.1, fw 10.0.1.1/24]
+    lan2: [fw 10.0.2.1/24, www 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - www     curl -sm 2 http://10.0.2.10        within 30   says "the page of www"
+    - office  curl -sm 2 http://10.0.2.10        within 5    says "the page of www"
+    - office  curl -sm 2 http://10.0.2.10:23     fails
+
+try:
+    "the rules, and how many packets each has seen": ssh fw nft list ruleset
+    "what comes to fw, what leaves it":
+        - sniff fw eth0 --dump tcp port 80
+        - sniff fw eth1 --dump tcp port 80
+    "the answer, when you have searched": ssh office cat /answer

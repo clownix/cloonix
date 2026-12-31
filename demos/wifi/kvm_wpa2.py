@@ -13,7 +13,7 @@ Three machines and no lan at all::
 The demo wifi/cnt_wpa2.py played by kvm. cloonix gives a kvm a radio with
 wlan=N: the cloonix agent loads mac80211_hwsim in the guest kernel and makes
 the radio, wlan0, and carries its frames to doorways, relayed to
-suid-power. The frames never cross an ovs lan: they cross an air, of which cloonix
+suid-power. The frames never cross a lan: they cross an air, of which cloonix
 is the medium, captured by its name. The demo is a test of the wifi of this
 build on this kernel, and says at each step whether it passed: a failure is
 a finding about cloonix or the kernel, not a protocol lesson.
@@ -39,17 +39,14 @@ THE PACKET TO CATCH
   same air only. A radio starts on the air "kvmwifi", the amber lan of the
   canvas, captured as "kvmwifi 0":
 
-      cloonix cli <net> cnf kvmwifi sniff=on
-      cloonix cli <net> sniff kvmwifi
+      cloonix cli nemo cnf kvmwifi sniff=on
+      cloonix cli nemo sniff kvmwifi
 
   In webshark, a double-click on the air kvmwifi, the 4-way handshake shows as
   four EAPOL frames, Message 1 of 4 to Message 4 of 4.
 """
 import os
-import subprocess
 import sys
-import threading
-import time
 
 # What every demo shares is in demos/lib/demolib.py.
 sys.dont_write_bytecode = True
@@ -58,351 +55,34 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    ACK_FAST, CLOONIX, NET, cli, erase_net, in_parallel, net_answers, show,
-    step, story, trace, trace_ssh, wait_ready)
+    NET, capture, erase_net, failed, guarded, need_image, put, run, step,
+    story, wait_answer, wait_said)
 
-KVM_ROOTFS = "trixie.qcow2"
-
-AP, S1, S2 = "ap", "sta1", "sta2"
-STATIONS = (S1, S2)
-ALL = (AP, S1, S2)
-
-VWIFI = "wlan=1"
-
-ETH = "eth=1"
-
-SSID = "cloonix-wifi"
-PSK = "cloonixdemo"
-CHANNEL = 1
-
-WIFI_IP = {AP: "192.168.5.1", S1: "192.168.5.10", S2: "192.168.5.11"}
-MASK = "24"
-
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
-
-def create_kvm(node, rootfs):
-    """Create one kvm with the full ack, so a refusal is seen."""
-    r = cli("add", "kvm", node, "ram=1000", "cpu=2", ETH, rootfs, VWIFI)
-    if r.returncode:
-        raise RuntimeError("%s: %s\n  fetch %s into /var/lib/cloonix/bulk "
-                           "from clownix.net/downloads/kvm_bulk, or build "
-                           "it: cd vm_create/cnt_kvm && ./kvm_trixie.sh"
-                           % (node, (r.stdout + r.stderr).strip(), rootfs))
-
-def check_net():
-    up, why = net_answers()
-    if not up:
-        sys.exit("no answer from a cloonix net called '%s'.\n"
-                 "  the client said: %s\n"
-                 "  A demo takes the net name as its first argument and\n"
-                 "  falls back to nemo:   ./kvm_wpa2.py <net>"
-                 % (NET, why or "nothing at all"))
-
-def tools_present(node, *tools):
-    for t in tools:
-        r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node,
-                            "command -v %s >/dev/null 2>&1" % t],
-                           capture_output=True, stdin=subprocess.DEVNULL)
-        if r.returncode:
-            sys.exit("%s has no %s: this image has no wifi tools.\n"
-                     "  build trixie.qcow2 again:\n"
-                     "    cd vm_create/cnt_kvm && ./kvm_trixie.sh"
-                     % (node, t))
-
-def wait_radio(node, secs=60):
-    """The agent makes the radio a few seconds after the guest answers."""
-    end = time.time() + secs
-    while time.time() < end:
-        if "radio" in ssh(node, "test -d /sys/class/net/wlan0 && echo radio",
-                          check=False):
-            return
-        time.sleep(2)
-
-def radios_present(node):
-    """Did this kvm get a wifi interface?
-
-    The whole demo turns on this, so it is asked first and answered plainly.
-    A missing wlan0 means wlan= did not work, which is a completely
-    different problem from an access point that will not start, and there is
-    no point going on to the second if the first has failed.
-    """
-    dev = ssh(node, "iw dev 2>&1", check=False)
-    has = "wlan0" in dev
-    trace("%s: %s", node, "wlan0 is there" if has else "NO WIFI INTERFACE")
-    return has, dev
-
-def wifi_up(node):
-    """Bring wlan0 up, which nothing else will do.
-
-    A radio arrives DOWN. iw will not scan on a down interface -- it answers
-    "Network is down" and finds nothing -- and hostapd brings its own up but
-    a station's stays down until somebody says otherwise. Leaving this out
-    made act 3 look like the stations could not hear the access point, when
-    in fact they had not switched their receivers on.
-    """
-    ssh(node, "ip link set dev wlan0 up")
-    state = ssh(node, "ip -brief link show wlan0 2>&1", check=False).strip()
-    admin_up = ",UP>" in state.replace(" ", "")
-    if admin_up:
-        trace("%s: wlan0 is up (no carrier yet, which is what a station"
-              " looks like before it associates)", node)
-    else:
-        trace("%s: wlan0 would NOT come up: %s", node, state)
-    return admin_up
-
-def phy_info(node):
-    """What the radio says it can do. Interesting once, and the fastest way
-    to tell a real driver problem from a configuration mistake."""
-    out = ssh(node, "iw phy 2>/dev/null | head -n 20", check=False)
-    return out
-
-HOSTAPD_CONF = """interface=wlan0
+HOSTAPD_CONF = """\
+interface=wlan0
 driver=nl80211
-ssid=%s
+ssid=cloonix-wifi
 hw_mode=g
-channel=%d
+channel=1
 auth_algs=1
 wpa=2
-wpa_passphrase=%s
+wpa_passphrase=cloonixdemo
 wpa_key_mgmt=WPA-PSK
 rsn_pairwise=CCMP
-""" % (SSID, CHANNEL, PSK)
+"""
 
-WPA_CONF = """network={
-    ssid="%s"
-    psk="%s"
+WPA_CONF = """\
+network={
+    ssid="cloonix-wifi"
+    psk="cloonixdemo"
     key_mgmt=WPA-PSK
 }
-""" % (SSID, PSK)
+"""
 
-def hostapd_start():
-    put(AP, "/etc/hostapd.conf", HOSTAPD_CONF)
-    ssh(AP, "pkill -x hostapd 2>/dev/null; true", check=False)
-    # Backgrounded by the shell, not -B, so its complaints land in a readable file.
-    ssh(AP, "hostapd /etc/hostapd.conf </dev/null >/tmp/hostapd.log 2>&1 &",
-        check=False)
-    for _ in range(30):
-        out = ssh(AP, "cat /tmp/hostapd.log 2>/dev/null", check=False)
-        if "AP-ENABLED" in out:
-            trace("hostapd says AP-ENABLED on channel %d", CHANNEL)
-            return True, out
-        if "Could not" in out or "failed" in out.lower():
-            return False, out
-        time.sleep(0.5)
-    return False, ssh(AP, "cat /tmp/hostapd.log", check=False)
-
-def scan_for_ssid(node, tries=6):
-    """Can this station HEAR the access point?
-
-    The act most likely to fail, and the reason for the demo. Every
-    radio of a kvm is heard by the radios on the same air, the agent,
-    doorways and suid-power carrying its frames between the guests: exactly
-    what this asks.
-    """
-    last = ""
-    for attempt in range(tries):
-        # The raw output, not a grep of it.
-        last = ssh(node, "iw dev wlan0 scan 2>&1 | head -n 40", check=False)
-        if SSID in last:
-            return True, last
-        if "Network is down" in last:
-            return False, last
-        trace_ssh("%s: scan %d of %d found nothing yet", node,
-                  attempt + 1, tries)
-        time.sleep(2)
-    return False, last
-
-def associate(node):
-    put(node, "/etc/wpa_supplicant.conf", WPA_CONF)
-    ssh(node, "pkill -x wpa_supplicant 2>/dev/null; true", check=False)
-    ssh(node, "rm -f /tmp/wpa.log; wpa_supplicant -B -i wlan0 -D nl80211 "
-              "-c /etc/wpa_supplicant.conf -f /tmp/wpa.log </dev/null",
-        check=False)
-    # associated is not joined: the keys come after, with the 4-way
-    # handshake, and CTRL-EVENT-CONNECTED says they are in place
-    if wait_joined(node, 0, 30):
-        trace("%s associated, keys in place", node)
-        return True, link(node)
-    return False, ssh(node, "cat /tmp/wpa.log 2>/dev/null", check=False)
-
-def address_wifi(node):
-    ssh(node, "ip addr flush dev wlan0", check=False)
-    ssh(node, "ip addr add %s/%s dev wlan0" % (WIFI_IP[node], MASK))
-    ssh(node, "ip link set dev wlan0 up")
-
-def ping(node, target, count=5):
-    out = ssh(node, "ping -c %d -W 2 %s 2>&1" % (count, target), check=False)
-    return (" 0% packet loss" in out), out
-
-LAYOUT = {
-    AP: (-95, 0),
-    S1: (95, -75),
-    S2: (95, 75),
-    "kvmwifi": (0, 0),
-}
-
-ETHS = {
-    (AP, "eth0"): 180,
-    (S1, "eth0"): 180,
-    (S2, "eth0"): 180,
-}
-
-def place():
-    for name, (x, y) in LAYOUT.items():
-        cli("cnf", name, "x=%s" % x, "y=%s" % y, ack=ACK_FAST)
-    for (name, num), deg in ETHS.items():
-        cli("cnf", name, num, "angle=%s" % deg, ack=ACK_FAST)
-
-AIR_SECS = 6
-
-def air_beacons():
-    """ACT 5: the beacons of the access point, seen in the capture of the air."""
-    step("act 5: the air, captured by cloonix")
-    story()
-    cli("cnf", "kvmwifi", "sniff=on")
-    cmd = ["cli", NET, "sniff", "kvmwifi", "--line"]
-    show("cloonix " + " ".join(cmd))
-    p = subprocess.Popen(CLOONIX + cmd, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True,
-                         stdin=subprocess.DEVNULL)
-    lines = []
-    reader = threading.Thread(target=lambda: lines.extend(p.stdout),
-                              daemon=True)
-    reader.start()
-    time.sleep(AIR_SECS)
-    p.terminate()
-    try:
-        err = p.communicate(timeout=5)[1] or ""
-    except subprocess.TimeoutExpired:
-        p.kill()
-        err = ""
-    reader.join(2)
-    beacons = total = 0
-    for line in lines:
-        f = line.split()
-        if len(f) < 5 or f[0] != "pkt":
-            continue
-        total += 1
-        b = bytes.fromhex(f[4])
-        if len(b) > 4:
-            rt = b[2] | (b[3] << 8)
-            if len(b) > rt and b[rt] == 0x80:
-                beacons += 1
-    if not any(l.startswith("hdr ") for l in lines):
-        story("  nothing captures the air: %s" % (err.strip().split("\n")[-1]
-              if err.strip() else "no answer"))
-        sys.exit("\nthe air kvmwifi is not captured")
-    story("  %d frames in %d s, %d of them beacons of %s" %
-          (total, AIR_SECS, beacons, SSID))
-    story()
-    if beacons == 0:
-        sys.exit("\nthe air is captured but no beacon of the access point"
-                 " is in it")
-
-AIR2 = "air2"
-
-def link(node):
-    return ssh(node, "iw dev wlan0 link 2>&1", check=False)
-
-def joins(node):
-    """The joins with the keys in place: CTRL-EVENT-CONNECTED of the log."""
-    out = ssh(node, "grep -c CTRL-EVENT-CONNECTED /tmp/wpa.log",
-              check=False).strip()
-    return int(out) if out.isdigit() else 0
-
-def wait_joined(node, before, secs):
-    end = time.time() + secs
-    while time.time() < end:
-        if "Connected to" in link(node) and joins(node) > before:
-            return True
-        time.sleep(2)
-    return False
-
-def wait_link(node, connected, secs):
-    end = time.time() + secs
-    while time.time() < end:
-        if ("Connected to" in link(node)) == connected:
-            return True
-        time.sleep(2)
-    return False
-
-def second_air():
-    """ACT 6: sta2 onto a second air, out of reach of the access point,
-    then back on kvmwifi, where it joins again."""
-    step("act 6: a second air, then back")
-    story()
-    cli("cnf", AIR2, "x=190", "y=75", ack=ACK_FAST)
-    r = cli("plug", S2, "wlan0", AIR2)
-    if r.returncode:
-        sys.exit("\nwlan0 of %s would not go on the air %s: %s"
-                 % (S2, AIR2, (r.stdout + r.stderr).strip()))
-    lost = wait_link(S2, False, 30)
-    ok, out = ping(S2, WIFI_IP[AP], 2)
-    story("  %s on %s: %s, ping of the access point %s" %
-          (S2, AIR2, "disconnected" if lost else "STILL CONNECTED",
-           "fails, as it must" if not ok else "PASSES"))
-    if (not lost) or ok:
-        sys.exit("\n%s still reaches the access point from another air" % S2)
-    before = joins(S2)
-    r = cli("plug", S2, "wlan0", "kvmwifi")
-    if r.returncode:
-        sys.exit("\nwlan0 of %s would not come back on kvmwifi: %s"
-                 % (S2, (r.stdout + r.stderr).strip()))
-    back = wait_joined(S2, before, 60)
-    ok, out = ping(S2, WIFI_IP[AP], 5)
-    story("  %s back on kvmwifi: %s, ping of the access point %s" %
-          (S2, "joined again" if back else "NOT JOINED", "OK" if ok else "FAILS"))
-    story()
-    if not (back and ok):
-        sys.exit("\n%s did not join the access point again on kvmwifi" % S2)
 
 def main():
-    check_net()
-    rootfs = KVM_ROOTFS
-    story("rootfs %s: an access point and two stations, and no lan" % rootfs)
+    step("looking for an image with the wifi tools in it")
+    need_image("trixie.qcow2")
     story("""
         ap            sta1          sta2
      192.168.5.1   192.168.5.10  192.168.5.11
@@ -410,70 +90,82 @@ def main():
          +------- the air ------------+
 
     cloonix gives each kvm a wifi interface with wlan=1: the cloonix
-    agent in the guest loads mac80211_hwsim of the guest kernel and makes
-    a radio, which appears as wlan0.
+    agent loads mac80211_hwsim in the guest kernel and makes the radio,
+    wlan0, and carries its frames to cloonix, the medium of the air.
 
-    There is no lan here and nothing to sniff. Every act below is judged
-    by what iw, hostapd and wpa_supplicant report about themselves.
+    There is no lan here. Every act below is judged by what iw, hostapd
+    and wpa_supplicant report about themselves, then by the capture of
+    the air.
 """)
 
     step("erasing the net, then placing the items")
     erase_net()
-    place()
+    run(f"""
+cloonix cli {NET} cnf ap x=-95 y=0
+cloonix cli {NET} cnf sta1 x=95 y=-75
+cloonix cli {NET} cnf sta2 x=95 y=75
+cloonix cli {NET} cnf kvmwifi x=0 y=0
+cloonix cli {NET} cnf ap eth0 angle=180
+cloonix cli {NET} cnf sta1 eth0 angle=180
+cloonix cli {NET} cnf sta2 eth0 angle=180
+""")
 
     step("creating the three kvm, each asking for one radio")
-    in_parallel(lambda n: create_kvm(n, rootfs), list(ALL), "add kvm")
+    run(f"""
+cloonix cli {NET} add kvm ap ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+cloonix cli {NET} add kvm sta1 ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+cloonix cli {NET} add kvm sta2 ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+""")
 
-    step("waiting for them to answer, then for their radios")
-    in_parallel(lambda n: wait_ready(n, 180), list(ALL), "wait_ready")
-    in_parallel(wait_radio, list(ALL), "wait_radio")
-    tools_present(AP, "hostapd", "iw")
-    tools_present(S1, "wpa_supplicant", "iw")
+    step("waiting for them to answer")
+    wait_answer("ap", 180)
+    wait_answer("sta1", 180)
+    wait_answer("sta2", 180)
+    # the agent of a kvm makes its radios a few seconds after it answers
+    got, _ = wait_said(f'cloonix cli {NET} ssh ap "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("ap has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
+    got, _ = wait_said(f'cloonix cli {NET} ssh sta1 "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("sta1 has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
+    got, _ = wait_said(f'cloonix cli {NET} ssh sta2 "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("sta2 has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
 
     step("act 1: did the radios arrive?")
     story()
-    ok_radios = True
-    for n in ALL:
-        got, dev = radios_present(n)
-        ok_radios = ok_radios and got
-        if not got:
-            story("  %s has no wlan0. What iw dev says:" % n)
-            for line in dev.rstrip().split("\n")[:10]:
-                story("      " + line)
-    story()
-    if not ok_radios:
-        story("  wlan= did not produce an interface. The radio of a kvm")
-        story("  is made by the cloonix agent in the guest, which loads")
-        story("  mac80211_hwsim of the guest kernel; why it could not is in")
-        story("  the syslog of the host, and in the journal of the guest:")
-        story("        grep -i kvmwifi /var/log/syslog")
-        story("        journalctl | grep cloonix-agent")
-        sys.exit("\nno wifi interfaces, so nothing below can work")
-    ok_up = True
-    for n2 in ALL:
-        ok_up = wifi_up(n2) and ok_up
-    if not ok_up:
-        sys.exit("\na wlan0 would not come up, so nothing below can work")
-    story()
+    # A radio arrives down: iw will not scan on it, "Network is down".
+    run(f"""
+cloonix cli {NET} ssh ap "iw dev wlan0 info"
+cloonix cli {NET} ssh sta1 "iw dev wlan0 info"
+cloonix cli {NET} ssh sta2 "iw dev wlan0 info"
+cloonix cli {NET} ssh ap "ip link set dev wlan0 up"
+cloonix cli {NET} ssh sta1 "ip link set dev wlan0 up"
+cloonix cli {NET} ssh sta2 "ip link set dev wlan0 up"
+""")
     story("  all three have a wlan0 and all three are up. What the radio")
     story("  says it can do:")
-    for line in phy_info(AP).rstrip().split("\n")[:12]:
+    r = run(f'cloonix cli {NET} ssh ap "iw phy | head -n 12"')
+    for line in r.stdout.rstrip().split("\n"):
         story("      " + line)
     story()
 
     step("act 2: hostapd turns one of them into an access point")
     story()
-    ok_ap, hlog = hostapd_start()
-    for line in hlog.rstrip().split("\n")[-8:]:
+    put("ap", "/etc/hostapd.conf", HOSTAPD_CONF)
+    # In the background of the shell, not -B: its complaints land in a file.
+    run(f'cloonix cli {NET} ssh ap "hostapd /etc/hostapd.conf </dev/null >/tmp/hostapd.log 2>&1 &"')
+    ok, log = wait_said(f'cloonix cli {NET} ssh ap "cat /tmp/hostapd.log"',
+                        "AP-ENABLED", 15)
+    for line in log.rstrip().split("\n")[-8:]:
         story("      " + line)
     story()
-    if not ok_ap:
-        sys.exit("\nhostapd did not come up,"
-                 " see its log in the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
-    address_wifi(AP)
+    if not ok:
+        failed("\nhostapd did not come up, its log is above in the history")
+    run(f'cloonix cli {NET} ssh ap "ip addr add 192.168.5.1/24 dev wlan0"')
     story("  what the interface looks like now:")
-    for line in ssh(AP, "iw dev wlan0 info", check=False).rstrip().split("\n"):
+    r = run(f'cloonix cli {NET} ssh ap "iw dev wlan0 info"')
+    for line in r.stdout.rstrip().split("\n"):
         story("      " + line)
     story()
     story("    type AP is the thing to look for. The same radio was type")
@@ -482,121 +174,149 @@ def main():
 
     step("act 3: can the stations hear it?")
     story()
-    ok_scan = True
-    for n in STATIONS:
-        found, out = scan_for_ssid(n)
-        ok_scan = ok_scan and found
-        story("  %s scanning:" % n)
-        for line in out.rstrip().split("\n")[:8]:
-            story("      " + line.strip())
-        story("      -> %s" % ("heard %s" % SSID if found
-                               else "did NOT hear it"))
-        story()
-    if not ok_scan:
-        story("    If the output above says \"Network is down\", the")
-        story("    interface is not up and that is all this is.")
-        story()
-        story("    Otherwise it is the interesting failure. The radios")
-        story("    of the kvm on one air hear each other through the")
-        story("    agents, doorways and suid-power. If they do not, the")
-        story("    radios exist but the air between them does not: the")
-        story("    syslog of the host says why:")
-        story("grep -E 'kvmwifi|WARNING air' /var/log/syslog")
-        sys.exit("\nthe stations could not hear the access point")
+    heard1, scan1 = wait_said(
+        f'cloonix cli {NET} ssh sta1 "iw dev wlan0 scan | head -n 40"',
+        "cloonix-wifi", 12)
+    heard2, scan2 = wait_said(
+        f'cloonix cli {NET} ssh sta2 "iw dev wlan0 scan | head -n 40"',
+        "cloonix-wifi", 12)
+    story("  sta1 scanning:")
+    for line in scan1.rstrip().split("\n")[:8]:
+        story("      " + line.strip())
+    story("  sta2 scanning:")
+    for line in scan2.rstrip().split("\n")[:8]:
+        story("      " + line.strip())
+    story()
+    if not (heard1 and heard2):
+        failed("\nthe stations could not hear the access point: the radios "
+           "exist, the air between them does not")
 
     step("act 4: associate, address, and talk")
     story()
-    ok_assoc = True
-    for n in STATIONS:
-        joined, link = associate(n)
-        ok_assoc = ok_assoc and joined
-        story("  %s:" % n)
-        for line in link.rstrip().split("\n")[:8]:
-            story("      " + line.strip())
-        story()
-        if joined:
-            address_wifi(n)
-    if not ok_assoc:
-        sys.exit("\nassociation failed,"
-                 " see the wpa_supplicant log in the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
-
-    # One station entry is about twenty lines: no head here.
+    put("sta1", "/etc/wpa_supplicant.conf", WPA_CONF)
+    put("sta2", "/etc/wpa_supplicant.conf", WPA_CONF)
+    run(f"""
+cloonix cli {NET} ssh sta1 "wpa_supplicant -B -i wlan0 -D nl80211 -c /etc/wpa_supplicant.conf -f /tmp/wpa.log </dev/null"
+cloonix cli {NET} ssh sta2 "wpa_supplicant -B -i wlan0 -D nl80211 -c /etc/wpa_supplicant.conf -f /tmp/wpa.log </dev/null"
+""")
+    # associated is not joined: the keys come after, with the 4-way handshake,
+    # and CTRL-EVENT-CONNECTED says they are in place
+    joined1, _ = wait_said(f'cloonix cli {NET} ssh sta1 "cat /tmp/wpa.log"',
+                           "CTRL-EVENT-CONNECTED", 30)
+    joined2, _ = wait_said(f'cloonix cli {NET} ssh sta2 "cat /tmp/wpa.log"',
+                           "CTRL-EVENT-CONNECTED", 30)
+    if not (joined1 and joined2):
+        failed(f"\nassociation failed, what sta1 says:\ncloonix cli {NET} ssh sta1 "
+           "\"cat /tmp/wpa.log\"")
+    run(f"""
+cloonix cli {NET} ssh sta1 "ip addr add 192.168.5.10/24 dev wlan0"
+cloonix cli {NET} ssh sta2 "ip addr add 192.168.5.11/24 dev wlan0"
+""")
+    r = run(f'cloonix cli {NET} ssh sta1 "iw dev wlan0 link"')
+    story("  sta1:")
+    for line in r.stdout.rstrip().split("\n")[:8]:
+        story("      " + line.strip())
+    story()
     story("  what the access point thinks is connected to it:")
-    dump = ssh(AP, "iw dev wlan0 station dump 2>&1", check=False)
-    stations = []
-    cur = None
-    for line in dump.split("\n"):
-        t = line.strip()
-        if t.startswith("Station "):
-            cur = {"mac": t.split()[1], "signal": "?", "rx": "?", "auth": "?"}
-            stations.append(cur)
-        elif cur and t.startswith("signal:"):
-            cur["signal"] = t.split(":", 1)[1].strip()
-        elif cur and t.startswith("rx bitrate:"):
-            cur["rx"] = t.split(":", 1)[1].strip()
-        elif cur and t.startswith("authorized:"):
-            cur["auth"] = t.split(":", 1)[1].strip()
-    if stations:
-        for st in stations:
-            story("      %-20s signal %-10s rx %-14s authorized %s"
-                  % (st["mac"], st["signal"], st["rx"], st["auth"]))
-        story("      -> %d station(s) associated" % len(stations))
-    else:
-        story("      (none, which contradicts the association above)")
-        story(dump)
-    story()
-    if len(stations) < len(STATIONS):
-        story("    fewer stations than expected. An access point holds one")
-        story("    entry per client: look at it.")
-        story()
-
-    results = []
-    for n in STATIONS:
-        ok, out = ping(n, WIFI_IP[AP])
-        results.append(ok)
-        story("  %s ping the access point: %s" % (n, "OK" if ok else "FAIL"))
-        if not ok:
-            for line in out.rstrip().split("\n")[-4:]:
-                story("      " + line)
-    ok, out = ping(S1, WIFI_IP[S2])
-    results.append(ok)
-    story("  %s ping %s, which goes through the access point: %s"
-          % (S1, S2, "OK" if ok else "FAIL"))
-    if not ok:
-        for line in out.rstrip().split("\n")[-4:]:
-            story("      " + line)
-        story("      (station to station traffic is relayed by the access")
-        story("       point. hostapd does that by default; ap_isolate=1")
-        story("       would stop it, and that is the first thing to check.)")
+    r = run(f'cloonix cli {NET} ssh ap "iw dev wlan0 station dump | '
+        'grep -E \'Station|signal:|authorized:\'"')
+    for line in r.stdout.rstrip().split("\n"):
+        story("      " + line.strip())
     story()
 
-    if not all(results):
-        sys.exit("\nthe wifi came up but traffic did not pass,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+    ping1 = run(f'cloonix cli {NET} ssh sta1 "ping -c 5 -W 2 192.168.5.1"',
+                check=False)
+    ping2 = run(f'cloonix cli {NET} ssh sta2 "ping -c 5 -W 2 192.168.5.1"',
+                check=False)
+    ping3 = run(f'cloonix cli {NET} ssh sta1 "ping -c 5 -W 2 192.168.5.11"',
+                check=False)
+    ok1 = " 0% packet loss" in ping1.stdout
+    ok2 = " 0% packet loss" in ping2.stdout
+    ok3 = " 0% packet loss" in ping3.stdout
+    story("  sta1 ping the access point: %s" % ("OK" if ok1 else "FAIL"))
+    story("  sta2 ping the access point: %s" % ("OK" if ok2 else "FAIL"))
+    story("  sta1 ping sta2, which goes through the access point: %s"
+          % ("OK" if ok3 else "FAIL"))
+    story()
+    if not (ok1 and ok2 and ok3):
+        failed("\nthe wifi came up but traffic did not pass")
 
-    air_beacons()
-    second_air()
+    step("act 5: the air, captured by cloonix")
+    story()
+    run(f"cloonix cli {NET} cnf kvmwifi sniff=on")
+    lines, err = capture(f"cloonix cli {NET} sniff kvmwifi --line", 6)
+    if not any(line.startswith("hdr ") for line in lines):
+        failed("\nthe air kvmwifi is not captured: %s"
+               % (err.strip().split("\n")[-1] if err.strip() else "no answer"))
+    # pkt <n> <sec>.<usec> <caplen>/<len> <hex>: a radiotap header, its length
+    # in its bytes 2 and 3, then the 802.11 frame, 0x80 the first byte of a beacon
+    frames = [line.split()[4] for line in lines if line.startswith("pkt ")]
+    beacons = 0
+    for frame in frames:
+        b = bytes.fromhex(frame)
+        if len(b) < 4:
+            continue
+        radiotap_len = b[2] | (b[3] << 8)
+        if len(b) > radiotap_len and b[radiotap_len] == 0x80:
+            beacons += 1
+    story("  %d frames in 6 s, %d of them beacons of cloonix-wifi"
+          % (len(frames), beacons))
+    story()
+    if beacons == 0:
+        failed("\nthe air is captured but no beacon of the access point is "
+           "in it")
 
-    story("""
+    step("act 6: a second air, then back")
+    story()
+    run(f"""
+cloonix cli {NET} cnf air2 x=190 y=75
+cloonix cli {NET} plug sta2 wlan0 air2
+""")
+    lost, _ = wait_said(f'cloonix cli {NET} ssh sta2 "iw dev wlan0 link"',
+                        "Not connected", 30)
+    r = run(f'cloonix cli {NET} ssh sta2 "ping -c 2 -W 2 192.168.5.1"',
+            check=False)
+    reached = " 0% packet loss" in r.stdout
+    story("  sta2 on air2: %s, ping of the access point %s"
+          % ("disconnected" if lost else "STILL CONNECTED",
+             "PASSES" if reached else "fails, as it must"))
+    if not lost or reached:
+        failed("\nsta2 still reaches the access point from another air")
+    run(f"""
+cloonix cli {NET} ssh sta2 ": > /tmp/wpa.log"
+cloonix cli {NET} plug sta2 wlan0 kvmwifi
+""")
+    back, _ = wait_said(f'cloonix cli {NET} ssh sta2 "cat /tmp/wpa.log"',
+                        "CTRL-EVENT-CONNECTED", 60)
+    r = run(f'cloonix cli {NET} ssh sta2 "ping -c 5 -W 2 192.168.5.1"',
+            check=False)
+    reached = " 0% packet loss" in r.stdout
+    story("  sta2 back on kvmwifi: %s, ping of the access point %s"
+          % ("joined again" if back else "NOT JOINED",
+             "OK" if reached else "FAILS"))
+    story()
+    if not (back and reached):
+        failed("\nsta2 did not join the access point again on kvmwifi")
+
+    story(f"""
 IT WORKS. Three kvm, three simulated radios, WPA2 between them, and
 traffic passing over the air with no lan involved.
 
 the network is left up. Things to try:
 
   watch the access point's view of its clients change as you take one away:
-    cloonix cli %s ssh %s "iw dev wlan0 station dump"
-    cloonix cli %s ssh %s "pkill wpa_supplicant"
+cloonix cli {NET} ssh ap "iw dev wlan0 station dump"
+cloonix cli {NET} ssh sta1 "pkill wpa_supplicant"
 
   see the signal and the negotiated rate, which hwsim invents but reports
   the way a real driver would:
-    cloonix cli %s ssh %s "iw dev wlan0 link"
+cloonix cli {NET} ssh sta1 "iw dev wlan0 link"
 
   and watch the air: every frame between the radios, the handshake too:
-    cloonix cli %s cnf kvmwifi sniff=on
-    cloonix cli %s sniff kvmwifi
+cloonix cli {NET} cnf kvmwifi sniff=on
+cloonix cli {NET} sniff kvmwifi
   or double-click the air kvmwifi on the canvas for webshark.
-""" % (NET, AP, NET, S1, NET, S1, NET, NET))
+""")
 
-main()
+
+guarded(main, ["ap", "sta1", "sta2"])

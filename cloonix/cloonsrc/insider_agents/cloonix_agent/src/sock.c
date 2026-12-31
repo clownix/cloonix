@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -12,7 +12,6 @@
 #include <errno.h>
 #include <sys/select.h>
 #include "glob_common.h"
-#include "commun.h"
 
 static int test_file_is_socket(char *path)
 {
@@ -30,10 +29,10 @@ static void fd_cloexec(int fd)
 {
   int flags = fcntl(fd, F_GETFD);
   if (flags == -1)
-    KOUT(" ");
+    KOUT("ERROR fcntl get of fd %d: %s", fd, strerror(errno));
   flags |= FD_CLOEXEC;
   if (fcntl(fd, F_SETFD, flags) == -1)
-    KOUT(" ");
+    KOUT("ERROR fcntl set of fd %d: %s", fd, strerror(errno));
 }
 
 int sock_client_unix(char *pname)
@@ -73,14 +72,14 @@ int util_socket_listen_unix(char *pname)
   struct sockaddr_un serv;
 
   if (strlen(pname) >= 108)
-    KOUT("%d", (int)(strlen(pname)));
+    KOUT("ERROR socket path of %d chars, too long", (int)(strlen(pname)));
   unlink (pname);
   fd = socket (AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0)
-    KOUT("%d %d", fd, errno);
+    KOUT("ERROR socket: %s", strerror(errno));
   memset (&serv, 0, sizeof (struct sockaddr_un));
   serv.sun_family = AF_UNIX;
-  strncpy (serv.sun_path, pname, strlen(pname));
+  memcpy(serv.sun_path, pname, strlen(pname) + 1);
   len = sizeof (serv.sun_family) + strlen (serv.sun_path);
   ret = bind (fd, (struct sockaddr *) &serv, len);
   if (ret == 0)
@@ -92,16 +91,16 @@ int util_socket_listen_unix(char *pname)
       }
     else
       {
+      KERR("ERROR listen %s: %s", pname, strerror(errno));
       close(fd);
       fd = -1;
-      printf("listen failure\n");
       }
     }
   else
     {
+    KERR("ERROR bind %s: %s", pname, strerror(errno));
     close(fd);
     fd = -1;
-    printf("bind failure %s %d\n", pname, errno);
     }
   return fd;
 }

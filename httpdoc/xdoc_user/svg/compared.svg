@@ -20,9 +20,9 @@ text{fill:#1a1a2e;font-size:12px}
 <rect class="box" x="55" y="122" width="200" height="24" rx="5"/>
 <text x="155" y="139" text-anchor="middle" class="m">cloonix daemons</text>
 <rect class="box" x="55" y="152" width="200" height="24" rx="5"/>
-<text x="155" y="169" text-anchor="middle" class="m">qemu-kvm  openvswitch</text>
+<text x="155" y="169" text-anchor="middle" class="m">cloonix-kvm, cloonix-box</text>
 <rect class="box" x="55" y="182" width="200" height="24" rx="5"/>
-<text x="155" y="199" text-anchor="middle" class="m">crun  passt  wireshark dissectors</text>
+<text x="155" y="199" text-anchor="middle" class="m">the dissectors</text>
 <rect class="box" x="55" y="212" width="200" height="24" rx="5"/>
 <text x="155" y="229" text-anchor="middle" class="m">loader and every library</text>
 <text x="155" y="258" text-anchor="middle" class="s">one tar.gz, one setuid binary</text>
@@ -47,7 +47,7 @@ text{fill:#1a1a2e;font-size:12px}
 <rect class="box" x="630" y="50" width="230" height="30" rx="6"/>
 <text x="745" y="70" text-anchor="middle" class="m">a terminal on the host</text>
 <rect class="box" x="630" y="92" width="230" height="30" rx="6"/>
-<text x="745" y="112" text-anchor="middle" class="m">containerlab binary / mininet lib</text>
+<text x="745" y="112" text-anchor="middle" class="m">containerlab / mininet</text>
 <rect class="gry" x="630" y="134" width="230" height="134" rx="8"/>
 <text x="745" y="152" text-anchor="middle" class="s">installed and updated apart</text>
 <rect class="box" x="645" y="164" width="200" height="24" rx="5"/>
@@ -55,5 +55,5 @@ text{fill:#1a1a2e;font-size:12px}
 <rect class="box" x="645" y="194" width="200" height="24" rx="5"/>
 <text x="745" y="211" text-anchor="middle" class="m">openvswitch, tc, tcpdump</text>
 <rect class="box" x="645" y="224" width="200" height="24" rx="5"/>
-<text x="745" y="241" text-anchor="middle" class="m">the host kernel, its namespaces</text>
+<text x="745" y="241" text-anchor="middle" class="m">the host kernel, namespaces</text>
 </svg>

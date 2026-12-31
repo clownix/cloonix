@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """sub_userns_container - the privilege of a container follows the owner of
-its image, as crun decides it: a root-owned image runs privileged (the
+its image: a root-owned image runs privileged (the
 identity uid_map, real root), a user-owned one runs in a user namespace
 (container root mapped to the user that started the net, the rest to subuids).
 A user-owned image that came up privileged, or a root-owned one that came up
-in a user namespace, is the bug this guards.
+in a user namespace, is the bug this guards. Its hostname is its name.
 """
 import os
 from sublib import *
@@ -29,6 +29,9 @@ def sub_userns_container():
     try:
         add_cnt(C, "s")
         wait_answer(C)
+        name = ssh(C, "cat /proc/sys/kernel/hostname").strip()
+        if name != C:
+            raise Fail("the hostname of %s is %s, not its name" % (C, name))
         m = ssh(C, "cat /proc/self/uid_map").strip()
         print("      uid_map inside %s: %s" % (C, " | ".join(m.split("\n"))))
         rows = [r.split() for r in m.splitlines() if len(r.split()) == 3]
@@ -44,7 +47,7 @@ def sub_userns_container():
                   "user namespace (image %s owned by %s)" % (CNT_ROOTFS, owner_str))
             if owner not in (None, 0):
                 raise Fail("the container is privileged but its image %s is "
-                           "owned by uid %d, not root: crun should have made a "
+                           "owned by uid %d, not root: the box should have had a "
                            "user namespace" % (CNT_ROOTFS, owner))
         else:
             print("      user namespace: container root -> host uid %d (image "
@@ -53,7 +56,7 @@ def sub_userns_container():
                 raise Fail("unexpected first uid_map row %s" % rows[0])
             if owner == 0:
                 raise Fail("image %s is root-owned yet the container is a user "
-                           "namespace: crun should have made it privileged"
+                           "namespace: the box should have had it privileged"
                            % CNT_ROOTFS)
             if outside0 != os.getuid():
                 print("      note: container root maps to %d, this process is %d"

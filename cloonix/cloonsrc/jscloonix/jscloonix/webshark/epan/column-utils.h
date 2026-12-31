@@ -14,9 +14,6 @@
 
 #include "packet_info.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 #define COL_MAX_LEN 2048
 #define COL_MAX_INFO_LEN 4096
@@ -38,7 +35,6 @@ extern "C" {
  * open parenthesis. The regex doesn't help with unmatched parentheses, but
  * such an expression already won't satisfy the grammar and won't compile.
  */
-#define COL_CUSTOM_PRIME_REGEX "(?:^ *| *\\|\\| *| +or +| *$)(?![^(]*\\))"
 
 struct epan_dissect;
 
@@ -50,62 +46,24 @@ struct epan_column_info;
 typedef struct epan_column_info column_info;
 
 /**
- * All of the possible columns in summary listing.
- *
- * NOTE1: The entries MUST remain in this order, or else you need to reorder
- *        the slist[] and dlist[] arrays in column.c to match!
- *
- * NOTE2: Please add the COL_XYZ entry in the appropriate spot, such that the
- *        dlist[] array remains in alphabetical order!
+ * The columns of the summary listing, and what a dissector may write in them.
  */
 enum {
-  COL_ABS_YMD_TIME,   /**< 0) Absolute date, as YYYY-MM-DD, and time */
-  COL_ABS_YDOY_TIME,  /**< 1) Absolute date, as YYYY/DOY, and time */
-  COL_ABS_TIME,       /**< 2) Absolute time */
-  COL_CUMULATIVE_BYTES, /**< 3) Cumulative number of bytes */
-  COL_CUSTOM,         /**< 4) Custom column (any filter name's contents) */
-  COL_DELTA_TIME,     /**< 5) Delta time */
-  COL_DELTA_TIME_DIS, /**< 6) Delta time displayed*/
-  COL_RES_DST,        /**< 7) Resolved dest */
-  COL_UNRES_DST,      /**< 8) Unresolved dest */
-  COL_RES_DST_PORT,   /**< 9) Resolved dest port */
-  COL_UNRES_DST_PORT, /**< 10) Unresolved dest port */
-  COL_DEF_DST,        /**< 11) Destination address */
-  COL_DEF_DST_PORT,   /**< 12) Destination port */
-  COL_EXPERT,         /**< 13) Expert Info */
-  COL_IF_DIR,         /**< 14) FW-1 monitor interface/direction */
-  COL_FREQ_CHAN,      /**< 15) IEEE 802.11 (and WiMax?) - Channel */
-  COL_DEF_DL_DST,     /**< 16) Data link layer dest address */
-  COL_DEF_DL_SRC,     /**< 17) Data link layer source address */
-  COL_RES_DL_DST,     /**< 18) Resolved DL dest */
-  COL_UNRES_DL_DST,   /**< 19) Unresolved DL dest */
-  COL_RES_DL_SRC,     /**< 20) Resolved DL source */
-  COL_UNRES_DL_SRC,   /**< 21) Unresolved DL source */
-  COL_RSSI,           /**< 22) IEEE 802.11 - received signal strength */
-  COL_TX_RATE,        /**< 23) IEEE 802.11 - TX rate in Mbps */
-  COL_DSCP_VALUE,     /**< 24) IP DSCP Value */
-  COL_INFO,           /**< 25) Description */
-  COL_RES_NET_DST,    /**< 26) Resolved net dest */
-  COL_UNRES_NET_DST,  /**< 27) Unresolved net dest */
-  COL_RES_NET_SRC,    /**< 28) Resolved net source */
-  COL_UNRES_NET_SRC,  /**< 29) Unresolved net source */
-  COL_DEF_NET_DST,    /**< 30) Network layer dest address */
-  COL_DEF_NET_SRC,    /**< 31) Network layer source address */
-  COL_NUMBER,         /**< 32) Packet list item number */
-  COL_PACKET_LENGTH,  /**< 33) Packet length in bytes */
-  COL_PROTOCOL,       /**< 34) Protocol */
-  COL_REL_TIME,       /**< 35) Relative time */
-  COL_DEF_SRC,        /**< 36) Source address */
-  COL_DEF_SRC_PORT,   /**< 37) Source port */
-  COL_RES_SRC,        /**< 38) Resolved source */
-  COL_UNRES_SRC,      /**< 39) Unresolved source */
-  COL_RES_SRC_PORT,   /**< 40) Resolved source port */
-  COL_UNRES_SRC_PORT, /**< 41) Unresolved source port */
-  COL_UTC_YMD_TIME,   /**< 42) UTC date, as YYYY-MM-DD, and time */
-  COL_UTC_YDOY_TIME,  /**< 43) UTC date, as YYYY/DOY, and time */
-  COL_UTC_TIME,       /**< 44) UTC time */
-  COL_CLS_TIME,       /**< 45) Command line-specified time (default relative) */
-  NUM_COL_FMTS        /**< 46) Should always be last */
+  COL_DEF_DST,        /**< Destination address */
+  COL_EXPERT,         /**< Expert Info */
+  COL_IF_DIR,         /**< FW-1 monitor interface/direction */
+  COL_RES_DL_DST,     /**< Resolved DL dest */
+  COL_RES_DL_SRC,     /**< Resolved DL source */
+  COL_DSCP_VALUE,     /**< IP DSCP Value */
+  COL_INFO,           /**< Description */
+  COL_RES_NET_DST,    /**< Resolved net dest */
+  COL_RES_NET_SRC,    /**< Resolved net source */
+  COL_NUMBER,         /**< Packet list item number */
+  COL_PACKET_LENGTH,  /**< Packet length in bytes */
+  COL_PROTOCOL,       /**< Protocol */
+  COL_DEF_SRC,        /**< Source address */
+  COL_CLS_TIME,       /**< Command line-specified time (default relative) */
+  NUM_COL_FMTS        /**< Should always be last */
 };
 
 /** Are the columns writable?
@@ -135,24 +93,6 @@ enum {
  */
  void col_set_fence(column_info *cinfo, const int col);
 
-/** Clears a fence for the current column content
- *
- * This can be useful if a protocol wants to remove whatever
- * a previous protocol has added to the column.
- *
- * @param cinfo the current packet row
- * @param col the column to use, e.g. COL_INFO
- */
- void col_clear_fence(column_info *cinfo, const int col);
-
-/** Gets the text of a column element.
- *
- * @param cinfo the current packet row
- * @param col the column to use, e.g. COL_INFO
- *
- * @return the text string
- */
- const char *col_get_text(column_info *cinfo, const int col);
 
 /** Clears the text of a column element.
  *
@@ -187,7 +127,6 @@ enum {
 /* terminator argument for col_add_lstr() function */
 #define COL_ADD_LSTR_TERMINATOR (const char *) -1
 
- void col_add_lstr(column_info *cinfo, const int el, const char *str, ...);
 
 /** Add (replace) the text of a column element, the text will be formatted and copied.
  *
@@ -319,23 +258,5 @@ enum {
 		const char *format, ...)
     G_GNUC_PRINTF(4, 5);
 
-/** Set the given (relative) time to a column element.
- *
- * Used by dissectors to set the time in a column
- *
- * @param cinfo		the current packet row
- * @param col		the column to use, e.g. COL_INFO
- * @param ts		the time to set in the column
- * @param fieldname	the fieldname to use for creating a filter (when
- *			  applying/preparing/copying as filter)
- */
- void col_set_time(column_info *cinfo, const int col,
-			const nstime_t *ts, const char *fieldname);
-
- void set_fd_time(const struct epan_session *epan, frame_data *fd, char *buf);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __COLUMN_UTILS_H__ */

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -33,12 +33,16 @@ int topo_compare(t_topo_info *topo, t_topo_info *ref)
     return 7;
   if (topo->nb_a2b  != ref->nb_a2b)
     return 8;
+  if (topo->nb_sat  != ref->nb_sat)
+    return 9;
+  if (topo->nb_lte  != ref->nb_lte)
+    return 10;
+  if (topo->nb_bt  != ref->nb_bt)
+    return 11;
   if (topo->nb_nat  != ref->nb_nat)
     return 3;
   if (topo->nb_phy  != ref->nb_phy)
     return 41;
-  if (topo->nb_bridges != ref->nb_bridges)
-    return 5;
   if (topo->nb_endp != ref->nb_endp)
     return 7;
   if (memcmp(&(topo->clc), &(ref->clc), sizeof(t_topo_clc)))
@@ -108,6 +112,45 @@ int topo_compare(t_topo_info *topo, t_topo_info *ref)
       }
     }
 
+  if (topo->nb_sat)
+    {
+    if (!topo->sat)
+      return 220;
+    if (!ref->sat)
+      return 221;
+    for (i=0; i<topo->nb_sat; i++)
+      {
+      if (memcmp(&(topo->sat[i]), &(ref->sat[i]), sizeof(t_topo_sat)))
+        return (451+i);
+      }
+    }
+
+  if (topo->nb_lte)
+    {
+    if (!topo->lte)
+      return 222;
+    if (!ref->lte)
+      return 223;
+    for (i=0; i<topo->nb_lte; i++)
+      {
+      if (memcmp(&(topo->lte[i]), &(ref->lte[i]), sizeof(t_topo_lte)))
+        return (551+i);
+      }
+    }
+
+  if (topo->nb_bt)
+    {
+    if (!topo->bt)
+      return 224;
+    if (!ref->bt)
+      return 225;
+    for (i=0; i<topo->nb_bt; i++)
+      {
+      if (memcmp(&(topo->bt[i]), &(ref->bt[i]), sizeof(t_topo_bt)))
+        return (651+i);
+      }
+    }
+
   if (topo->nb_nat)
     {
     if (!topo->nat)
@@ -131,19 +174,6 @@ int topo_compare(t_topo_info *topo, t_topo_info *ref)
       {
       if (memcmp(&(topo->phy[i]), &(ref->phy[i]), sizeof(t_topo_phy)))
         return (4500+i);
-      }
-    }
-
-  if (topo->nb_bridges)
-    {
-    if (!topo->bridges)
-      return 12;
-    if (!ref->bridges)
-      return 13;
-    for (i=0; i<topo->nb_bridges; i++)
-      {
-      if (memcmp(&(topo->bridges[i]), &(ref->bridges[i]), sizeof(t_topo_bridges)))
-        return (4700+i);
       }
     }
 
@@ -193,10 +223,12 @@ t_topo_info *topo_duplicate(t_topo_info *ref)
   topo->nb_c2c = ref->nb_c2c;
   topo->nb_tap = ref->nb_tap;
   topo->nb_a2b = ref->nb_a2b;
+  topo->nb_sat = ref->nb_sat;
+  topo->nb_lte = ref->nb_lte;
+  topo->nb_bt = ref->nb_bt;
   topo->nb_nat = ref->nb_nat;
   topo->nb_phy = ref->nb_phy;
   topo->nb_info_phy = ref->nb_info_phy;
-  topo->nb_bridges = ref->nb_bridges;
   topo->nb_endp = ref->nb_endp;
 
   memcpy(&(topo->clc), &(ref->clc), sizeof(t_topo_clc));
@@ -236,6 +268,27 @@ t_topo_info *topo_duplicate(t_topo_info *ref)
     memcpy(topo->a2b, ref->a2b, ref->nb_a2b*sizeof(t_topo_a2b));
     }
 
+  if (topo->nb_sat)
+    {
+    topo->sat =
+    (t_topo_sat *)clownix_malloc(ref->nb_sat*sizeof(t_topo_sat),28);
+    memcpy(topo->sat, ref->sat, ref->nb_sat*sizeof(t_topo_sat));
+    }
+
+  if (topo->nb_lte)
+    {
+    topo->lte =
+    (t_topo_lte *)clownix_malloc(ref->nb_lte*sizeof(t_topo_lte),28);
+    memcpy(topo->lte, ref->lte, ref->nb_lte*sizeof(t_topo_lte));
+    }
+
+  if (topo->nb_bt)
+    {
+    topo->bt =
+    (t_topo_bt *)clownix_malloc(ref->nb_bt*sizeof(t_topo_bt),28);
+    memcpy(topo->bt, ref->bt, ref->nb_bt*sizeof(t_topo_bt));
+    }
+
   if (topo->nb_nat)
     {
     topo->nat =
@@ -248,13 +301,6 @@ t_topo_info *topo_duplicate(t_topo_info *ref)
     topo->phy =
     (t_topo_phy *)clownix_malloc(ref->nb_phy*sizeof(t_topo_phy),28);
     memcpy(topo->phy, ref->phy, ref->nb_phy*sizeof(t_topo_phy));
-    }
-
-  if (topo->nb_bridges)
-    {
-    topo->bridges =
-    (t_topo_bridges *)clownix_malloc(ref->nb_bridges*sizeof(t_topo_bridges),28);
-    memcpy(topo->bridges, ref->bridges, ref->nb_bridges*sizeof(t_topo_bridges));
     }
 
   if (topo->nb_info_phy)
@@ -287,17 +333,19 @@ void topo_free_topo(t_topo_info *topo)
   int i;
   if (topo)
     {
-    for (i=0; i<topo->nb_endp; i++)
+    for (i=0; (topo->endp) && (i<topo->nb_endp); i++)
       clownix_free(topo->endp[i].lan.lan, __FUNCTION__);
     clownix_free(topo->cnt, __FUNCTION__);
     clownix_free(topo->kvm, __FUNCTION__);
     clownix_free(topo->c2c, __FUNCTION__);
     clownix_free(topo->tap, __FUNCTION__);
     clownix_free(topo->a2b, __FUNCTION__);
+    clownix_free(topo->sat, __FUNCTION__);
+    clownix_free(topo->lte, __FUNCTION__);
+    clownix_free(topo->bt, __FUNCTION__);
     clownix_free(topo->nat, __FUNCTION__);
     clownix_free(topo->phy, __FUNCTION__);
     clownix_free(topo->info_phy, __FUNCTION__);
-    clownix_free(topo->bridges, __FUNCTION__);
     clownix_free(topo->endp, __FUNCTION__);
     clownix_free(topo, __FUNCTION__);
     }

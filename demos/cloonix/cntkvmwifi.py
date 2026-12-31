@@ -31,103 +31,94 @@ THE PACKET TO CATCH
 """
 import os
 import sys
-import time
 
-# What every demo shares is in demos/lib/demolib.py, the wifi part in
-# demos/lib/wifilib.py.
+# What every demo shares is in demos/lib/demolib.py.
 sys.dont_write_bytecode = True
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, check_net, choose_rootfs, cli, erase_net, hold, in_parallel, place,
-    ssh, step, story, tools_present, wait_answer)
-from wifilib import (
-    air, count_icmp, create_radio_cnt, create_radio_kvm, hwsim_on_host, ping,
-    wait_radios)
+    NET, capture, erase_net, failed, guarded, hold, need_image, run, step,
+    story, wait_answer, wait_said)
+from wifilib import count_icmp, frames_of, hwsim_on_host, wifi_state
 
-ROOTFS_CHOICES = ("trixie",)
-KVM_ROOTFS = "trixie.qcow2"
-C1, K1 = "c1", "k1"
-ALL = (C1, K1)
-AIR = "cntwifi"
-WIRING = {C1: [(0, None, None)], K1: [(0, None, None)]}
-RADIOS = {C1: 1, K1: 1}
-LAYOUT = {C1: (-150, 0), AIR: (0, 0), K1: (150, 0)}
-ETHS = {(C1, "eth0"): 270, (K1, "eth0"): 90}
-ADDR = {C1: "10.45.0.1", K1: "10.45.0.2"}
+HOST_MODULES = ("mac80211_hwsim radios=0",)
 
-def bssid(node):
-    """The cell wlan0 joined, empty before; iw prints Joined IBSS <bssid>."""
-    out = ssh(node, "iw dev wlan0 link 2>&1", check=False).split()
-    return out[out.index("IBSS") + 1] if "IBSS" in out else ""
-
-def wait_cell(node, want="", secs=30):
-    """The cell of node, any once joined, or want."""
-    end = time.time() + secs
-    while time.time() < end:
-        cell = bssid(node)
-        if cell and (not want or cell == want):
-            return cell
-        time.sleep(2)
-    return bssid(node)
-
-def adhoc(node):
-    ssh(node, "iw dev wlan0 set type ibss")
-    ssh(node, "ip link set dev wlan0 up")
-    ssh(node, "iw dev wlan0 ibss join demoadhoc 2412")
-    ssh(node, "ip addr add %s/24 dev wlan0" % ADDR[node])
-
-def create(node, rootfs):
-    if node == C1:
-        create_radio_cnt(node, rootfs)
-    else:
-        create_radio_kvm(node, KVM_ROOTFS)
-
-def ping_until(a, b, secs=60):
-    ok, out = False, ""
-    end = time.time() + secs
-    while time.time() < end and not ok:
-        ok, out = ping(a, ADDR[b])
-        if not ok:
-            time.sleep(3)
-    if not ok:
-        sys.exit("%s does not ping %s over the air:\n%s" % (a, b, out))
 
 def main():
     hwsim_on_host()
-    check_net()
-    rootfs = choose_rootfs()
+    need_image("trixie")
+    need_image("trixie.qcow2")
     step("erasing the net, then placing the items")
     erase_net()
-    place()
+    run(f"""
+cloonix cli {NET} cnf c1 x=-150 y=0
+cloonix cli {NET} cnf cntwifi x=0 y=0
+cloonix cli {NET} cnf k1 x=150 y=0
+cloonix cli {NET} cnf c1 eth0 angle=270
+cloonix cli {NET} cnf k1 eth0 angle=90
+""")
+
     step("a container and a kvm, one radio each")
-    in_parallel(lambda n: create(n, rootfs), list(ALL), "add cnt, add kvm")
-    wait_answer(C1)
-    wait_answer(K1, 180)
-    tools_present(C1, "iw")
-    wait_radios(K1)
+    run(f"""
+cloonix cli {NET} add cnt c1 eth=1 trixie wlan=1
+cloonix cli {NET} add kvm k1 ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+""")
+    wait_answer("c1")
+    wait_answer("k1", 180)
+    # the agent of a kvm makes its radios a few seconds after it answers
+    got, _ = wait_said(f'cloonix cli {NET} ssh k1 "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("k1 has no wlan0 after 60 s: its agent did not make the radio, "
+             "the reason is in the syslog of the host")
+
     step("the radio of the kvm put on cntwifi, the air of the container")
-    r = cli("plug", K1, "wlan0", AIR)
-    if r.returncode:
-        sys.exit("wlan0 of k1 would not go on %s: %s"
-                 % (AIR, (r.stdout + r.stderr).strip()))
-    step("c1 creates the ad hoc cell, k1 hears it and joins")
-    adhoc(C1)
-    cell = wait_cell(C1)
-    if not cell:
-        sys.exit("c1 made no ad hoc cell:\n%s"
-                 % ssh(C1, "iw dev wlan0 link 2>&1", check=False))
-    adhoc(K1)
-    if wait_cell(K1, cell) != cell:
-        sys.exit("k1 is in the cell %s, not in %s of c1: the beacons of c1 "
-                 "do not reach k1 over %s" % (bssid(K1) or "none", cell, AIR))
+    run(f"cloonix cli {NET} plug k1 wlan0 cntwifi")
+
+    step("c1 makes the ad hoc cell, k1 hears it and joins")
+    # c1 alone makes the cell 7 s after its join, the IBSS join timeout of
+    # mac80211; k1 hears its beacons and joins that cell
+    run(f"""
+cloonix cli {NET} ssh c1 "iw dev wlan0 set type ibss"
+cloonix cli {NET} ssh c1 "ip link set dev wlan0 up"
+cloonix cli {NET} ssh c1 "iw dev wlan0 ibss join demoadhoc 2412"
+cloonix cli {NET} ssh c1 "ip addr add 10.45.0.1/24 dev wlan0"
+""")
+    made, out = wait_said(f'cloonix cli {NET} ssh c1 "iw dev wlan0 link"',
+                          "Joined IBSS", 30)
+    if not made:
+        sys.exit("c1 made no ad hoc cell:\n" + out)
+    cell = out.split("Joined IBSS")[1].split()[0]
+    run(f"""
+cloonix cli {NET} ssh k1 "iw dev wlan0 set type ibss"
+cloonix cli {NET} ssh k1 "ip link set dev wlan0 up"
+cloonix cli {NET} ssh k1 "iw dev wlan0 ibss join demoadhoc 2412"
+cloonix cli {NET} ssh k1 "ip addr add 10.45.0.2/24 dev wlan0"
+""")
+    joined, out = wait_said(f'cloonix cli {NET} ssh k1 "iw dev wlan0 link"',
+                            cell, 30)
+    if not joined:
+        sys.exit("k1 is not in the cell %s of c1: the beacons of c1 do not "
+             "reach k1 over cntwifi\n%s" % (cell, out))
+
     step("c1 pings k1, k1 pings c1")
-    ping_until(C1, K1)
-    ping_until(K1, C1)
+    ok1, out1 = wait_said(f'cloonix cli {NET} ssh c1 "ping -c 5 -W 2 10.45.0.2"',
+                          " 0% packet loss", 60, every=3)
+    ok2, out2 = wait_said(f'cloonix cli {NET} ssh k1 "ping -c 5 -W 2 10.45.0.1"',
+                          " 0% packet loss", 60, every=3)
+    if not (ok1 and ok2):
+        wifi_state(["c1", "k1"], air_name="cntwifi")
+        failed("c1 and k1 do not ping each other over the air:\n%s\n%s"
+               % (out1, out2))
+
     step("the same ping, caught on the air cntwifi")
-    frames = air(AIR, 6, lambda: ping(K1, ADDR[C1]))
+    run(f"cloonix cli {NET} cnf cntwifi sniff=on")
+    lines, err = capture(f"cloonix cli {NET} sniff cntwifi --line", 6,
+                         during=lambda: run(f'cloonix cli {NET} ssh k1 '
+                                        f'"ping -c 5 -W 2 10.45.0.1"',
+                                            check=False))
+    frames = frames_of(lines, err, "cntwifi")
     nb = count_icmp(frames)
     story()
     story("  c1 and k1 ping each other over the air cntwifi: OK")
@@ -136,10 +127,11 @@ def main():
     story()
     hold()
     if not nb:
-        sys.exit("the ping went, but the capture of cntwifi shows no ICMP")
-    story("""
+        failed("the ping went, but the capture of cntwifi shows no ICMP")
+    story(f"""
 A container radio and a kvm radio, one air, a ping. The network is left up.
 The capture of the air:
-    cloonix cli %s sniff cntwifi""" % NET)
+cloonix cli {NET} sniff cntwifi""")
 
-main()
+
+guarded(main, ["c1", "k1"])

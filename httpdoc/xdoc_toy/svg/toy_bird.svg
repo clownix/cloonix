@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.r{font-size:11px;fill:#e94560}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
+.arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ak)}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+.pink{fill:#e94560}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">A route server at an internet exchange</text>
+<rect class="grn" x="250" y="140" width="400" height="30" rx="6"/>
+<text x="450" y="160" text-anchor="middle" class="s">the exchange: one lan, every member on it</text>
+<circle class="acc" cx="120" cy="70" r="22"/>
+<path class="lin" d="M109,70 L131,70 M120,59 L120,81"/>
+<path class="pink" d="M127,66 L132,70 L127,74 z M113,66 L108,70 L113,74 z"/>
+<text x="120" y="108" text-anchor="middle" class="b">AS 64501</text>
+<path class="cab" d="M120,70 L300,155"/>
+<circle class="acc" cx="780" cy="70" r="22"/>
+<path class="lin" d="M769,70 L791,70 M780,59 L780,81"/>
+<path class="pink" d="M787,66 L792,70 L787,74 z M773,66 L768,70 L773,74 z"/>
+<text x="780" y="108" text-anchor="middle" class="b">AS 64502</text>
+<path class="cab" d="M780,70 L600,155"/>
+<circle class="acc" cx="120" cy="250" r="22"/>
+<path class="lin" d="M109,250 L131,250 M120,239 L120,261"/>
+<path class="pink" d="M127,246 L132,250 L127,254 z M113,246 L108,250 L113,254 z"/>
+<text x="120" y="288" text-anchor="middle" class="b">AS 64503</text>
+<path class="cab" d="M120,250 L300,155"/>
+<circle class="acc" cx="780" cy="250" r="22"/>
+<path class="lin" d="M769,250 L791,250 M780,239 L780,261"/>
+<path class="pink" d="M787,246 L792,250 L787,254 z M773,246 L768,250 L773,254 z"/>
+<text x="780" y="288" text-anchor="middle" class="b">AS 64504</text>
+<path class="cab" d="M780,250 L600,155"/>
+<rect class="wbox" x="432" y="210" width="36" height="52.8" rx="2"/>
+<rect x="436.8" y="217.2" width="26.4" height="8.4" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="459.6" cy="221.4" r="1.8" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="436.8" y="231.6" width="26.4" height="8.4" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="459.6" cy="235.8" r="1.8" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="436.8" y="246" width="26.4" height="8.4" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="459.6" cy="250.2" r="1.8" fill="#27ae60" stroke="none" stroke-width="0"/>
+<text x="450" y="284" text-anchor="middle" class="b">the route server, BIRD</text>
+<path class="cab" d="M450,170 L450,210"/>
+<path class="arg" d="M140,70 Q450,142 450,214"/>
+<path class="arg" d="M760,70 Q450,142 450,214"/>
+<path class="arg" d="M140,250 Q450,232 450,214"/>
+<path class="arg" d="M760,250 Q450,232 450,214"/>
+<path class="arrr" d="M142,80 C400,58 500,58 758,80"/>
+<text x="450" y="50" text-anchor="middle" class="r">the traffic goes member to member</text>
+<text x="450" y="312" text-anchor="middle" class="s">grey: the BGP sessions, all with the route server, which forwards no packet itself</text>
+</svg>

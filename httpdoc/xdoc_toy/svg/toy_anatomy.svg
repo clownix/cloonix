@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" width="900" height="340" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+.zoneg{fill:#f6f7f8;stroke:#7a8695;stroke-width:1.5;stroke-dasharray:7 4}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+</style>
+<rect width="900" height="340" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">A toy: one directory, one container of the user, cloonix inside</text>
+<rect class="zoneg" x="20" y="44" width="860" height="260" rx="10"/>
+<text x="34" y="62" class="s">the host, your account, no root</text>
+<rect class="yel" x="40" y="76" width="200" height="150" rx="8"/>
+<text x="140" y="96" text-anchor="middle" class="ms">cloonix-&lt;name&gt;-toy/</text>
+<rect class="wbox" x="54" y="106" width="172" height="22" rx="4"/>
+<text x="64" y="121" class="ms">setup.sh</text>
+<rect class="wbox" x="54" y="134" width="172" height="22" rx="4"/>
+<text x="64" y="149" class="ms">&lt;net&gt;cmd start|stop|shell</text>
+<rect class="wbox" x="54" y="162" width="172" height="22" rx="4"/>
+<text x="64" y="177" class="ms">bin/cloonix</text>
+<rect class="wbox" x="54" y="190" width="172" height="22" rx="4"/>
+<text x="64" y="205" class="ms">rootfs/</text>
+<rect class="zone" x="290" y="76" width="380" height="210" rx="8"/>
+<text x="304" y="94" class="b">a rootless container</text>
+<rect class="grn" x="306" y="104" width="348" height="40" rx="6"/>
+<text x="320" y="122" class="s">cloonfs: the servers of cloonix</text>
+<text x="320" y="136" class="s">the project merged: frr, bird, asterisk ...</text>
+<text x="306" y="166" class="s">the containers of the demos, on self_rootfs:</text>
+<circle cx="330" cy="200" r="18" fill="#8080ff" stroke="#9999ff" stroke-width="2"/>
+<text x="330" y="204" text-anchor="middle" style="font-size:8.5px;font-weight:bold;fill:#ecf0f1;font-family:monospace">cnt1</text>
+<path class="cab" d="M330,218 L470,254"/>
+<circle cx="410" cy="200" r="18" fill="#8080ff" stroke="#9999ff" stroke-width="2"/>
+<text x="410" y="204" text-anchor="middle" style="font-size:8.5px;font-weight:bold;fill:#ecf0f1;font-family:monospace">cnt2</text>
+<path class="cab" d="M410,218 L470,254"/>
+<circle cx="490" cy="200" r="18" fill="#8080ff" stroke="#9999ff" stroke-width="2"/>
+<text x="490" y="204" text-anchor="middle" style="font-size:8.5px;font-weight:bold;fill:#ecf0f1;font-family:monospace">cnt3</text>
+<path class="cab" d="M490,218 L470,254"/>
+<circle cx="570" cy="200" r="18" fill="#8080ff" stroke="#9999ff" stroke-width="2"/>
+<text x="570" y="204" text-anchor="middle" style="font-size:8.5px;font-weight:bold;fill:#ecf0f1;font-family:monospace">cnt4</text>
+<path class="cab" d="M570,218 L470,254"/>
+<circle cx="470" cy="258" r="10" fill="#555555" stroke="#888888" stroke-width="1.5"/>
+<path class="arr" d="M240,150 L288,150"/>
+<rect class="acc" x="710" y="76" width="160" height="70" rx="8"/>
+<text x="790" y="98" text-anchor="middle" class="b">a browser</text>
+<text x="790" y="116" text-anchor="middle" class="ms">https://127.0.0.1:4444</text>
+<text x="790" y="132" text-anchor="middle" class="ms">nemo / nemoclown</text>
+<path class="arr" d="M708,111 L672,111"/>
+<rect class="gry" x="710" y="170" width="160" height="50" rx="8"/>
+<text x="790" y="190" text-anchor="middle" class="ms">/var/lib/cloonix/bulk</text>
+<text x="790" y="206" text-anchor="middle" class="s">given if made before setup</text>
+<path class="arr" d="M708,195 L672,195"/>
+<rect class="gry" x="710" y="236" width="160" height="50" rx="8"/>
+<text x="790" y="256" text-anchor="middle" class="ms">~/cloonix_kerr/</text>
+<text x="790" y="272" text-anchor="middle" class="s">the KERR lines kept</text>
+<path class="arr" d="M672,260 L708,260"/>
+<text x="450" y="326" text-anchor="middle" class="s">no kvm in a toy of one project: containers only</text>
+</svg>

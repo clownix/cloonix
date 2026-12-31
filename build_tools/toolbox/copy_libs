@@ -1,0 +1,23 @@
+#!/bin/bash
+# copy_libs <rootfs>: the libraries the programs and the plug-ins of rootfs
+# need, those of this machine, copied into its lib, and the loader of that
+# libc into lib64. One that is not here stops the build.
+set -e
+R=$1
+export LC_ALL=C
+mkdir -p ${R}/lib/x86_64-linux-gnu
+LIBS=$({ find ${R}/bin ${R}/sbin ${R}/bin/jscloonix -maxdepth 1 -type f
+         find ${R}/lib/x86_64-linux-gnu/rsyslog -type f; } 2>/dev/null | \
+       while read -r f; do ldd "${f}" 2>/dev/null | sed "s,^,${f} ,"; done || true)
+if echo "${LIBS}" | grep "=> not found"; then
+  echo "NOT ON THIS MACHINE: the libraries above"
+  exit 1
+fi
+mkdir -p ${R}/lib64
+cp -fL /lib64/ld-linux-x86-64.so.2 ${R}/lib64
+for l in $(echo "${LIBS}" | awk '$3 == "=>" && $4 ~ /^\// {print $4}' | sort -u); do
+  case ${l} in
+    */lib/x86_64-linux-gnu/*) cp -fL ${l} ${R}/lib/x86_64-linux-gnu ;;
+    *) cp -fL ${l} ${R}/lib ;;
+  esac
+done

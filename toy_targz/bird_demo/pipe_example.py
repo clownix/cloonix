@@ -192,10 +192,10 @@ def main():
 the network is left up. Things to try:
 
   the pipe and what it passed each way:
-    cloonix cli %s ssh r "birdc show protocols all pipe1"
+cloonix cli %s ssh r "birdc show protocols all pipe1"
 
   both tables at once:
-    cloonix cli %s ssh r "birdc show route table all"
+cloonix cli %s ssh r "birdc show route table all"
 """ % (NET, NET))
 
 main()

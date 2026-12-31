@@ -1,0 +1,1 @@
+(ip6 and udp portrange 1000-2000) or (arp and greater 40) or mpls 16 and ip proto 6

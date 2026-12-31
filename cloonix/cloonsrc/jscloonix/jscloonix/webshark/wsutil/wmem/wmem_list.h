@@ -17,9 +17,6 @@
 
 #include "wmem_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @addtogroup wmem
  *  @{
@@ -72,13 +69,6 @@ wmem_list_remove_frame(wmem_list_t *list, wmem_list_frame_t *frame);
  * Linear search, search is O(n)
  */
 
-wmem_list_frame_t *
-wmem_list_find(wmem_list_t *list, const void *data);
-
-
-wmem_list_frame_t *
-wmem_list_find_custom(wmem_list_t *list, const void *data, GCompareFunc func);
-
 
 void
 wmem_list_prepend(wmem_list_t *list, void *data);
@@ -88,16 +78,9 @@ void
 wmem_list_append(wmem_list_t *list, void *data);
 
 
-void
-wmem_list_insert_sorted(wmem_list_t *list, void* data, GCompareFunc func);
-
 /*
  * Appender Insertion (start search from the tail)
  */
-
-void
-wmem_list_append_sorted(wmem_list_t *list, void* data, GCompareFunc func);
-
 
 
 wmem_list_t *
@@ -105,31 +88,8 @@ wmem_list_new(wmem_allocator_t *allocator)
 G_GNUC_MALLOC;
 
 
-void
-wmem_list_foreach(wmem_list_t *list, GFunc foreach_func, void * user_data);
-
-
-void
-wmem_destroy_list(wmem_list_t *list);
-
 /**   @}
  *  @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_LIST_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

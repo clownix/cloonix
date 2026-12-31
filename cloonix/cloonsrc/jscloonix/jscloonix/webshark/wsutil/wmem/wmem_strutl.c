@@ -8,7 +8,6 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#define _GNU_SOURCE
 #include "config.h"
 #include "wmem_strutl.h"
 
@@ -71,8 +70,7 @@ _strdup_vasprintf(const char *fmt, va_list ap)
 
     ret = vasprintf(&str, fmt, ap);
     if (ret == -1 && errno == ENOMEM) {
-        /* Out of memory. We have to mimic GLib here and abort. */
-        g_error("%s: failed to allocate memory", G_STRLOC);
+        glib_failed(__FILE__, __LINE__, "no memory");
     }
     return str;
 }
@@ -149,16 +147,3 @@ ws_memmem(const void *_haystack, size_t haystack_len,
     return NULL;
 #endif /* HAVE_MEMMEM */
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

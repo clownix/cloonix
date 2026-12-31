@@ -220,31 +220,3 @@ ftype_register_ipv6(void)
 	ftype_register(FT_IPv6, &ipv6_type);
 }
 
-void
-ftype_register_pseudofields_ipv6(int proto)
-{
-	static int hf_ft_ipv6;
-
-	static hf_register_info hf_ftypes[] = {
-		{ &hf_ft_ipv6,
-		    { "FT_IPv6", "_ws.ftypes.ipv6",
-			FT_IPv6, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-	};
-
-	proto_register_field_array(proto, hf_ftypes, array_length(hf_ftypes));
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

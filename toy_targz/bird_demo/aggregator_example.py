@@ -190,10 +190,10 @@ def main():
 the network is left up. Things to try:
 
   the aggregator and its counters:
-    cloonix cli %s ssh r "birdc show protocols all aggregator1"
+cloonix cli %s ssh r "birdc show protocols all aggregator1"
 
   the merged route with all its attributes:
-    cloonix cli %s ssh r "birdc show route table agr_result all"
+cloonix cli %s ssh r "birdc show route table agr_result all"
 """ % (NET, NET))
 
 main()

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+</style>
+<rect width="900" height="360" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">What sudo ./install_cloonfs puts where</text>
+<rect class="yel" x="20" y="50" width="230" height="140" rx="8"/>
+<text x="135" y="72" text-anchor="middle" class="m">cloonix-bundle/</text>
+<rect class="wbox" x="40" y="86" width="190" height="24" rx="4"/>
+<text x="52" y="102" class="ms">cloonfs/</text>
+<rect class="wbox" x="40" y="116" width="190" height="24" rx="4"/>
+<text x="52" y="132" class="ms">insider_agents/</text>
+<rect class="wbox" x="40" y="146" width="190" height="24" rx="4"/>
+<text x="52" y="162" class="ms">install_cloonfs</text>
+<path class="arr" d="M256,150 L316,150"/>
+<text x="286" y="140" text-anchor="middle" class="s">root,</text>
+<text x="286" y="170" text-anchor="middle" class="s">once</text>
+<rect class="box" x="320" y="46" width="560" height="38" rx="6"/>
+<text x="334" y="62" class="m">/usr/libexec/cloonix/</text>
+<text x="334" y="77" class="s">cloonfs, insider_agents; suid-power setuid</text>
+<rect class="box" x="320" y="90" width="560" height="38" rx="6"/>
+<text x="334" y="106" class="m">/usr/bin/cloonix</text>
+<text x="334" y="121" class="s">a link to cloonfs/bin/cloonix, the client</text>
+<rect class="box" x="320" y="134" width="560" height="38" rx="6"/>
+<text x="334" y="150" class="m">/usr/libexec/cloonix/cloonfs/etc/cloonix.cfg</text>
+<text x="334" y="165" class="s">the nets, read by the client and the server</text>
+<rect class="box" x="320" y="178" width="560" height="38" rx="6"/>
+<text x="334" y="194" class="m">/usr/share/cloonix/</text>
+<text x="334" y="209" class="s">demos/, pcap/, cert/ of the web port, made here</text>
+<rect class="acc" x="320" y="222" width="560" height="38" rx="6"/>
+<text x="334" y="238" class="m">/var/lib/cloonix/bulk/</text>
+<text x="334" y="253" class="s">the guest images, downloaded or built</text>
+<rect class="gry" x="320" y="266" width="560" height="38" rx="6"/>
+<text x="334" y="282" class="m">/var/lib/cloonix/&lt;net&gt;/</text>
+<text x="334" y="297" class="s">made by cloonix start, the work of a net</text>
+<text x="450" y="320" text-anchor="middle" class="s">after it, cloonix runs as an ordinary user: cloonix start nemo, then https://127.0.0.1:4444,</text>
+<text x="450" y="334" text-anchor="middle" class="s">user nemo, password nemoclown; the images are the one thing to add, into bulk</text>
+</svg>

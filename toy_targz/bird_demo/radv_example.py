@@ -196,10 +196,10 @@ def main():
 the network is left up. Things to try:
 
   the advertisements as they pass:
-    cloonix cli %s sniff ha eth0 --dump "icmp6"
+cloonix cli %s sniff ha eth0 --dump "icmp6"
 
   what radv announces, interface by interface:
-    cloonix cli %s ssh r "birdc show interfaces"
+cloonix cli %s ssh r "birdc show interfaces"
 """ % (NET, NET))
 
 main()

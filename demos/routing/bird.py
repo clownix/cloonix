@@ -28,10 +28,10 @@ Size:  7 containers, 4 lans
 
 THE PACKET TO CATCH
 -------------------
-  OSPF is IP protocol 89, reached by exclusion:
+  OSPF is IP protocol 89:
 
     cloonix cli nemo cnf r2 eth0 sniff=on
-    cloonix cli nemo sniff r2 eth0 --dump ip and not udp and not tcp
+    cloonix cli nemo sniff r2 eth0 --dump ip proto 89
 
   Hellos every few seconds; the packet to catch is the LSA flooded the
   instant a link changes, in ACT 3.
@@ -51,105 +51,18 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, cut_off, erase_net,
-    hold, in_parallel, place, put, reached, run, ssh, step, story,
-    tools_present)
+    NET, erase_net, failed, guarded, hold, need_image, put, run, step,
+    story, Tap, wait_answer)
 
 HISTORY = """\
-BIRD, the BIRD Internet Routing Daemon, began in 1998 as a student project
-at the Faculty of Mathematics and Physics of Charles University in Prague,
-by Martin Mares, Pavel Machek and Ondrej Filip; CZ.NIC, the Czech domain
-registry, maintains it since 2009. It is one of the two open routing daemons
-carrying real internet routes at scale: many route servers at internet
-exchanges run BIRD. Where frr descends from Zebra and mimics a vendor's
-command line, BIRD has a configuration language of its own.
+BIRD began in 1998 as a student project at Charles University in Prague, by
+Martin Mares, Pavel Machek and Ondrej Filip; CZ.NIC, the Czech domain
+registry, has maintained it since 2009. It has a configuration language of its
+own.
 
-Today: BIRD is the route server of most large internet exchange points, DE-
-CIX, AMS-IX and LINX among them, where one daemon holds hundreds of BGP
-sessions and millions of paths.
+Today: it is the route server of most large internet exchanges, DE-CIX, AMS-IX
+and LINX among them, with hundreds of BGP sessions in one program.
 """
-
-ROOTFS_CHOICES = ("bird_trixie",)
-
-HA, HB = "hA", "hB"
-R1, R2, R3 = "r1", "r2", "r3"
-ROUTERS = (R1, R2, R3)
-ALL = (HA, R1, R2, R3, HB)
-L1, L2, L3, L4 = "l1", "l2", "l3", "l4"
-
-# interface -> (num, lan, addr/plen)
-WIRING = {
-    HA: [(0, L1, "10.0.1.10/24")],
-    R1: [(0, L1, "10.0.1.1/24"), (1, L2, "10.0.2.1/24")],
-    R2: [(0, L2, "10.0.2.2/24"), (1, L3, "10.0.3.2/24")],
-    R3: [(0, L3, "10.0.3.3/24"), (1, L4, "10.0.4.3/24")],
-    HB: [(0, L4, "10.0.4.10/24")],
-}
-GATEWAY = {HA: "10.0.1.1", HB: "10.0.4.3"}
-
-# Each router's OSPF interfaces are its two links; the daemon needs no
-# knowledge of the far lans, which is the whole point of a routing protocol.
-def bird_conf(node):
-    ifaces = "".join('    interface "eth%d";\n' % num
-                     for num, _lan, _addr in WIRING[node])
-    return (
-        'log syslog all;\n'
-        'router id %s;\n'
-        'protocol device { }\n'
-        'protocol direct { ipv4; }\n'
-        'protocol kernel {\n'
-        '    ipv4 { export all; };\n'
-        '    learn;\n'
-        '}\n'
-        'protocol ospf v2 {\n'
-        '    ipv4 { import all; export all; };\n'
-        '    area 0 {\n'
-        '%s'
-        '    };\n'
-        '}\n' % (WIRING[node][0][2].split("/")[0], ifaces))
-
-def bird_start(node):
-    put(node, "/etc/bird/bird.conf", bird_conf(node))
-    ssh(node, "mkdir -p /run/bird")
-    ssh(node, "bird -c /etc/bird/bird.conf")
-    # bird answers birdc once its socket is up.
-    for _ in range(20):
-        if ssh(node, "birdc -r show status 2>/dev/null | grep -q Daemon "
-                     "&& echo up", check=False).strip():
-            return
-        time.sleep(1)
-    raise RuntimeError("bird did not start on %s:\n%s"
-                       % (node, ssh(node, "tail -n 20 /var/log/syslog",
-                                    check=False)))
-
-# OSPF waits 40 s on a lan before electing its DR, then floods: the routes
-# land close to a minute after bird starts.
-def converged(timeout=100):
-    """hA can reach hB only once every router has learnt the far lans."""
-    end = time.time() + timeout
-    while time.time() < end:
-        r = run('cloonix cli %s ssh %s "ping -c1 -W1 10.0.4.10"'
-                % (NET, HA), quiet=True)
-        if r.returncode == 0:
-            return True
-        time.sleep(2)
-    return False
-
-def routes(node):
-    return ssh(node, "ip route", check=False)
-
-def ping(src, dst, count=5):
-    return ssh(src, "ping -c %d %s" % (count, dst), check=False)
-
-LAYOUT = {
-    HA: (-600, 0), L1: (-450, 0), R1: (-300, 0), L2: (-150, 0),
-    R2: (0, 0), L3: (150, 0), R3: (300, 0), L4: (450, 0), HB: (600, 0),
-}
-ETHS = {
-    (HA, "eth0"): 90, (R1, "eth0"): 270, (R1, "eth1"): 90, (R2, "eth0"): 270,
-    (R2, "eth1"): 90,
-    (R3, "eth0"): 270, (R3, "eth1"): 90, (HB, "eth0"): 270,
-}
 
 CARD = r"""
     hA -- l1 -- r1 -- l2 -- r2 -- l3 -- r3 -- l4 -- hB
@@ -161,30 +74,104 @@ CARD = r"""
   addresses on the wires.
 """
 
+# The same file on the three routers: OSPF on the two links of each, the
+# router id the address of its eth0. No router is told of the far lans,
+# which is the whole point of a routing protocol.
+BIRD_CONF = """\
+log syslog all;
+router id from "eth0";
+protocol device { }
+protocol direct { ipv4; }
+protocol kernel {
+    ipv4 { export all; };
+    learn;
+}
+protocol ospf v2 {
+    ipv4 { import all; export all; };
+    area 0 {
+    interface "eth0";
+    interface "eth1";
+    };
+}
+"""
+
+# OSPF waits 40 s on a lan before electing its DR, then floods: the routes
+# land close to a minute after bird starts.
+def wait_hA_reaches_hB():
+    for _ in range(50):
+        if run(f'cloonix cli {NET} ssh hA "ping -c1 -W1 10.0.4.10"',
+               check=False, quiet=True).returncode == 0:
+            return True
+        time.sleep(2)
+    return False
+
+
 def main():
     story(HISTORY)
-    step("checking the server")
-    check_net()
-    step("looking for the image")
-    rootfs = choose_rootfs()
+    step("checking the server and the image")
+    need_image("bird_trixie")
     erase_net()
-    place()
     story(CARD)
-    story("  image: %s" % rootfs)
 
-    step("creating and cabling the seven machines")
-    build(rootfs)
-    tools_present(R1, "bird", "birdc")
-    tools_present(HA, "ping")
-    for r in ROUTERS:
-        ssh(r, "sysctl -w net.ipv4.ip_forward=1 >/dev/null")
+    step("placing, creating and cabling the five machines")
+    run(f"""
+cloonix cli {NET} cnf hA x=-600 y=0
+cloonix cli {NET} cnf l1 x=-450 y=0
+cloonix cli {NET} cnf r1 x=-300 y=0
+cloonix cli {NET} cnf l2 x=-150 y=0
+cloonix cli {NET} cnf r2 x=0 y=0
+cloonix cli {NET} cnf l3 x=150 y=0
+cloonix cli {NET} cnf r3 x=300 y=0
+cloonix cli {NET} cnf l4 x=450 y=0
+cloonix cli {NET} cnf hB x=600 y=0
+cloonix cli {NET} cnf hA eth0 angle=90
+cloonix cli {NET} cnf r1 eth0 angle=270
+cloonix cli {NET} cnf r1 eth1 angle=90
+cloonix cli {NET} cnf r2 eth0 angle=270
+cloonix cli {NET} cnf r2 eth1 angle=90
+cloonix cli {NET} cnf r3 eth0 angle=270
+cloonix cli {NET} cnf r3 eth1 angle=90
+cloonix cli {NET} cnf hB eth0 angle=270
+""")
+    run(f"""
+cloonix cli {NET} add cnt hA eth=1 bird_trixie
+cloonix cli {NET} add cnt r1 eth=2 bird_trixie
+cloonix cli {NET} add cnt r2 eth=2 bird_trixie
+cloonix cli {NET} add cnt r3 eth=2 bird_trixie
+cloonix cli {NET} add cnt hB eth=1 bird_trixie
+cloonix cli {NET} plug hA eth0 l1
+cloonix cli {NET} plug r1 eth0 l1
+cloonix cli {NET} plug r1 eth1 l2
+cloonix cli {NET} plug r2 eth0 l2
+cloonix cli {NET} plug r2 eth1 l3
+cloonix cli {NET} plug r3 eth0 l3
+cloonix cli {NET} plug r3 eth1 l4
+cloonix cli {NET} plug hB eth0 l4
+""")
+    for name in ("hA", "r1", "r2", "r3", "hB"):
+        wait_answer(name)
+    run(f"""
+cloonix cli {NET} ssh hA "ip addr add 10.0.1.10/24 dev eth0 && ip link set eth0 up"
+cloonix cli {NET} ssh hA "ip route add default via 10.0.1.1"
+cloonix cli {NET} ssh r1 "ip addr add 10.0.1.1/24 dev eth0 && ip link set eth0 up"
+cloonix cli {NET} ssh r1 "ip addr add 10.0.2.1/24 dev eth1 && ip link set eth1 up"
+cloonix cli {NET} ssh r2 "ip addr add 10.0.2.2/24 dev eth0 && ip link set eth0 up"
+cloonix cli {NET} ssh r2 "ip addr add 10.0.3.2/24 dev eth1 && ip link set eth1 up"
+cloonix cli {NET} ssh r3 "ip addr add 10.0.3.3/24 dev eth0 && ip link set eth0 up"
+cloonix cli {NET} ssh r3 "ip addr add 10.0.4.3/24 dev eth1 && ip link set eth1 up"
+cloonix cli {NET} ssh hB "ip addr add 10.0.4.10/24 dev eth0 && ip link set eth0 up"
+cloonix cli {NET} ssh hB "ip route add default via 10.0.4.3"
+cloonix cli {NET} ssh r1 "sysctl -w net.ipv4.ip_forward=1"
+cloonix cli {NET} ssh r2 "sysctl -w net.ipv4.ip_forward=1"
+cloonix cli {NET} ssh r3 "sysctl -w net.ipv4.ip_forward=1"
+""")
 
     step("act 1: addressed, but no routing daemon yet")
     story()
-    r = ping(HA, "10.0.4.10", count=3)
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 3 10.0.4.10"', check=False)
     story("    hA -> hB with no routing:")
-    story(r.strip() or "(no output)")
-    ok_before = cut_off(r)
+    story(r.stdout.strip() or "(no output)")
+    ok_before = "100% packet loss" in r.stdout
     story()
     story("    The two ends are three routers apart and the routers know")
     story("    only their own two lans. Nothing has told r1 where 10.0.4.0")
@@ -194,62 +181,76 @@ def main():
 
     step("act 2: bird starts, OSPF converges, hA reaches hB")
     story()
-    in_parallel(bird_start, list(ROUTERS), "bird start")
-    if not converged():
-        sys.exit("OSPF did not converge: hA never reached hB")
+    put("r1", "/etc/bird/bird.conf", BIRD_CONF)
+    put("r2", "/etc/bird/bird.conf", BIRD_CONF)
+    put("r3", "/etc/bird/bird.conf", BIRD_CONF)
+    run(f"""
+cloonix cli {NET} ssh r1 "mkdir -p /run/bird && bird -c /etc/bird/bird.conf"
+cloonix cli {NET} ssh r2 "mkdir -p /run/bird && bird -c /etc/bird/bird.conf"
+cloonix cli {NET} ssh r3 "mkdir -p /run/bird && bird -c /etc/bird/bird.conf"
+""")
+    if not wait_hA_reaches_hB():
+        failed("OSPF did not converge: hA never reached hB")
     story("    r2 has learnt every lan, not just its own two:")
-    for line in routes(R2).strip().split("\n"):
+    r = run(f'cloonix cli {NET} ssh r2 "ip route"')
+    for line in r.stdout.strip().split("\n"):
         story("      %s" % line)
     story()
-    r = ping(HA, "10.0.4.10")
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 5 10.0.4.10"', check=False)
     story("    hA -> hB, now that OSPF has filled the tables:")
-    story(r.strip())
-    ok_after = reached(r)
+    story(r.stdout.strip())
+    ok_after = " 0% packet loss" in r.stdout
     story()
 
     step("act 3: cut the middle link, and watch OSPF notice")
     story()
-    got = count_on(R2, 0, "ip and not udp and not tcp",
-                   lambda: (run("cloonix cli %s unplug r2 eth1 l3" % NET),
-                            time.sleep(6))[0],
-                   settle=6.0)
+    # The capture runs cloonix cli nemo cnf r2 eth0 sniff=on, then
+    # cloonix cli nemo sniff r2 eth0 --bytes ip and not udp and not tcp
+    ospf = Tap("r2", 0, "ip and not udp and not tcp")
+    seen = ospf.ready()
+    time.sleep(1)
+    ospf.clear()
+    run(f"cloonix cli {NET} unplug r2 eth1 l3")
+    time.sleep(12)
+    ospf.stop()
     story("    r2--r3 unplugged. On r2 eth0, OSPF packets while it reacts:")
-    if got is not None:
+    if seen:
         story("      %d OSPF packet(s) crossed r2 eth0 as the topology changed"
-              % got["count"])
+              % ospf.count)
     story()
-    lost = ping(HA, "10.0.4.10", count=3)
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 3 10.0.4.10"', check=False)
     story("    hA -> hB with the only path broken:")
-    story(lost.strip())
-    ok_broken = cut_off(lost)
+    story(r.stdout.strip())
+    ok_broken = "100% packet loss" in r.stdout
     story()
     story("    There was one path and it is gone, so the far side is")
     story("    unreachable -- which proves the route was OSPF's doing. A")
     story("    static line would still be pointing at a dead link.")
     hold()
-    run("cloonix cli %s plug r2 eth1 l3" % NET)
-    ssh(R2, "ip addr add 10.0.3.2/24 dev eth1", check=False)
-    ssh(R2, "ip link set dev eth1 up")
-    if converged():
-        r = ping(HA, "10.0.4.10", count=3)
+    run(f"cloonix cli {NET} plug r2 eth1 l3")
+    run(f'cloonix cli {NET} ssh r2 "ip addr add 10.0.3.2/24 dev eth1"', check=False)
+    run(f'cloonix cli {NET} ssh r2 "ip link set dev eth1 up"')
+    if wait_hA_reaches_hB():
+        r = run(f'cloonix cli {NET} ssh hA "ping -c 3 10.0.4.10"', check=False)
         story("    link restored, OSPF reconverged, hA -> hB again:")
-        story(r.strip())
+        story(r.stdout.strip())
     story()
 
     if not (ok_before and ok_after and ok_broken):
-        sys.exit("a check failed: before=%s after=%s broken=%s"
-                 % (ok_before, ok_after, ok_broken))
+        failed("a check failed: before=%s after=%s broken=%s"
+               % (ok_before, ok_after, ok_broken))
 
-    story("""
+    story(f"""
 the network is left up. Things to try:
 
   the OSPF neighbours bird sees, and the link-state database:
-    cloonix cli %s ssh r2 "birdc show ospf neighbors"
-    cloonix cli %s ssh r2 "birdc show route"
+cloonix cli {NET} ssh r2 "birdc show ospf neighbors"
+cloonix cli {NET} ssh r2 "birdc show route"
 
   catch OSPF flooding when you break a link by hand:
-    cloonix cli %s sniff r1 eth1 --dump ip and not udp and not tcp
-    cloonix cli %s ssh r2 "ip link set eth1 down"
-""" % (NET, NET, NET, NET))
+cloonix cli {NET} sniff r1 eth1 --dump ip proto 89
+cloonix cli {NET} ssh r2 "ip link set eth1 down"
+""")
 
-main()
+
+guarded(main, ["hA", "r1", "r2", "r3", "hB"])

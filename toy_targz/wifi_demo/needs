@@ -1,0 +1,7 @@
+# needs - what the demos of the wifi toy take from trixie besides the
+# commands they run, read by lib/special_needs.py: packages taken whole
+# (dpkg names, globs), "!word" for a word of a configuration that is not a
+# command. The demos kept from the bundle run hostapd, wpa_supplicant, ip and
+# ping: commands, iw being in the root of every toy.
+# a key of the state of the ground station of the drone, not a command
+!link

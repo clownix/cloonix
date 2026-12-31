@@ -37,20 +37,19 @@ THE PACKET TO CATCH
     cloonix cli nemo sniff a10 eth0 --dump icmp
 
   Nothing arrives while the ping succeeds: the filter reads the ethertype
-  at offset 12, 0x8100 on a trunk, and the grammar has no vlan word to step
-  over it, so ip, icmp, tcp, udp, host and port miss every tagged frame, as
-  in tcpdump. The capture of this protocol is the unfiltered one, the tag
-  in bytes 12 and 13:
+  at offset 12, 0x8100 on a trunk, so ip, icmp, tcp, udp, host and port miss
+  every tagged frame, as in tcpdump. The word vlan steps over the tag, and
+  what comes after it is read inside:
 
-    cloonix cli nemo sniff a10 eth0 --dump
+    cloonix cli nemo sniff a10 eth0 --dump vlan 10 and icmp
 
   ACT 4 is the packet to wait for: one ping from a10 to b20 caught twice on
   the same wire, tagged 10 then 20, the macs rewritten and the IP addresses
   untouched, routing at its smallest scale.
 
 Important
-  A cloonix lan is a trunk because nothing was done to it. Tagging the ovs
-  port makes it an access port, the guests then needing no vlan interface.
+  A cloonix lan is a trunk because it looks at no tag: it lets each frame by
+  as it came. An access port is a bridge with vlan_filtering in a guest.
 """
 import os
 import shlex
@@ -66,23 +65,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, CLOONIX, answers, capturable, check_net, erase_net, in_parallel,
-    parse_bytes_line, place, run, show, ssh, step, story, wait_exists,
-    unavailable, guarded)
+    CLOONIX, NET, answers, capturable, check_net, erase_net, failed,
+    guarded, in_parallel, need_host_modules, parse_bytes_line, place, run,
+    show, ssh, step, story, unavailable, wait_exists)
 
 ROOTFS_CHOICES = ("trixie", "trixie_systemd")
+HOST_MODULES = ("8021q",)
 
 HISTORY = """\
-IEEE 802.1Q, ratified in 1998, puts four bytes inside the ethernet
-header: a tag protocol id 0x8100 where the ethertype used to be, and a
-12-bit vlan id, so one wire carries up to 4094 separate networks. The
-first linux implementation was written by Ben Greear in 1999 and went
-into kernel 2.4 with its vconfig tool; the eth0.10 naming used here dates
-from it, and the ip link command of iproute2 has replaced vconfig since.
+IEEE 802.1Q, of 1998, puts four bytes inside the Ethernet header, the number
+of a network among 4094: one wire carries many networks. Ben Greear wrote the
+first linux version in 1999.
 
-Today: every enterprise switch port is in a vlan; the same tag separates voice
-from data on a desk, tenants in a hosting rack and wifi networks on one access
-point cable.
+Today: every switch of a company sorts its ports in vlans, and the same tag
+separates voice from data on a desk and the wifi networks of one access point.
 """
 
 A10, A20, B10, B20, RTR = "a10", "a20", "b10", "b20", "rtr"
@@ -100,27 +96,24 @@ SAME_SUBNET = "10.0.10.9"
 def choose_rootfs():
     said = ""
     for cand in ROOTFS_CHOICES:
-        r = run("cloonix cli %s add cnt probe_vlan eth=1 %s" % (NET, cand))
+        r = run("cloonix cli %s add cnt probe_vlan eth=1 %s" % (NET, cand), check=False)
         ok = (r.returncode == 0) and wait_exists("probe_vlan", 20)
-        run("cloonix --wait 0.3 cli %s del probe_vlan" % NET)
+        run("cloonix --wait 0.3 cli %s del probe_vlan" % NET, check=False)
         if ok:
             return cand
         said = (r.stdout + r.stderr).strip() or "nothing"
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_bulk/"
-             "trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm && ./cnt_trixie.sh"
+             "cd vm_create/cnt_kvm && ./cnt_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said))
 
 def create(name, rootfs):
     last = ""
     for _ in range(6):
-        r = run("cloonix cli %s add cnt %s eth=1 %s" % (NET, name, rootfs))
+        r = run("cloonix cli %s add cnt %s eth=1 %s" % (NET, name, rootfs), check=False)
         last = (r.stdout + r.stderr).strip()
         if r.returncode == 0 and wait_exists(name):
             return
@@ -155,7 +148,7 @@ def address(node):
 
 def ping(node, target, count=5, wait=2):
     return run('cloonix cli %s ssh %s "ping -c %s -W %s %s"'
-               % (NET, node, count, wait, target)).returncode == 0
+               % (NET, node, count, wait, target), check=False).returncode == 0
 
 def reach(pairs, title):
     story("    %s" % title)
@@ -334,7 +327,7 @@ def main():
     step("ACT 1: five containers on one lan, and vlan interfaces on top")
     in_parallel(lambda n: create(n, rootfs), list(ALL), "add cnt")
     for name in ALL:
-        run("cloonix cli %s plug %s eth0 %s" % (NET, name, LAN))
+        run("cloonix cli %s plug %s eth0 %s" % (NET, name, LAN), check=False)
     for name in ALL:
         end = time.time() + 90
         while time.time() < end and not answers(name):
@@ -342,6 +335,7 @@ def main():
         if not answers(name):
             raise RuntimeError("%s is in the list and never answered ssh"
                                % name)
+    need_host_modules(ALL[0], HOST_MODULES)
     in_parallel(address, list(ALL), "address")
     story("  eth0 is up and bare on all five. A trunk port has no address")
     story("  of its own: every frame on it belongs to a vlan.")
@@ -376,26 +370,27 @@ def main():
     story()
     plain = Tap(A10, 0)
     filtered = Tap(A10, 0, "icmp")
-    out = with_taps([plain, filtered],
+    inside = Tap(A10, 0, "vlan 10 and icmp")
+    out = with_taps([plain, filtered, inside],
                     lambda: ping(A10, ADDR[B10], count=5))
     if out is None:
         sys.exit("could not subscribe to the trunk")
-    story("      one ping, a10 to b10, and two subscriptions to the SAME")
+    story("      one ping, a10 to b10, and three subscriptions to the SAME")
     story("      interface over it:")
     story()
     story("        no filter        %4d frames" % plain.count)
     story("        \"icmp\"           %4d frames" % filtered.count)
+    story("        \"vlan 10 and icmp\" %2d frames" % inside.count)
     story()
     story("      what the unfiltered one caught:")
     tagged = show_tags(plain.frames)
     story()
     if filtered.count == 0 and plain.count:
         story("      The filter reads the ethertype at offset 12 of the")
-        story("      frame. On a trunk that field is 0x8100, not 0x0800, and")
-        story("      the grammar has no vlan keyword to step over the tag")
-        story("      with -- so ip, icmp, tcp, udp, host and port all miss")
-        story("      every frame. tcpdump does the same thing for the same")
-        story("      reason. On a trunk, capture unfiltered.")
+        story("      frame. On a trunk that field is 0x8100, not 0x0800, so")
+        story("      ip, icmp, tcp, udp, host and port all miss every frame,")
+        story("      as in tcpdump. The word vlan steps over the tag: what")
+        story("      comes after it is read inside.")
     elif filtered.count:
         story("      This server's filter DID match tagged frames (%d of"
               % filtered.count)
@@ -457,25 +452,29 @@ def main():
                    " proves nothing")
     if not tagged:
         bad.append("no tagged frame was captured, so act 3 proves nothing")
+    if not inside.count:
+        bad.append("the filter vlan 10 and icmp caught no ping of vlan 10")
     if bad:
-        sys.exit("\n" + "\n".join("  " + b for b in bad))
+        failed("\n" + "\n".join("  " + b for b in bad))
 
     story("""
 the network is left up. Things to try:
 
   the wire, unfiltered, while a ping runs -- every frame tagged:
-    cloonix cli %s sniff a10 eth0 --dump
+cloonix cli %s sniff a10 eth0 --dump
 
-  the same wire with a filter, which finds nothing at all:
-    cloonix cli %s sniff a10 eth0 --dump icmp
+  the same wire with a filter, which finds nothing at all, then the one that
+  reads inside the tag:
+cloonix cli %s sniff a10 eth0 --dump icmp
+cloonix cli %s sniff a10 eth0 --dump vlan 10 and icmp
 
   put a third vlan on the same wire with no reboot and no cabling:
-    cloonix cli %s ssh a10 "ip link add link eth0 name eth0.30 type vlan id 30"
+cloonix cli %s ssh a10 "ip link add link eth0 name eth0.30 type vlan id 30"
 
   and take a tag away, to watch a machine fall off a network it is still
   physically cabled to:
-    cloonix cli %s ssh b10 "ip link set dev eth0.10 down"
-""" % (NET, NET, NET, NET))
+cloonix cli %s ssh b10 "ip link set dev eth0.10 down"
+""" % (NET, NET, NET, NET, NET))
 
 if __name__ == "__main__":
     guarded(main, ALL)

@@ -369,13 +369,13 @@ proto_register_rtp(void)
             NULL, HFILL }},
         { &hf_rtp_setup,
           { "Stream setup", "rtp.setup", FT_STRING, BASE_NONE, NULL, 0x0,
-            "Stream setup, method and frame number", HFILL }},
+            NULL, HFILL }},
         { &hf_rtp_setup_frame,
           { "Setup frame", "rtp.setup-frame", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-            "Frame that set up this stream", HFILL }},
+            NULL, HFILL }},
         { &hf_rtp_setup_method,
           { "Setup Method", "rtp.setup-method", FT_STRING, BASE_NONE, NULL, 0x0,
-            "Method used to set up this stream", HFILL }},
+            NULL, HFILL }},
     };
     static hf_register_info hf_srtp[] = {
         { &hf_srtp_enc_payload,
@@ -409,16 +409,3 @@ proto_reg_handoff_rtp(void)
     heur_dissector_add("udp", dissect_rtp_heur, "RTP over UDP", "rtp_udp",
                        proto_rtp, HEURISTIC_ENABLE);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

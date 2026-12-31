@@ -146,10 +146,10 @@ def main():
 the network is left up. Things to try:
 
   the RIP interfaces, port and timers:
-    cloonix cli %s ssh r1 "birdc show rip interfaces"
+cloonix cli %s ssh r1 "birdc show rip interfaces"
 
   the updates, every 12 seconds:
-    cloonix cli %s sniff r1 eth0 --dump "udp port 1520"
+cloonix cli %s sniff r1 eth0 --dump "udp port 1520"
 """ % (NET, NET))
 
 main()

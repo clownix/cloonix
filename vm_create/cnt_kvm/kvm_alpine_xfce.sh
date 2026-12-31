@@ -1,6 +1,5 @@
 #!/bin/bash
 # Build an Alpine XFCE desktop VM from alpine.qcow2.
-NET="nemo"
 VMNAME="pod"
 SRC="alpine.qcow2"
 QCOW2="alpine_xfce.qcow2"
@@ -14,7 +13,7 @@ ${REPO}/community
 EOF"
 desk_ssh "apk update failed" "apk update"
 desk_install "the install of xfce failed" \
-  "apk add --no-cache xorg-server xf86-input-libinput xf86-video-qxl \
+  "apk add --no-cache xorg-server xf86-input-libinput \
                       eudev dbus \
                       xfce4 xfce4-terminal xfce4-screensaver \
                       lightdm-gtk-greeter setxkbmap"

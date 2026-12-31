@@ -12,10 +12,6 @@
 #define __WIRESHARK_H__
 
 
-#define WIRESHARK_VERSION_MAJOR 4
-#define WIRESHARK_VERSION_MINOR 5
-#define WIRESHARK_VERSION_MICRO 0
-
 /*
  * This header can be included in any file, header or source, public or private.
  * It is strongly recommended to be always included to provide macros that are
@@ -47,10 +43,10 @@
  */
 
 #include <ws_diag_control.h>
-#include <ws_posix_compat.h>
+#include <stdint.h>
+#include <limits.h>
 
 #include <wsutil/ws_assert.h>
-#include <wsutil/glib-compat.h>
 #include <wsutil/wmem/wmem.h>
 
 #endif /* __WIRESHARK_H__ */

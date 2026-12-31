@@ -1,9 +1,10 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* cloonix_gui_server.c (produces binary: cloonix_gui_server) Three subsystems
    in one process */
 
 /* cloonix RPC + client layers — included first so topo_web.c sees all types */
 #include "io_clownix.h"
+#include "points.h"
 #include "doorways_sock.h"
 #include "rpc_clownix.h"
 #include "json_min.h"
@@ -19,6 +20,7 @@ static char g_net_name[MAX_NAME_LEN];
 /* The web server fragments, one translation unit. */
 #include "web/web_common.h"
 #include "web/web_ws.c"
+#include "web/web_confine.c"
 #include "web/web_ctl.c"
 #include "web/web_vnc.c"
 #include "web/web_pty.c"
@@ -27,6 +29,7 @@ static char g_net_name[MAX_NAME_LEN];
 #include "web/web_ctl_rec.c"
 #include "web/web_auth.c"
 #include "web/web_http.c"
+#include "web/web_save.c"
 #include "topo_web.c"
 
 static int  g_ctrl_llid;
@@ -81,7 +84,7 @@ static void connect_from_ctrl_client(int llid, int llid_new)
   if (!g_watchdog_started)
     {
     g_watchdog_started = 1;
-    clownix_timeout_add(200, timer_watchdog, NULL, NULL, NULL);
+    clownix_timeout_every(200, timer_watchdog, NULL);
     }
 }
 
@@ -98,27 +101,26 @@ static void timer_watchdog(void *data)
     exit(0);
     }
   g_watchdog_ok = 0;
-  clownix_timeout_add(200, timer_watchdog, NULL, NULL, NULL);
-}
-
-static void heartbeat(int delta)
-{
+  clownix_timeout_every(200, timer_watchdog, NULL);
 }
 
 int main(int argc, char *argv[])
 {
-  char ctrl_path[MAX_PATH_LEN];
+  char ctrl_path[MAX_PATH_LEN], points[MAX_PATH_LEN + 8];
   char doors_path[MAX_PATH_LEN];
   char passwd[MSG_DIGEST_LEN];
   char *snf_dir, *web_port_str;
   int   web_port;
   pthread_t http_tid;
 
-  if (argc != 6)
+  /* the password comes in the environment, never on argv */
+  if ((argc != 5) || (!getenv("CLOONIX_PASSWD")))
     {
     fprintf(stderr,
-      "Usage: cloonix_gui_server <snf_dir> <web_port>"
-      " <ctrl_sock_path> <doors_path> <passwd>\n");
+      "Usage: CLOONIX_PASSWD=<passwd> cloonix_gui_server <snf_dir> <web_port>"
+      " <ctrl_sock_path> <doors_path>\n");
+    KERR("ERROR %d arguments, 4 wanted; CLOONIX_PASSWD %s", argc - 1,
+         getenv("CLOONIX_PASSWD") ? "set" : "absent");
     return 1;
     }
 
@@ -126,22 +128,31 @@ int main(int argc, char *argv[])
   web_port_str = argv[2];
   snprintf(ctrl_path,  MAX_PATH_LEN, "%s", argv[3]);
   snprintf(doors_path, MAX_PATH_LEN, "%s", argv[4]);
-  snprintf(passwd,     MSG_DIGEST_LEN, "%s", argv[5]);
+  snprintf(passwd,     MSG_DIGEST_LEN, "%s", getenv("CLOONIX_PASSWD"));
+  unsetenv("CLOONIX_PASSWD");
 
   if (sscanf(web_port_str, "%d", &web_port) != 1 || web_port <= 0)
     {
     fprintf(stderr, "Bad web_port: %s\n", web_port_str);
+    KERR("ERROR bad web_port: %s", web_port_str);
     return 1;
     }
 
+  /* the net: the work dir holding snf/, /var/lib/cloonix/<net>/snf */
   {
     char tmp[MAX_PATH_LEN];
-    snprintf(tmp, MAX_PATH_LEN, "%s", ctrl_path);
+    snprintf(tmp, MAX_PATH_LEN, "%s", snf_dir);
     char *slash = strrchr(tmp, '/');
     if (slash) *slash = '\0';
     slash = strrchr(tmp, '/');
     if (slash) snprintf(g_net_name, MAX_NAME_LEN, "%s", slash+1);
-    else       snprintf(g_net_name, MAX_NAME_LEN, "%s", ctrl_path);
+    else       snprintf(g_net_name, MAX_NAME_LEN, "%s", snf_dir);
+    if (!net_name_is_sane(g_net_name))
+      {
+      KERR("ERROR no net in the snf dir %s", snf_dir);
+      return 1;
+      }
+    set_cloonix_name(g_net_name);
   }
 
   pthexec_init();
@@ -155,8 +166,7 @@ int main(int argc, char *argv[])
              PROXYSHARE_IN, g_net_name);
     if (http_server_init(snf_dir, jsweb_unix) < 0)
       {
-      fprintf(stderr, "%s: http_server_init failed sock=%s\n",
-              g_net_name, jsweb_unix);
+      KERR("ERROR http_server_init failed sock=%s", jsweb_unix);
       return 1;
       }
   }
@@ -171,8 +181,6 @@ int main(int argc, char *argv[])
     sigaction(SIGINT,  &sa, NULL);
   }
   msg_mngt_init("gui_server", IO_MAX_BUF_LEN);
-  set_cloonix_name(g_net_name);
-  msg_mngt_heartbeat_init(heartbeat);
   doorways_sock_init(0);
 
   topo_web_init(doors_path, passwd);
@@ -184,6 +192,9 @@ int main(int argc, char *argv[])
     KOUT("pthread_create http_server_thread failed");
   pthread_detach(http_tid);
 
+  channel_watch_start();
+  snprintf(points, sizeof(points), "%s.points", ctrl_path);
+  points_start(points);
   msg_mngt_loop();
 
   KERR("ERROR the event loop returned");
@@ -197,29 +208,33 @@ void recv_event_topo(int llid, int tid, t_topo_info *topo)
   topo_web_recv_topo(tid, topo);
 }
 
-void recv_status_ok(int llid, int tid, char *t)  {(void)llid;(void)tid;(void)t;}
-void recv_status_ko(int llid, int tid, char *r)  {(void)llid;(void)tid;(void)r;}
+static void status(int tid, int ok, char *txt)
+{
+  if (tid == TOPO_WEB_TID_A2B)
+    topo_web_cnf_answer("a2b_answer", ok, txt);
+  else if (tid == TOPO_WEB_TID_SAT)
+    topo_web_cnf_answer("sat_answer", ok, txt);
+  else if (tid == TOPO_WEB_TID_LTE)
+    topo_web_cnf_answer("lte_answer", ok, txt);
+  else if (tid == TOPO_WEB_TID_MAP)
+    topo_web_cnf_answer("map_answer", ok, txt);
+  else if (tid == TOPO_WEB_TID_SETTING)
+    topo_web_cnf_answer("setting_answer", ok, txt);
+}
+void recv_status_ok(int llid, int tid, char *t)
+  { (void)llid; status(tid, 1, t); }
+void recv_status_ko(int llid, int tid, char *r)
+  { (void)llid; status(tid, 0, r); }
 void recv_slowperiodic_qcow2(int llid, int tid, int nb, t_slowperiodic *s)
   { (void)llid;(void)tid; slowperiodic_qcow2_cb(nb, s); }
 void recv_slowperiodic_cnt(int llid, int tid, int nb, t_slowperiodic *s)
   { (void)llid;(void)tid; slowperiodic_cnt_cb(nb, s); }
+/* The snf grants with status 2, the switch refuses with status 1. */
 void recv_sync_wireshark_resp(int llid, int tid, char *name, int num, int status)
 {
-  /* The snf grants with status 2, the switch refuses with status 1: 0 never
-     comes. */
   char buf[512];
-  int len;
   (void)llid; (void)tid;
-  if (status != 1)
-    {
-    len = snprintf(buf, sizeof(buf),
-      "{\"type\":\"webshark_ready\",\"name\":\"%s\",\"num\":%d}", name, num);
-    }
-  else
-    {
-    len = snprintf(buf, sizeof(buf),
-      "{\"type\":\"webshark_error\",\"name\":\"%s\",\"num\":%d}", name, num);
-    }
-  if (len > 0) ws_broadcast_topo_json(buf, len);
+  if (status == 1)
+    ws_broadcast_topo_json(buf, snprintf(buf, sizeof(buf),
+      "{\"type\":\"webshark_error\",\"name\":\"%s\",\"num\":%d}", name, num));
 }
-

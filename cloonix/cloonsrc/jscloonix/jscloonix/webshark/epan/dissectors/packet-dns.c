@@ -64,123 +64,14 @@
 #include "packet-dns.h"
 #include "packet-tcp.h"
 #include "packet-ip.h"
-#include <epan/prefs.h>
-#include <epan/prefs-int.h>
 #include <epan/strutil.h>
 #include <epan/expert.h>
 #include <epan/afn.h>
-#include <epan/tap.h>
 #include <epan/tfs.h>
-#include "packet-http2.h"
 
 // parent knob to turn on-off the entire query-response statistics (at runtime)
 // qr = Query-Response
-static bool dns_qr_statistics_enabled = true;
 
-// knob to turn on-off the display of query record name (at runtime)
-// qrn = Query-Record-Name
-static bool dns_qr_qrn_statistics_enabled;
-
-// knob to turn on-off the display of query-record-name for answers, authorities
-// and additionals with zero values (at runtime)
-// aud = Answers-aUthorities-aDdtionals; zv = Zero-Value
-static bool dns_qr_qrn_aud_zv_statistics_enabled;
-
-// support for above knobs
-static pref_t* perf_qr_enable_statistics;
-static pref_t* perf_qr_qrn_enable_statistics;
-static pref_t* perf_qr_qrn_aud_zv_enable_statistics;
-
-// strings required for statistical nodes
-static const char* st_str_qr_t_packets = "Total";
-static const char* st_str_qr_q_packets = "Query";
-static const char* st_str_qr_qf_packets = "From";
-static const char* st_str_qr_qo_packets = "Opcodes";
-static const char* st_str_qr_qk_packets = "Kind";
-static const char* st_str_qr_qt_packets = "Types";
-static const char* st_str_qr_ql_packets = "Labels";
-static const char* st_str_qr_qp_packets = "Payload";
-static const char* st_str_qr_qs_packets = "Servicing";
-static const char* st_str_qr_qs_a_packets = "Answered (ms)";
-static const char* st_str_qr_qs_u_packets = "Unanswered";
-static const char* st_str_qr_qs_r_packets = "Retransmissions";
-static const char* st_str_qr_r_packets = "Response";
-static const char* st_str_qr_rf_packets = "From";
-static const char* st_str_qr_rc_packets = "Rcodes";
-static const char* st_str_qr_rk_packets = "Kind";
-static const char* st_str_qr_ra_packets = "Answers";
-static const char* st_str_qr_ru_packets = "Authorities";
-static const char* st_str_qr_rd_packets = "Additionals";
-static const char* st_str_qr_rp_packets = "Payload";
-static const char* st_str_qr_rt_packets = "TTL";
-static const char* st_str_qr_rt_a_packets = "Answers";
-static const char* st_str_qr_rt_u_packets = "Authorities";
-static const char* st_str_qr_rt_d_packets = "Additionals";
-static const char* st_str_qr_rs_packets = "Servicing";
-static const char* st_str_qr_rs_a_packets = "Answered (ms)";
-static const char* st_str_qr_rs_u_packets = "Unsolicited";
-static const char* st_str_qr_rs_r_packets = "Retransmissions";
-
-// nodes required for housing statistics
-static int st_node_qr_t_packets = -1;    // t  = Total
-static int st_node_qr_q_packets = -1;    // q  = Query
-static int st_node_qr_qf_packets = -1;   // qf = Query-From
-static int st_node_qr_qo_packets = -1;   // qo = Query-Opcode
-static int st_node_qr_qk_packets = -1;   // qk = Query-Kind
-static int st_node_qr_qt_packets = -1;   // qt = Query-Type
-static int st_node_qr_ql_packets = -1;   // ql = Query-Label
-static int st_node_qr_qp_packets = -1;   // qp = Query-Payload
-static int st_node_qr_qs_packets = -1;   // qs = Query-Servicing
-static int st_node_qr_qs_a_packets = -1;         // a = Answered (ms)
-static int st_node_qr_qs_u_packets = -1;         // u = Unanswered
-static int st_node_qr_qs_r_packets = -1;         // r = Retransmission
-static int st_node_qr_r_packets = -1;    // r  = Response
-static int st_node_qr_rf_packets = -1;   // rf = Response-From
-static int st_node_qr_rc_packets = -1;   // rc = Response-Code
-static int st_node_qr_rk_packets = -1;   // rk = Response-Kind
-static int st_node_qr_ra_packets = -1;   // ra = Response-Answer
-static int st_node_qr_ru_packets = -1;   // ru = Response-aUthority
-static int st_node_qr_rd_packets = -1;   // rd = Response-aDditional
-static int st_node_qr_rp_packets = -1;   // rp = Response-Payload
-static int st_node_qr_rs_packets = -1;   // rs = Response-Servicing
-static int st_node_qr_rs_a_packets = -1;         // a = Answered (ms)
-static int st_node_qr_rs_u_packets = -1;         // u = Unsolicited
-static int st_node_qr_rs_r_packets = -1;         // r = Retransmission
-static int st_node_qr_rt_packets = -1;   // rt = Response-TTL
-static int st_node_qr_rt_a_packets = -1;         // a = Answer
-static int st_node_qr_rt_u_packets = -1;         // u = aUthority
-static int st_node_qr_rt_d_packets = -1;         // d = aDditional
-
-// individual knobs that turn on-off particular statistics (at runtime)
-// note: currently not configured as preferences
-static bool dns_qr_t_statistics_enabled = true;  // t  = Total
-static bool dns_qr_q_statistics_enabled = true;  // q  = Query
-static bool dns_qr_qf_statistics_enabled = true; // qf = Query-From
-static bool dns_qr_qo_statistics_enabled = true; // qo = Query-Opcode
-static bool dns_qr_qk_statistics_enabled = true; // qk = Query-Kind
-static bool dns_qr_qt_statistics_enabled = true; // qt = Query-Type
-static bool dns_qr_ql_statistics_enabled = true; // ql = Query-Label
-static bool dns_qr_qp_statistics_enabled = true; // qp = Query-Payload
-static bool dns_qr_qs_statistics_enabled = true; // qs = Query-Servicing
-static bool dns_qr_qs_a_statistics_enabled = true;       // a = Answered (ms)
-static bool dns_qr_qs_u_statistics_enabled = true;       // u = Unanswered
-static bool dns_qr_qs_r_statistics_enabled = true;       // r = Retransmission
-static bool dns_qr_r_statistics_enabled = true;  // r  = Response
-static bool dns_qr_rf_statistics_enabled = true; // rf = Response-From
-static bool dns_qr_rc_statistics_enabled = true; // rc = Response-Code
-static bool dns_qr_rk_statistics_enabled = true; // rk = Response-Kind
-static bool dns_qr_ra_statistics_enabled = true; // ra = Response-Answer
-static bool dns_qr_ru_statistics_enabled = true; // ru = Response-aUthority
-static bool dns_qr_rd_statistics_enabled = true; // rd = Response-aDditional
-static bool dns_qr_rp_statistics_enabled = true; // rp = Response-Payload
-static bool dns_qr_rs_statistics_enabled = true; // rs = Response-Servicing
-static bool dns_qr_rs_a_statistics_enabled = true;       // a = Answered (ms)
-static bool dns_qr_rs_u_statistics_enabled = true;       // u = Unsolicited
-static bool dns_qr_rs_r_statistics_enabled = true;       // r = Retransmission
-static bool dns_qr_rt_statistics_enabled = true; // rt = Response-TTL
-static bool dns_qr_rt_a_statistics_enabled = true;       // a = Answer
-static bool dns_qr_rt_u_statistics_enabled = true;       // u = aUthority
-static bool dns_qr_rt_d_statistics_enabled = true;       // d = aDditional
 
 // storage to store ttls of each answer-authority-additional record and is
 // overwritten for each response
@@ -228,58 +119,6 @@ struct DnsTap {
     unsigned flags;
 };
 
-static int dns_tap;
-
-static const char* st_str_packets = "Total Packets";
-static const char* st_str_packet_qr = "Query/Response";
-static const char* st_str_packet_qtypes = "Query Type";
-static const char* st_str_packet_qnames = "Query Name";
-static const char* st_str_packet_qclasses = "Class";
-static const char* st_str_packet_rcodes = "rcode";
-static const char* st_str_packet_opcodes = "opcodes";
-static const char* st_str_packets_avg_size = "Payload size";
-static const char* st_str_query_stats = "Query Stats";
-static const char* st_str_query_qname_len = "Qname Len";
-static const char* st_str_query_domains = "Label Stats";
-static const char* st_str_query_domains_l1 = "1st Level";
-static const char* st_str_query_domains_l2 = "2nd Level";
-static const char* st_str_query_domains_l3 = "3rd Level";
-static const char* st_str_query_domains_lmore = "4th Level or more";
-static const char* st_str_response_stats = "Response Stats";
-static const char* st_str_rr_types = "Answer Type";
-static const char* st_str_response_nquestions = "no. of questions";
-static const char* st_str_response_nanswers = "no. of answers";
-static const char* st_str_response_nauthorities = "no. of authorities";
-static const char* st_str_response_nadditionals = "no. of additionals";
-static const char* st_str_service_stats = "Service Stats";
-static const char* st_str_service_unsolicited = "no. of unsolicited responses";
-static const char* st_str_service_retransmission = "no. of retransmissions";
-static const char* st_str_service_rrt = "request-response time (msec)";
-
-static int st_node_packet_qr = -1;
-static int st_node_packet_qtypes = -1;
-static int st_node_packet_qnames = -1;
-static int st_node_packet_qclasses = -1;
-static int st_node_packet_rcodes = -1;
-static int st_node_packet_opcodes = -1;
-static int st_node_packets_avg_size = -1;
-static int st_node_query_stats = -1;
-static int st_node_query_qname_len = -1;
-static int st_node_query_domains = -1;
-static int st_node_query_domains_l1 = -1;
-static int st_node_query_domains_l2 = -1;
-static int st_node_query_domains_l3 = -1;
-static int st_node_query_domains_lmore = -1;
-static int st_node_response_stats = -1;
-static int st_node_rr_types = -1;
-static int st_node_response_nquestions = -1;
-static int st_node_response_nanswers = -1;
-static int st_node_response_nauthorities = -1;
-static int st_node_response_nadditionals = -1;
-static int st_node_service_stats = -1;
-static int st_node_service_unsolicited = -1;
-static int st_node_service_retransmission = -1;
-static int st_node_service_rrt = -1;
 
 static int proto_dns;
 static int proto_mdns;
@@ -670,11 +509,6 @@ static dissector_handle_t llmnr_udp_handle;
 static dissector_handle_t doq_handle;
 
 
-/* desegmentation of DNS over TCP */
-static bool dns_desegment = true;
-
-static bool dns_qname_stats;
-
 /* Maximum number of elapsed seconds between messages with the same
  * transaction ID to be considered as a retransmission
  */
@@ -714,15 +548,8 @@ typedef struct _dns_conv_info_t {
 /* Ports used for DNS. */
 #define DEFAULT_DNS_PORT_RANGE   "53"
 #define DEFAULT_DNS_TCP_PORT_RANGE   "53,5353" /* Includes mDNS */
-#define SCTP_PORT_DNS             53
 #define UDP_PORT_MDNS           5353
 #define UDP_PORT_LLMNR          5355
-#define TCP_PORT_DNS_TLS         853
-#define UDP_PORT_DNS_DTLS        853
-#if 0
-/* PPID used for DNS/SCTP (will be changed when IANA assigned) */
-#define DNS_PAYLOAD_PROTOCOL_ID 1000
-#endif
 
 /* Offsets of fields in the DNS header. */
 #define DNS_ID           0
@@ -789,7 +616,6 @@ typedef struct _dns_conv_info_t {
 #define T_NSEC3PARAM    51              /* NSEC3 parameters (RFC 5155) */
 #define T_TLSA          52              /* TLSA (RFC 6698) */
 #define T_HIP           55              /* Host Identity Protocol (HIP) RR (RFC 5205) */
-#define T_NINFO         56              /* NINFO */
 #define T_RKEY          57              /* RKEY */
 #define T_TALINK        58              /* Trust Anchor LINK */
 #define T_CDS           59              /* Child DS (RFC7344)*/
@@ -1101,11 +927,6 @@ http://www.microsoft.com/windows2000/library/resources/reskit/samplechapters/cnc
    which discuss them to some extent. */
 /* http://www.iana.org/assignments/dns-parameters (last updated 2015-07-26)*/
 
-static const value_string dns_qr_vals[] = {
-  { 0, "Query" },
-  { 1, "Response" },
-  { 0, NULL }
-};
 static const value_string dns_types_vals[] = {
   { 0,            "Unused"     },
   { T_A,          "A"          },
@@ -1984,15 +1805,13 @@ add_rr_to_tree(proto_tree  *rr_tree, tvbuff_t *tvb, int offset,
   ttl_item = proto_tree_add_item_ret_uint(rr_tree, hf_dns_rr_ttl, tvb, offset, 4, ENC_BIG_ENDIAN, &ttl_value);
   // storing ttl in the context-specific array and then increments its array's
   // index for storing ttl of the next record
-  if (dns_qr_statistics_enabled) {
-    // cap (or limit check) has been put in-place to avoid overflow
-    // check https://gitlab.com/wireshark/wireshark/-/issues/19700
-    if (*p_dns_qr_r_rx_ttl_index < TTL_MAXIMUM_ELEMENTS) {
-      p_dns_qr_r_rx_ttls[(*p_dns_qr_r_rx_ttl_index)++] = ttl_value;
-    }
-    else {
-      ws_debug("index(%u) >= (%u)TTL_MAXIMUM_ELEMENTS", *p_dns_qr_r_rx_ttl_index, TTL_MAXIMUM_ELEMENTS);
-    }
+  // cap (or limit check) has been put in-place to avoid overflow
+  // check https://gitlab.com/wireshark/wireshark/-/issues/19700
+  if (*p_dns_qr_r_rx_ttl_index < TTL_MAXIMUM_ELEMENTS) {
+    p_dns_qr_r_rx_ttls[(*p_dns_qr_r_rx_ttl_index)++] = ttl_value;
+  }
+  else {
+    ws_debug("index(%u) >= (%u)TTL_MAXIMUM_ELEMENTS", *p_dns_qr_r_rx_ttl_index, TTL_MAXIMUM_ELEMENTS);
   }
   proto_item_append_text(ttl_item, " (%s)", unsigned_time_secs_to_str(pinfo->pool, ttl_value));
   if (ttl_value & 0x80000000) {
@@ -2208,11 +2027,6 @@ static const value_string esversions[] = {
 };
 
 
-
-
-
-
-
 static char *
 wmem_utoa(wmem_allocator_t *allocator, unsigned port)
 {
@@ -2221,12 +2035,6 @@ wmem_utoa(wmem_allocator_t *allocator, unsigned port)
     /* XXX, uint32_to_str() ? */
     uint32_to_str_buf(port, bp, 64);
     return bp;
-}
-
-static char *
-port_with_resolution_to_str(wmem_allocator_t *scope, port_type proto, unsigned port)
-{
-    return wmem_strdup_printf(scope, "%u", port);
 }
 
 
@@ -2241,14 +2049,6 @@ tcp_port_to_display(wmem_allocator_t *allocator, unsigned port)
 {
     return wmem_utoa(allocator, port);
 }
-
-
-
-
-
-
-
-
 
 
 /**
@@ -4606,8 +4406,6 @@ dissect_dns_common(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
    * DoH: Each DNS query-response pair is mapped into an HTTP exchange.
    * For other transports, just use the DNS transaction ID as usual.
    */
-  if (transport == DNS_TRANSPORT_HTTP) {
-  }
   if (reqresp_id == 0) {
     reqresp_id = id;
   }
@@ -4974,7 +4772,6 @@ dissect_dns_common(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
     dns_qr_r_ra_ttl_index = 0;
     dns_qr_r_ru_ttl_index = 0;
     dns_qr_r_rd_ttl_index = 0;
-    tap_queue_packet(dns_tap, pinfo, dns_stats);
   }
 }
 
@@ -5051,7 +4848,7 @@ dissect_dns_tcp_pdu(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* d
 static int
 dissect_dns_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data)
 {
-  tcp_dissect_pdus(tvb, pinfo, tree, dns_desegment, 2, get_dns_pdu_len,
+  tcp_dissect_pdus(tvb, pinfo, tree, true, 2, get_dns_pdu_len,
                    dissect_dns_tcp_pdu, data);
   return tvb_reported_length(tvb);
 }
@@ -5143,17 +4940,14 @@ dissect_dns_heur(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void *data
 void
 proto_reg_handoff_dns(void)
 {
-  dissector_add_uint_with_preference("udp.port", UDP_PORT_MDNS, mdns_udp_handle);
-  dissector_add_uint_with_preference("udp.port", UDP_PORT_LLMNR, llmnr_udp_handle);
-  dissector_add_uint("sctp.port", SCTP_PORT_DNS, dns_handle);
+  dissector_add_uint("udp.port", UDP_PORT_MDNS, mdns_udp_handle);
+  dissector_add_uint("udp.port", UDP_PORT_LLMNR, llmnr_udp_handle);
   gssapi_handle  = find_dissector_add_dependency("gssapi", proto_dns);
   ntlmssp_handle = find_dissector_add_dependency("ntlmssp", proto_dns);
   tls_echconfig_handle = find_dissector("tls-echconfig");
-  dissector_add_string("tls.alpn", "dot", dns_handle);
   dissector_add_uint_range_with_preference("tcp.port", DEFAULT_DNS_TCP_PORT_RANGE, dns_handle);
   dissector_add_uint_range_with_preference("udp.port", DEFAULT_DNS_PORT_RANGE, dns_handle);
   dissector_add_string("media_type", "application/dns-message", dns_handle); /* since draft-ietf-doh-dns-over-https-07 */
-  dissector_add_string("quic.proto", "doq", doq_handle); /* https://www.ietf.org/archive/id/draft-ietf-dprive-dnsoquic-03.txt */
   heur_dissector_add("udp", dissect_dns_heur, "DNS over UDP", "dns_udp", proto_dns, HEURISTIC_ENABLE);
 }
 
@@ -5164,7 +4958,7 @@ proto_register_dns(void)
     { &hf_dns_length,
       { "Length", "dns.length",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Length of DNS-over-TCP request or response", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags,
       { "Flags", "dns.flags",
@@ -5174,57 +4968,57 @@ proto_register_dns(void)
     { &hf_dns_flags_response,
       { "Response", "dns.flags.response",
         FT_BOOLEAN, 16, TFS(&tfs_flags_response), F_RESPONSE,
-        "Is the message a response?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_opcode,
       { "Opcode", "dns.flags.opcode",
         FT_UINT16, BASE_DEC, VALS(opcode_vals), F_OPCODE,
-        "Operation code", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_authoritative,
       { "Authoritative", "dns.flags.authoritative",
         FT_BOOLEAN, 16, TFS(&tfs_flags_authoritative), F_AUTHORITATIVE,
-        "Is the server is an authority for the domain?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_conflict_query,
       { "Conflict", "dns.flags.conflict",
         FT_BOOLEAN, 16, TFS(&tfs_flags_conflict_query), F_CONFLICT,
-        "Did we receive multiple responses to a query?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_conflict_response,
       { "Conflict", "dns.flags.conflict",
         FT_BOOLEAN, 16, TFS(&tfs_flags_conflict_response), F_CONFLICT,
-        "Is the name considered unique?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_truncated,
       { "Truncated", "dns.flags.truncated",
         FT_BOOLEAN, 16, TFS(&tfs_flags_truncated), F_TRUNCATED,
-        "Is the message truncated?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_recdesired,
       { "Recursion desired", "dns.flags.recdesired",
         FT_BOOLEAN, 16, TFS(&tfs_flags_recdesired), F_RECDESIRED,
-        "Do query recursively?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_tentative,
       { "Tentative", "dns.flags.tentative",
         FT_BOOLEAN, 16, TFS(&tfs_flags_tentative), F_TENTATIVE,
-        "Is the responder authoritative for the name, but not yet verified the uniqueness?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_recavail,
       { "Recursion available", "dns.flags.recavail",
         FT_BOOLEAN, 16, TFS(&tfs_flags_recavail), F_RECAVAIL,
-        "Can the server do recursive queries?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_z,
       { "Z", "dns.flags.z",
         FT_BOOLEAN, 16, TFS(&tfs_flags_z), F_Z,
-        "Z flag", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_authenticated,
       { "Answer authenticated", "dns.flags.authenticated",
         FT_BOOLEAN, 16, TFS(&tfs_flags_authenticated), F_AUTHENTIC,
-        "Was the reply data authenticated by the server?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_ad,
       { "AD bit", "dns.flags.ad",
@@ -5234,7 +5028,7 @@ proto_register_dns(void)
     { &hf_dns_flags_checkdisable,
       { "Non-authenticated data", "dns.flags.checkdisable",
         FT_BOOLEAN, 16, TFS(&tfs_flags_checkdisable), F_CHECKDISABLE,
-        "Is non-authenticated data acceptable?", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_flags_rcode,
       { "Reply code", "dns.flags.rcode",
@@ -5244,62 +5038,62 @@ proto_register_dns(void)
     { &hf_dns_transaction_id,
       { "Transaction ID", "dns.id",
         FT_UINT16, BASE_HEX, NULL, 0x0,
-        "Identification of transaction", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_qry_type,
       { "Type", "dns.qry.type",
         FT_UINT16, BASE_DEC|BASE_EXT_STRING, &dns_types_vals_ext, 0,
-        "Query Type", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_qry_class,
       { "Class", "dns.qry.class",
         FT_UINT16, BASE_HEX, VALS(dns_classes), 0x0,
-        "Query Class", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_qry_class_mdns,
       { "Class", "dns.qry.class",
         FT_UINT16, BASE_HEX, VALS(dns_classes), 0x7FFF,
-        "Query Class", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_qry_qu,
       { "\"QU\" question", "dns.qry.qu",
         FT_BOOLEAN, 16, NULL, C_QU,
-        "QU flag", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_qry_name,
       { "Name", "dns.qry.name",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Query Name", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_qry_name_len,
       { "Name Length", "dns.qry.name.len",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Query Name Len", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_count_labels,
       { "Label Count", "dns.count.labels",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Query Label Count", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_type,
       { "Type", "dns.resp.type",
         FT_UINT16, BASE_DEC|BASE_EXT_STRING, &dns_types_vals_ext, 0x0,
-        "Response Type", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_class,
       { "Class", "dns.resp.class",
         FT_UINT16, BASE_HEX, VALS(dns_classes), 0x0,
-        "Response Class", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_class_mdns,
       { "Class", "dns.resp.class",
         FT_UINT16, BASE_HEX, VALS(dns_classes), 0x7FFF,
-        "Response Class", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_cache_flush,
       { "Cache flush", "dns.resp.cache_flush",
         FT_BOOLEAN, 16, NULL, C_FLUSH,
-        "Cache flush flag", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_ext_rcode,
       { "Higher bits in extended RCODE", "dns.resp.ext_rcode",
@@ -5319,7 +5113,7 @@ proto_register_dns(void)
     { &hf_dns_rr_z_do,
       { "DO bit", "dns.resp.z.do",
         FT_BOOLEAN, 16, TFS(&tfs_dns_rr_z_do), 0x8000,
-        "DNSSEC OK", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_z_reserved,
       { "Reserved", "dns.resp.z.reserved",
@@ -5329,22 +5123,22 @@ proto_register_dns(void)
     { &hf_dns_srv_instance,
       { "Instance", "dns.srv.instance",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Desired service instance", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_srv_service,
       { "Service", "dns.srv.service",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Desired service", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_srv_proto,
       { "Protocol", "dns.srv.proto",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Desired protocol", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_srv_name,
       { "Name", "dns.srv.name",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Domain this resource record refers to", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_srv_priority,
       { "Priority", "dns.srv.priority",
@@ -5419,32 +5213,32 @@ proto_register_dns(void)
     { &hf_dns_rr_name,
       { "Name", "dns.resp.name",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Response Name", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_ttl,
       { "Time to live", "dns.resp.ttl",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "Response TTL", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_len,
       { "Data length", "dns.resp.len",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Response Length", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_a,
       { "Address", "dns.a",
         FT_IPv4, BASE_NONE, NULL, 0x0,
-        "Response IPv4 Address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_a_ch_domain,
       { "Chaos Domain", "dns.a.ch.domain",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Response Chaos Domain", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_a_ch_addr,
       { "Chaos Address", "dns.a.ch.addr",
         FT_UINT16, BASE_OCT, NULL, 0x0,
-        "Response Chaos Address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_md,
       { "Mail Destination", "dns.md",
@@ -5479,12 +5273,12 @@ proto_register_dns(void)
     { &hf_dns_aaaa,
       { "AAAA Address", "dns.aaaa",
         FT_IPv6, BASE_NONE, NULL, 0x0,
-        "AAAA Response Address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_cname,
       { "CNAME", "dns.cname",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Response Primary Name", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rr_udp_payload_size_mdns,
       { "UDP payload size", "dns.rr.udp_payload_size",
@@ -5684,7 +5478,7 @@ proto_register_dns(void)
     { &hf_dns_svcb_param_mandatory_key,
       { "Mandatory key", "dns.svcb.svcparam.mandatory.key",
         FT_UINT16, BASE_DEC, VALS(dns_svcb_param_key_vals), 0x0,
-        "Mandatory keys in this RR", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_svcb_param_alpn_length,
       { "ALPN length", "dns.svcb.svcparam.alpn.length",
@@ -5694,32 +5488,32 @@ proto_register_dns(void)
     { &hf_dns_svcb_param_alpn,
       { "ALPN", "dns.svcb.svcparam.alpn",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Additional supported protocols", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_svcb_param_port,
       { "Port", "dns.svcb.svcparam.port",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Port for alternative endpoint", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_svcb_param_ipv4hint_ip,
       { "IP", "dns.svcb.svcparam.ipv4hint.ip",
         FT_IPv4, BASE_NONE, NULL, 0x0,
-        "IPv4 address hints", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_svcb_param_ipv6hint_ip,
       { "IP", "dns.svcb.svcparam.ipv6hint.ip",
         FT_IPv6, BASE_NONE, NULL, 0x0,
-        "IPv6 address hints", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_svcb_param_dohpath,
       { "DoH path", "dns.svcb.svcparam.dohpath",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "DoH URI template", HFILL}},
+        NULL, HFILL}},
 
     { &hf_dns_svcb_param_odohconfig,
       { "ODoHConfig", "dns.svcb.svcparam.odohconfig",
         FT_BYTES, BASE_NONE, NULL, 0x0,
-        "Oblivious DoH keys", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_spf_length,
       { "SPF Length", "dns.spf.length",
@@ -5784,47 +5578,47 @@ proto_register_dns(void)
     { &hf_dns_rrsig_type_covered,
       { "Type Covered", "dns.rrsig.type_covered",
         FT_UINT16, BASE_DEC|BASE_EXT_STRING, &dns_types_vals_ext, 0x0,
-        "Identifies the type of the RRset that is covered by this RRSIG record", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_algorithm,
       { "Algorithm", "dns.rrsig.algorithm",
         FT_UINT8, BASE_DEC, VALS(dnssec_algo_vals), 0x0,
-        "Identifies the cryptographic algorithm used to create the signature", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_labels,
       { "Labels", "dns.rrsig.labels",
         FT_UINT8, BASE_DEC, NULL, 0x0,
-        "Specifies the number of labels in the original RRSIG RR owner name", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_original_ttl,
       { "Original TTL", "dns.rrsig.original_ttl",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "Specifies the TTL of the covered RRset as it appears in the authoritative zone", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_signature_expiration,
       { "Signature Expiration", "dns.rrsig.signature_expiration",
         FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x0,
-        "Specify a validity period for the signature", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_signature_inception,
       { "Signature Inception", "dns.rrsig.signature_inception",
         FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x0,
-        "Specify a validity period for the signature", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_key_tag,
       { "Key Tag", "dns.rrsig.key_tag",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Contains the key tag value of the DNSKEY RR that validates this signature", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_signers_name,
       { "Signer's name", "dns.rrsig.signers_name",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Identifies the owner name of the DNSKEY RR that a validator is supposed to use to validate this signature", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_rrsig_signature,
       { "Signature", "dns.rrsig.signature",
         FT_BYTES, BASE_NONE, NULL, 0x0,
-        "Contains the cryptographic signature that covers the RRSIG RDATA", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_dnskey_flags,
       { "Flags", "dns.dnskey.flags",
@@ -5849,17 +5643,17 @@ proto_register_dns(void)
     { &hf_dns_dnskey_flags_reserved,
       { "Key Signing Key", "dns.dnskey.flags.reserved",
         FT_UINT16, BASE_HEX, NULL, DNSKEY_FLAGS_RSV,
-        "Must be zero", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_dnskey_protocol,
       { "Protocol", "dns.dnskey.protocol",
         FT_UINT8, BASE_DEC, NULL, 0x0,
-        "Must be 3", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_dnskey_algorithm,
       { "Algorithm", "dns.dnskey.algorithm",
         FT_UINT8, BASE_DEC, VALS(dnssec_algo_vals), 0x0,
-        "Identifies the public key's cryptographic algorithm and determines the format of the Public Key field", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_dnskey_key_id,
       { "Key id", "dns.dnskey.key_id",
@@ -5959,12 +5753,12 @@ proto_register_dns(void)
     { &hf_dns_tkey_signature_expiration,
       { "Signature Expiration", "dns.tkey.signature_expiration",
         FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x0,
-        "Specify a validity period for the signature", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tkey_signature_inception,
       { "Signature Inception", "dns.tkey.signature_inception",
         FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x0,
-        "Specify a validity period for the signature", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tkey_mode,
       { "Mode", "dns.tkey.mode",
@@ -6203,17 +5997,17 @@ proto_register_dns(void)
     { &hf_dns_opt_dau,
       { "DAU", "dns.opt.dau",
         FT_UINT8, BASE_DEC, VALS(dnssec_algo_vals), 0x0,
-        "DNSSEC Algorithm Understood", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_opt_dhu,
       { "DHU", "dns.opt.dhu",
         FT_UINT8, BASE_DEC, VALS(dns_ds_digest_vals), 0x0,
-        "DS Hash Understood", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_opt_n3u,
       { "N3U", "dns.opt.n3u",
         FT_UINT8, BASE_DEC, VALS(hash_algorithms), 0x0,
-        "NSEC3 Hash Understood", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_opt_client_family,
       { "Family", "dns.opt.client.family",
@@ -6259,17 +6053,17 @@ proto_register_dns(void)
     { &hf_dns_opt_edns_tcp_keepalive_timeout,
       { "Timeout", "dns.opt.edns_tcp_keepalive.timeout",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "an idle timeout value for the TCP connection, specified in units of 100 milliseconds", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_opt_padding,
       { "Padding", "dns.opt.padding",
         FT_BYTES, BASE_NONE, NULL, 0x0,
-        "The PADDING octets SHOULD be set to 0x00", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_opt_chain_fqdn,
       { "Closest Trust Point", "dns.opt.chain.fqdn",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "A variable length Fully Qualified Domain Name (FQDN) in DNS wire format of the requested start point of the chain", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_opt_ext_error_info_code,
       { "Info Code", "dns.opt.ext_error.info_code",
@@ -6289,32 +6083,32 @@ proto_register_dns(void)
     { &hf_dns_count_questions,
       { "Questions", "dns.count.queries",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of queries in packet", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_count_zones,
       { "Zones", "dns.count.zones",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of zones in packet", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_count_answers,
       { "Answer RRs", "dns.count.answers",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of answers in packet", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_count_prerequisites,
       { "Prerequisites", "dns.count.prerequisites",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of prerequisites in packet", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_count_auth_rr,
       { "Authority RRs", "dns.count.auth_rr",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of authoritative records in packet", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_count_updates,
       { "Updates", "dns.count.updates",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of updates records in packet", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_nsec3_algo,
       { "Hash algorithm", "dns.nsec3.algo",
@@ -6334,12 +6128,12 @@ proto_register_dns(void)
     { &hf_dns_nsec3_iterations,
       { "NSEC3 iterations", "dns.nsec3.iterations",
         FT_UINT16, BASE_DEC, NULL, 0,
-        "Number of hashing iterations", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_nsec3_salt_length,
       { "Salt length", "dns.nsec3.salt_length",
         FT_UINT8, BASE_DEC, NULL, 0,
-        "Length of salt in bytes", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_nsec3_salt_value,
       { "Salt value", "dns.nsec3.salt_value",
@@ -6349,7 +6143,7 @@ proto_register_dns(void)
     { &hf_dns_nsec3_hash_length,
       { "Hash length", "dns.nsec3.hash_length",
         FT_UINT8, BASE_DEC, NULL, 0,
-        "Length in bytes of next hashed owner", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_nsec3_hash_value,
       { "Next hashed owner", "dns.nsec3.hash_value",
@@ -6359,27 +6153,27 @@ proto_register_dns(void)
     { &hf_dns_tlsa_certificate_usage,
       { "Certificate Usage", "dns.tlsa.certificate_usage",
         FT_UINT8, BASE_DEC, VALS(tlsa_certificate_usage_vals), 0,
-        "Specifies the provided association that will be used to match the certificate presented in the TLS handshake", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tlsa_selector,
       { "Selector", "dns.tlsa.selector",
         FT_UINT8, BASE_DEC, VALS(tlsa_selector_vals), 0,
-        "Specifies which part of the TLS certificate presented by the server will be matched against the association data", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tlsa_matching_type,
       { "Matching Type", "dns.tlsa.matching_type",
         FT_UINT8, BASE_DEC, VALS(tlsa_matching_type_vals), 0,
-        "Specifies how the certificate association is presented", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tlsa_certificate_association_data,
       { "Certificate Association Data", "dns.tlsa.certificate_association_data",
         FT_BYTES, BASE_NONE, NULL, 0,
-        "The data refers to the certificate in the association", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tsig_algorithm_name,
       { "Algorithm Name", "dns.tsig.algorithm_name",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "Name of algorithm used for the MAC", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tsig_time_signed,
       { "Time Signed", "dns.tsig.time_signed",
@@ -6395,22 +6189,22 @@ proto_register_dns(void)
     { &hf_dns_tsig_error,
       { "Error", "dns.tsig.error",
         FT_UINT16, BASE_DEC, VALS(rcode_vals), 0x0,
-        "Expanded RCODE for TSIG", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tsig_fudge,
       { "Fudge", "dns.tsig.fudge",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of bytes for the MAC", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tsig_mac_size,
       { "MAC Size", "dns.tsig.mac_size",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of bytes for the MAC", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tsig_other_len,
       { "Other Len", "dns.tsig.other_len",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of bytes for Other Data", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_tsig_mac,
       { "MAC", "dns.tsig.mac",
@@ -6425,42 +6219,42 @@ proto_register_dns(void)
     { &hf_dns_response_in,
       { "Response In", "dns.response_in",
         FT_FRAMENUM, BASE_NONE, FRAMENUM_TYPE(FT_FRAMENUM_RESPONSE), 0x0,
-        "The response to this DNS query is in this frame", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_response_to,
       { "Request In", "dns.response_to",
         FT_FRAMENUM, BASE_NONE, FRAMENUM_TYPE(FT_FRAMENUM_REQUEST), 0x0,
-        "This is a response to the DNS query in this frame", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_retransmission,
       { "Retransmission", "dns.retransmission",
         FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-        "This is a retransmission", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_retransmit_request_in,
       { "Retransmitted request. Original request in", "dns.retransmit_request_in",
         FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-        "This is a retransmitted DNS query", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_retransmit_response_in,
       { "Retransmitted response. Original response in", "dns.retransmit_response_in",
         FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-        "This is a retransmitted DNS response", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_time,
       { "Time", "dns.time",
         FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-        "The time between the Query and the Response", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_unsolicited,
       { "Unsolicited", "dns.unsolicited",
         FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-        "This is an unsolicited response", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_count_add_rr,
       { "Additional RRs", "dns.count.add_rr",
         FT_UINT16, BASE_DEC, NULL, 0x0,
-        "Number of additional records in packet", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_sshfp_algorithm,
       { "Algorithm", "dns.sshfp.algorithm",
@@ -6550,7 +6344,7 @@ proto_register_dns(void)
     { &hf_dns_apl_afdlength,
       { "Address Length","dns.apl.afdlength",
         FT_UINT8, BASE_DEC, NULL, DNS_APL_AFDLENGTH,
-        "in octets", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_apl_afdpart_ipv4,
       { "Address","dns.apl.afdpart.ipv4",
@@ -6675,22 +6469,22 @@ proto_register_dns(void)
     { &hf_dns_caa_flag_issuer_critical,
       { "Issuer Critical", "dns.caa.flags.issuer_critical",
         FT_BOOLEAN, 8, TFS(&tfs_critical_not_critical), CAA_FLAG_ISSUER_CRITICAL,
-        "Other CAs must not issue certificates", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_caa_issue,
       { "Issue", "dns.caa.issue",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "CA which is allowed to issue certificates", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_caa_issuewild,
       { "Issue Wildcard", "dns.caa.issuewild",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "CA which is allowed to issue wildcard certificates", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_caa_iodef,
       { "Report URL", "dns.caa.iodef",
         FT_STRING, BASE_NONE, NULL, 0x0,
-        "URL or email address for certificate issue requests and violation reports", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_caa_unknown,
       { "Unknown tag", "dns.caa.unknown",
@@ -6730,12 +6524,12 @@ proto_register_dns(void)
     { &hf_dns_wins_lookup_timeout,
       { "Lookup timeout", "dns.wins.lookup_timeout",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "In seconds", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_wins_cache_timeout,
       { "Cache timeout", "dns.wins.cache_timeout",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "In seconds", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_wins_nb_wins_servers,
       { "Number of WINS servers", "dns.wins.nb_wins_servers",
@@ -6755,12 +6549,12 @@ proto_register_dns(void)
     { &hf_dns_winsr_lookup_timeout,
       { "Lookup timeout", "dns.winsr.lookup_timeout",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "In seconds", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_winsr_cache_timeout,
       { "Cache timeout", "dns.winsr.cache_timeout",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "In seconds", HFILL }},
+        NULL, HFILL }},
 
     { &hf_dns_winsr_name_result_domain,
       { "Name Result Domain", "dns.winsr.name_result_domain",
@@ -6795,15 +6589,15 @@ proto_register_dns(void)
     { &hf_dns_dso_tlv_keepalive_inactivity,
       { "Inactivity Timeout", "dns.dso.tlv.keepalive.inactivity",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "Inactivity Timeout (ms)", HFILL }},
+        NULL, HFILL }},
     { &hf_dns_dso_tlv_keepalive_interval,
       { "Keepalive Interval", "dns.dso.tlv.keepalive.interval",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "Keepalive Interval (ms)", HFILL }},
+        NULL, HFILL }},
     { &hf_dns_dso_tlv_retrydelay_retrydelay,
       { "Retry Delay", "dns.dso.tlv.retrydelay.retrydelay",
         FT_UINT32, BASE_DEC, NULL, 0x0,
-        "Retry Delay (ms)", HFILL }},
+        NULL, HFILL }},
     { &hf_dns_dso_tlv_encpad_padding,
       { "Padding", "dns.dso.tlv.encpad.padding",
         FT_BYTES, BASE_NONE, NULL, 0x0,
@@ -6876,10 +6670,10 @@ proto_register_dns(void)
     &ett_dns_dso,
     &ett_dns_dso_tlv,
     &ett_dns_svcb,
+    &ett_dns_dnscrypt,
     &ett_dns_extraneous,
   };
 
-  module_t *dns_module;
   expert_module_t* expert_dns;
 
   proto_dns = proto_register_protocol("Domain Name System", "DNS", "dns");
@@ -6890,42 +6684,6 @@ proto_register_dns(void)
   expert_dns = expert_register_protocol(proto_dns);
   expert_register_field_array(expert_dns, ei, array_length(ei));
 
-  dns_module = prefs_register_protocol(proto_dns, NULL);
-
-  // preferences for dns_qr_statistics
-  prefs_register_bool_preference(dns_module, "qr_enable_statistics", "Enable Query-Response Statistics", "Enable Query-Response Statistics", &dns_qr_statistics_enabled);
-  perf_qr_enable_statistics = prefs_find_preference(dns_module, "qr_enable_statistics");
-  dns_qr_statistics_enabled = prefs_get_bool_value(perf_qr_enable_statistics, pref_current);
-  prefs_register_bool_preference(dns_module, "qr_qrn_enable_statistics", "Enable Display of Query-Record-Name", "Enable Display of Query-Record-Name", &dns_qr_qrn_statistics_enabled);
-  perf_qr_qrn_enable_statistics = prefs_find_preference(dns_module, "qr_qrn_enable_statistics");
-  dns_qr_qrn_statistics_enabled = prefs_get_bool_value(perf_qr_qrn_enable_statistics, pref_current);
-  prefs_register_bool_preference(dns_module, "qr_qrn_aud_zv_enable_statistics", "Enable Display of Query-Record-Name for Nodes with Zero-Values", "Enable Display of Query-Record-Name for Answers-Authorities-Additionals with Zero-Values. If this is set, it also requires dns.qr_qrn_enable_statistics to be set for it to work.", &dns_qr_qrn_aud_zv_statistics_enabled);
-  perf_qr_qrn_aud_zv_enable_statistics = prefs_find_preference(dns_module, "qr_qrn_aud_zv_enable_statistics");
-  dns_qr_qrn_aud_zv_statistics_enabled = prefs_get_bool_value(perf_qr_qrn_aud_zv_enable_statistics, pref_current);
-
-  prefs_register_bool_preference(dns_module, "desegment_dns_messages",
-    "Reassemble DNS messages spanning multiple TCP segments",
-    "Whether the DNS dissector should reassemble messages spanning multiple TCP segments."
-    " To use this option, you must also enable \"Allow subdissectors to reassemble TCP streams\" in the TCP protocol settings.",
-    &dns_desegment);
-
-  prefs_register_uint_preference(dns_module, "retransmission_timer",
-                                  "Number of seconds allowed between retransmissions",
-                                  "Number of seconds allowed between DNS requests with the same transaction ID to consider it a retransmission."
-                                  " Otherwise its considered a new request.",
-                                  10, &retransmission_timer);
-
-  prefs_register_obsolete_preference(dns_module, "use_for_addr_resolution");
-
-  prefs_register_static_text_preference(dns_module, "text_use_for_addr_resolution",
-                                        "DNS address resolution settings can be changed in the Name Resolution preferences",
-                                        "DNS address resolution settings can be changed in the Name Resolution preferences");
-
-  prefs_register_bool_preference(dns_module, "enable_qname_stats",
-    "Add queried names to DNS statistics",
-    "Whether the DNS dissector should add queried names to DNS statistics.",
-    &dns_qname_stats);
-
 
   dns_tsig_dissector_table = register_dissector_table("dns.tsig.mac", "DNS TSIG MAC", proto_dns, FT_STRING, STRING_CASE_SENSITIVE);
 
@@ -6934,18 +6692,4 @@ proto_register_dns(void)
   llmnr_udp_handle = register_dissector("llmnr", dissect_llmnr_udp, proto_llmnr);
   doq_handle = register_dissector("dns.doq", dissect_dns_doq, proto_dns);
 
-  dns_tap = register_tap("dns");
 }
-
-/*
- * Editor modelines
- *
- * Local Variables:
- * c-basic-offset: 2
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * ex: set shiftwidth=2 tabstop=8 expandtab:
- * :indentSize=2:tabSize=8:noTabs=true:
- */

@@ -8,7 +8,6 @@ time, as two demos played in parallel do.
 """
 import time
 from sublib import *
-from sub_cntwifi import module_loaded
 
 AP, STA = "tisubSnAp", "tisubSnSta"
 AP_CONF = ("interface=wlan0\\ndriver=nl80211\\nssid=%s\\nhw_mode=g\\n"
@@ -88,7 +87,7 @@ def sub_twonets_samename():
             for net in (NET, PEER):
                 if net not in done and joined(net):
                     done.add(net)
-            time.sleep(2)
+            time.sleep(0.2)
         for net in (NET, PEER):
             if net not in done:
                 raise Fail("%s on %s did not join its own %s, the same names "

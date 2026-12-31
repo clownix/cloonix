@@ -174,10 +174,10 @@ def main():
 the network is left up. Things to try:
 
   the sessions with their timers:
-    cloonix cli %s ssh r "birdc show bfd sessions all"
+cloonix cli %s ssh r "birdc show bfd sessions all"
 
   the cable of n2 back:
-    cloonix cli %s ssh n2 "ip link set eth0 up"
+cloonix cli %s ssh n2 "ip link set eth0 up"
 """ % (NET, NET))
 
 main()

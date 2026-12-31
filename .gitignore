@@ -1,5 +1,8 @@
-targz_store
 **/__pycache__/
 *.pyc
-httpdoc/build_user/
-httpdoc/build_dev/
+httpdoc/build-user/
+httpdoc/build-dev/
+httpdoc/build-toy/
+httpdoc/stage_*/
+httpdoc/xdoc_user/doc/gen/
+httpdoc/xdoc_toy/doc/gen/

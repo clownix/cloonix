@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -9,11 +9,11 @@
 #include "cfg_store.h"
 #include "hop_event.h"
 #include "doorways_mngt.h"
-#include "ovs.h"
-#include "ovs_snf.h"
-#include "ovs_nat_main.h"
-#include "ovs_a2b.h"
-#include "ovs_c2c.h"
+#include "lan_drv.h"
+#include "snf.h"
+#include "nat.h"
+#include "a2b.h"
+#include "c2c.h"
 #include "suid_power.h"
 #include "gui_server_mngt.h"
 #include "proxymous.h"
@@ -28,17 +28,17 @@ void rpct_recv_pid_resp(int llid, int tid, char *name, int num,
   else if (tid == type_hop_doors)
     doors_pid_resp(llid, name, pid);
   else if (tid == type_hop_snf)
-    ovs_snf_pid_resp(llid, name, pid);
+    snf_pid_resp(llid, name, pid);
   else if (tid == type_hop_nat_main)
-    ovs_nat_main_pid_resp(llid, name, pid);
+    nat_pid_resp(llid, name, pid);
   else if (tid == type_hop_proxymous)
     proxymous_pid_resp(llid, name, pid);
   else if (tid == type_hop_a2b)
-    ovs_a2b_pid_resp(llid, name, pid);
+    a2b_pid_resp(llid, name, pid);
   else if (tid == type_hop_c2c)
-    ovs_c2c_pid_resp(llid, name, pid);
-  else if ((tid == type_hop_ovs) || (tid == type_hop_ovsdb)) 
-    ovs_pid_resp(llid, name, toppid, pid);
+    c2c_pid_resp(llid, name, pid);
+  else if (tid == type_hop_lan)
+    lan_drv_pid_resp(llid, name, pid);
   else
     KERR("ERROR pid answer of unknown type %d for %s, pid %d", tid, name, pid);
 }

@@ -37,6 +37,10 @@ create reported as successful and silently dropped, a delete that left its
 mounts, a cable filed where nothing would look for it: all of them pass a
 test that only asks "did the command return zero".
 
+A fault prints under it the lines of trace snf, trace c2c and trace lan
+(trace_tail.py) that name the objects of the fault: what the server did
+with them, step by step, up to it.
+
 WEIGHTS
 
 A container is what people make, so it is made twenty times more often
@@ -44,7 +48,8 @@ than the rarest thing here. The rest are guesses at how much use they get,
 and they are one table at the top of the file precisely so they can be
 argued with.
 
-Needs cloonix on the PATH and nothing else. Standard library only.
+Needs cloonix on the PATH and nothing else. Standard library only, and
+trace_tail.py beside it.
 """
 
 import json
@@ -56,7 +61,18 @@ import subprocess
 import sys
 import threading
 import time
+import builtins
+import atexit
 from datetime import datetime
+from trace_tail import TraceTail, merged
+from testitall import recorders_ask, netns_list, lib_cloonix
+
+_print_lock = threading.Lock()
+
+def print(*args, **kw):
+    """The workers print at once: one whole line at a time."""
+    with _print_lock:
+        builtins.print(*args, **kw)
 
 NET = sys.argv[1] if len(sys.argv) > 1 else "nemo"
 WORKERS = int(sys.argv[2]) if len(sys.argv) > 2 else 4
@@ -68,16 +84,10 @@ random.seed(SEED)
 PREFIX = "sk"
 
 # Toys: TESTITALL_TOY and CLOONIX_CLIENT from top_testitalltoy.sh; work
-# zone and syslog in the rootfs, crun from the toy's bin.
+# zone and syslog in the rootfs.
 TOY = os.environ.get("TESTITALL_TOY", "")
 CLOONIX = ([sys.executable, os.environ["CLOONIX_CLIENT"]]
            if os.environ.get("CLOONIX_CLIENT") else ["cloonix"])
-
-def lib_cloonix(net):
-    """/var/lib/cloonix/<net> of the bundle, or of the toy's rootfs."""
-    if TOY:
-        return "%s/%s/rootfs/var/lib/cloonix/%s" % (TOY, net, net)
-    return "/var/lib/cloonix/%s" % net
 
 def host_syslog():
     """Where the daemons of NET write their KERR lines."""
@@ -85,26 +95,18 @@ def host_syslog():
         return "%s/%s/rootfs/cloonix/cloonfs/var/log/syslog" % (TOY, NET)
     return "/var/log/syslog"
 
-# The crun cloonix ships, used read-only to ask whether a container is still
-# alive.
-if TOY:
-    CRUN_BIN = "%s/%s/bin/cloonix-crun-%s" % (TOY, NET, NET)
-else:
-    CRUN_BIN = "/usr/libexec/cloonix/cloonfs/bin/cloonix-crun"
-    if not os.path.exists(CRUN_BIN):
-        for _c in ("/usr/local/libexec/cloonix/cloonfs/bin/cloonix-crun",
-                   "/usr/libexec/cloonix/cloonfs/bin/crun"):
-            if os.path.exists(_c):
-                CRUN_BIN = _c
-                break
-
 WEIGHTS = {
     "cnt":  20,
     "lan":  14,
     "snf":   6,
+    "link":  3,
     "tap":   3,
     "nat":   3,
     "a2b":   1,
+    "sat":   1,
+    "lte":   1,
+    "nr":    1,
+    "bt":    1,
     "kvm":   1,
     "c2c":   1,
 }
@@ -114,8 +116,6 @@ AGENT = os.environ.get("SOAK_AGENT", "").strip() not in ("", "0", "no")
 # A container's agent is up in seconds; a kvm has to boot a whole OS first.
 AGENT_WAIT = float(os.environ.get("SOAK_AGENT_WAIT", "45"))
 AGENT_WAIT_KVM = float(os.environ.get("SOAK_AGENT_WAIT_KVM", "240"))
-# A windows guest boots slowest and its agent (launched through qemu-ga) comes later still.
-AGENT_WAIT_WIN = float(os.environ.get("SOAK_AGENT_WAIT_WIN", "300"))
 
 KVM_RAM = int(os.environ.get("SOAK_KVM_RAM", "1024"))
 KVM_CPU = int(os.environ.get("SOAK_KVM_CPU", "1"))
@@ -214,14 +214,18 @@ g_reasons = {}
 g_refused = {}
 g_preexisting_dirt = set()   # mounts and netns already there at the start
 g_adding = {}
+# names the snf kill test holds: no worker switches their capture meanwhile
+g_snf_held = set()
 g_faults = []
 # How many times one KIND of fault is printed in full before it goes quiet.
 FAULT_PRINT_MAX = int(os.environ.get("SOAK_FAULT_PRINT_MAX", "5"))
 g_fault_seen = {}
 g_ops = 0
+g_making = 0            # creations under way, counted against MAX_LIVE
 # Names must be unique across RUNS, not just within one.
 g_counter = random.randrange(100000, 8000000)
 g_fd_first = None
+g_traces = []           # trace snf, c2c and lan, beside every fault
 g_fd_last = None
 g_rootfs = None
 g_kvm_image = None
@@ -240,8 +244,16 @@ def why(kind, r, name=None):
     saying. The message is right there in the command's output and was
     being thrown away.
     """
-    msg = ((r.stdout or "") + (r.stderr or "")).strip()
-    msg = " ".join(msg.split())[:70] or "(said nothing)"
+    out = (r.stdout or "") + (r.stderr or "")
+    # the client's "cloonix: <what>" and "reason:" lines, not its echo of
+    # the request; the names folded so that one cause is one row
+    head = re.search(r"^cloonix: (.+)$", out, re.M)
+    reason = re.search(r"^\s*reason:\s*(.+)$", out, re.M)
+    if reason:
+        out = (head.group(1) + ": " if head else "") + reason.group(1)
+    msg = " ".join(out.split())
+    msg = re.sub(r"\b%s([a-z])\d+\b" % PREFIX, r"%s\1N" % PREFIX, msg)
+    msg = msg[:120] or "(said nothing)"
     if name:
         with g_lock:
             g_adding.pop(name, None)
@@ -313,6 +325,16 @@ def fault(what, detail):
         g_fault_seen[what] = seen
     if seen <= FAULT_PRINT_MAX:
         print("\n  FAULT %d: %s\n           %s" % (n, what, detail))
+        if seen == 1:
+            print("           the trace recorders of %d cloonix process(es) "
+                  "asked, their lines in the syslog" % recorders_ask())
+        for name in sorted(set(re.findall(r"\b%s[a-z]\d+\b" % PREFIX,
+                                          detail)))[:3]:
+            lines = merged(g_traces, name, most=12)
+            print("           the traces of %s:%s"
+                  % (name, " none kept" if not lines else ""))
+            for line in lines:
+                print("             %s" % line)
     elif seen == FAULT_PRINT_MAX + 1:
         print("\n  FAULT %d: %s\n           (seen %d times now -- further "
               "ones are counted but not printed, see the summary)"
@@ -335,8 +357,9 @@ def cli(*args, **kw):
     # the client must outlive the answer it waits for
     limit = 90 if ((ack is None) or (ack < 60)) else ack + 30
     try:
+        # its own session: a ctrl-c stops the soak, not a request in flight
         r = subprocess.run(cmd, capture_output=True, text=True,
-                           timeout=limit)
+                           timeout=limit, start_new_session=True)
     except subprocess.TimeoutExpired:
         fault("the client never returned", " ".join(cmd))
         return subprocess.CompletedProcess(cmd, 1, "", "timeout")
@@ -348,8 +371,7 @@ def cli(*args, **kw):
               % " ".join(a))
     # The net stopped under the soak: what the stop removes is not a fault.
     said = (r.stdout or "") + (r.stderr or "")
-    if (("AUTODESTRUCT_ON" in said) or ("the net is stopping" in said)) \
-            and not g_stop.is_set():
+    if ("the net is stopping" in said) and not g_stop.is_set():
         print("\n  the net %s is stopping: the soak stops here" % NET)
         g_stop.set()
     return r
@@ -512,10 +534,10 @@ def make_cnt():
             if agent_ping_ok(name):
                 note("agent up")
                 return
-            st = container_crun_state(name)
-            if st == "running":
+            alive = container_runs(name)
+            if alive:
                 seen_running = True
-            elif seen_running and (st in ("stopped", "unknown")):
+            elif seen_running and (alive is False):
                 if g_stop.is_set():
                     return
                 if not still_ours(name):
@@ -525,66 +547,34 @@ def make_cnt():
                 with g_lock:
                     had_systemd = g_model.get(name, {}).get("systemd", False)
                 fault("a container died seconds after it started",
-                      "%s: crun said running and now says %s, %ds after the "
+                      "%s: its first process ended %ds after the "
                       "add, and it was NOT deleted by this test. It was "
-                      "started %s. %s Its logs, config and the scope journal "
+                      "started %s. Its logs and its orders "
                       "were read while the rootfs was still mounted: %s"
-                      % (name, st, int(time.time() - started),
+                      % (name, int(time.time() - started),
                          "WITH systemd" if had_systemd
                          else "without systemd (the default)",
-                         container_scope_lifetime(name),
                          where if where else "(could not be written)"))
                 return
-            elif (st == "unknown") and (time.time() - started > 8):
-                # Never seen running, and crun still does not know it after
-                # eight seconds.
-                if container_scope_ran(name) and (not container_scope_alive(name)):
-                    where = container_death_evidence(name)
-                    fault("a container ran and left no crun state behind",
-                          "%s: systemd started and stopped crun-%s_%s.scope, "
-                          "so the init ran and exited, while crun never had "
-                          "a status file for it. Caught %ds after the add, "
-                          "rootfs still mounted: %s"
-                          % (name, NET, name, int(time.time() - started),
-                             where if where else "(could not be written)"))
-                    return
             time.sleep(2)
         if g_stop.is_set():
             return
         if not still_ours(name):
             note("cnt agent wait dropped, deleted while waiting")
             return
-        st = container_crun_state(name)
         where = container_death_evidence(name)
-        if seen_running or st == "running":
+        if seen_running:
             fault("the agent inside a container never answered",
-                  "%s: created, in lst, and crun says RUNNING, but ping_ok "
-                  "stayed 0 for %ds -- this is what leaves it dark in the "
-                  "web gui. Its logs and config: %s"
+                  "%s: created, in lst, its first process running, but "
+                  "ping_ok stayed 0 for %ds -- this is what leaves it dark in "
+                  "the web gui. Its logs and orders: %s"
                   % (name, int(AGENT_WAIT),
                      where if where else "(could not be written)"))
-        elif container_scope_ran(name):
-            # crun does not know it, but systemd watched it run.
-            fault("a container ran and left no crun state behind",
-                  "%s: systemd started crun-%s_%s.scope, so the init ran, but "
-                  "crun state reads '%s' and ping_ok stayed 0 for %ds. The "
-                  "scope journal and its logs: %s"
-                  % (name, NET, name, st, int(AGENT_WAIT),
-                     where if where else "(could not be written)"))
-        elif st == "cannot-ask":
-            fault("a container failed and could not be diagnosed",
-                  "%s: ping_ok stayed 0 for %ds, and neither crun state nor "
-                  "the systemd journal could be read from this process "
-                  "(uid %d). Nothing here says what the container did. Run "
-                  "the soak as root or with passwordless sudo. %s"
-                  % (name, int(AGENT_WAIT), os.geteuid(),
-                     where if where else ""))
         else:
-            fault("a container never reached crun at all",
-                  "%s: in lst for %ds, crun says '%s' and systemd never "
-                  "started a scope for it, so the switch accepted it and "
-                  "nothing was ever built. Its config: %s"
-                  % (name, int(AGENT_WAIT), st,
+            fault("a container never ran",
+                  "%s: in lst for %ds, no process of its own seen. Its "
+                  "orders: %s"
+                  % (name, int(AGENT_WAIT),
                      where if where else "(could not be written)"))
 
 # SOAK_SNF_KILL: does a capture come back after its snf process dies?
@@ -598,7 +588,7 @@ def snf_processes():
     """
     out = []
     try:
-        r = subprocess.run(["pgrep", "-a", "cloonix-ovs-snf"],
+        r = subprocess.run(["pgrep", "-a", "cloonix-snf"],
                            capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return out
@@ -643,7 +633,27 @@ def snf_kill_and_check():
         note("snf kill test", "no snf belongs to a live object just now")
         return
     pid, tap, name, num = random.choice(candidates)
+    # taken now: a worker deleting the object drops it from the model before
+    # the server is done, and itf() of an unknown object names no eth
+    with g_lock:
+        if name not in g_model:
+            note("snf kill test", "%s went before the test could start" % name)
+            return
+        words = itf(name, num)
+        g_snf_held.add(name)
+    try:
+        snf_kill_held(pid, tap, name, num, words)
+    finally:
+        with g_lock:
+            g_snf_held.discard(name)
 
+def sniff_line(text, name, words):
+    """The line of dump commands that says this interface is sniffable."""
+    want = " ".join(["cnf", name] + words + ["sniff=on"])
+    return any(l.rstrip().endswith(want) for l in text.split("\n"))
+
+def snf_kill_held(pid, tap, name, num, words):
+    """The kill test proper, its name held from the sniff= of the workers."""
     lst = cli("dump", "commands").stdout
     if not in_lst(lst, name):
         note("snf kill test", "%s went before the test could start" % name)
@@ -669,7 +679,7 @@ def snf_kill_and_check():
              "check" % name)
         return
 
-    r = cli("cnf", name, *(itf(name, num) + ["sniff=on"]))
+    r = cli("cnf", name, *(words + ["sniff=on"]))
     time.sleep(4)
     back = [p for p in snf_processes() if p[2] == name and p[3] == num]
     if back:
@@ -694,16 +704,26 @@ def snf_kill_and_check():
              "(cnf sniff=on returned %d), which is not a fault"
              % (name, r.returncode))
         return
+    if "is being deleted" in (r.stdout or "") + (r.stderr or ""):
+        note("snf kill test",
+             "%s was being deleted when the capture was asked back, which "
+             "is not a fault" % name)
+        return
+    if r.returncode == 0 and not sniff_line(lst, name, words):
+        note("snf kill test",
+             "%s %d: no longer marked sniffable in dump commands, so no "
+             "capture is owed, which is not a fault" % (name, num))
+        return
     if r.returncode not in (0, 255):
         fault("the snf test cannot run: its command was rejected",
               "'cloonix cli %s cnf %s %s sniff=on' exited %d without reaching the "
               "server. That is a fault in this test, not in cloonix: the "
               "command line is wrong or the wrapper has changed. Output: %s"
-              % (NET, name, " ".join(itf(name, num)), r.returncode,
+              % (NET, name, " ".join(words), r.returncode,
                  (r.stdout + r.stderr).strip()[:200] or "(nothing)"))
         return
     try:
-        raw = subprocess.run(["pgrep", "-a", "cloonix-ovs-snf"],
+        raw = subprocess.run(["pgrep", "-a", "cloonix-snf"],
                              capture_output=True, text=True, timeout=10)
         mine = [l.strip() for l in raw.stdout.split("\n") if NET in l]
         hit = [l for l in mine if (" %s " % tap) in l or l.endswith(tap)]
@@ -715,23 +735,24 @@ def snf_kill_and_check():
                     % len(mine))
     except (OSError, subprocess.SubprocessError):
         seen = "(pgrep failed)"
-    where = [l for l in lst.split("\n") if name in l][:2]
+    where = [l for l in lst.split("\n") if name in l]
     fault("a capture did not come back after its snf was killed",
-          "%s %d is STILL in lst and its capture is gone: its snf %s (pid "
-          "%d) was killed, 'cloonix cli %s cnf %s %s sniff=on' returned %d, and no "
-          "snf process for it was there four seconds later nor eight. "
-          "Whether the switch started one is in its log, beside this "
-          "timestamp. lst says: %s. Process check: %s"
-          % (name, num, tap, pid, NET, name, " ".join(itf(name, num)),
-             r.returncode,
+          "%s %d is STILL in lst, %s, and its capture is gone: "
+          "its snf %s (pid %d) was killed, 'cloonix cli %s cnf %s %s "
+          "sniff=on' returned %d, and no snf process for it was there four "
+          "seconds later nor eight. Whether the switch started one is in its "
+          "log, beside this timestamp. lst says: %s. Process check: %s"
+          % (name, num, "marked sniffable" if sniff_line(lst, name, words)
+             else "not marked sniffable", tap, pid, NET, name,
+             " ".join(words), r.returncode,
              " | ".join(x.strip() for x in where) if where else "(nothing)",
              seen))
 
 def priv(argv):
     """Run argv with privilege if this process does not already have it.
 
-    Most of what says WHY a container died is root-only: crun's state
-    directory, the systemd journal, dmesg. Run as an ordinary user, every
+    Most of what says WHY a container died is root-only: its directory, the
+    systemd journal, dmesg. Run as an ordinary user, every
     one of those probes comes back "Permission denied" and an evidence
     file is produced that proves nothing -- which is exactly what happened
     the first time this collector fired.
@@ -763,167 +784,27 @@ def priv_available():
         g_priv_ok = False
     return g_priv_ok
 
-def container_scope_lifetime(name):
-    """How long systemd saw the container's scope alive, as a short phrase.
-
-    Put in the fault line itself because it is the one number that says
-    what kind of failure this is without opening any file. Every early
-    death seen so far has lasted about 1.3 seconds; a container killed by
-    this test's own random delete will show whatever age it had reached.
-    Having it in the summary means a run's faults can be sorted by cause
-    at a glance instead of one evidence file at a time.
-    """
+def container_runs(name):
+    """True while its first process is there, False when it is not, None when
+    the server does not say: dump pid."""
     try:
-        r = subprocess.run(priv(["systemctl", "show", "crun-%s_%s.scope" % (NET, name),
-                                 "--property=ActiveEnterTimestampMonotonic",
-                                 "--property=InactiveEnterTimestampMonotonic",
-                                 "--property=Result",
-                                 "--property=ExecMainStatus"]),
+        r = subprocess.run(CLOONIX + ["cli", NET, "dump", "pid"],
                            capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
-        return ""
-    vals = {}
-    for line in (r.stdout or "").split("\n"):
-        if "=" in line:
-            k, v = line.split("=", 1)
-            vals[k.strip()] = v.strip()
-    try:
-        a = int(vals.get("ActiveEnterTimestampMonotonic", "0"))
-        i = int(vals.get("InactiveEnterTimestampMonotonic", "0"))
-    except ValueError:
-        a = i = 0
-    bits = []
-    if a and i and i > a:
-        bits.append("the scope lived %.2fs" % ((i - a) / 1000000.0))
-    else:
-        bits.append(scope_lifetime_from_journal(name))
-    if vals.get("Result") and vals["Result"] not in ("success", ""):
-        bits.append("result=%s" % vals["Result"])
-    if vals.get("ExecMainStatus") not in (None, "", "0"):
-        bits.append("exit status %s" % vals["ExecMainStatus"])
-    bits = [b for b in bits if b]
-    return ("(" + ", ".join(bits) + ")") if bits else ""
-
-def scope_lifetime_from_journal(name):
-    """Lifetime from the Started/Deactivated pair the journal keeps."""
-    try:
-        r = subprocess.run(priv(["journalctl", "--no-pager",
-                                 "-o", "short-unix",
-                                 "-u", "crun-%s_%s.scope" % (NET, name), "-n", "40"]),
-                           capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    started = stopped = None
-    for line in (r.stdout or "").split("\n"):
-        tok = line.split(" ", 1)[0]
-        try:
-            when = float(tok)
-        except ValueError:
-            continue
-        if "Started" in line and started is None:
-            started = when
-        elif "Deactivated" in line or "Stopped" in line:
-            stopped = when
-    if (started is not None) and (stopped is not None) and stopped > started:
-        return "the scope lived %.2fs" % (stopped - started)
-    if started is not None:
-        return "the scope started and the journal shows no stop"
-    return ""
-
-def container_scope_ran(name):
-    """Did systemd ever start a scope for this container?
-
-    crun's own state is not enough to tell "never built" from "built, ran,
-    and left nothing behind". A container that dies early can end up with
-    NO crun status file at all -- "crun state" then says the container does
-    not exist, which reads identically to never having been created.
-
-    systemd knows better: it logs "Started crun-<net>_<name>.scope" when the
-    container's init actually ran, and that record survives the container.
-    A run showed exactly this -- crun said unknown for the full 45 seconds
-    while the journal had the scope starting and deactivating 1.37 seconds
-    later.
-    """
-    try:
-        r = subprocess.run(priv(["journalctl", "--no-pager", "-o", "cat",
-                                 "-u", "crun-%s_%s.scope" % (NET, name), "-n", "20"]),
-                           capture_output=True, text=True, timeout=30)
-        return "Started" in (r.stdout or "")
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-def container_scope_alive(name):
-    """Is the scope still active? Used only to confirm it has ENDED.
-
-    Deliberately conservative in the same direction as everything else
-    here: anything it cannot read counts as still alive, so an unreadable
-    answer never manufactures a death.
-    """
-    try:
-        r = subprocess.run(priv(["systemctl", "is-active",
-                                 "crun-%s_%s.scope" % (NET, name)]),
-                           capture_output=True, text=True, timeout=20)
-        return "inactive" not in (r.stdout or "") and \
-               "failed" not in (r.stdout or "")
-    except (OSError, subprocess.SubprocessError):
-        return True
-
-def container_crun_state(name):
-    """"running", "stopped", or "unknown" -- and unknown is NOT dead.
-
-    The distinction is the whole point. "cloonix cli <net> add cnt" returns, and
-    the object appears in lst, BEFORE crun has created anything: the switch
-    accepts the request and does the work behind it. So for the first
-    seconds of a perfectly healthy container, crun has never heard of the
-    name and "crun state" exits non-zero.
-
-    An earlier version folded that into a boolean and read non-zero as
-    gone. It reported 24 dead containers in the first minute of a run, all
-    of them alive -- the syslog has "Started crun-<net>_<name>.scope" for each
-    and no deactivation. A name crun does not know yet and a name crun has
-    finished with look identical from here, so the caller has to separate
-    them by having seen the container running first.
-
-    Anything unreadable is "cannot-ask", never "stopped" and never
-    "unknown": those two drive the classification, and a permission error
-    is not evidence about the container at all. That distinction was
-    missing and it cost a wrong diagnosis -- run as an ordinary user every
-    call returned Permission denied, was folded into "unknown", and a
-    container was reported as never having reached crun when the truth was
-    only that this process could not look.
-    """
-    try:
-        r = subprocess.run(priv([CRUN_BIN,
-                                 "--root=%s/crun" % lib_cloonix(NET),
-                                 "state", name]),
-                           capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return "cannot-ask"
-    both = (r.stdout or "") + (r.stderr or "")
+        return None
     if r.returncode:
-        if ("Permission denied" in both) or ("ermission" in both) or \
-           ("sudo:" in both):
-            return "cannot-ask"
-        if "No such file" in both or "does not exist" in both:
-            return "unknown"
-        return "cannot-ask"
-    if "stopped" in r.stdout:
-        return "stopped"
-    if "running" in r.stdout:
-        return "running"
-    return "cannot-ask"
+        return None
+    return any(l.split()[:1] == [name] for l in r.stdout.splitlines())
 
 def container_death_evidence(name):
     """Everything about a dead container, while it is still on the machine.
 
     Written because a container that exits about 1.3 seconds after start --
     four times in 21000 operations -- could not be explained from the host
-    side. crun creates it cleanly, the interfaces are renamed, the cgroup
-    manager is right, and then its init leaves. Whatever it says on the way
+    side. It is created cleanly, and then its init leaves. Whatever it says on the way
     out is INSIDE the container, and nothing was capturing it.
 
-    The window is real but short. The scope deactivates when the init dies;
-    the rootfs and tmpfs stay mounted until the delete, about a minute
+    The window is real but short: the rootfs and tmpfs stay mounted until the delete, about a minute
     later. In that gap the container's own /var/log is readable from the
     host, and after it there is nothing left to read at all.
 
@@ -935,7 +816,7 @@ def container_death_evidence(name):
            "running as uid %d, privileged probes %s"
            % (os.geteuid(),
               "available" if priv_available() else
-              "NOT AVAILABLE -- crun state, the journal and dmesg below are "
+              "NOT AVAILABLE -- the journal and dmesg below are "
               "expected to fail, and this file will not explain anything. "
               "Run the soak as root, or give it passwordless sudo."),
            ""]
@@ -959,33 +840,10 @@ def container_death_evidence(name):
     def addsh(title, script, timeout=30):
         add(title, priv(["sh", "-c", script]), timeout)
 
-    croot = "%s/crun" % lib_cloonix(NET)
     cdir = "%s/cnt/%s" % (lib_cloonix(NET), name)
-    clog = "%s/log/debug_crun.log" % lib_cloonix(NET)
-
-    addp("crun state", [CRUN_BIN, "--root=" + croot, "state", name])
-    addp("crun list", [CRUN_BIN, "--root=" + croot, "list"])
-    addsh("crun state directory", "ls -la %s/%s/ 2>&1" % (croot, name))
-    addsh("crun status file", "cat %s/%s/status 2>&1" % (croot, name))
-    addsh("crun log lines for this name",
-          "grep -F %s %s | tail -40" % (name, clog))
-    addsh("crun log around the LAST mention of this name",
-          "grep -n -F %s %s | tail -1 | cut -d: -f1 | xargs -I@ sh -c "
-          "'sed -n \"$((@-25)),$((@+25))p\" %s' 2>&1" % (name, clog, clog))
-
-    addsh("config.json process section",
-          "sed -n '/\"process\"/,/^  }/p' %s/%s/config.json 2>&1"
-          % (croot, name))
-
-    # systemd's view of the scope, which carries an exit status the syslog
-    # line does not.
-    addp("journal for the scope",
-         ["journalctl", "--no-pager", "-o", "short-precise",
-          "-u", "crun-%s_%s.scope" % (NET, name), "-n", "80"])
-    addp("systemd scope properties",
-         ["systemctl", "show", "crun-%s_%s.scope" % (NET, name),
-          "--property=Result,ActiveState,SubState,ExecMainStatus,"
-          "ExecMainCode,ActiveEnterTimestamp,InactiveEnterTimestamp"])
+    addsh("the orders of its box", "cat %s/box.cnf 2>&1" % cdir)
+    addsh("its cgroup", "head -50 /sys/fs/cgroup/cloonix_%s/%s/"
+          "{cgroup.events,memory.events,cgroup.procs} 2>&1" % (NET, name))
 
     addsh("is the rootfs still mounted",
           "mount | grep -F %s || echo NO-LONGER-MOUNTED" % name)
@@ -1024,18 +882,44 @@ def container_death_evidence(name):
     except OSError:
         return ""
 
+# the letter of the names of a kind, the sides of a sat, an lte or an nr
+SIMPLE_LETTER = {"tap": "t", "nat": "n", "a2b": "a", "sat": "s", "lte": "e",
+                 "nr": "r", "bt": "b"}
+
 def make_simple(kind):
-    """tap, nat and a2b: one command, one name, nothing else needed."""
-    name = new_name(kind[0])
+    """tap, nat, a2b, sat, lte, nr and bt: one command, one name. A sat gets
+    1 or 2 gateways and 1 to 3 terminals, an lte 1 or 2 pdns and 1 to 3
+    ues, an nr 1 or 2 dns and 1 to 3 ues, each a side cabled as the eths of
+    a guest are; a bt none, its air captured."""
+    name = new_name(SIMPLE_LETTER[kind])
+    args, sides = [], []
+    if kind == "sat":
+        gw, st = random.randint(1, 2), random.randint(1, 3)
+        args = ["gateways=%d" % gw, "terminals=%d" % st]
+        sides = ["gw%d" % (i + 1) for i in range(gw)] + \
+                ["st%d" % (i + 1) for i in range(st)]
+    elif kind == "lte":
+        pdn, ue = random.randint(1, 2), random.randint(1, 3)
+        args = ["enbs=1", "pdns=%d" % pdn, "ues=%d" % ue]
+        sides = ["pdn%d" % (i + 1) for i in range(pdn)] + \
+                ["ue%d" % (i + 1) for i in range(ue)]
+    elif kind == "nr":
+        dn, ue = random.randint(1, 2), random.randint(1, 3)
+        args = ["gnbs=1", "dns=%d" % dn, "ues=%d" % ue]
+        sides = ["dn%d" % (i + 1) for i in range(dn)] + \
+                ["ue%d" % (i + 1) for i in range(ue)]
+    elif kind == "a2b":
+        sides = ["A", "B"]
     adding(name)
-    r = cli("add", kind, name)
+    r = cli("add", kind, name, *args)
     if r.returncode:
         why(kind, r)
         return
     with g_lock:
         g_model[name] = {"kind": kind, "born": time.time(),
                          "life": random.uniform(LIFE_MIN, LIFE_MAX),
-                         "eths": 2 if kind == "a2b" else 1,
+                         "eths": 0 if kind == "bt" else max(1, len(sides)),
+                         "sides": sides,
                          "used": set(), "lans": set()}
     note("%s created" % kind)
     if (not wait_present(name)) and (not g_stop.is_set()):
@@ -1057,15 +941,11 @@ def make_kvm():
     image = random.choice(g_kvm_image)
     eths = random.choice([1, 2, 2, 3, 4])
     eth_desc = "".join(random.choice("sv") for _ in range(eths))
-    # windows is the ide rootfs, the driver disc and the bat launcher; --uefi
-    # is OVMF, which a GPT microsoft disk cannot boot without.
-    win = is_win_image(image)
-    extra = ["--windows", "--uefi"] if win else []
     adding(name)
-    # The server answers add kvm when the qemu process is up, 20 s at most;
+    # The server answers add kvm when its cloonix-kvm is up, 20 s at most;
     # the agent inside is waited for below, on its own clock.
     r = cli("add", "kvm", name, "ram=%d" % KVM_RAM, "cpu=%d" % KVM_CPU,
-            "eth=%d" % eths, *extra, image)
+            "eth=%d" % eths, image)
     if r.returncode:
         why("kvm", r, name)
         return
@@ -1078,17 +958,14 @@ def make_kvm():
     with g_lock:
         g_model[name] = {"kind": "kvm", "born": time.time(),
                          # long enough to boot and answer, when we wait
-                         "life": (random.uniform(
-                                      (AGENT_WAIT_WIN if win
-                                       else AGENT_WAIT_KVM) + 30,
-                                      (AGENT_WAIT_WIN if win
-                                       else AGENT_WAIT_KVM) + 120)
+                         "life": (random.uniform(AGENT_WAIT_KVM + 30,
+                                                 AGENT_WAIT_KVM + 120)
                                   if AGENT else
                                   random.uniform(30.0, LIFE_MAX)),
                          "eths": eths, "used": set(), "lans": set()}
     note("kvm created")
     if AGENT:
-        wait = AGENT_WAIT_WIN if win else AGENT_WAIT_KVM
+        wait = AGENT_WAIT_KVM
         end = time.time() + wait
         while (time.time() < end) and (not g_stop.is_set()):
             if not still_ours(name):
@@ -1109,10 +986,9 @@ def make_kvm():
             note("kvm agent wait dropped, deleted while waiting")
             return
         fault("the agent inside a kvm never answered",
-              "%s (image %s%s): alive throughout, ping_ok stayed 0 for %ds. "
+              "%s (image %s): alive throughout, ping_ok stayed 0 for %ds. "
               "The switch logs where it stopped -- grep the syslog for '%s'"
-              % (name, image, ", added as windows" if win else "",
-                 int(wait), name))
+              % (name, image, int(wait), name))
 
 def count_c2c_locked():
     """Live c2c, counting the deletes and the creates still in flight.
@@ -1196,12 +1072,13 @@ def make_c2c():
 
 def itf(name, num):
     """The words that name an interface: eth<i> of a cnt or kvm, A or B of
-    an a2b, none for the one interface of a tap, nat or c2c."""
-    kind = (g_model.get(name) or {}).get("kind")
-    if kind in ("cnt", "kvm"):
+    an a2b, gw<k> or st<k> of a sat, pdn<k> or ue<k> of an lte, dn<k> or
+    ue<k> of an nr, none for the one interface of a tap, nat or c2c."""
+    o = g_model.get(name) or {}
+    if o.get("kind") in ("cnt", "kvm"):
         return ["eth%d" % num]
-    if kind == "a2b":
-        return ["AB"[num]]
+    if o.get("sides"):
+        return [o["sides"][num]]
     return []
 
 
@@ -1212,7 +1089,7 @@ def free_endpoint():
 
     This used to choose a candidate and let the lock go without marking
     anything, so two workers could pick the same (object, eth) and both
-    cable it. The switch takes its "BAD STATE" branch for the second and
+    cable it. The switch takes its busy branch for the second and
     never registers it as a user of the lan -- the count stays at one, and
     when the first end leaves the lan is torn down with the second still
     attached. That is what "the server has lost lans it accepted" was:
@@ -1259,15 +1136,21 @@ def make_lan():
         r = cli("plug", item, *(itf(item, eth) + [lan]))
         if r.returncode == 0:
             done.append((item, eth))
+        else:
+            why("plug", r)
     if len(done) != 2:
+        kept = []
         for item, eth in done:
             r = cli("unplug", item, *(itf(item, eth) + [lan]))
             if r.returncode:
                 why("unplug", r)
+                kept.append((item, eth))
         with g_lock:
             g_adding.pop(lan, None)
-        release_endpoint(a)
-        release_endpoint(b)
+        # an end still cabled stays reserved, the model true to the server
+        for end in (a, b):
+            if end not in kept:
+                release_endpoint(end)
         note("lan refused" if not done else "lan refused, half undone")
         return
     with g_lock:
@@ -1305,20 +1188,53 @@ def make_lan():
               "lst shows %d of the 2 ends. %s"
               % (lan, a[0], a[1], b[0], b[1], seen, evidence(lan, "lan")))
 
+# the kinds whose interfaces take sniff=; a c2c only once peered
+SNF_KINDS = ("cnt", "kvm", "tap", "nat", "a2b", "sat", "lte", "nr", "bt")
+
 def do_snf():
-    """Sniffing on and off, which is a state change rather than an object."""
+    """Sniffing on and off, which is a state change rather than an object:
+    an interface of any kind that has one, or the satellite of a sat, the
+    air of an lte or an nr, named by the item alone."""
     with g_lock:
-        cnts = [n for n, o in g_model.items() if o["kind"] == "cnt"]
-    if not cnts:
+        names = [n for n, o in g_model.items()
+                 if o["kind"] in SNF_KINDS and n not in g_snf_held]
+    if not names:
         return
-    name = random.choice(cnts)
+    name = random.choice(names)
+    with g_lock:
+        if name not in g_model:
+            return
+        o = g_model[name]
+        eth = random.randrange(o["eths"]) if o["eths"] else 0
+        words = itf(name, eth) if o["eths"] else []
+        if o["kind"] in ("sat", "lte", "nr") and random.random() < 0.3:
+            words = []
+    val = random.choice(["off", "on"])
+    r = cli("cnf", name, *(words + ["sniff=" + val]))
+    if r.returncode == 0:
+        note("sniff %s" % val)
+    else:
+        why("sniff " + val, r)
+
+def do_link():
+    """A cable cut or mended, link=down|up of an eth of a cnt or a kvm: a
+    state change too, the eth on its lan or not."""
+    with g_lock:
+        names = [n for n, o in g_model.items()
+                 if o["kind"] in ("cnt", "kvm") and o["eths"]]
+    if not names:
+        return
+    name = random.choice(names)
     with g_lock:
         if name not in g_model:
             return
         eth = random.randrange(g_model[name]["eths"])
-    val = random.choice(["off", "on"])
-    r = cli("cnf", name, *(itf(name, eth) + ["sniff=" + val]))
-    note("sniff %s%s" % (val, "" if r.returncode == 0 else " refused"))
+    val = random.choice(["down", "up"])
+    r = cli("cnf", name, "eth%d" % eth, "link=" + val)
+    if r.returncode == 0:
+        note("link %s" % val)
+    else:
+        why("link " + val, r)
 
 LEAK_GRACE = float(os.environ.get("SOAK_LEAK_GRACE", "45"))
 
@@ -1382,7 +1298,7 @@ def destroy(name):
         # Accepted: check later that its processes went with it.
         watch_for_leaks(name)
     if r.returncode:
-        # "Not ready" is worth retrying.
+        # a refusal while it was busy is worth retrying
         gone = not in_lst(lst(), name)
         with g_lock:
             g_deleting.pop(name, None)
@@ -1394,9 +1310,11 @@ def destroy(name):
             # Gone without being deleted: a fault of its own.
             note("delete refused but the object is gone anyway")
             fault("an object disappeared without being deleted",
-                  "%s: 'del' was refused and it is not in lst either, "
-                  "so it went away by itself. The switch logs why -- grep "
-                  "the syslog for '%s'" % (name, name))
+                  "%s: 'del' was refused (the client said: %s) and it is "
+                  "not in lst either, so it went away by itself. The switch "
+                  "logs why -- grep the syslog for '%s'"
+                  % (name, ((r.stdout or "") + (r.stderr or "")).strip()[:200]
+                     or "nothing", name))
             return
         note("delete refused, keeping it to retry")
         why("%s delete" % o.get("kind", "obj"), r)
@@ -1510,7 +1428,7 @@ def death_evidence():
                        ("cloonix-doorways", "doorways, which owns the port "
                                             "the client connects to"),
                        ("cloonix-proxymous", "proxymous"),
-                       ("cloonix-ovs-drv", "the ovs driver")):
+                       ("cloonix-lan", "the lans")):
         try:
             r = subprocess.run(["pgrep", "-f", "%s.*%s" % (proc, NET)],
                                capture_output=True, text=True, timeout=20)
@@ -1527,9 +1445,10 @@ def death_evidence():
             r = subprocess.run(cmd, capture_output=True, timeout=30)
             out = (r.stdout or b"").decode("utf-8", errors="replace")
             if r.returncode == 0 and out:
+                # not the run told again by run_report.py
                 lines = [l for l in out.split("\n")
                          if ("cloonix" in l or "segfault" in l.lower()
-                             or "kernel" in l)]
+                             or "kernel" in l) and "KERR-RUN:" not in l]
                 cut = g_run_started - 5.0
                 fresh, undated = [], []
                 for l in lines:
@@ -1540,10 +1459,10 @@ def death_evidence():
                         fresh.append(l)
                 triggers = ["CRASH signal=",
                             "SELF DESTRUCTION OF THE WHOLE NET requested by",
-                            "SIGCRUN DISCONNECT TO PROXYMOUS",
+                            "SIGBOX DISCONNECT TO PROXYMOUS",
                             "IMPOSSIBLE CTRL CONNECTION TO PROXYMOUS",
                             "NO HEARTBEAT FROM PROXYMOUS",
-                            "IMPOSSIBLE SIGCRUN CONNECTION",
+                            "IMPOSSIBLE SIGBOX CONNECTION",
                             "INSTALLATION DIRECTORY IS GONE",
                             "segfault", "Server being killed"]
                 found = []
@@ -1647,7 +1566,7 @@ def reconcile():
         with g_lock:
             for kind in g_reasons:
                 for msg in g_reasons[kind]:
-                    if "rejected the signature" in msg:
+                    if "rejected our signature" in msg:
                         refused = msg
         if refused:
             fault("this client cannot authenticate to the net",
@@ -1762,8 +1681,8 @@ def reconcile():
 def leftovers_on_the_machine(baseline=None):
     """Mounts, namespaces AND processes: the parts a delete forgets.
 
-    Processes were added after a run left about forty cloonix-passt alive,
-    one per nat ever created, and three cloonix-ovs-a2b for each of two
+    Processes were added after a run left about forty nat helpers alive,
+    one per nat ever created, and three cloonix-a2b for each of two
     a2b that could not be deleted -- hours after the objects were gone
     from the topology. None of that is visible in lst, which is exactly
     why it went unnoticed: an object can be deleted, absent from every
@@ -1804,16 +1723,10 @@ def leftovers_on_the_machine(baseline=None):
                     bad.append("mount %s" % p[1])
     except OSError:
         pass
-    try:
-        r = subprocess.run(["ip", "netns", "list"], capture_output=True,
-                           text=True, timeout=20)
-        for line in r.stdout.split("\n"):
-            n = line.split()[0] if line.split() else ""
-            nets = [NET] + ([PEER] if PEER else [])
-            if PREFIX in n and any(x in n for x in nets):
-                bad.append("netns %s" % n)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    nets = [NET] + ([PEER] if PEER else [])
+    for n in netns_list():
+        if PREFIX in n and any(x in n for x in nets):
+            bad.append("netns %s" % n)
     return bad
 
 def worker(idx):
@@ -1821,7 +1734,7 @@ def worker(idx):
     weights = [WEIGHTS[k] for k in kinds]
     phase = random.choice(PHASES)
     left = random.randint(10, 40)
-    global g_ops
+    global g_ops, g_making
     while not g_stop.is_set():
         if left <= 0:
             phase = random.choice(PHASES)
@@ -1831,8 +1744,10 @@ def worker(idx):
         if C2C_TARGET and (live_c2c() < C2C_TARGET):
             kind = "c2c"
         with g_lock:
-            live = len(g_model)
-        if live >= MAX_LIVE:
+            full = len(g_model) + g_making >= MAX_LIVE
+            if not full:
+                g_making += 1
+        if full:
             # At the cap: retire something instead, see pick_victim.
             victim = pick_victim()
             if victim:
@@ -1848,6 +1763,8 @@ def worker(idx):
                 make_lan()
             elif kind == "snf":
                 do_snf()
+            elif kind == "link":
+                do_link()
             elif kind == "kvm":
                 make_kvm()
             elif kind == "c2c":
@@ -1857,6 +1774,7 @@ def worker(idx):
         except Exception as exc:                        # noqa: BLE001
             fault("the script itself threw", "%s: %r" % (kind, exc))
         with g_lock:
+            g_making -= 1
             g_ops += 1
         # A random chance of an early death, on top of the lifetime, so that a
         # delete can land at any point in another thread's create.
@@ -1974,23 +1892,13 @@ def ticker():
               % (int(time.time() - start), n_obj, MAX_LIVE, n_lan, ops, nf,
                  fds, rss))
 
-def is_win_image(name):
-    """A windows qcow2, by its name. Nothing in a qcow2 header says which
-    operating system is inside it, so the name is what there is.
-
-    A whole word, not a substring: darwin and winter are not windows.
-    """
-    return any(re.match(r"^win(dows)?[0-9]*$", w)
-               for w in re.split(r"[^a-z0-9]+", name.lower()))
-
 KVM_IMAGES = ("alpine.qcow2",
               "arch.qcow2",
               "fedora45.qcow2",
+              "leap.qcow2",
               "resolute.qcow2",
               "rocky.qcow2",
-              "trixie.qcow2",
-              "tumbleweed.qcow2",
-              "win.qcow2")
+              "trixie.qcow2")
 
 def probe_kvm_image():
     """Those of KVM_IMAGES that are actually in bulk, drawn evenly.
@@ -1998,13 +1906,17 @@ def probe_kvm_image():
     A missing one is not an error -- not every bulk carries every image --
     but it is said, so a draw that has quietly narrowed to two is visible.
 
-    alpine has no cloonix agent in it, so its "agent never answered" is the
-    right answer and not a bug; it stays in as the case where the agent
-    genuinely cannot start.
+    alpine is the guest of musl and of mdev, no udev: its agent comes with
+    its own libraries and finds its port in sysfs, it answers like the
+    others.
 
     SOAK_KVM_IMAGE names one explicitly and turns the list off. An empty
-    result is not fatal: the run carries on without kvm and says so.
+    result is not fatal: the run carries on without kvm and says so. A toy
+    run takes no image of bulk: no kvm.
     """
+    if TOY:
+        print("no kvm drawn: a toy run makes no kvm, it takes no image of bulk")
+        return []
     bulk = "/var/lib/cloonix/bulk"
     want = os.environ.get("SOAK_KVM_IMAGE", "").strip()
     if want:
@@ -2016,13 +1928,6 @@ def probe_kvm_image():
     missing = [n for n in KVM_IMAGES if n not in imgs]
     if missing:
         print("not in %s, so not drawn: %s" % (bulk, ", ".join(missing)))
-    # A windows qcow2 is not a plain kvm: it is added with --windows and
-    # --uefi by make_kvm, and that attaches the driver disc by name.
-    if any(is_win_image(n) for n in imgs):
-        if not os.path.isfile(os.path.join(bulk, "virtio-win.iso")):
-            imgs = [n for n in imgs if not is_win_image(n)]
-            print("no virtio-win.iso in %s, so the windows images are left "
-                  "out of the draw" % bulk)
     return imgs
 
 def probe_rootfs():
@@ -2031,8 +1936,10 @@ def probe_rootfs():
     if r.returncode:
         sys.exit("no answer from a cloonix net called '%s'\n"
                  "  start one first:   cloonix start %s" % (NET, NET))
-    for cand in ("frr_trixie", "trixie", "wg_trixie", "mqtt_trixie",
-                 "proxy_trixie", "smtp_trixie", "dhcp_trixie", "alpine"):
+    # a toy run takes no image of bulk: the root of the toy
+    for cand in (("self_rootfs",) if TOY else
+                 ("frr_trixie", "trixie", "wg_trixie", "mqtt_trixie",
+                  "proxy_trixie", "smtp_trixie", "dhcp_trixie", "alpine")):
         p = subprocess.run(CLOONIX + ["--wait", "6", "cli", NET, "add",
                             "cnt", "%sprobe" % PREFIX, "eth=1", cand],
                            capture_output=True, text=True, timeout=60)
@@ -2059,7 +1966,8 @@ def learn_lst_shape():
     print("checking what dump commands prints for each kind, before trusting it:")
     made = []
     # Only the kinds this run will actually make.
-    for kind in [k for k in ("cnt", "tap", "nat", "a2b") if k in WEIGHTS]:
+    for kind in [k for k in ("cnt", "tap", "nat", "a2b", "sat", "lte", "nr",
+                             "bt") if k in WEIGHTS]:
         name = "%sprobe%s" % (PREFIX, kind)
         if kind == "cnt":
             r = cli("add", "cnt", name, "eth=2", g_rootfs)
@@ -2091,12 +1999,26 @@ def cleanup():
     with g_lock:
         names = list(g_model.keys())
         lans = list(g_lans.keys())
+    # A create or delete cut short by the ctrl-c still completes in the server.
+    def strays(text):
+        s = sorted(set(re.findall(r"\b%s[a-km-z]\d+\b" % PREFIX, text))
+                   - set(names) - g_preexisting_objects)
+        if s:
+            print("  %d object(s) whose create the ctrl-c cut short: %s"
+                  % (len(s), ", ".join(s[:10])))
+            for name in s:
+                cli("del", name)
+            names.extend(s)
+    text = lst()
     for name in names:
-        cli("del", name)
+        if in_lst(text, name):
+            cli("del", name)
+    strays(text)
     print("  asked for %d object(s) to go, waiting" % len(names))
     end = time.time() + 120
     while time.time() < end:
         text = lst()
+        strays(text)
         still = [n for n in names + lans if in_lst(text, n)]
         if not still:
             break
@@ -2180,21 +2102,39 @@ def report(started):
               % (g_fd_first, g_fd_last, g_ops,
                  1000.0 * grew / g_ops if g_ops else 0))
         print()
+    c2c = [t for t in g_traces if t.kind == "c2c"]
+    if c2c:
+        print("  trace c2c: %d restart(s), udp probes silent %d time(s), "
+              "peer pings silent %d time(s)"
+              % (sum(t.count("restarted as master") for t in c2c),
+                 sum(t.count("no udp probe answered") for t in c2c),
+                 sum(t.count("no ping of the peer") for t in c2c)))
+    made = [n for t in g_traces if t.kind == "lan"
+            for n in t.numbers(r"plug of \S+ \d+ made after (\d+) ms")]
+    if made:
+        print("  trace lan: %d plugs made, median %d ms, the slowest "
+              "%d ms" % (len(made), sorted(made)[len(made) // 2], max(made)))
+    dead = ["%s of %s" % (t.kind, t.net) for t in g_traces if not t.alive()]
+    if dead:
+        print("  the trace subscriber(s) %s ended before the soak did"
+              % ", ".join(dead))
+    if c2c or made or dead:
+        print()
     if g_reasons:
         print("  why things were refused:")
         for kind in sorted(g_reasons):
             for msg, n in sorted(g_reasons[kind].items(),
-                                 key=lambda kv: -kv[1])[:3]:
-                print("    %-5s x%-5d %s" % (kind, n, msg))
+                                 key=lambda kv: -kv[1]):
+                print("    %-10s x%-5d %s" % (kind, n, msg))
         print()
     if not g_faults:
         print("NO FAULTS. Every object appeared when created, vanished when")
         print("deleted, and the machine is as clean as it was found.")
         print()
-        print("To push harder:")
-        print("  ./soak.py %s 8            more threads, more overlap" % NET)
-        print("  ./soak.py %s 4 %d   the same run again, exactly"
-              % (NET, SEED))
+        print("To push harder, more threads, more overlap:")
+        print("./soak.py %s 8" % NET)
+        print("The same run again, exactly:")
+        print("./soak.py %s %d %d" % (NET, WORKERS, SEED))
         return 0
     print("%d FAULT(S), grouped:" % len(g_faults))
     print()
@@ -2219,7 +2159,7 @@ def report(started):
         print()
     print()
     print("The seed reruns this exactly, which is the point of printing it:")
-    print("  ./soak.py %s %d %d" % (NET, WORKERS, SEED))
+    print("./soak.py %s %d %d" % (NET, WORKERS, SEED))
     return 1
 
 def main():
@@ -2245,7 +2185,7 @@ def main():
     g_kvm_image = probe_kvm_image()
     if g_kvm_image:
         print("kvm images, drawn evenly:\n    %s" % ", ".join(g_kvm_image))
-    elif "kvm" in WEIGHTS:
+    elif "kvm" in WEIGHTS and not TOY:
         print("none of KVM_IMAGES is in /var/lib/cloonix/bulk, so no kvm "
               "will be made")
 
@@ -2263,7 +2203,7 @@ def main():
                                 if len(old) > 10 else ""))
             print("    They are ignored for the rest of this run, so a "
                   "fault naming one is a real one.")
-            print("    Clear them first:  ./fail_spider.sh clean %s" % NET)
+            print("    Clear them first:  ./clean_net.sh %s" % NET)
             print()
         nums = [int(n) for n in re.findall(r"\b%s[a-z](\d+)\b" % PREFIX,
                                            text)]
@@ -2288,7 +2228,7 @@ def main():
         # Said out loud, before the machine finds out the hard way.
         if MAX_LIVE_KVM:
             print("kvm: ram=%d cpu=%d, at most %d at once -- up to %.1f GB "
-                  "of guest memory plus roughly %.1f GB of qemu"
+                  "of guest memory plus roughly %.1f GB of cloonix-kvm"
                   % (KVM_RAM, KVM_CPU, MAX_LIVE_KVM,
                      (KVM_RAM * MAX_LIVE_KVM) / 1024.0,
                      (200.0 * MAX_LIVE_KVM) / 1024.0))
@@ -2340,14 +2280,11 @@ def main():
     if not priv_available():
         print("WARNING: running as uid %d and 'sudo -n true' failed."
               % os.geteuid())
-        print("    crun state, the systemd journal, dmesg, /proc/<pid>/stack "
+        print("    The systemd journal, dmesg, /proc/<pid>/stack "
               "and the syslog are all")
         print("    root-only. Without them a container failure is recorded "
               "with no evidence that")
-        print("    explains it, and the crun-state check cannot tell a dead "
-              "container from an")
-        print("    unreadable one -- which has already caused one wrong "
-              "diagnosis.")
+        print("    explains it.")
         print("    Fix it with either:")
         print("sudo ./soak.py %s ..." % NET)
         print("      or a passwordless sudo rule for this account, then run "
@@ -2357,6 +2294,21 @@ def main():
         print("running as uid %d; the root-only probes go through sudo -n."
               % os.geteuid())
         print()
+
+    for net, kind in ((NET, "snf"), (NET, "c2c"), (NET, "lan"),
+                      (PEER, "c2c")):
+        if net:
+            t = TraceTail(CLOONIX, net, kind).start()
+            if t.alive():
+                g_traces.append(t)
+            else:
+                print("trace %s of %s not kept: %s"
+                      % (kind, net, " ".join(l for _, l in t.lines)[:200]
+                         or "it ended at once"))
+    atexit.register(lambda: [t.stop() for t in g_traces])
+    print("traces: snf, c2c and lan of %s%s, the lines of the objects a fault "
+          "names printed under it\n"
+          % (NET, (", c2c of %s" % PEER) if PEER else ""))
 
     started = time.time()
 

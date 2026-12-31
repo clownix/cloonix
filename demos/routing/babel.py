@@ -51,88 +51,18 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold,
-    in_parallel, place, reached, run, ssh, step, story, tools_present)
+    NET, erase_net, failed, guarded, hold, need_image, reached, run,
+    sniffed, step, story, wait_answer, wait_said)
 
 HISTORY = """\
-Babel was designed by Juliusz Chroboczek around 2007, standardised as RFC
-6126 and later RFC 8966. It is a distance-vector protocol, like the old RIP,
-but built to be loop-free and to work over links that appear, vanish and
-vary in quality, wireless meshes especially. Where OSPF floods a full map,
-Babel keeps only distances and reasons about them carefully enough never to
-loop.
+Juliusz Chroboczek designed Babel around 2007; it is RFC 8966 now. Each router
+keeps distances, as with the old RIP, but never makes a loop, on links that
+come, go and vary, those of radio meshes above all.
 
-Today: Babel routes community mesh networks and is the routing protocol of
-the IETF Homenet architecture; it ships in OpenWrt as babeld and inside BIRD
-and FRR.
+Today: it routes community networks, and is the protocol the IETF chose for
+the home; it ships in BIRD and FRR.
 """
 
-ROOTFS_CHOICES = ("babel_trixie",)
-
-HA, HB = "hA", "hB"
-R1, RT2, RT3, R4 = "r1", "rt2", "rt3", "r4"
-ROUTERS = (R1, RT2, RT3, R4)
-ALL = (HA, R1, RT2, RT3, R4, HB)
-LH1, LU, LD, LU2, LD2, LH2 = "lh1", "lu", "ld", "lu2", "ld2", "lh2"
-
-WIRING = {
-    HA:  [(0, LH1, "10.0.1.10/24")],
-    R1:  [(0, LH1, "10.0.1.1/24"), (1, LU, "10.0.2.1/24"),
-          (2, LD, "10.0.3.1/24")],
-    RT2: [(0, LU, "10.0.2.2/24"), (1, LU2, "10.0.4.2/24")],
-    RT3: [(0, LD, "10.0.3.3/24"), (1, LD2, "10.0.5.3/24")],
-    R4:  [(0, LU2, "10.0.4.4/24"), (1, LD2, "10.0.5.4/24"),
-          (2, LH2, "10.0.6.4/24")],
-    HB:  [(0, LH2, "10.0.6.10/24")],
-}
-GATEWAY = {HA: "10.0.1.1", HB: "10.0.6.4"}
-
-def babel_start(node):
-    # babeld redistributes the routes of its own interfaces, so it runs on
-    # every interface of the router; the host lans carry harmless hellos the
-    # hosts ignore, and their connected routes get shared as a side effect.
-    ifs = " ".join("eth%d" % num for num, _lan, _ in WIRING[node])
-    # babeld announces only its own addresses unless told: the lans too.
-    ssh(node, "babeld -D -I /run/babeld.pid "
-              "-C 'redistribute ip 10.0.0.0/8 le 24 allow' %s" % ifs)
-    for _ in range(20):
-        if ssh(node, "test -f /run/babeld.pid && echo up",
-               check=False).strip():
-            return
-        time.sleep(1)
-    raise RuntimeError("babeld did not start on %s:\n%s"
-                       % (node, ssh(node, "tail -n 20 /var/log/syslog",
-                                    check=False)))
-
-def converged(timeout=120):
-    end = time.time() + timeout
-    while time.time() < end:
-        r = run('cloonix cli %s ssh %s "ping -c1 -W1 10.0.6.10"'
-                % (NET, HA), quiet=True)
-        if r.returncode == 0:
-            return True
-        time.sleep(2)
-    return False
-
-def path_via(node):
-    return ssh(node, "ip route get 10.0.6.10 2>/dev/null | head -1",
-               check=False).strip()
-
-def ping(src, dst, count=5):
-    return ssh(src, "ping -c %d %s" % (count, dst), check=False)
-
-LAYOUT = {
-    HA: (-560, 0), R1: (-300, 0), RT2: (0, -190), RT3: (0, 190),
-    R4: (300, 0), HB: (560, 0),
-    LH1: (-430, 0), LU: (-150, -120), LU2: (150, -120),
-    LD: (-150, 120), LD2: (150, 120), LH2: (430, 0),
-}
-ETHS = {
-    (HA, "eth0"): 90, (R1, "eth0"): 270, (R1, "eth1"): 30, (R1, "eth2"): 150,
-    (RT2, "eth0"): 210, (RT2, "eth1"): 120, (RT3, "eth0"): 300,
-    (RT3, "eth1"): 30,
-    (R4, "eth0"): 300, (R4, "eth1"): 150, (R4, "eth2"): 90, (HB, "eth0"): 270,
-}
 
 CARD = r"""
           +---- rt2 ----+
@@ -147,35 +77,113 @@ CARD = r"""
 
 def main():
     story(HISTORY)
-    step("checking the server")
-    check_net()
-    step("looking for the image")
-    rootfs = choose_rootfs()
-    erase_net()
-    place()
+    step("checking the net and the image")
+    need_image("babel_trixie")
     story(CARD)
-    story("  image: %s" % rootfs)
+
+    step("erasing the net, then placing the items")
+    erase_net()
+    run(f"""
+cloonix cli {NET} cnf hA x=-560 y=0
+cloonix cli {NET} cnf r1 x=-300 y=0
+cloonix cli {NET} cnf rt2 x=0 y=-190
+cloonix cli {NET} cnf rt3 x=0 y=190
+cloonix cli {NET} cnf r4 x=300 y=0
+cloonix cli {NET} cnf hB x=560 y=0
+cloonix cli {NET} cnf lh1 x=-430 y=0
+cloonix cli {NET} cnf lu x=-150 y=-120
+cloonix cli {NET} cnf lu2 x=150 y=-120
+cloonix cli {NET} cnf ld x=-150 y=120
+cloonix cli {NET} cnf ld2 x=150 y=120
+cloonix cli {NET} cnf lh2 x=430 y=0
+cloonix cli {NET} cnf hA eth0 angle=90
+cloonix cli {NET} cnf r1 eth0 angle=270
+cloonix cli {NET} cnf r1 eth1 angle=30
+cloonix cli {NET} cnf r1 eth2 angle=150
+cloonix cli {NET} cnf rt2 eth0 angle=210
+cloonix cli {NET} cnf rt2 eth1 angle=120
+cloonix cli {NET} cnf rt3 eth0 angle=300
+cloonix cli {NET} cnf rt3 eth1 angle=30
+cloonix cli {NET} cnf r4 eth0 angle=300
+cloonix cli {NET} cnf r4 eth1 angle=150
+cloonix cli {NET} cnf r4 eth2 angle=90
+cloonix cli {NET} cnf hB eth0 angle=270
+""")
 
     step("creating and cabling the six machines")
-    build(rootfs)
-    tools_present(R1, "babeld")
-    tools_present(HA, "ping")
-    for r in ROUTERS:
-        ssh(r, "sysctl -w net.ipv4.ip_forward=1 >/dev/null")
+    run(f"""
+cloonix cli {NET} add cnt hA eth=1 babel_trixie
+cloonix cli {NET} add cnt r1 eth=3 babel_trixie
+cloonix cli {NET} add cnt rt2 eth=2 babel_trixie
+cloonix cli {NET} add cnt rt3 eth=2 babel_trixie
+cloonix cli {NET} add cnt r4 eth=3 babel_trixie
+cloonix cli {NET} add cnt hB eth=1 babel_trixie
+cloonix cli {NET} plug hA eth0 lh1
+cloonix cli {NET} plug r1 eth0 lh1
+cloonix cli {NET} plug r1 eth1 lu
+cloonix cli {NET} plug r1 eth2 ld
+cloonix cli {NET} plug rt2 eth0 lu
+cloonix cli {NET} plug rt2 eth1 lu2
+cloonix cli {NET} plug rt3 eth0 ld
+cloonix cli {NET} plug rt3 eth1 ld2
+cloonix cli {NET} plug r4 eth0 lu2
+cloonix cli {NET} plug r4 eth1 ld2
+cloonix cli {NET} plug r4 eth2 lh2
+cloonix cli {NET} plug hB eth0 lh2
+""")
+    wait_answer("hA")
+    wait_answer("r1")
+    wait_answer("rt2")
+    wait_answer("rt3")
+    wait_answer("r4")
+    wait_answer("hB")
+    run(f"""
+cloonix cli {NET} ssh hA "ip addr add 10.0.1.10/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh hA "ip route add default via 10.0.1.1"
+cloonix cli {NET} ssh r1 "ip addr add 10.0.1.1/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh r1 "ip addr add 10.0.2.1/24 dev eth1 && ip link set dev eth1 up"
+cloonix cli {NET} ssh r1 "ip addr add 10.0.3.1/24 dev eth2 && ip link set dev eth2 up"
+cloonix cli {NET} ssh rt2 "ip addr add 10.0.2.2/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh rt2 "ip addr add 10.0.4.2/24 dev eth1 && ip link set dev eth1 up"
+cloonix cli {NET} ssh rt3 "ip addr add 10.0.3.3/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh rt3 "ip addr add 10.0.5.3/24 dev eth1 && ip link set dev eth1 up"
+cloonix cli {NET} ssh r4 "ip addr add 10.0.4.4/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh r4 "ip addr add 10.0.5.4/24 dev eth1 && ip link set dev eth1 up"
+cloonix cli {NET} ssh r4 "ip addr add 10.0.6.4/24 dev eth2 && ip link set dev eth2 up"
+cloonix cli {NET} ssh hB "ip addr add 10.0.6.10/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh hB "ip route add default via 10.0.6.4"
+cloonix cli {NET} ssh r1 "sysctl -w net.ipv4.ip_forward=1 >/dev/null"
+cloonix cli {NET} ssh rt2 "sysctl -w net.ipv4.ip_forward=1 >/dev/null"
+cloonix cli {NET} ssh rt3 "sysctl -w net.ipv4.ip_forward=1 >/dev/null"
+cloonix cli {NET} ssh r4 "sysctl -w net.ipv4.ip_forward=1 >/dev/null"
+""")
 
     step("act 1: babel converges over the diamond")
     story()
-    in_parallel(babel_start, list(ROUTERS), "babel start")
-    if not converged():
+    # babeld runs on every interface of a router, and announces only its
+    # own addresses unless told: the lans too; -D daemon, its pid in a file
+    run(f"""
+cloonix cli {NET} ssh r1 "babeld -D -I /run/babeld.pid -C 'redistribute ip 10.0.0.0/8 le 24 allow' eth0 eth1 eth2"
+cloonix cli {NET} ssh rt2 "babeld -D -I /run/babeld.pid -C 'redistribute ip 10.0.0.0/8 le 24 allow' eth0 eth1"
+cloonix cli {NET} ssh rt3 "babeld -D -I /run/babeld.pid -C 'redistribute ip 10.0.0.0/8 le 24 allow' eth0 eth1"
+cloonix cli {NET} ssh r4 "babeld -D -I /run/babeld.pid -C 'redistribute ip 10.0.0.0/8 le 24 allow' eth0 eth1 eth2"
+""")
+    for node in ("r1", "rt2", "rt3", "r4"):
+        found, _ = wait_said(f'cloonix cli {NET} ssh {node} "test -f /run/babeld.pid && echo up"', "up", 20, every=1)
+        if not found:
+            sys.exit("babeld did not start on %s:\n%s" % (node, run(
+                f'cloonix cli {NET} ssh {node} "tail -n 20 /var/log/syslog"', check=False).stdout))
+    # converged once hA reaches hB
+    found, _ = wait_said(f'cloonix cli {NET} ssh hA "ping -c1 -W1 10.0.6.10"', " 0% packet loss", 120)
+    if not found:
         sys.exit("babel did not converge: hA never reached hB\n%s\n%s"
-                 % (ssh(R1, "ip -br addr; ip route; tail -n 30 /var/log/syslog",
-                        check=False),
-                    ssh(R4, "ip route", check=False)))
-    hop1 = path_via(R1)
+                 % (run(f'cloonix cli {NET} ssh r1 "ip -br addr; ip route; tail -n 30 /var/log/syslog"', check=False).stdout,
+                    run(f'cloonix cli {NET} ssh r4 "ip route"', check=False).stdout))
+    hop1 = run(f'cloonix cli {NET} ssh r1 "ip route get 10.0.6.10 2>/dev/null | head -1"', check=False).stdout.strip()
     story("    r1's chosen path to hB:")
     story("      %s" % hop1)
     story()
-    r = ping(HA, "10.0.6.10")
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 5 10.0.6.10"', check=False).stdout
     story("    hA -> hB:")
     story(r.strip())
     ok_after = reached(r)
@@ -186,22 +194,28 @@ def main():
 
     step("act 2: cut the chosen arm, watch babel move to the other")
     story()
-    victim = RT2 if "10.0.2.2" in hop1 else RT3
-    got = count_on(R1, 1 if victim == RT2 else 2, "udp port 6696",
-                   lambda: (ssh(victim, "ip link set eth1 down"),
-                            time.sleep(8))[0], settle=6.0)
+    if "10.0.2.2" in hop1:
+        # the arm of rt2 was chosen: r1 eth1 faces it, 10.0.4.2 its far end
+        victim, eth, far = "rt2", "eth1", "10.0.4.2/24"
+    else:
+        victim, eth, far = "rt3", "eth2", "10.0.5.3/24"
+    run(f"cloonix cli {NET} cnf r1 {eth} sniff=on")
+    got = sniffed(f"cloonix cli {NET} sniff r1 {eth} --bytes udp port 6696",
+                  lambda: (run(f'cloonix cli {NET} ssh {victim} "ip link set eth1 down"').stdout,
+                           time.sleep(8))[0], settle=6.0)
     story("    %s far link down. Babel updates on r1's link to it:" % victim)
     if got is not None:
         story("      %d babel packet(s) while the route was withdrawn"
               % got["count"])
     story()
-    if not converged():
-        sys.exit("babel did not reroute after the cut")
-    hop2 = path_via(R1)
+    found, _ = wait_said(f'cloonix cli {NET} ssh hA "ping -c1 -W1 10.0.6.10"', " 0% packet loss", 120)
+    if not found:
+        failed("babel did not reroute after the cut")
+    hop2 = run(f'cloonix cli {NET} ssh r1 "ip route get 10.0.6.10 2>/dev/null | head -1"', check=False).stdout.strip()
     story("    r1's path to hB now:")
     story("      %s" % hop2)
     story()
-    r = ping(HA, "10.0.6.10")
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 5 10.0.6.10"', check=False).stdout
     story("    hA -> hB, still reachable over the other arm:")
     story(r.strip())
     ok_reroute = reached(r) and hop2 != hop1
@@ -209,28 +223,29 @@ def main():
 
     step("act 3: restore the link")
     story()
-    ssh(victim, "ip link set eth1 up", check=False)
-    ssh(victim, "ip addr add %s dev eth1"
-        % dict((n, a) for n, _l, a in WIRING[victim])[1], check=False)
-    converged()
-    r = ping(HA, "10.0.6.10", count=3)
+    run(f"""
+cloonix cli {NET} ssh {victim} "ip link set eth1 up"
+cloonix cli {NET} ssh {victim} "ip addr add {far} dev eth1"
+""", check=False)
+    wait_said(f'cloonix cli {NET} ssh hA "ping -c1 -W1 10.0.6.10"', " 0% packet loss", 120)
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 3 10.0.6.10"', check=False).stdout
     story("    link back, hA -> hB:")
     story(r.strip())
     story()
 
     if not (ok_after and ok_reroute):
-        sys.exit("a check failed: after=%s reroute=%s"
-                 % (ok_after, ok_reroute))
+        failed("a check failed: after=%s reroute=%s"
+               % (ok_after, ok_reroute))
 
-    story("""
+    story(f"""
 the network is left up. Things to try:
 
   the routes babel holds:
-    cloonix cli %s ssh r1 "ip route"
+cloonix cli {NET} ssh r1 "ip route"
 
   catch a babel update by breaking a link by hand:
-    cloonix cli %s sniff r4 eth0 --dump udp port 6696
-    cloonix cli %s ssh rt2 "ip link set eth1 down"
-""" % (NET, NET, NET))
+cloonix cli {NET} sniff r4 eth0 --dump udp port 6696
+cloonix cli {NET} ssh rt2 "ip link set eth1 down"
+""")
 
-main()
+guarded(main, ["hA", "r1", "rt2", "rt3", "r4", "hB"])

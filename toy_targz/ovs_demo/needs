@@ -1,0 +1,13 @@
+# needs - what the demos of ovs_demo take from ovs_trixie besides the
+# commands they run, read by lib/special_needs.py: packages taken whole
+# (dpkg names, globs), and "!word" for a word of a configuration that is
+# not a command.
+# ovs-ctl starts ovsdb-server and ovs-vswitchd with the scripts, the schema
+# and the tools of the two packages: both whole.
+openvswitch-switch
+openvswitch-common
+# osken-manager runs the applications of osken_book, which the demos copy
+# into c0 rather than write: no script to read their imports from, so the
+# python of the image is taken whole, os-ken and every module it loads.
+python3*
+libpython3*

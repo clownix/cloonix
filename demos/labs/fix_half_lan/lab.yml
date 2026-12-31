@@ -1,0 +1,29 @@
+name: fix_half_lan
+about: |
+    exercise, find the fault: srv answers one machine of its lan, not the other
+
+    pc1   pc2   srv
+     |     |     |
+    ---------------   10.0.1.0/24
+
+    One lan, no router. pc2 reaches srv; pc1, whose address is of the same
+    network, gets no answer. Each machine takes its address from its own
+    /etc/net.sh.
+
+nodes:
+    pc1: {run: sh /etc/net.sh}
+    pc2: {run: sh /etc/net.sh}
+    srv: {run: sh /etc/net.sh}
+
+links:
+    office: [pc1, pc2, srv]
+
+tests:
+    - pc2  ping -c 1 -W 1 10.0.1.200   within 5
+    - pc1  ping -c 1 -W 1 10.0.1.200   within 5
+    - pc1  ping -c 1 -W 1 10.0.1.150   within 5
+
+try:
+    "does the question arrive, does an answer leave": sniff srv eth0 --dump arp or icmp
+    "what srv knows of its network": ssh srv "ip addr show dev eth0; ip route"
+    "the answer, when you have searched": ssh pc1 cat /answer

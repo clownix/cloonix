@@ -1,0 +1,5 @@
+A packet takes the first rule that decides: the port 80 is in 1-1023, dropped
+before the rule that accepts it is read, whose counter stays at 0. The precise
+rule goes before the general one:
+
+    fw# nft insert rule inet filter forward iifname eth0 ip daddr 10.0.2.10 tcp dport 80 counter accept

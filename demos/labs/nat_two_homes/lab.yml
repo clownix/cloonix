@@ -1,0 +1,41 @@
+name: nat_two_homes
+about: |
+    two homes with the same private addresses, each behind one public address
+
+    pc1 -- box1 --+
+                  +-- internet -- srv
+    pc2 -- box2 --+
+
+    pc1 and pc2 are both 192.168.1.10. A box writes its own public address on
+    what goes out, and remembers for whom. From outside a home is closed: the
+    page of pc1 is reached by the port 8080 of box1, which box1 passes on.
+
+defaults: {image: nft_trixie}
+
+nodes:
+    pc1:  {run: python3 -m http.server -d /srv/page 80 >/tmp/log 2>&1 &}
+    pc2:
+    box1: {run: [sysctl -qw net.ipv4.ip_forward=1, nft -f /etc/nftables.conf]}
+    box2: {run: [sysctl -qw net.ipv4.ip_forward=1, nft -f /etc/nftables.conf]}
+    srv:  {run: python3 /srv/who.py >/tmp/log 2>&1 &}
+
+links:
+    home1:    [pc1 192.168.1.10/24 gw 192.168.1.1, box1 192.168.1.1/24]
+    home2:    [pc2 192.168.1.10/24 gw 192.168.1.1, box2 192.168.1.1/24]
+    internet: [box1 203.0.113.1/24, box2 203.0.113.2/24, srv 203.0.113.10/24]
+
+tests:
+    - pc1  curl -sm 2 http://203.0.113.10        within 20   says "you are 203.0.113.1$"
+    - pc2  curl -sm 2 http://203.0.113.10        within 20   says "you are 203.0.113.2$"
+    - pc2  curl -sm 2 http://203.0.113.1:8080    within 30   says "the page of pc1"
+    - pc1  curl -sm 2 http://203.0.113.1:8080                says "the page of pc1"
+    - pc2  curl -sm 2 http://203.0.113.1                     fails
+
+try:
+    "what box1 remembers, the addresses before and after": ssh box1 conntrack -L -p tcp
+    "one request of pc1 on each side of its box":
+        - sniff box1 eth0 --dump tcp port 80
+        - sniff box1 eth1 --dump tcp port 80
+    "the port 8080 closed by box1":
+        - ssh box1 nft flush chain ip nat prerouting
+        - ssh box1 nft list ruleset

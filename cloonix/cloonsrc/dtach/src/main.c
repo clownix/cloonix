@@ -9,92 +9,30 @@ const char copyright[] =
 char *progname;
 /* The name of the passed in socket. */
 char *sockname;
-/* The character used for detaching. Defaults to '^\' */
-int detach_char = '\\' - 64;
-/* 1 if we should not interpret the suspend character. */
-int no_suspend;
-
 /* Original terminal settings: the master inits the pty with them, the attacher restores them. */
 struct termios orig_term;
 int dont_have_tty;
 
-static void
-usage(void)
-{
-	printf(
-		"cloonix-dtach\n"
-		"Usage: cloonix-dtach -n <socket> <command...>\n"
-		"       cloonix-dtach -a <socket> [-E] [-z]\n"
-		"Modes:\n"
-		"  -n\t\tCreate a socket and run the command detached.\n"
-		"  -a\t\tAttach to the socket.\n"
-		"Options for -a:\n"
-		"  -E\t\tDisable the detach character.\n"
-		"  -z\t\tDisable processing of the suspend key.\n");
-	exit(1);
-}
-
 int
 main(int argc, char **argv)
 {
-	int mode = 0;
+	int mode = (argc > 2 && argv[1][0] == '-') ? argv[1][1] : 0;
 
-	/* Save the program name */
 	progname = argv[0];
-	++argv; --argc;
-
-	if (argc >= 1 && **argv == '-')
+	if (!((mode == 'a' && argc == 3) || (mode == 'n' && argc > 3)))
 	{
-		mode = argv[0][1];
-		if (mode != 'a' && mode != 'n')
-		{
-			printf("%s: invalid mode '-%c'\n", progname, mode);
-			usage();
-		}
+		printf("Usage: cloonix-dtach -n <socket> <command...>\n"
+		       "       cloonix-dtach -a <socket>\n");
+		return 1;
 	}
-	if (!mode)
-	{
-		printf("%s: no mode was specified.\n", progname);
-		usage();
-	}
-	++argv; --argc;
+	sockname = argv[2];
 
-	if (argc < 1)
+	/* Started by root for that user: its socket and its tail are made with
+	   his rights; the exec of the command gives root back to it. */
+	if (getenv("CLOONIX_CALLER_UID") && getenv("CLOONIX_CALLER_GID"))
 	{
-		printf("%s: no socket was specified.\n", progname);
-		usage();
-	}
-	sockname = *argv;
-	++argv; --argc;
-
-	while (argc >= 1 && **argv == '-')
-	{
-		char *p;
-
-		for (p = argv[0] + 1; *p; ++p)
-		{
-			if (*p == 'E')
-				detach_char = -1;
-			else if (*p == 'z')
-				no_suspend = 1;
-			else
-			{
-				printf("%s: invalid option '-%c'\n", progname, *p);
-				usage();
-			}
-		}
-		++argv; --argc;
-	}
-
-	if (mode == 'n' && argc < 1)
-	{
-		printf("%s: no command was specified.\n", progname);
-		usage();
-	}
-	if (mode == 'a' && argc > 0)
-	{
-		printf("%s: -a takes no command.\n", progname);
-		usage();
+		setfsgid(atoi(getenv("CLOONIX_CALLER_GID")));
+		setfsuid(atoi(getenv("CLOONIX_CALLER_UID")));
 	}
 
 	/* Save the original terminal settings. */
@@ -113,5 +51,5 @@ main(int argc, char **argv)
 		}
 		return attach_main();
 	}
-	return master_main(argv);
+	return master_main(argv + 3);
 }

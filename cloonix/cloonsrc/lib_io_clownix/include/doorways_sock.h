@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 
 int doorways_header_size(void);
 typedef void (*t_doorways_end)(int llid);
@@ -13,6 +13,7 @@ int doorways_tx_or_rx_still_in_queue(int llid);
 int doorways_tx_queue_bytes(int llid);
 int doorways_tx_bufraw(int llid,int tid,int type,int val,int len,char *buf);
 int doorways_sig_bufraw(int llid, int tid, int type, int val, char *buf);
+char *doorways_peer(int llid);
 int doorways_sock_client_inet_start(uint32_t ip, int port, t_fd_event conn_rx);
 int doorways_sock_client_unix_start(char *sock_path, t_fd_event conn_rx);
 void doorways_sock_client_inet_delete(int llid);

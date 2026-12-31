@@ -15,17 +15,24 @@ reason that was visible in the source all along.
 
 WHAT IT CHECKS
 
-  the tree      one level at most: demos/<area>/<demo>.py, or a guest demo
-                at the top, demos/windows.py; nothing but python in it,
+  the tree      one level: demos/<area>/<demo>.py; nothing but python in it,
                 demos/packages and demos/voice
   the packages  demos/packages, the list the Demo picker of the canvas
                 shows, holds every demo once and is the course of learn.rst:
                 same packages, same titles, same demos, same order, same lines;
-                demos.rst and demos_*.rst have one section per demo, each
+                demos.rst and demos-*.rst have one section per demo, each
                 chapter in that order
+  the counts    the number of demos the site and the user book write, of
+                the bundle, of wifi, of the wifi, sat and lte toys; the
+                number of demo images the site writes
   the voice     demos/voice, the phrase the Demo panel says when a demo
-                starts, holds every demo once and a phrase for each, and
-                each phrase has its clip in jscloonix/audio
+                starts, holds every demo once and a phrase for each, an
+                act line only for an act of its demo; each phrase has its
+                clip in jscloonix/audio, as long as demolib expects it and
+                tagged with that phrase (PHRASE of its OpusTags);
+                the same for the voice of each toy in toy_targz
+  the areas     the list of the areas of demos.rst, each with its demos,
+                is that of the tree
   the history   the HISTORY of a demo is word for word the paragraph that
                 heads its section in the demo chapters of the user book
   the commands  the demo prints every cloonix command it runs, as a line
@@ -43,8 +50,16 @@ WHAT IT CHECKS
   the filters   every "sniff ... --dump <filter>" line a demo shows uses the
                 words of the capture filter of the server and no other
   the canvas    every angle= of an eth faces the lan its interface is cabled to
+  the drones    Station and watch() of wifi/cnt_drone.py and kvm_drone.py
+                played on four flights the ground station tells: a loss
+                and a return in RTL, a copter deaf to the station saying
+                its failsafe, deaf with that lost, a nominal flight; the
+                failsafe place each must give
   the images    every image a demo names is built by a script that exists
-                in vm_create/cnt_kvm_demo or vm_create/cnt_kvm
+                in vm_create/cnt_kvm_demo or vm_create/cnt_kvm; the name of
+                a demo given to vm_create/cnt_kvm_demo/doitall.sh builds the
+                first demo image of its ROOTFS_CHOICES or its KVM_ROOTFS,
+                the container or the qcow2
 
 WHY THE LAST TWO ARE HERE
 
@@ -90,10 +105,10 @@ def demo_scripts():
     """Every demo, as (relative name, path): area/demo.py, or demo.py."""
     out = []
     for dirpath, dirnames, files in os.walk(TREE):
-        # lib/ holds what the demos share, not demos
+        # lib/ holds what the demos share, labs/ a directory for each lab
         dirnames[:] = [d for d in dirnames
                        if not d.startswith(".") and d != "__pycache__" and
-                       not (dirpath == TREE and d == "lib")]
+                       not (dirpath == TREE and d in ("lib", "labs"))]
         rel = os.path.relpath(dirpath, TREE)
         depth = 0 if rel == "." else len(rel.split(os.sep))
         if depth > 1:
@@ -149,41 +164,101 @@ def read_learn():
         if m:
             out.append((m.group(1), m.group(2).strip(), []))
             continue
-        m = re.match(r"^\s+cloonix cli nemo demo (\S+\.py)\s+(.+)$", ln) or \
+        m = re.match(r"^\s+cloonix cli nemo demo (\S+\.py)\s+(?:# )?(.+)$", ln) or \
             re.match(r"^\s+/usr/share/cloonix/demos/(\S+\.py)()", ln)
         if m and out:
             out[-1][2].append((m.group(1), m.group(2).strip()))
     return out
 
-def check_voice(scripts):
-    path = os.path.join(TREE, "voice")
+def clip_seconds(path):
+    """The length of an ogg opus clip: the granule of its last page, less
+    the pre-skip of its head, at 48 kHz."""
+    data = open(path, "rb").read()
+    last, head = data.rfind(b"OggS"), data.find(b"OpusHead")
+    skip = int.from_bytes(data[head + 10:head + 12], "little") if head >= 0 else 0
+    return (int.from_bytes(data[last + 6:last + 14], "little") - skip) / 48000.0
+
+def check_voice_file(path, scripts, audio, toy):
+    """A voice file: one opening per demo of scripts {key: path}, an act line
+    only for an act its demo has, once; each line its clip in audio, and
+    voice_seconds of demolib, the time a demo gives a clip, not shorter
+    than the clip nor much longer."""
+    from demolib import voice_seconds
+    from demo_voice import clip_phrase
+    name = os.path.relpath(path, ROOT)
     if not os.path.exists(path):
-        bad("voice", "is missing: the Demo panel has no phrase to say")
+        bad(name, "is missing: the Demo panel has no phrase to say")
         return
-    said = []
+    said, acts = [], []
     for ln in open(path):
         if not ln.strip() or ln.startswith("#"):
             continue
-        f = ln.split(None, 1)
-        if len(f) < 2:
-            bad("voice", "%s has no phrase" % f[0])
-        said.append(f[0])
+        w = ln.split(None, 3)
+        if len(w) < 2:
+            bad(name, "%s has no phrase" % w[0])
+            continue
+        base = os.path.basename(w[0]) if toy else w[0]
+        if w[1] == "act":
+            if len(w) < 4 or not w[2].isdigit():
+                bad(name, "%s: an act line is <demo> act <n> <phrase>" % w[0])
+                continue
+            acts.append((w[0], w[2]))
+            clip, text = "%s.act%s.ogg" % (base[:-3], w[2]), w[3]
+            src = open(scripts[w[0]]).read() if w[0] in scripts else ""
+            if w[0] in scripts and not re.search(
+                    r"""step\(\s*["']acts?\s+%s\b""" % w[2], src, re.I):
+                bad(name, "%s has no step act %s for its phrase" % (w[0], w[2]))
+        else:
+            said.append(w[0])
+            clip, text = base[:-3] + ".ogg", ln.split(None, 1)[1]
+        if audio and os.path.isdir(audio):
+            clip = os.path.join(audio, clip)
+            if not os.path.exists(clip):
+                bad(name, "%s has no clip %s, made by "
+                          "debug/demo_voice.py%s %s"
+                          % (w[0], os.path.relpath(clip, ROOT),
+                             " ../" + name if toy else "", w[0]))
+            else:
+                want, got = voice_seconds(text.strip()), clip_seconds(clip)
+                if not got - 0.3 <= want <= got + 3:
+                    bad(name, "%s: %s lasts %.1fs, voice_seconds of demolib "
+                              "says %.1fs" % (w[0], os.path.basename(clip),
+                                             got, want))
+                tag = clip_phrase(clip)
+                if tag != text.strip():
+                    bad(name, "%s: %s says %r, the voice file %r; made "
+                              "again by debug/demo_voice.py%s %s"
+                              % (w[0], os.path.basename(clip), tag,
+                                 text.strip(), " ../" + name if toy else "",
+                                 w[0]))
     for d in sorted(set(scripts) | set(said)):
         if said.count(d) != 1:
-            bad("voice", "%s is listed %d time(s), not once"
-                         % (d, said.count(d)))
+            bad(name, "%s is listed %d time(s), not once" % (d, said.count(d)))
         elif d not in scripts:
-            bad("voice", "%s is not a demo of the tree" % d)
-    # the clip of each phrase, audio/<area>/<demo>.ogg of jscloonix, or the
-    # Demo panel gets a 404: made by debug/demo_voice.py
-    audio = os.path.join(os.path.dirname(TREE), "cloonix", "cloonsrc",
-                         "jscloonix", "jscloonix", "audio")
-    if os.path.isdir(audio):
-        for d in sorted(set(said)):
-            if not os.path.exists(os.path.join(audio, d[:-3] + ".ogg")):
-                bad("voice", "%s has no clip audio/%s.ogg: ./demo_voice.py %s"
-                             % (d, d[:-3], d))
-    ok("voice has one phrase and one clip for every demo")
+            bad(name, "%s is not a demo of the tree" % d)
+    for d, n in sorted(set(acts)):
+        if acts.count((d, n)) != 1:
+            bad(name, "%s act %s is listed %d times" % (d, n, acts.count((d, n))))
+        if d not in scripts:
+            bad(name, "%s is not a demo of the tree" % d)
+    ok("%s has one phrase and one clip for every demo, a clip for each "
+       "act line" % name)
+
+def check_voice(scripts):
+    """demos/voice, its clips in jscloonix/audio; beside the source tree,
+    the voice of each toy, its clips in <name>_demo/audio."""
+    sys.dont_write_bytecode = True       # no __pycache__ in demos/lib
+    sys.path.insert(0, os.path.join(TREE, "lib"))
+    check_voice_file(os.path.join(TREE, "voice"), scripts,
+                     os.path.join(ROOT, "cloonix", "cloonsrc", "jscloonix",
+                                  "jscloonix", "audio"), False)
+    for voice in sorted(glob.glob(os.path.join(ROOT, "toy_targz", "*_demo",
+                                               "voice"))):
+        area = os.path.basename(os.path.dirname(voice))
+        check_voice_file(voice, dict(
+            ("%s/%s" % (area, os.path.basename(f)), f)
+            for f in glob.glob(os.path.join(os.path.dirname(voice), "*.py"))),
+            os.path.join(os.path.dirname(voice), "audio"), True)
 
 def check_packages(scripts):
     packages = read_packages()
@@ -214,11 +289,11 @@ def check_packages(scripts):
                 bad("packages", "%s: %r here, %r in learn.rst"
                                 % (d, text, booktext))
     ok("packages is the tree, and the course of learn.rst")
-    # the demo sections: demos.rst for demos/cloonix, demos_<part>.rst for the
+    # the demo sections: demos.rst for demos/cloonix, demos-<part>.rst for the
     # rest; "routing/frrspider.py and frrspider_bgp.py" names two demos
     doc = os.path.dirname(LEARN)
     chapters = sorted(f for f in os.listdir(doc)
-                      if re.match(r"^demos(_\w+)?\.rst$", f))
+                      if re.match(r"^demos(-\w+)?\.rst$", f))
     seen = []
     for f in chapters:
         lines = open(os.path.join(doc, f)).read().split("\n")
@@ -242,14 +317,106 @@ def check_packages(scripts):
         bad("packages", "a section of the demo chapters names %s, not a demo "
                         "of packages" % d)
     ok("the demo chapters have one section per demo, in the order of packages")
+    check_counts(listed)
+
+def check_counts(listed):
+    """The counts of demos the site and the user book write, against
+    packages and the KEEP of the specialised toys, and the count of demo
+    images against their builders: a demo or an image added leaves them
+    wrong otherwise."""
+    doc = os.path.join(ROOT, "httpdoc")
+    if not os.path.isdir(doc):
+        return
+    total = len([d for d in listed if d != "all.py"])
+
+    def keep(toy, prefix=""):
+        path = os.path.join(ROOT, "toy_targz", "create_%s_toy_targz.sh" % toy)
+        m = re.search(r'^KEEP="([^"]*)"', open(path).read(), re.M)
+        return len([w for w in m.group(1).split() if w.startswith(prefix)])
+    want = (("index.html", r"<b>(\d+) demos</b>", total),
+            ("index.html", r"(\d+) demos, one python file each", total),
+            ("xdoc_user/doc/compared.rst", r"\b(\d+) demos are in", total),
+            ("downloads.html", r"the (\d+) wifi demos of the bundle",
+             keep("wifi")),
+            ("downloads.html", r"(\d+) container images, one per subject",
+             len(glob.glob(os.path.join(ROOT, "vm_create", "cnt_kvm_demo",
+                                        "cnt_*.sh")))))
+    # in words or in figures: "the eight cellular demos", "the 8 cellular"
+    want += (("downloads.html", r"the\s+(\w+)\s+satellite\s+demos\s+of\s+the",
+              keep("sat", "satellite/")),
+             ("downloads.html", r"the\s+(\w+)\s+cellular\s+demos\s+of\s+the",
+              keep("lte", "cellular/")))
+    words = ("zero one two three four five six seven eight nine ten eleven "
+             "twelve thirteen fourteen fifteen sixteen seventeen eighteen "
+             "nineteen twenty").split()
+    for f, pat, n in want:
+        shown = pat.replace(r"\s+", " ").replace(r"(\d+)", "N")
+        shown = shown.replace(r"(\w+)", "N")
+        got = re.findall(pat, open(os.path.join(doc, f)).read())
+        if not got:
+            bad("counts", "%s: no %s, the count it gives" % (f, shown))
+        for g in got:
+            g = g.lower()
+            if (int(g) if g.isdigit() else words.index(g)
+                if g in words else -1) != n:
+                bad("counts", "%s: %s says %s, the tree has %d"
+                              % (f, shown, g, n))
+    # the chips of index.html, an area of the demos and its count
+    chips = re.findall(r'<a class="chip[^"]*" href="build-user/doc/demos[^"]*">'
+                       r'<span class="ico [^"]*"></span>([^<]+?) <i>(\d+)</i></a>',
+                       open(os.path.join(doc, "index.html")).read())
+    if not chips:
+        bad("counts", "index.html: no chip of an area of the demos")
+    for label, n in chips:
+        have = len([d for d in listed if d.startswith(label + "/")])
+        if have != int(n):
+            bad("counts", "index.html: the chip %s says %s, the tree has %d"
+                          % (label, n, have))
+    if chips and sum(int(n) for _, n in chips) != total:
+        bad("counts", "index.html: the chips add up to %d, the tree has %d"
+                      % (sum(int(n) for _, n in chips), total))
+    ok("the counts of demos of the site and the user book are those of the "
+       "tree")
+
+def check_areas():
+    """The areas of the chapter The demos, each with its demos, are those
+    of the tree: a demo added leaves the list behind otherwise."""
+    path = os.path.join(os.path.dirname(LEARN), "demos.rst")
+    if not os.path.isfile(path):
+        return
+    s = open(path).read()
+    if "The areas::" not in s or "The Demo picker" not in s:
+        bad("demos.rst", "has no list of the areas")
+        return
+    listed, area = {}, None
+    for ln in s[s.index("The areas::"):s.index("The Demo picker")].split(
+            "\n")[1:]:
+        w = ln.split()
+        if not w:
+            continue
+        if not ln.startswith("     "):
+            area, w = w[0], w[1:]
+        listed.setdefault(area, set()).update(w)
+    areas = sorted(a for a in os.listdir(TREE) if a != "lib" and
+                   os.path.isdir(os.path.join(TREE, a)) and
+                   not a.startswith("__"))
+    for a in sorted(set(areas) | set(listed)):
+        d = os.path.join(TREE, a)
+        tree = set(f[:-3] for f in os.listdir(d) if f.endswith(".py")) \
+            if os.path.isdir(d) else set()
+        if tree != listed.get(a, set()):
+            bad("demos.rst", "the area %s lists %s, the tree has %s"
+                % (a, " ".join(sorted(listed.get(a, set()))) or "nothing",
+                   " ".join(sorted(tree)) or "nothing"))
+    ok("the areas of demos.rst are those of the tree")
 
 def check_history(scripts):
-    # the HISTORY of a demo, told first by its story(), heads its section of
+    # the HISTORY of a demo, told first by its story(), is in its section of
     # the demo chapters: one text, in the two places
     doc = os.path.dirname(LEARN)
     book = ""
     for f in sorted(os.listdir(doc)):
-        if re.match(r"^demos(_\w+)?\.rst$", f):
+        if re.match(r"^demos(-\w+)?\.rst$", f):
             book += open(os.path.join(doc, f)).read() + "\n"
     book = re.sub(r"``([^`]+)``", r"\1", book)
     book = re.sub(r"\*([^*]+)\*", r"\1", book)
@@ -262,9 +429,9 @@ def check_history(scripts):
                 text = re.sub(r"\s+", " ", ast.literal_eval(node.value)).strip()
                 told += 1
                 if text not in book:
-                    bad(where, "its HISTORY is not the paragraph that heads its "
-                               "section of the demo chapters")
-    ok("the %d HISTORY texts head their sections of the demo chapters" % told)
+                    bad(where, "its HISTORY is not a paragraph of its section "
+                               "of the demo chapters")
+    ok("the %d HISTORY texts are in the demo chapters" % told)
 
 # one script
 
@@ -299,8 +466,8 @@ def check_script(rel, path):
                      "52 in the list" % len(m.group(2)))
 
     # show(), story() and NET are the demo's own or come from demos/lib
-    m = re.search(r"from demolib import \((.*?)\)", text, re.S)
-    shared = set(re.findall(r"\w+", m.group(1))) if m else set()
+    m = re.search(r"from demolib import (?:\((.*?)\)|([^\n(]+))", text, re.S)
+    shared = set(re.findall(r"\w+", m.group(1) or m.group(2))) if m else set()
     if m and not os.path.isfile(os.path.join(TREE, "lib", "demolib.py")):
         bad(rel, "imports demolib and demos/lib/demolib.py is missing")
     if "def show(line):" not in text and not shared:
@@ -329,10 +496,12 @@ def check_script(rel, path):
         bad(rel, "line %d prints to the console: only the cloonix commands "
                  "go there, the rest is story()" % node.lineno)
 
-    if "sys.argv" not in text and "NET" not in shared:
+    # NET of demolib: the net of the argument, {NET} in the command lines
+    if "sys.argv" not in text and not ({"NET", "run"} & shared):
         bad(rel, "never looks at sys.argv: every demo takes the net name "
                  "as its only argument")
-    if '"nemo"' not in text and "'nemo'" not in text and "NET" not in shared:
+    if '"nemo"' not in text and "'nemo'" not in text and \
+            not ({"NET", "run"} & shared):
         bad(rel, "does not default to the net nemo")
 
     if re.search(r'["\'\[]\s*start\s*["\'\],]', text) and "cloonix start" in text:
@@ -356,12 +525,13 @@ def check_script(rel, path):
                         images.append(ast.literal_eval(node.value))
                     except (ValueError, SyntaxError):
                         pass
+    images += re.findall(r"\bneed_image\(\s*[\"']([^\"']+)[\"']\s*\)", text)
     player = re.search(r"^PLAYS_THE_PACKAGES\s*=\s*True\b", text, re.M)
     if player:
         ok("%s plays the demos of packages, each names its image" % rel)
     elif not images:
-        bad(rel, "names no image: a ROOTFS_CHOICES tuple says what to build "
-                 "when the demo will not start")
+        bad(rel, "names no image: need_image(), or a ROOTFS_CHOICES tuple, "
+                 "says what to build when the demo will not start")
     else:
         ok("%s names %s" % (rel, ", ".join(images)))
     return images, tree
@@ -401,7 +571,8 @@ def check_guest_sources(rel, path, tree):
                     body = inner.value
         if not isinstance(body, str):
             continue
-        if "import " not in body or "\n" not in body:
+        if not re.search(r"^\s*(?:import|from\s+\S+\s+import)\s", body,
+                         re.M) or "\n" not in body:
             continue
         tried += 1
         # The placeholders a demo substitutes before sending.
@@ -437,8 +608,9 @@ def check_guest_sources(rel, path, tree):
 
 # the capture filters
 
-FILTER_WORDS = set("ip ip6 arp tcp udp icmp icmp6 src dst host net port "
-                   "portrange less greater and or not".split())
+FILTER_WORDS = set("ip ip6 arp tcp udp icmp icmp6 igmp vlan mpls proto src "
+                   "dst host net port portrange less greater and or "
+                   "not".split())
 
 def check_filters(rel, text):
     """Every sniff line a demo shows uses the words of pcap_filter.c only."""
@@ -452,7 +624,7 @@ def check_filters(rel, text):
             if w.lower() not in FILTER_WORDS and w != "s":
                 bad(rel, "line %d: %r is not a word of the capture filter "
                          "(pcap_filter.c); a protocol with no word is caught "
-                         "by exclusion, \"ip and not udp and not tcp\""
+                         "by its number, \"ip proto 132\""
                          % (n, w))
                 break
 
@@ -482,14 +654,19 @@ def check_angles(rel, path):
                          % (node, num, eths[(node, num)], lan, bearing % 360))
 
 def built_images():
-    """Every image name a cnt_*.sh in the tree can build."""
+    """Every image a builder of the tree makes: <name> of a cnt_<name>.sh,
+    <name>.qcow2 of a kvm_<name>.sh."""
     got = {}
     for d in IMAGE_DIRS:
         if not os.path.isdir(d):
             continue
         for f in sorted(os.listdir(d)):
-            if f.startswith("cnt_") and f.endswith(".sh"):
+            if not f.endswith(".sh") or f.endswith("_common.sh"):
+                continue
+            if f.startswith("cnt_"):
                 got[f[4:-3]] = os.path.join(os.path.basename(d), f)
+            elif f.startswith("kvm_"):
+                got[f[4:-3] + ".qcow2"] = os.path.join(os.path.basename(d), f)
     return got
 
 def lib_names(path):
@@ -529,6 +706,285 @@ def check_lib_imports():
     ok("every name the demos and their libraries import from one another is "
        "there")
 
+def demomap_builds(i, images_built):
+    """what an image of DEMOMAP builds: <name>.tar.gz the container,
+    <name>.qcow2 the qcow2, <name> every form it has a builder of"""
+    if i.endswith(".tar.gz"):
+        return [i[:-7]] if i[:-7] in images_built else []
+    if i.endswith(".qcow2"):
+        return [i] if i in images_built else []
+    return [f for f in (i, i + ".qcow2") if f in images_built]
+
+def check_demomap(chosen, images_built):
+    """./doitall.sh <demo> of vm_create/cnt_kvm_demo builds the first demo
+    image the demo chooses, a container or a qcow2: the books say a demo
+    name is enough."""
+    path = os.path.join(IMAGE_DIRS[0], "doitall.sh")
+    if not os.path.isfile(path):
+        return
+    demomap = {}
+    for line in re.findall(r'^DEMOMAP="(.*)"$', open(path).read(), re.M):
+        for e in line.replace("${DEMOMAP}", "").split():
+            name, _, images = e.partition("=")
+            demomap[name] = images.split(",")
+    for where, got in sorted(chosen.items()):
+        # a demo whose first choice is a plain image needs no demo image
+        if not got or not images_built.get(got[0], "").startswith(
+                "cnt_kvm_demo/"):
+            continue
+        name = os.path.basename(where)[:-3]
+        if not any(got[0] in demomap_builds(i, images_built)
+                   for i in demomap.get(name, [])):
+            bad(where, "./doitall.sh %s of vm_create/cnt_kvm_demo does not "
+                       "build %s: DEMOMAP has no %s=%s" % (name, got[0],
+                                                           name, got[0]))
+    for name, images in sorted(demomap.items()):
+        for i in images:
+            if not demomap_builds(i, images_built):
+                bad("vm_create/cnt_kvm_demo/doitall.sh",
+                    "DEMOMAP gives %s=%s, an image no script builds"
+                    % (name, i))
+    ok("every demo of a demo image is a name of DEMOMAP that builds it")
+
+def check_written_images(rel, path):
+    """The image of every add cnt or add kvm line a demo writes out is named
+    by need_image() or an image constant: demo_test.py skips the demo when
+    one is missing, rather than failing it at its add."""
+    sys.path.insert(0, HERE)
+    from demo_svg import run_text
+    text = open(path).read()
+    named = set(re.findall(r'\bneed_image\("([^"]+)"\)', text))
+    for m in re.finditer(r"^[A-Z_]*ROOTFS(?:_CHOICES)?\s*=\s*(\(.*?\)|[\"'][^\"']+[\"'])",
+                         text, re.M | re.S):
+        named |= set(re.findall(r"[\"']([^\"']+)[\"']", m.group(1)))
+    for m in re.finditer(r"^cloonix cli \{\w+\} add (?:cnt|kvm) \S+((?: \S+)*)$",
+                         run_text(path), re.M):
+        words = [w for w in m.group(1).split() if "=" not in w]
+        if not words or "{" in words[0]:
+            continue
+        if words[0] in named:
+            ok("%s names the image %s of its add" % (rel, words[0]))
+        else:
+            bad(rel, "adds on the image %s and no need_image() names it: "
+                     "demo_test.py would not skip the demo when it is "
+                     "missing" % words[0])
+
+WRITTEN = re.compile(r"^cloonix(?: --\S+ \S+)* cli \{(\w+)\} (\w[\w-]*)(?: (.*))?$")
+# the air the radios of a kind of machine are on, made by the first of them
+AIRS = {"cnt": "cntwifi", "kvm": "kvmwifi"}
+
+def check_written_names(rel, path):
+    """Every item a written line names (ssh, del, scp, plug, unplug, cnf,
+    sniff) is made by an add line of the demo, a lan by a plug, an air by a
+    machine with a radio; an ethN or wlanN is within the eth= or wlan= of its
+    add line. A typo of a name written out many times shows here, not as a
+    placement the server takes for an item to come."""
+    sys.path.insert(0, HERE)
+    from demo_svg import run_text
+    items, lans, count, uses = set(), set(), {}, []
+    for line in run_text(path).splitlines():
+        m = WRITTEN.match(line)
+        if not m:
+            continue
+        net, verb, w = m.group(1), m.group(2), (m.group(3) or "").split()
+        if verb == "add" and len(w) >= 2:
+            items.add((net, w[1]))
+            for x in w[2:]:
+                k, _, v = x.partition("=")
+                if k in ("eth", "wlan") and v.isdigit():
+                    count[(net, w[1], k)] = int(v)
+                    if k == "wlan" and w[0] in AIRS and int(v):
+                        items.add((net, AIRS[w[0]]))
+        elif verb in ("plug", "unplug") and len(w) >= 2:
+            lans.add((net, w[-1]))
+            uses.append((net, verb, w[0], w[1] if len(w) >= 3 else None, line))
+        elif verb in ("cnf", "sniff") and w:
+            side = w[1] if (len(w) > 1 and "=" not in w[1] and
+                            not w[1].startswith("-")) else None
+            uses.append((net, verb, w[0], side, line))
+        elif verb in ("ssh", "del") and w:
+            uses.append((net, verb, w[0], None, line))
+        elif verb == "scp":
+            uses += [(net, verb, x.split(":")[0], None, line) for x in w
+                     if ":" in x and not x.startswith("/")]
+    for net, verb, name, side, line in uses:
+        if "{" in name or name == "all":
+            continue
+        if (net, name) not in items and not (
+                verb in ("cnf", "sniff") and (net, name) in lans):
+            bad(rel, "%s names %s, made by no add line of the demo: %s"
+                % (verb, name, line))
+            continue
+        ok("%s: %s %s made" % (rel, verb, name))
+        n = re.match(r"^(eth|wlan)(\d+)$", side or "")
+        if n and (net, name, n.group(1)) in count and \
+                int(n.group(2)) >= count[(net, name, n.group(1))]:
+            bad(rel, "%s %s %s: %s has %s=%d: %s"
+                % (verb, name, side, name, n.group(1),
+                   count[(net, name, n.group(1))], line))
+
+INDENTED = re.compile(r"^[ \t]+(cloonix (cli|start|stop|demo|--)|\./\S+\.py\b)")
+
+def check_printed_commands(rel, path):
+    """A command a demo prints, story, show, an exit message, is at column 0:
+    pasted with spaces in front, a shell keeps it out of its history. The
+    docstrings, read in the source, are left out."""
+    tree = ast.parse(open(path).read())
+    docs = set()
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body and isinstance(body[0], ast.Expr) \
+                and isinstance(body[0].value, ast.Constant):
+            docs.add(id(body[0].value))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                and id(node) not in docs:
+            for line in node.value.split("\n"):
+                if INDENTED.match(line):
+                    bad(rel, "line %d prints a command with spaces in front "
+                             "of it: %r" % (node.lineno, line))
+                    return
+    ok("%s prints its commands at column 0" % rel)
+
+SELF_MATCH = re.compile(r"\bp(?:kill|grep)\b[^;|&\n]*?\s-f\s+['\"]?(\S+)")
+
+def check_self_match(rel, path):
+    """A pkill -f or a pgrep -f run in a guest matches the shell running it,
+    whose command line holds the pattern as typed: the pkill kills its own
+    ssh, the pgrep always says up. A pattern starting with ^, or with a
+    bracketed letter, [n]oise.py, does not match itself."""
+    tree = ast.parse(open(path).read())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            for m in SELF_MATCH.finditer(node.value):
+                pat = m.group(1)
+                if not pat.startswith("^") and "[" not in pat:
+                    bad(rel, "line %d: %s matches the shell running it too, "
+                             "write its pattern ^... or [x]...: %r"
+                        % (node.lineno, m.group(0).split()[0], m.group(0)))
+                    return
+    ok("%s: its pkill -f and pgrep -f do not match their own shell" % rel)
+
+def drone_flights():
+    """(name, ticks, failsafe wanted): a tick is the lines the ground
+    station adds in 2 s and the x of the drone on the map then."""
+    def up(t, mode, east, said=""):
+        return ("t=%d link=up mode=%s armed=1 east=%d north=0 alt=15.0 "
+                "age=0.4\n" % (t, mode, east) +
+                ("t=%d %s\n" % (t, said) if said else ""))
+    out = [(up(t, "GUIDED", 30 * t), 30.0 * t) for t in range(1, 8)]
+    return [
+        ("a loss, back in RTL, Cleared said", out +
+         [("t=%d link=lost\n" % t, 300.0 + t) for t in range(8, 12)] +
+         [(up(12, "RTL", 128, "says GCS Failsafe Cleared"), 110.0),
+          (up(13, "RTL", 100), 90.0)], None),
+        ("deaf, GCS Failsafe said", out +
+         [(up(8, "GUIDED", 240, "says GCS Failsafe"), 245.0),
+          (up(9, "RTL", 245), 250.0)], 245.0),
+        ("deaf, its statustext lost", out +
+         [(up(8, "RTL", 240), 246.0), (up(9, "RTL", 230), 236.0)], 246.0),
+        ("nominal", out +
+         [(up(8, "GUIDED", 400, "there, RTL asked"), 400.0),
+          (up(9, "RTL", 380), 380.0)], None)]
+
+
+def play_watch(code, ticks):
+    """watch() of a drone demo on ticks: the failsafe place it gives."""
+    state = {"log": "", "i": -1, "x": 0.0}
+
+    class Out:
+        stdout = ""
+
+    def run(cmd, check=True):
+        r = Out()
+        m = re.search(r"tail -c \+(\d+)", cmd)
+        if m:
+            r.stdout = state["log"].encode()[int(m.group(1)) - 1:].decode()
+        return r
+
+    def sleep(secs):
+        state["i"] += 1
+        text, state["x"] = ticks[state["i"]]
+        state["log"] += text
+
+    class Clock:
+        pass
+    clock = Clock()
+    clock.time = lambda: state["i"] * 2.0
+    clock.sleep = sleep
+    ns = {"re": re, "run": run, "NET": "nemo", "story": lambda *a: None,
+          "time": clock, "map_x": lambda: state["x"]}
+    exec(code, ns)
+    gcs = ns["Station"]()
+    ns["watch"](gcs, 2 * len(ticks) - 1, lambda x, st: False)
+    return gcs.failsafe
+
+
+def check_drone_watch():
+    """Played, not read: a set taken for a string passes every review."""
+    names = ("LINE", "STATE", "FRESH", "Station", "watch")
+    for rel in ("wifi/cnt_drone.py", "wifi/kvm_drone.py"):
+        path = os.path.join(TREE, rel)
+        if not os.path.isfile(path):
+            continue
+        src = open(path).read()
+        parts = {}
+        for node in ast.parse(src).body:
+            for name in names:
+                if (isinstance(node, (ast.ClassDef, ast.FunctionDef)) and
+                        node.name == name) or (
+                        isinstance(node, ast.Assign) and
+                        [getattr(t, "id", "") for t in node.targets] == [name]):
+                    parts[name] = ast.get_source_segment(src, node)
+        if len(parts) != len(names):
+            bad(rel, "the drone check finds no %s"
+                % ", ".join(n for n in names if n not in parts))
+            continue
+        code = "\n\n".join(parts[n] for n in names)
+        for name, ticks, want in drone_flights():
+            try:
+                got = play_watch(code, ticks)
+            except Exception as e:
+                bad(rel, "watch() on the flight \"%s\": %s: %s"
+                    % (name, type(e).__name__, e))
+                continue
+            if got != want:
+                bad(rel, "watch() on the flight \"%s\": failsafe place %r, "
+                         "%r wanted" % (name, got, want))
+            else:
+                ok("%s watch() on the flight \"%s\": failsafe %r"
+                   % (rel, name, got))
+
+
+def check_toy_images():
+    """A bundle demo a toy keeps (KEEP of create_<x>_toy_targz.sh) names,
+    by need_image() or ROOTFS_CHOICES, an image of that toy (its IMAGE):
+    special_toy.sh turns it into self_rootfs, and stops the build on a
+    demo that names none."""
+    toys = os.path.join(os.path.dirname(TREE), "toy_targz")
+    for script in sorted(glob.glob(os.path.join(toys, "create_*_toy_targz.sh"))):
+        text = open(script).read()
+        keep = re.search(r'^KEEP="([^"]*)"', text, re.M | re.S)
+        image = re.search(r'^IMAGE="?([^"\n]*)"?', text, re.M)
+        if not keep or not image:
+            continue
+        imgs = set(image.group(1).split())
+        for rel in keep.group(1).split():
+            path = os.path.join(TREE, rel)
+            if not os.path.isfile(path):
+                bad(os.path.basename(script), "keeps %s, not in the tree" % rel)
+                continue
+            demo = open(path).read()
+            m = re.search(r"^ROOTFS_CHOICES = \(([^)]*)\)", demo, re.M)
+            named = set(re.findall(r'"([^"]+)"', m.group(1))) if m else set()
+            named |= set(re.findall(r'\bneed_image\("([^"]+)"\)', demo))
+            if named & imgs:
+                ok("%s keeps %s" % (os.path.basename(script), rel))
+            else:
+                bad(rel, "kept by %s, and names none of its images %s: the "
+                         "toy build stops on it"
+                    % (os.path.basename(script), " ".join(sorted(imgs))))
+
 def main():
     if not os.path.isdir(TREE):
         sys.exit("no demos tree at %s" % TREE)
@@ -541,14 +997,16 @@ def main():
               "image names are not checked")
 
     wanted = {}
+    chosen = {}
     written = 0
     scripts = demo_scripts()
     check_packages([where for where, _ in scripts])
     check_history(scripts)
+    check_areas()
     # all.py says no phrase: each demo it plays says its own
-    check_voice([where for where, path in scripts
-                 if not re.search(r"^PLAYS_THE_PACKAGES\s*=\s*True\b",
-                                  open(path).read(), re.M)])
+    check_voice(dict((where, path) for where, path in scripts
+                     if not re.search(r"^PLAYS_THE_PACKAGES\s*=\s*True\b",
+                                      open(path).read(), re.M)))
     for where, path in scripts:
         written += 1
         got, tree = check_script(where, path)
@@ -556,6 +1014,10 @@ def main():
             check_guest_sources(where, path, tree)
             check_filters(where, open(path).read())
             check_angles(where, path)
+            check_written_images(where, path)
+            check_written_names(where, path)
+            check_printed_commands(where, path)
+            check_self_match(where, path)
             names = [n.name for n in tree.body
                      if isinstance(n, ast.FunctionDef)]
             for name in sorted(set(n for n in names if names.count(n) > 1)):
@@ -565,19 +1027,28 @@ def main():
             text = open(path).read()
             player = re.search(r"^PLAYS_THE_PACKAGES\s*=\s*True\b", text,
                                re.M)
-            for need in ("erase_net(",) if player else ("erase_net(", "place("):
-                if need not in text:
-                    bad(where, "has no %s: a demo erases the net and places "
-                               "its items before creating anything" % need)
+            if "erase_net(" not in text:
+                bad(where, "has no erase_net(: a demo erases the net and "
+                           "places its items before creating anything")
+            if not player and "place(" not in text and not re.search(
+                    r"^cloonix cli \{NET\} cnf \S+ x=-?\d+ y=-?\d+$", text,
+                    re.M):
+                bad(where, "has no place( nor cnf x= y= lines: a demo erases "
+                           "the net and places its items before creating "
+                           "anything")
         for image in (got or []):
             wanted.setdefault(image, []).append(where)
+        chosen[where] = got or []
 
     check_lib_imports()
+    check_toy_images()
+    check_drone_watch()
+    check_demomap(chosen, images_built)
 
     if images_built:
         for image, users in sorted(wanted.items()):
             if image.endswith(".qcow2"):
-                # A guest disk, made by hand or by vm_create/cisco: not a
+                # A guest disk, made by hand: not a
                 # container image and not built by any cnt_*.sh.
                 ok("image %-18s is a guest disk, not a cnt image" % image)
             elif image in images_built:

@@ -151,10 +151,10 @@ def main():
 the network is left up. Things to try:
 
   the RIP state, timers and filters:
-    cloonix cli %s ssh r1 "vtysh -c 'show ip rip status'"
+cloonix cli %s ssh r1 "vtysh -c 'show ip rip status'"
 
   the responses, every 30 seconds:
-    cloonix cli %s sniff r1 eth0 --dump "udp port 520"
+cloonix cli %s sniff r1 eth0 --dump "udp port 520"
 """ % (NET, NET))
 
 main()

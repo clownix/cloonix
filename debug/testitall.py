@@ -15,26 +15,42 @@ guest says it worked, and the switch shows the packets.
   kvm boot   two kvm are created first, not cabled, and boot while the
              container checks run
   cnt+lan    two cnt on one lan, a ping; sniff icmp counts it, sniff arp
-             counts the resolution, a filter that matches nothing counts 0
+             counts the resolution, a filter that matches nothing counts 0;
+             why gives the box pid and an agent that answers
   eth kinds  a sniff on a not sniffed eth arms it and works; sniff=off
              takes it out of dump commands, sniff=on puts it back
   unplug     unplug: the ping fails, the lan is gone from dump topo;
              plug again: the ping is back; a plug onto its own lan is done
              already, onto another lan it moves; an unplug finds the lan
+  cable      cnf eth0 link=down: the guest has no carrier, no ping
+             crosses, dump json and dump commands say it, twice is done
+             already; a sniff=on, an unplug and a plug leave it cut;
+             link=up brings the carrier and the ping back; dump reach
+             says ok both ways, ipv4 and ipv6, one address short for an
+             ipv6 of a prefix the other has not, -- once cut; an eth it has not
+             and a lan are refused
   del    the container is gone from the topology and from ssh
   scp        a file there and back, a directory with scp -r
   vmount     vmount= shows a host file in the guest, startup_env= reaches
              the environment of pid 1
   cnf caps   cpu=25 ram=100 is read back from the cgroup, 0 lifts it
-  rstp       cnf <lan> rstp=on|off is read back with dump ovs-vsctl
+  stp        cnf <lan> stp=on|off, and rstp=on, are read back in the lan itself
   dump       config topo json drawing commands pid images namespaces
-             ovs-vsctl all answer, json is json, commands holds the adds
+             lans all answer, json is json, commands holds the adds,
+             topo in 0.6 s at most; pid its cpu% of the half second
+             after it and its avg%, 0.5 s later at least; three dump images
+             at once see a file put in bulk just before, none once it is
+             gone
   position   cnf x= y= and cnf eth0 angle= are acknowledged
   tap        the host end exists; with sudo, 172.26.198.1/24 on it
              (TESTITALL_TAP_NET changes the /24, the only address the host
-             carries) and a ping from the guest, sniffed on the guest
+             carries) and a ping from the guest, sniffed on the guest; then
+             a nat on its lan: both ports protected, and with sudo and an
+             ipv6 default route on the host, an RS sent out of the tap gets
+             no RA and the host takes no address nor route
   nat cnt    static 10.117.0.10, a server on the loopback of the host
-             reached at 10.117.0.1, sniffed on the guest
+             reached at 10.117.0.1, sniffed on the guest; dump ip gives
+             10.117.0.10
   a2b        a clean cable, delay=100 raises the rtt, loss=5000 halves the
              ping, the two sniffs show fewer packets past the cable than
              before it, 0 restores
@@ -53,37 +69,68 @@ guest says it worked, and the switch shows the packets.
   flow c2c   iperf3 tcp and udp 20 Mbit/s to a perf_trixie on the peer net
   flow nat   with iperf3 on the host: cnt to 10.117.0.1 through the nat,
              host to the cnt through publish=
-  kvm        the two kvm answer; kvm-kvm ping and kvm-cnt ping, sniff on a
+  kvm        the two kvm answer, why says its pid, the agent and its
+             startup done; kvm-kvm ping and kvm-cnt ping, sniff on a
              kvm interface, a not sniffed one armed by the sniff, scp to a kvm
-  nat kvm    dhclient gets 10.117.0.10 (dhcp sniffed), publish= reaches a
-             server in the kvm from the host, publish=none stops it, the
-             internet when the host has it
+  kvm cable  the cable of a kvm eth cut: no carrier, no ping;
+             mended: both back
+  nat kvm    dhclient gets 10.117.0.10 (dhcp sniffed), dump ip gives it,
+             publish= reaches a server in the kvm from the host, on
+             127.0.0.1 only when given that address, publish=none stops
+             it, the internet when the host has it
   flow kvm   32 MB by scp over the virtio serial, md5 both ways
   save       save writes a qcow2
   web        https refuses a wrong password, accepts the right one
   del all    both nets empty
 
-Not covered here: phy (takes a real interface of the host: set
-TESTITALL_PHY=<iface> to add and delete a macvlan on it), the windows,
-freebsd and cisco guests (minutes to boot, their own demos), files and
-webshark (a screen and a browser). mac_mangle of a c2c is sub_c2c_mac_mangle.
+A phy takes the interface TESTITALL_PHY names, or a veth made through sudo
+(tisubphy0, its peer in the netns tisubphy0ns). Not covered here: files and
+ssh on a terminal (sub_guest_shell), webshark (the sub_webshark_*), the
+consoles and the desktop of the web (sub_web_consoles). mac_mangle of a
+c2c is sub_c2c_mac_mangle.
 
 The flows need the image perf_trixie (vm_create/cnt_kvm_demo/
 cnt_perf_trixie.sh: iperf3, socat, curl, python3); TESTITALL_PERF names
-another. On a failure the nets are left as they are: the state is the evidence.
+another. A toy run (TESTITALL_TOY) takes no image of bulk: every container
+on self_rootfs, the root of the toy, whose cloonfs holds what the tests run
+in a container, and no kvm: a check of a kvm is a SKIP, said and listed in
+/tmp/test_skips.txt. A check that fails is told whole, with the topology of
+the net then, and the next check goes on: one run gives every failure, all
+listed at the end, exit 1; a failure of list ends the run.
 Standard library only.
 """
+import atexit
+import base64
 import json
-import glob
+import http.server
 import os
+import random
+import re
 import shutil
+import signal
 import socket
+import ssl
+import stat
 import subprocess
 import syslog
 import sys
 import tempfile
 import threading
 import time
+import traceback
+
+import points
+
+# The sbin directories in the PATH of every command run: a login of user
+# has none on some distros (alpine), and ip lives there.
+os.environ["PATH"] = ":".join(
+    [d for d in os.environ.get("PATH", "").split(":") if d]
+    + [d for d in ("/usr/local/sbin", "/usr/sbin", "/sbin")
+       if d not in os.environ.get("PATH", "").split(":")])
+# Started by nohup and an &, a run has its ctrl-c ignored, its children too:
+# the sniffs are ended by one.
+if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 
 CLOONIX = ([sys.executable, os.environ["CLOONIX_CLIENT"]]
            if os.environ.get("CLOONIX_CLIENT") else ["cloonix"])
@@ -93,10 +140,17 @@ TOY = os.environ.get("TESTITALL_TOY", "")
 BULK = os.environ.get("TESTITALL_BULK", "/var/lib/cloonix/bulk")
 NET = sys.argv[1] if len(sys.argv) > 1 else "nemo"
 PEER = sys.argv[2] if len(sys.argv) > 2 else "mito"
-CNT_ROOTFS = os.environ.get("TESTITALL_CNT", "trixie")
-PERF_ROOTFS = os.environ.get("TESTITALL_PERF", "perf_trixie")
-KVM_ROOTFS = os.environ.get("TESTITALL_KVM", "trixie.qcow2")
-PHY = os.environ.get("TESTITALL_PHY", "")
+if TOY:
+    CNT_ROOTFS = PERF_ROOTFS = FLOW_ROOTFS = "self_rootfs"
+    KVM_ROOTFS = ""
+else:
+    CNT_ROOTFS = os.environ.get("TESTITALL_CNT", "trixie")
+    PERF_ROOTFS = os.environ.get("TESTITALL_PERF", "perf_trixie")
+    FLOW_ROOTFS = os.environ.get("TESTBIGFLOWS_IMAGE", "flow_trixie")
+    KVM_ROOTFS = os.environ.get("TESTITALL_KVM", "trixie.qcow2")
+NO_BULK = "a toy run takes no image of bulk"
+NO_KVM = "a toy run makes no kvm, it takes no image of bulk"
+SKIPS_FILE = "/tmp/test_skips.txt"
 # The one address the host itself carries, on the tap: every other address
 # of this file lives inside a cloonix namespace and reaches no host route.
 TAP_NET = os.environ.get("TESTITALL_TAP_NET", "172.26.198")
@@ -105,16 +159,157 @@ sys.stdout.reconfigure(line_buffering=True)
 
 T0 = time.time()
 LAST = []          # the last commands given, printed on a failure
+SHOW_LOCK = threading.Lock()
 
 
 class Fail(Exception):
     pass
 
 
+class Skip(Exception):
+    """What this run cannot check: said, and the next check goes on."""
+
+
+def proxy_dir(net):
+    """the directory in memory of the sockets of net, PROXYSHARE_IN_<net>,
+    the same path on the host for a bundle and a toy"""
+    return "/dev/shm/cloonix_%s" % net
+
+
+def skipped(what, why):
+    print("      SKIP %s: %s" % (what, why))
+    try:
+        with open(SKIPS_FILE, "a") as f:
+            f.write("%s %s: %s\n" % (os.path.basename(sys.argv[0]), what, why))
+    except OSError:
+        pass
+
+
+def need_kvm():
+    """A check of a kvm ends here in a run that makes none."""
+    if not KVM_ROOTFS:
+        raise Skip(NO_KVM)
+
+
+def need_bulk():
+    """A check on an image of bulk ends here in a toy run."""
+    if TOY:
+        raise Skip(NO_BULK)
+
+
+def no_kvm(what):
+    """True, the part said skipped, in a run that makes no kvm."""
+    if KVM_ROOTFS:
+        return False
+    skipped(what, NO_KVM)
+    return True
+
+
 def show(line):
-    LAST.append(line)
-    del LAST[:-12]
-    print(line)
+    """a command given, whole on its line even from two threads at once; one
+    given again until its answer changes, a single line"""
+    with SHOW_LOCK:
+        if LAST[-1:] == [line]:
+            return
+        LAST.append(line)
+        del LAST[:-12]
+        sys.stdout.write(line + "\n")
+
+
+def fail_report(name, err, net, more=()):
+    """A check failed by err in name: the lines of more, the last commands
+    given and the topology of the net then, each command at the start of
+    its line to be cut and pasted; the run goes on after it."""
+    print()
+    print("FAILED: %s" % name)
+    print("  %s" % str(err).replace("\n", "\n  "))
+    for line in more:
+        print("  %s" % line)
+    print("the trace recorders of %d cloonix process(es) asked: their lines "
+          "are in the syslog, KERR ... TRACE" % recorders_ask())
+    print("the last commands given:")
+    for line in LAST:
+        print(line)
+    print("the topology of %s then, the run going on after it:" % net)
+    print("cloonix cli %s dump topo" % net)
+    try:
+        r = subprocess.run(CLOONIX + ["cli", net, "dump", "topo"],
+                           capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL)
+        out = (r.stdout or r.stderr).strip().splitlines()
+    except subprocess.TimeoutExpired:
+        out = ["no answer in 20 s"]
+    for line in out[:40]:
+        print("  %s" % line)
+    if len(out) > 40:
+        print("  ... %d lines more" % (len(out) - 40))
+
+
+def failures_said(failed, total, what):
+    """The failures of a run that went on after each, one line each."""
+    print()
+    print("%d %s of %d failed, the run going on after each; the first is "
+          "the one to read first, a later one may come from it:"
+          % (len(failed), what, total))
+    for name, err in failed:
+        line = (str(err).strip().splitlines() or ["no reason given"])[0]
+        print("    %s: %s" % (name, line[:200]))
+
+
+def lib_cloonix(net):
+    """/var/lib/cloonix/<net> of the bundle, or of the toy, whose /var is
+    its cloonfs/var."""
+    if TOY:
+        return "%s/%s/rootfs/cloonix/cloonfs/var/lib/cloonix/%s" % (TOY, net,
+                                                                   net)
+    return "/var/lib/cloonix/%s" % net
+
+
+def lans_made(net=None):
+    """The lans the kernel holds: {lan: stp on}."""
+    out = must(cli("dump", "lans", net=net, quiet=True), "dump lans")
+    return dict((l.split()[0], l.split()[-1] == "on")
+                for l in out.splitlines() if l[:1].strip())
+
+
+def lan_ports(lan, net=None):
+    """The ports of a lan as the kernel holds them: [(item, isolated)], None
+    for a lan that is not there."""
+    r = cli("dump", "lans", lan, net=net, quiet=True)
+    if r.returncode:
+        return None
+    got = re.findall(r"(?m)^  (.+?) +(\S+) +sent \d+ received", r.stdout)
+    return [(who, "isolated" in state) for who, state in got]
+
+
+# MEM_DIRS of glob_common.h: links of the work dir into proxy_dir(net)
+MEM_DIRS = ("sock", "dtach", "c2c", "nat_m", "a2b", "log")
+
+
+def mem_socks(net, cnt):
+    """What is wrong with the sockets of net: each MEM_DIRS a link to its
+    namesake in memory, sock/ holding those of the server, of cloonix-lan and
+    of the agent of cnt, no socket left on the disk in the work dir, a kvm's
+    or the mount dir of the agent of cnt."""
+    root, mem, bad = lib_cloonix(net), proxy_dir(net), []
+    for d in MEM_DIRS:
+        p, want = os.path.join(root, d), os.path.join(mem, d)
+        if not os.path.islink(p) or os.readlink(p) != want:
+            bad.append("%s is not a link to %s" % (p, want))
+    for s in ("cloonix_switch", "doors_ctrl_sock", "lan", "cnt_%s/sock" % cnt):
+        p = os.path.join(mem, "sock", s)
+        if not (os.path.lexists(p) and stat.S_ISSOCK(os.lstat(p).st_mode)):
+            bad.append("%s is not a socket" % p)
+    vm, cd = os.path.join(root, "vm"), os.path.join(root, "cnt", cnt)
+    dirs = [root] + ([os.path.join(vm, v) for v in os.listdir(vm)]
+                     if os.path.isdir(vm) else [])
+    dirs += [os.path.join(cd, m, "mountbear") for m in os.listdir(cd)
+             if m.startswith("mnt")]
+    for d in dirs:
+        for f in os.listdir(d):
+            if stat.S_ISSOCK(os.lstat(os.path.join(d, f)).st_mode):
+                bad.append("%s/%s is a socket on the disk" % (d, f))
+    return bad
 
 
 def cli(*args, net=None, ack=None, quiet=False, timeout=None):
@@ -128,8 +323,12 @@ def cli(*args, net=None, ack=None, quiet=False, timeout=None):
     if not quiet:
         show("cloonix cli %s %s"
              % (net, " ".join('"%s"' % x if " " in x else x for x in a)))
-    return subprocess.run(cmd, capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL)
+    t = time.time()
+    r = subprocess.run(cmd, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL)
+    if not r.returncode:
+        points.felt(net, a, t)
+    return r
 
 
 def must(r, what):
@@ -161,10 +360,15 @@ def ssh(node, cmd, net=None, check=True, quiet=False, timeout=300):
 
 
 def answers(node, net=None, timeout=3):
-    r = subprocess.run(CLOONIX + ["--wait", str(timeout), "cli", net or NET,
-                                  "ssh", node, "echo yes"],
+    """timeout None: the whole wait of the client."""
+    wait = ["--wait", str(timeout)] if timeout else []
+    t = time.time()
+    r = subprocess.run(CLOONIX + wait + ["cli", net or NET,
+                                         "ssh", node, "echo yes"],
                        capture_output=True, text=True,
                        stdin=subprocess.DEVNULL)
+    if "yes" in r.stdout:
+        points.felt(net or NET, ["ssh_echo"], t)
     return "yes" in r.stdout
 
 
@@ -178,27 +382,66 @@ def ping_ok(node, net=None):
     return False
 
 
-def wait_agent_back(node, net=None, timeout=120):
-    """After the agent of a guest died: back means the server's ping to it
-    is answered again AND an ssh goes through. The exec server alone can
-    answer an ssh while the agent is still dead, and a kvm's agent only
-    comes back when the server's watchdog relaunches it, 30 s or more later;
-    a command sent between the two lands on that relaunch and is cut."""
+def wait_agent_gone(node, net=None, timeout=30):
+    """After the agent of a guest was killed or stopped: the server's ping
+    to it seen unanswered, which takes doorways some 15 s; till then the old
+    ping_ok still says yes."""
     end = time.time() + timeout
     while time.time() < end:
-        if ping_ok(node, net) and answers(node, net):
+        if not ping_ok(node, net):
             return
-        time.sleep(1)
-    raise Fail("the agent of %s did not come back in %ds" % (node, timeout))
+        time.sleep(0.2)
+    raise Fail("the agent of %s silenced, and the server still pings it ok "
+               "after %ds" % (node, timeout))
 
 
 def wait_answer(node, net=None, timeout=90):
-    end = time.time() + timeout
-    while time.time() < end:
-        if answers(node, net):
+    """The server's ping answered AND an ssh through: no byte pipe left to a
+    booting agent, and after an agent died the exec server alone can answer
+    an ssh while a kvm's watchdog has yet to relaunch the agent (30 s or
+    more), a command sent then lands on that relaunch and is cut."""
+    start = time.time()
+    while time.time() < start + timeout:
+        if ping_ok(node, net) and answers(node, net, timeout=None):
+            if time.time() - start > SLOW_BOOT:
+                slow_boot(node, time.time() - start, net)
             return
-        time.sleep(1)
+        time.sleep(0.2)
     raise Fail("%s never answered in %ds" % (node, timeout))
+
+
+# a kvm boots in 15 s in the autotest, a few in 40 to 100 s
+SLOW_BOOT = 30
+
+
+def boot_steps(node, secs, net=None):
+    """The steps of a boot that answered after secs: firmware and grub until
+    the kernel starts, then what systemd counts, when the guest has it."""
+    out = ssh(node, "cat /proc/uptime; systemd-analyze 2>/dev/null",
+              net=net, check=False, quiet=True)
+    m = re.match(r"\s*(\d+\.\d+)", out)
+    if not m:
+        return "its steps are not readable"
+    steps = "%.1f s before its kernel" % max(0, secs - float(m.group(1)))
+    m = re.search(r"Startup finished in (.*?) = ", out)
+    return steps + (", then %s" % m.group(1) if m else "")
+
+
+def slow_boot(node, secs, net=None):
+    """What a kvm slow to answer waited for: its steps, and the two longest
+    silences of its kernel log."""
+    if node not in [k.get("name") for k in ftopo(net).get("kvm", []) or []]:
+        return
+    log = [(float(m.group(1)), m.group(2)) for m in re.finditer(
+        r"(?m)^\[ *(\d+\.\d+)\] (.*)$",
+        ssh(node, "dmesg", net=net, check=False, quiet=True))]
+    gaps = sorted(((b[0] - a[0], a, b) for a, b in zip(log, log[1:])),
+                  reverse=True)
+    print("      SLOW BOOT of %s, %.0f s: %s"
+          % (node, secs, boot_steps(node, secs, net)))
+    for gap, a, b in gaps[:2]:
+        print("        %.1f s between [%.1f] %.90s and %.90s"
+              % (gap, a[0], a[1], b[1]))
 
 
 def topo(net=None):
@@ -212,16 +455,18 @@ def ftopo(net=None):
 
 # Object arrays of ftopo, each [{"name":..}]. Presence is asked here, never
 # grepped in "dump topo" text, where a stale lan endpoint still names the object.
-_TOPO_KINDS = ("cnt", "kvm", "c2c", "tap", "nat", "a2b", "phy")
+_TOPO_KINDS = ("cnt", "kvm", "c2c", "tap", "nat", "a2b", "sat", "lte", "bt",
+               "phy")
+
+
+def topo_names(net=None):
+    t = ftopo(net)
+    return {obj.get("name") for kind in _TOPO_KINDS
+            for obj in t.get(kind, []) or []}
 
 
 def in_topo(name, net=None):
-    t = ftopo(net)
-    for kind in _TOPO_KINDS:
-        for obj in t.get(kind, []) or []:
-            if obj.get("name") == name:
-                return True
-    return False
+    return name in topo_names(net)
 
 
 def wait_topo(name, present, net=None, timeout=30):
@@ -229,7 +474,7 @@ def wait_topo(name, present, net=None, timeout=30):
     while time.time() < end:
         if in_topo(name, net) == present:
             return
-        time.sleep(1)
+        time.sleep(0.2)
     raise Fail("%s is %s the topology of %s after %ds"
                % (name, "still in" if present is False else "not in",
                   net or NET, timeout))
@@ -243,7 +488,7 @@ def erase(net):
     while time.time() < end:
         if "(no objects)" in topo(net):
             return
-        time.sleep(1)
+        time.sleep(0.2)
     raise Fail("del all left objects on %s" % net)
 
 
@@ -283,6 +528,19 @@ def ping(node, target, count=3, net=None, check=True):
     return ok
 
 
+def ping_back(node, target, count=3, net=None):
+    """A cable mended: a ping of count all answered within 10 s. The peer may
+    still end the resolution of the address begun while cut, some 3 s of
+    probes, its packets queued then told unreachable; ping -w is no help,
+    it stops at the first error."""
+    end = time.time() + 10
+    while not ping(node, target, count, net=net, check=False):
+        if time.time() > end:
+            ping(node, target, count, net=net)
+            return
+        time.sleep(0.2)
+
+
 def ping_stats(node, target, count, net=None):
     """(loss percent, rtt avg ms or None)."""
     out = ssh(node, "ping -c %d -i 0.05 -W 2 %s" % (count, target), net=net,
@@ -300,21 +558,27 @@ def ping_stats(node, target, count, net=None):
 
 
 class Sniff:
-    """One cloonix cli sniff, counting the packets that match its filter."""
+    """One cloonix cli sniff, counting the packets that match its filter. num:
+    the number of an eth, or the word of an interface, "" for an item of one
+    interface."""
 
     def __init__(self, node, num, filt, net=None):
         self.net = net or NET
         self.node, self.num, self.filt = node, num, filt
+        self.itf = ("eth%d" % num) if isinstance(num, int) else num
         self.live = False
         self.err = ""
         self.packets = []
+        self.keep = 200
         self.count = 0
         self.gaps = 0          # packets the switch numbered and the client never got
         self.last_nb = None
         self.evt = threading.Event()
-        show("cloonix cli %s sniff %s eth%d --bytes %s"
-             % (self.net, node, num, filt))
-        cmd = CLOONIX + ["cli", self.net, "sniff", node, "eth%d" % num, "--bytes"]
+        show("cloonix cli %s sniff %s --bytes %s"
+             % (self.net, " ".join([node] + ([self.itf] if self.itf else [])),
+                filt))
+        cmd = CLOONIX + ["cli", self.net, "sniff", node]
+        cmd += ([self.itf] if self.itf else []) + ["--bytes"]
         cmd += filt.split()
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True,
@@ -337,7 +601,7 @@ class Sniff:
                 except (ValueError, IndexError):
                     pass
                 # the bytes of the first ones only: a flow is counted, not kept
-                if len(self.packets) < 200:
+                if len(self.packets) < self.keep:
                     try:
                         self.packets.append(bytes(int(x, 16) for x in f[4:]))
                     except ValueError:
@@ -352,8 +616,8 @@ class Sniff:
 
     def start(self):
         if not self.ready():
-            raise Fail("sniff %s eth%d '%s' on %s: %s"
-                       % (self.node, self.num, self.filt, self.net, self.err))
+            raise Fail("sniff %s %s '%s' on %s: %s"
+                       % (self.node, self.itf, self.filt, self.net, self.err))
         time.sleep(1)
         del self.packets[:]
         self.count = 0
@@ -380,44 +644,228 @@ class Sniff:
         return "refused" in self.err
 
 
+def pgrep(pattern):
+    r = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True)
+    return [int(x) for x in r.stdout.split()]
+
+
+def pids_of(binary, word=None):
+    """the pids of that binary for this net: those whose command line holds
+    word, " <net>" by default"""
+    word = word or " %s" % NET
+    return [line.split()[0] for line in subprocess.run(
+        ["pgrep", "-af", binary], capture_output=True,
+        text=True).stdout.splitlines() if word in line]
+
+
+def fds_of(binary, word=None):
+    """open fds of every process of that binary for this net, summed"""
+    total = 0
+    for pid in pids_of(binary, word):
+        try:
+            total += len(os.listdir("/proc/%s/fd" % pid))
+        except OSError:
+            try:
+                total += len(sudo("ls", "/proc/%s/fd" % pid,
+                                  quiet=True).stdout.split())
+            except Exception:
+                pass
+    return total
+
+
+TCP_STATES = {"01": "established", "06": "time wait", "08": "close wait",
+              "09": "last ack", "0A": "listen"}
+
+
+def tcp_rows():
+    """(local port, remote end, state, inode) of each tcp socket of the
+    host, ipv4 and ipv6"""
+    for path in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = open(path).read().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            w = row.split()
+            yield int(w[1].rsplit(":", 1)[1], 16), w[2], w[3], w[9]
+
+
+def fds_kinds(binary, word=None):
+    """what the fds of that binary for this net are, by kind, for a
+    failure: tcp by local port and state, the other sockets, the rest"""
+    tcp = dict((ino, "tcp %d %s" % (port, TCP_STATES.get(st, st)))
+               for port, _, st, ino in tcp_rows())
+    kinds = {}
+    for pid in pids_of(binary, word):
+        d = "/proc/%s/fd" % pid
+        try:
+            links = [os.readlink(os.path.join(d, fd)) for fd in os.listdir(d)]
+        except OSError:
+            r = subprocess.run(["sudo", "-n", "ls", "-l", d],
+                               capture_output=True, text=True)
+            links = [line.split(" -> ", 1)[1] for line in
+                     r.stdout.splitlines() if " -> " in line]
+        for to in links:
+            m = re.match(r"socket:\[(\d+)\]", to)
+            k = (tcp.get(m.group(1), "socket") if m else
+                 to if to.startswith("anon_inode") else
+                 "pipe" if to.startswith("pipe") else "file")
+            kinds[k] = kinds.get(k, 0) + 1
+    return ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items()))
+
+
+def web_conns(state="01"):
+    """the remote ends of the tcp connections to the web port of the net in
+    state: 01 established, a browser tab on the canvas holds some; 08 close
+    wait, closed by their client and kept by the server, a leak once
+    settled"""
+    port = int(cfg_value(NET, "cloonix_web") or 0)
+    return set(end for p, end, st, _ in tcp_rows()
+               if st == state and p == port)
+
+
+def web_aside(seen):
+    """the descriptors a binary of the web may hold for the connections
+    come to its port since seen, from a client other than the test: 2
+    each, the socket and its relay. A connection the test closed and the
+    server kept is in CLOSE_WAIT, not established: never set aside"""
+    return 2 * len(web_conns() - seen)
+
+
+def cmdline(pid):
+    try:
+        return open("/proc/%d/cmdline" % pid).read().replace("\0", " ")
+    except OSError:
+        return ""
+
+
+def carries(cl, word):
+    """The word as an argument of its own or as a path element."""
+    return re.search(r"[ /]%s(?=[ /]|$)" % re.escape(word), cl) is not None
+
+
 def expect_count(sniff, low, high=None, what=""):
     n = sniff.stop()
     if n < low or (high is not None and n > high):
-        raise Fail("sniff %s eth%d '%s' counted %d packets, wanted %s%s"
-                   % (sniff.node, sniff.num, sniff.filt, n,
+        raise Fail("sniff %s %s '%s' counted %d packets, wanted %s%s"
+                   % (sniff.node, sniff.itf, sniff.filt, n,
                       "%d..%d" % (low, high) if high is not None
                       else ">= %d" % low, " (%s)" % what if what else ""))
     return n
 
 
-# The syslog of the net: a toy keeps its own, TESTITALL_SYSLOG names it.
+# The syslog of the net: a toy keeps its own, TESTITALL_SYSLOG names it;
+# the toy's proxymous, on the host, writes there too.
 SYSLOG = os.environ.get("TESTITALL_SYSLOG", "/var/log/syslog")
 
 
-def syslog_mark():
+def syslog_path(net):
+    """the syslog of net: in a toy, each net has its toy and its syslog"""
+    if TOY and net != NET:
+        return os.path.join(TOY, net, "rootfs/cloonix/cloonfs/var/log/syslog")
+    return SYSLOG
+
+
+def syslog_mark(path=None):
+    path = path or SYSLOG
     try:
-        return os.path.getsize(SYSLOG)
+        return os.path.getsize(path)
     except OSError as err:
-        raise Fail("the syslog of the net %s cannot be read: %s (set "
-                   "TESTITALL_SYSLOG)" % (SYSLOG, err))
+        raise Fail("the syslog %s cannot be read: %s (set "
+                   "TESTITALL_SYSLOG)" % (path, err))
 
 
-def syslog_after(mark):
+# The lines of the recorder of a process, told before its KERR or when the
+# tests ask at a failure: context for whoever reads the syslog, never what a
+# test looks for.
+RECORDER_LINE = re.compile(rb"KERR: [^\n]*? line:\d+ TRACE ")
+
+
+_repeat = {"held": None, "told": 0.0}
+
+
+def let_go_of_repeats():
+    """The rsyslog of ubuntu holds back a line equal to the last one until
+    another comes: that other line, one in a second at most."""
+    if _repeat["held"] is None:
+        try:
+            with open("/etc/rsyslog.conf") as f:
+                _repeat["held"] = bool(re.search(
+                    r"^\s*\$RepeatedMsgReduction\s+on", f.read(), re.M))
+        except OSError:
+            _repeat["held"] = False
+    now = time.time()
+    if _repeat["held"] and now - _repeat["told"] > 1:
+        _repeat["told"] = now
+        syslog.syslog("cloonix test: the lines held back, please, at %.3f"
+                      % now)
+        time.sleep(0.05)
+
+
+def syslog_after(mark, path=None, recorders=False):
     """The syslog from mark on, all of it when it was rotated since, through
-    sudo -n when this user cannot read it."""
-    if os.path.getsize(SYSLOG) < mark:
+    sudo -n when this user cannot read it; the lines of the recorders out
+    unless asked for."""
+    path = path or SYSLOG
+    let_go_of_repeats()
+    if os.path.getsize(path) < mark:
         mark = 0
     try:
-        with open(SYSLOG, "rb") as f:
+        with open(path, "rb") as f:
             f.seek(mark)
-            return f.read()
+            raw = f.read()
     except PermissionError:
         r = subprocess.run(["sudo", "-n", "tail", "-c", "+%d" % (mark + 1),
-                            SYSLOG], capture_output=True)
+                            path], capture_output=True)
         if r.returncode:
             raise Fail("the syslog %s cannot be read, not even with sudo -n: "
-                       "%s" % (SYSLOG, r.stderr.decode().strip()))
-        return r.stdout
+                       "%s" % (path, r.stderr.decode().strip()))
+        raw = r.stdout
+    if recorders:
+        return raw
+    return b"\n".join(line for line in raw.split(b"\n")
+                      if not RECORDER_LINE.search(line))
+
+
+def urg_caught(pid):
+    """The process catches SIGURG: a recorder, told at a failure."""
+    try:
+        with open("/proc/%s/status" % pid) as f:
+            m = re.search(r"^SigCgt:\s*([0-9a-fA-F]+)", f.read(), re.M)
+    except OSError:
+        return False
+    return bool(m) and bool((int(m.group(1), 16) >> (signal.SIGURG - 1)) & 1)
+
+
+def recorders_ask():
+    """Every cloonix process that catches SIGURG, a recorder, is sent one:
+    it tells the trace lines it has not told yet into the syslog of its net.
+    A process of another user through sudo -n. The number asked."""
+    mine, others = [], []
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % d, "rb") as f:
+                cl = f.read()
+        except OSError:
+            continue
+        if b"cloonix" not in cl or not urg_caught(d):
+            continue
+        try:
+            os.kill(int(d), signal.SIGURG)
+            mine.append(d)
+        except PermissionError:
+            others.append(d)
+        except ProcessLookupError:
+            pass
+    if others and sudo_ok():
+        subprocess.run(["sudo", "-n", sudo_path("kill"), "-s", "URG"] + others,
+                       capture_output=True)
+        mine += others
+    if mine:
+        time.sleep(2)
+    return len(mine)
 
 
 def sudo_ok():
@@ -429,37 +877,154 @@ def sudo_ok():
 def sudo_path(cmd):
     """The command by its full path: sudo then needs nothing of its own
     secure_path, which has no sbin on some distros (tumbleweed)."""
-    if "/" in cmd:
-        return cmd
-    dirs = os.environ.get("PATH", "").split(":")
-    for d in dirs + ["/usr/sbin", "/sbin", "/usr/local/sbin"]:
-        full = os.path.join(d, cmd)
-        if d and os.access(full, os.X_OK) and not os.path.isdir(full):
-            return full
-    return cmd
+    return cmd if "/" in cmd else (shutil.which(cmd) or cmd)
 
 
-def sudo(*args):
-    show("sudo " + " ".join(args))
+def netns_list():
+    """The names of the network namespaces of the host, those ip netns
+    lists, read where they are: the ip of busybox has no netns."""
+    try:
+        return sorted(os.listdir("/run/netns"))
+    except OSError:
+        return []
+
+
+def sudo(*args, quiet=False):
+    if not quiet:
+        show("sudo " + " ".join(args))
     return subprocess.run(["sudo", "-n", sudo_path(args[0])] + list(args[1:]),
                           capture_output=True, text=True)
 
 
+# With no spare named, a phy test makes a veth pair through sudo: <if>
+# stays on the host for the phy, its peer <if>p goes to the netns <if>ns
+# with the address the test pings through the phy.
+VETH_IF = {"TESTITALL_PHY": ("tisubphy0", "10.46.0.2"),
+           "TESTITALL_PHY_ABSORB": ("tisubphy1", "10.46.0.3")}
+VETH_MADE = {}
+
+
+def phy_name(env):
+    """The interface a phy test uses: the spare env names, or its veth."""
+    return os.environ.get(env, "") or VETH_IF[env][0]
+
+
+def phy_far(name):
+    """The address at the far end of a veth made here, None for a spare."""
+    return VETH_MADE.get(name)
+
+
+def spare_if(env, what):
+    """The interface env names, a spare of the host, not eth0; with none
+    named, a veth made for the test, gone with spare_done() or at the exit;
+    "" with the reason said."""
+    name = os.environ.get(env, "")
+    if TOY:
+        print("      (a toy reaches no interface of the host: %s skipped)"
+              % what)
+        return ""
+    if not name:
+        return veth_port(VETH_IF[env], what)
+    if (name == "eth0") or subprocess.run(
+            ["ip", "link", "show", name], capture_output=True).returncode:
+        print("      (%s=%s is no spare interface of the host, %s skipped)"
+              % (env, name, what))
+        return ""
+    return name
+
+
+def veth_port(spec, what):
+    """The veth name of spec, its peer in a netns of its own at spec's
+    address."""
+    name, far = spec
+    ns, peer = name + "ns", name + "p"
+    if not sudo_ok():
+        print("      (no spare interface named, no passwordless sudo for a "
+              "veth: %s skipped)" % what)
+        return ""
+    # left by a run cut short
+    sudo("ip", "netns", "del", ns)
+    sudo("ip", "link", "del", name)
+    steps = (("netns", "add", ns),
+             ("link", "add", name, "type", "veth", "peer", "name", peer,
+              "netns", ns),
+             ("-n", ns, "addr", "add", far + "/24", "dev", peer),
+             ("-n", ns, "link", "set", peer, "up"),
+             ("link", "set", name, "up"))
+    for step in steps:
+        r = sudo("ip", *step)
+        if r.returncode:
+            print("      (the veth %s not made, ip %s: %s; %s skipped)"
+                  % (name, " ".join(step), r.stderr.strip(), what))
+            sudo("ip", "netns", "del", ns)
+            return ""
+    VETH_MADE[name] = far
+    print("      (%s: %s, a veth made for it, %s at its far end)"
+          % (what, name, far))
+    return name
+
+
+def spare_done(name):
+    """The veth of spare_if gone, absorbed or not: its netns takes its peer
+    and the pair with it."""
+    if VETH_MADE.pop(name, None):
+        sudo("ip", "netns", "del", name + "ns")
+
+
+atexit.register(lambda: [spare_done(n) for n in list(VETH_MADE)])
+
+
+def host_v6():
+    """An ipv6 default route on the host: the nats have ipv6 and send RAs."""
+    r = subprocess.run(["ip", "-6", "route", "show", "default"],
+                       capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
 def host_port_free():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-def host_connect(port, timeout=3):
+    """A port free in tcp and in udp on every address of the host, as a
+    publish= takes both: under the range of ephemeral ports, where no
+    socket of a flow (a nat, an iperf) takes it after this check."""
     try:
-        s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        with open("/proc/sys/net/ipv4/ip_local_port_range") as f:
+            low = int(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        low = 32768
+    rnd = random.Random()
+    for _ in range(200):
+        port = rnd.randint(10000, low - 1)
+        free = True
+        for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+            s = socket.socket(socket.AF_INET, kind)
+            try:
+                s.bind(("", port))
+            except OSError:
+                free = False
+            finally:
+                s.close()
+        if free:
+            return port
+    raise Fail("no port free in tcp and udp under %d" % low)
+
+
+def host_connect(port, timeout=3, addr="127.0.0.1"):
+    try:
+        s = socket.create_connection((addr, port), timeout=timeout)
         s.close()
         return True
     except OSError:
         return False
+
+
+def host_global_v4():
+    """An ipv4 address of the host other than its loopback, or None."""
+    out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope",
+                          "global"], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        words = line.split()
+        if "inet" in words:
+            return words[words.index("inet") + 1].split("/")[0]
+    return None
 
 
 def shared_file(name):
@@ -503,7 +1068,10 @@ def cfg_value(net, key):
 
 def in_bulk(name, images):
     """True when dump images lists the image under any form add takes:
-    the directory, the delivered tar.gz, or the tree extracted from it."""
+    the directory, the delivered tar.gz, or the tree extracted from it;
+    self_rootfs, the root of a toy, is always there."""
+    if name == "self_rootfs":
+        return True
     words = images.split() if isinstance(images, str) else images
     if name.endswith(".qcow2"):
         return name in words
@@ -522,7 +1090,7 @@ def t_net():
     for net in (NET, PEER):
         erase(net)
     images = must(cli("dump", "images"), "dump images")
-    for name in (CNT_ROOTFS, KVM_ROOTFS, PERF_ROOTFS):
+    for name in {CNT_ROOTFS, KVM_ROOTFS, PERF_ROOTFS} - {""}:
         if not in_bulk(name, images):
             raise Fail("%s is not in bulk (dump images); build it first: "
                        "vm_create/cnt_kvm for trixie, "
@@ -530,7 +1098,75 @@ def t_net():
                        "perf_trixie" % name)
 
 
+def parent_of(pid):
+    try:
+        with open("/proc/%s/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[1]
+    except (OSError, IndexError):
+        return ""
+
+
+def urg_send(pid):
+    """A SIGURG to pid, through sudo -n when it is another user's."""
+    try:
+        os.kill(int(pid), signal.SIGURG)
+    except PermissionError:
+        subprocess.run(["sudo", "-n", sudo_path("kill"), "-s", "URG",
+                        str(pid)], capture_output=True)
+    except ProcessLookupError:
+        pass
+
+
+def t_recorders():
+    """The main server of each net catches SIGURG after its daemon(), as
+    every daemon of cloonix: at a failure its recorder tells what led
+    there. Its clones have its command line, the main server is the one
+    whose parent is none of them. Then one sent: its recorder notes the ask
+    and tells it, a TRACE line in the syslog of the net within 10 s."""
+    for net in (NET, PEER):
+        pids = []
+        for p in pids_of("cloonix-main-server", " %s" % net):
+            cl = cmdline(int(p)).split()
+            if cl and cl[0].endswith("cloonix-main-server") and cl[-1] == net:
+                pids.append(p)
+        main = [p for p in pids if parent_of(p) not in pids]
+        if len(main) != 1:
+            raise Fail("the main server of %s: %d found among the pids %s"
+                       % (net, len(main), " ".join(pids) or "none"))
+        if not urg_caught(main[0]):
+            raise Fail("the main server of %s, pid %s, does not catch "
+                       "SIGURG: its recorder is not told at a failure"
+                       % (net, main[0]))
+        path = syslog_path(net)
+        mark = syslog_mark(path)
+        urg_send(main[0])
+        told = re.compile(rb"cloonix-main-server\[\d+\]: KERR: %s \S+ "
+                          rb"line:\d+ TRACE asked by a SIGURG"
+                          % re.escape(net.encode()))
+        end = time.time() + 10
+        while not told.search(syslog_after(mark, path, recorders=True)):
+            if time.time() > end:
+                raise Fail("the main server of %s, pid %s, sent a SIGURG: "
+                           "no TRACE line of its recorder in %s within "
+                           "10 s" % (net, main[0], path))
+            time.sleep(0.2)
+
+
+def why_says(name, words, timeout=15):
+    """cli why <name> until its answer holds every one of words"""
+    end = time.time() + timeout
+    while True:
+        said = must(cli("why", name), "why %s" % name)
+        miss = [w for w in words if w not in said]
+        if not miss:
+            return said
+        if time.time() > end:
+            raise Fail("why %s lacks %s:\n%s" % (name, miss, said))
+        time.sleep(0.2)
+
+
 def t_kvm_boot():
+    need_kvm()
     for name in ("tikvm1", "tikvm2"):
         must(cli("add", "kvm", name, "ram=1024", "cpu=2", "eth=2",
                  KVM_ROOTFS), "add kvm %s" % name)
@@ -544,6 +1180,7 @@ def t_cnt_lan():
     must(cli("plug", "ticnt2", "eth0", "tilan1", ack=5), "plug")
     wait_answer("ticnt1")
     wait_answer("ticnt2")
+    why_says("ticnt1", ("cnt ticnt1: box pid", "answers its pings"))
     address("ticnt1", 0, "10.1.1.1/24")
     address("ticnt2", 0, "10.1.1.2/24")
     s_arp = Sniff("ticnt1", 0, "arp").start()
@@ -556,6 +1193,10 @@ def t_cnt_lan():
     lines = topo()
     if "tilan1" not in lines or "ticnt1 eth0 (eth-s)" not in lines:
         raise Fail("dump topo does not show tilan1 with ticnt1 eth0:\n%s" % lines)
+    bad = mem_socks(NET, "ticnt1")
+    if bad:
+        raise Fail("the sockets of %s are not all in memory:\n%s"
+                   % (NET, "\n".join(bad)))
 
 
 def t_eth_kinds():
@@ -607,11 +1248,175 @@ def t_del_lan():
         raise Fail("tilan1 is still there with no cable")
 
 
-def t_del_sat():
+def no_carrier(node, num, net=None):
+    """True when the guest's kernel says eth<num> has no carrier."""
+    out = ssh(node, "ip -o link show dev eth%d" % num, net=net, quiet=True)
+    return "NO-CARRIER" in out
+
+
+def wait_carrier(node, num, lost, what, net=None):
+    """Up to 10 s for the carrier of eth<num> to be lost, or back."""
+    end = time.time() + 10
+    while no_carrier(node, num, net=net) != lost:
+        if time.time() > end:
+            raise Fail("%s: %s eth%d %s its carrier" % (what, node, num,
+                       "keeps" if lost else "has not got back"))
+        time.sleep(0.2)
+
+
+def link_down_of(node, num):
+    """The link_down of eth<num> in dump json."""
+    t = ftopo()
+    for kind in ("cnt", "kvm"):
+        for o in t.get(kind, []) or []:
+            if o.get("name") == node:
+                return o["eth_table"][num].get("link_down")
+    raise Fail("dump json has no %s" % node)
+
+
+def link_cycle(node, num, peer, peer_ip, ping_net=None):
+    """Cut eth<num> of node: no carrier, no ping from peer, link_down in
+    dump json and its line in dump commands; asked twice, done already;
+    mended: the carrier and the ping are back, the line gone."""
+    line = "cnf %s eth%d link=down" % (node, num)
+    must(cli("cnf", node, "eth%d" % num, "link=down"), line)
+    wait_carrier(node, num, True, "link=down")
+    if ping(peer, peer_ip, 2, net=ping_net, check=False):
+        raise Fail("%s: a ping crosses the cut cable" % line)
+    if link_down_of(node, num) != 1:
+        raise Fail("%s: dump json says link_down %r"
+                   % (line, link_down_of(node, num)))
+    if line not in must(cli("dump", "commands"), "dump commands"):
+        raise Fail("dump commands lacks \"%s\"" % line)
+    r = cli("cnf", node, "eth%d" % num, "link=down")
+    if r.returncode or "already" not in r.stderr:
+        raise Fail("%s twice: an ok saying already wanted, rc %d %r"
+                   % (line, r.returncode, (r.stderr + r.stdout).strip()))
+    must(cli("cnf", node, "eth%d" % num, "link=up"),
+         "cnf %s eth%d link=up" % (node, num))
+    wait_carrier(node, num, False, "link=up")
+    if link_down_of(node, num) != 0:
+        raise Fail("link=up: dump json says link_down %r"
+                   % link_down_of(node, num))
+    ping_back(peer, peer_ip, 3, net=ping_net)
+    if line in must(cli("dump", "commands"), "dump commands"):
+        raise Fail("dump commands still has \"%s\" after link=up" % line)
+
+
+def reach_cell(out, src, dst):
+    """The cell of dump reach for a ping from src to every address of dst."""
+    lines = [l for l in out.splitlines() if l.strip()]
+    head = lines[1].split()
+    for l in lines[2:]:
+        w = l.split()
+        if w and w[0] == src and dst in head:
+            return w[1 + head.index(dst)]
+    raise Fail("dump reach has no cell %s -> %s:\n%s" % (src, dst, out))
+
+
+def reach_both(want, what):
+    out = must(cli("dump", "reach"), "dump reach")
+    for s, d in (("ticnt1", "ticnt2"), ("ticnt2", "ticnt1")):
+        got = reach_cell(out, s, d)
+        if got != want:
+            raise Fail("dump reach %s: %s -> %s says %r, %r wanted:\n%s"
+                       % (what, s, d, got, want, out))
+
+
+def t_link():
+    must(cli("plug", "ticnt1", "eth0", "tilan1", ack=5), "plug")
+    must(cli("plug", "ticnt2", "eth0", "tilan1", ack=5), "plug")
+    time.sleep(1)
+    ping("ticnt2", "10.1.1.1", 3)
+    link_cycle("ticnt1", 0, "ticnt2", "10.1.1.1")
+    # a plug and a sniff set an interface up in its lan: a cut one stays cut
+    must(cli("cnf", "ticnt1", "eth0", "link=down"), "link=down")
+    wait_carrier("ticnt1", 0, True, "link=down")
+    must(cli("cnf", "ticnt1", "eth0", "sniff=off"), "sniff=off")
+    must(cli("cnf", "ticnt1", "eth0", "sniff=on"), "sniff=on")
+    must(cli("unplug", "ticnt1", "eth0"), "unplug")
+    must(cli("plug", "ticnt1", "eth0", "tilan1", ack=5), "plug")
+    time.sleep(1)
+    if not no_carrier("ticnt1", 0):
+        raise Fail("a sniff=on, an unplug and a plug mended the cut cable")
+    if ping("ticnt2", "10.1.1.1", 2, check=False):
+        raise Fail("replugged, the cut cable lets a ping through")
+    must(cli("cnf", "ticnt1", "eth0", "link=up"), "link=up")
+    wait_carrier("ticnt1", 0, False, "link=up")
+    ping_back("ticnt2", "10.1.1.1", 3)
+    # dump reach: the table says it both ways, ipv4 and ipv6, cable whole
+    # and cut; fd09::1, of a prefix ticnt2 has not, answers ticnt1 only
+    ssh("ticnt1", "ip -6 addr add fd01::1/64 dev eth0 nodad")
+    ssh("ticnt1", "ip -6 addr add fd09::1/64 dev eth0 nodad")
+    ssh("ticnt2", "ip -6 addr add fd01::2/64 dev eth0 nodad")
+    out = must(cli("dump", "reach"), "dump reach")
+    there = reach_cell(out, "ticnt1", "ticnt2")
+    back = re.match(r"(\d+)/(\d+)$", reach_cell(out, "ticnt2", "ticnt1"))
+    if there != "ok" or not back or \
+            int(back.group(2)) - int(back.group(1)) != 1:
+        raise Fail("dump reach, fd09::1 on ticnt1: ok one way and one "
+                   "address unanswered the other wanted:\n%s" % out)
+    if "ticnt2 -> ticnt1 fd09::1 (eth0)" not in out:
+        raise Fail("dump reach does not name fd09::1 unanswered:\n%s" % out)
+    ssh("ticnt1", "ip -6 addr del fd09::1/64 dev eth0")
+    reach_both("ok", "with the cable whole")
+    must(cli("cnf", "ticnt1", "eth0", "link=down"), "link=down")
+    wait_carrier("ticnt1", 0, True, "link=down")
+    reach_both("--", "with the cable cut")
+    must(cli("cnf", "ticnt1", "eth0", "link=up"), "link=up")
+    wait_carrier("ticnt1", 0, False, "link=up")
+    ssh("ticnt1", "ip -6 addr del fd01::1/64 dev eth0")
+    ssh("ticnt2", "ip -6 addr del fd01::2/64 dev eth0")
+    # refused: an eth it has not, a lan
+    for args, said in ((("ticnt1", "eth9", "link=down"), "no eth9"),
+                       (("tilan1", "eth0", "link=down"), "cnt or kvm")):
+        r = cli("cnf", *args)
+        if r.returncode == 0 or said not in r.stdout + r.stderr:
+            raise Fail("cnf %s: refused with \"%s\" wanted, got rc %d %s"
+                       % (" ".join(args), said, r.returncode,
+                          (r.stdout + r.stderr).strip()[-200:]))
+    must(cli("unplug", "ticnt1", "eth0"), "unplug")
+    must(cli("unplug", "ticnt2", "eth0"), "unplug")
+
+
+def t_link_kvm():
+    need_kvm()
+    link_cycle("tikvm1", 0, "tikvm2", "10.4.4.1")
+
+
+def t_del_item():
     must(cli("del", "ticnt2"), "del")
     wait_topo("ticnt2", False)
     if answers("ticnt2", timeout=2):
         raise Fail("ticnt2 deleted and still answering ssh")
+
+
+def t_long_name():
+    # name_room of cfg_store.c: <net>_<name>, the id of a container, and
+    # <name>_<eth>, the files of a sniff, in 62; its zeros make one kind
+    room = min(61 - len(NET), 59)
+    name = "tilong" + "0" * (room - 6)
+    r = cli("add", "cnt", name + "0", "eth=1", CNT_ROOTFS)
+    if r.returncode == 0 or "at most in this net" not in r.stdout + r.stderr:
+        raise Fail("a cnt name of %d chars, %d at most in %s, not refused: "
+                   "rc %d %s" % (room + 1, room, NET, r.returncode,
+                                 (r.stdout + r.stderr).strip()))
+    add_cnt(name, "s")
+    wait_answer(name)
+    s = Sniff(name, 0, "")
+    if not s.ready():
+        raise Fail("a sniff on the eth0 of a cnt named with %d chars: %s"
+                   % (room, s.err))
+    s.stop()
+    must(cli("del", name), "del")
+    wait_topo(name, False)
+    # the dir of its agent socket goes with its teardown
+    mem = os.path.join(proxy_dir(NET), "sock", "cnt_" + name)
+    end = time.time() + 10
+    while os.path.exists(mem) and time.time() < end:
+        time.sleep(0.2)
+    if os.path.exists(mem):
+        raise Fail("%s stays 10 s after the del of %s" % (mem, name))
 
 
 def t_scp():
@@ -693,56 +1498,157 @@ def t_cnf_cnt():
     wait_topo("ticnt3", False)
 
 
-def rstp_state(lan):
-    end = time.time() + 10
-    while time.time() < end:
-        r = cli("dump", "ovs-vsctl", "get", "Bridge", "_b_" + lan,
-                "rstp_enable", quiet=True)
-        if r.returncode == 0 and r.stdout.strip() in ("true", "false"):
-            return r.stdout.strip()
-        time.sleep(1)
-    raise Fail("ovs-vsctl get Bridge _b_%s rstp_enable: %s"
-               % (lan, (r.stderr + r.stdout).strip()))
-
-
-def t_rstp():
+def t_stp():
     must(cli("plug", "ticnt1", "eth0", "tilan1"), "plug")
-    must(cli("cnf", "tilan1", "rstp=on"), "cnf tilan1 rstp=on")
-    end = time.time() + 10
-    while rstp_state("tilan1") != "true" and time.time() < end:
-        time.sleep(1)
-    if rstp_state("tilan1") != "true":
-        raise Fail("rstp on: the bridge says rstp_enable=false")
-    must(cli("cnf", "tilan1", "rstp=off"), "cnf tilan1 rstp=off")
-    end = time.time() + 10
-    while rstp_state("tilan1") != "false" and time.time() < end:
-        time.sleep(1)
-    if rstp_state("tilan1") != "false":
-        raise Fail("rstp off: the bridge says rstp_enable=true")
+    # rstp= is the key of before
+    for word in ("stp=on", "stp=off", "rstp=on", "stp=off"):
+        must(cli("cnf", "tilan1", word), "cnf tilan1 " + word)
+        got = lans_made().get("tilan1")
+        if got != word.endswith("on"):
+            raise Fail("%s answered ok, the lan says %s" % (word, got))
 
 
 def t_dump():
     for what in ("config", "topo", "drawing", "commands", "pid", "images",
                  "namespaces"):
+        t0 = time.time()
         must(cli("dump", what), "dump %s" % what)
+        # a topology subscription is answered at once, not after a timer
+        if what == "topo" and time.time() - t0 > 0.6:
+            raise Fail("dump topo took %.2f s, 0.6 at most"
+                       % (time.time() - t0))
     t = ftopo()
     if t.get("network") != NET:
         raise Fail("dump json: network is %r" % t.get("network"))
     lst = must(cli("dump", "commands"), "dump commands")
     if "add cnt ticnt1" not in lst:
         raise Fail("dump commands does not hold 'add cnt ticnt1':\n%s" % lst)
-    out = must(cli("dump", "ovs-vsctl", "list-ports", "_b_tilan1"),
-               "dump ovs-vsctl list-ports")
-    if not out.strip():
-        raise Fail("ovs-vsctl list-ports _b_tilan1 printed nothing")
+    if not lan_ports("tilan1"):
+        raise Fail("tilan1 has no port")
+    t0 = time.time()
     pid = must(cli("dump", "pid"), "dump pid")
     if "ticnt1" not in pid:
         raise Fail("dump pid does not name ticnt1")
+    head = pid.splitlines()[0].split() if pid.strip() else []
+    if head[:5] != ["name", "pid", "cpu%", "avg%", "rss"] or \
+       time.time() - t0 < 0.5:
+        raise Fail("dump pid: the cpu of the half second after it and the "
+                   "average wanted, answered 0.5 s later at least:\n%s"
+                   % pid)
+    t_dump_images_fresh()
+
+
+def t_dump_images_fresh():
+    """dump images is answered by a read of bulk begun after it: three at
+    once all see a file put there just before, none sees it once gone."""
+    name = "testitall_dump_%d.qcow2" % os.getpid()
+    path = os.path.join(BULK, name)
+    outs = [None] * 3
+    open(path, "w").close()
+    try:
+        def one(i):
+            outs[i] = cli("dump", "images", quiet=True)
+        th = [threading.Thread(target=one, args=(i,)) for i in range(3)]
+        show("cloonix cli %s dump images, three at once, %s in bulk"
+             % (NET, name))
+        for t in th:
+            t.start()
+        for t in th:
+            t.join()
+        for r in outs:
+            if name not in must(r, "dump images"):
+                raise Fail("dump images does not list %s, put in bulk "
+                           "before it:\n%s" % (name, r.stdout))
+    finally:
+        os.unlink(path)
+    if name in must(cli("dump", "images"), "dump images"):
+        raise Fail("dump images lists %s, removed from bulk before it" % name)
 
 
 def t_position():
     must(cli("cnf", "ticnt1", "x=-100", "y=50", ack=2), "cnf x= y=")
     must(cli("cnf", "ticnt1", "eth0", "angle=90", ack=2), "cnf angle=")
+
+
+# Run as root: an RS out of the tap each second for 5 s; exit 0 with the
+# source of the first RA that comes back on it, 1 with none, 2 on an error.
+RS_PROBE = r"""
+import socket, struct, sys, time
+tap = sys.argv[1]
+try:
+    idx = socket.if_nametoindex(tap)
+    s = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, tap.encode())
+    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
+    s.settimeout(1)
+    for _ in range(5):
+        s.sendto(struct.pack("!BBHI", 133, 0, 0, 0), ("ff02::2", 0, 0, idx))
+        end = time.time() + 1
+        while time.time() < end:
+            try:
+                data, src = s.recvfrom(4096)
+            except socket.timeout:
+                break
+            if data[:1] == b"\x86":
+                print(src[0])
+                sys.exit(0)
+except OSError as err:
+    print(err, file=sys.stderr)
+    sys.exit(2)
+sys.exit(1)
+"""
+
+
+def cat_one(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def tap_meets_no_nat(tap):
+    """A tap and a nat are isolated ports of the bridge of their lan: no
+    frame between them, so the host never takes the RA of the nat."""
+    must(cli("add", "nat", "titapnat"), "add nat")
+    wait_topo("titapnat", True)
+    must(cli("plug", "titapnat", "titapra"), "plug nat")
+    must(cli("plug", tap, "titapra"), "plug tap")
+    ports = lan_ports("titapra")
+    if not ports or len(ports) != 2 or not all(iso for _, iso in ports):
+        raise Fail("ports of titapra: %s, the tap and the nat wanted, both "
+                   "isolated" % ports)
+    if TOY:
+        print("      (toy: no RS sent out of the tap from the host)")
+    elif not sudo_ok():
+        print("      (no passwordless sudo: no RS sent out of the tap)")
+    elif not host_v6():
+        print("      (the host has no ipv6 default route: the nat sends no RA, "
+              "no RS sent)")
+    elif cat_one("/proc/sys/net/ipv6/conf/%s/disable_ipv6" % tap) != "0":
+        print("      (ipv6 is off on %s: no RS sent out of it)" % tap)
+    else:
+        show("sudo python3 -c RS_PROBE %s" % tap)
+        r = subprocess.run(["sudo", "-n", sys.executable, "-I", "-c", RS_PROBE,
+                            tap], capture_output=True, text=True)
+        if r.returncode == 0:
+            raise Fail("an RS sent out of %s was answered by the RA of %s, "
+                       "the nat on its lan" % (tap, r.stdout.strip()))
+        if r.returncode != 1:
+            raise Fail("the RS probe failed: %s" % r.stderr.strip())
+        got = []
+        for cmd in (["ip", "-6", "-o", "addr", "show", "dev", tap,
+                     "scope", "global"],
+                    ["ip", "-6", "route", "show", "dev", tap]):
+            show(" ".join(cmd))
+            out = subprocess.run(cmd, capture_output=True, text=True).stdout
+            got += [l.strip() for l in out.splitlines()
+                    if l.strip() and not l.startswith("fe80::/64 ")]
+        if got:
+            raise Fail("the host took through %s:\n  %s"
+                       % (tap, "\n  ".join(got)))
+    must(cli("del", "titapnat"), "del nat")
+    wait_topo("titapnat", False)
 
 
 def t_tap():
@@ -752,6 +1658,7 @@ def t_tap():
     if TOY:
         print("      (toy: the tap is in the toy's network namespace, "
               "not addressed from the host)")
+        tap_meets_no_nat("titap1")
         must(cli("del", "titap1"), "del tap")
         wait_topo("titap1", False)
         return
@@ -771,25 +1678,55 @@ def t_tap():
         expect_count(s, 6, what="3 requests and 3 replies through the tap")
     else:
         print("      (no passwordless sudo: the tap is not addressed)")
+    tap_meets_no_nat("titap1")
     must(cli("del", "titap1"), "del tap")
     wait_topo("titap1", False)
     r = subprocess.run(["ip", "link", "show", "titap1"], capture_output=True)
     if r.returncode == 0:
         raise Fail("titap1 is still an interface of the host after del")
-    if PHY:
-        must(cli("add", "phy", PHY, "--macvlan"), "add phy macvlan")
-        wait_topo(PHY + "_1", True)
-        must(cli("del", PHY + "_1"), "del phy")
-        wait_topo(PHY + "_1", False)
+    phy = spare_if("TESTITALL_PHY", "the phy macvlan")
+    if phy:
+        try:
+            must(cli("add", "phy", phy, "--macvlan"), "add phy macvlan")
+            wait_topo(phy + "_1", True)
+            must(cli("del", phy + "_1"), "del phy")
+            wait_topo(phy + "_1", False)
+        finally:
+            spare_done(phy)
+
+
+def dump_ip(nat, guest, want):
+    """dump ip: the address the nat learned of a guest, a kvm or a cnt"""
+    end = time.time() + 15
+    while True:
+        r = cli("dump", "ip", nat, guest)
+        out = (r.stdout + r.stderr).strip()
+        if r.returncode == 0 and want in out:
+            return
+        if time.time() > end:
+            raise Fail("dump ip %s %s: %s wanted, exit %d: %s"
+                       % (nat, guest, want, r.returncode, out))
+        time.sleep(0.2)
+
+
+class QuietHttp(http.server.SimpleHTTPRequestHandler):
+    """an http server of the test: /tmp listed, nothing logged"""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory="/tmp", **kwargs)
+
+    def log_message(self, *args):
+        pass
 
 
 def t_nat_cnt():
+    # served from this process, listening before any request: a server of
+    # its own could still be starting when the guest asks
     port = host_port_free()
+    srv = http.server.HTTPServer(("127.0.0.1", port), QuietHttp)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
     show("python3 -m http.server %d --bind 127.0.0.1" % port)
-    srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port),
-                            "--bind", "127.0.0.1"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           cwd="/tmp")
+    s = None
     try:
         must(cli("add", "nat", "tinat1"), "add nat")
         wait_topo("tinat1", True)
@@ -800,18 +1737,27 @@ def t_nat_cnt():
         address("ticnt1", 0, "10.117.0.10/24")
         ssh("ticnt1", "ip route replace default via 10.117.0.1")
         s = Sniff("ticnt1", 0, "tcp port %d" % port).start()
-        got = ssh("ticnt1", "exec 3<>/dev/tcp/10.117.0.1/%d; "
+        # its stderr too: refused, or no answer
+        got = ssh("ticnt1", "{ exec 3<>/dev/tcp/10.117.0.1/%d; "
                             "printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3; "
-                            "head -c 12 <&3" % port, check=False)
+                            "head -c 12 <&3; } 2>&1" % port, check=False)
         if not got.startswith("HTTP/1.0"):
+            n, s = s.stop(), None
             raise Fail("the host server on 127.0.0.1:%d is not reached at "
-                       "10.117.0.1 through the nat: %r" % (port, got))
+                       "10.117.0.1 through the nat: %r, %d tcp packet(s) of "
+                       "it on ticnt1 eth0" % (port, got.strip(), n))
         expect_count(s, 3, what="the tcp exchange through the nat")
+        s = None
+        dump_ip("tinat1", "ticnt1", "10.117.0.10")
         must(cli("del", "tinat1"), "del nat")
         wait_topo("tinat1", False)
         must(cli("unplug", "ticnt1", "eth0", "tinatlan"), "unplug")
     finally:
-        srv.terminate()
+        # a sniff left on would end with ticnt1, a warning of the server
+        if s:
+            s.stop()
+        srv.shutdown()
+        srv.server_close()
 
 
 def t_a2b():
@@ -867,21 +1813,25 @@ def c2c_evidence(name):
     """What a c2c that does not carry frames looks like, for the report."""
     out = []
     for net in (NET, PEER):
-        for c in ftopo(net).get("c2c", []) or []:
-            if c.get("name") == name:
-                out.append("%s: master=%s tcp=%s udp=%s loc_udp_port=%s "
-                           "dist_udp_port=%s"
-                           % (net, c.get("local_is_master"),
-                              c.get("tcp_connection"), c.get("udp_connection"),
-                              c.get("loc_udp_port"), c.get("dist_udp_port")))
+        got = [c for c in ftopo(net).get("c2c", []) or []
+               if c.get("name") == name]
+        for c in got:
+            out.append("%s: master=%s tcp=%s udp=%s loc_udp_port=%s "
+                       "dist_udp_port=%s"
+                       % (net, c.get("local_is_master"),
+                          c.get("tcp_connection"), c.get("udp_connection"),
+                          c.get("loc_udp_port"), c.get("dist_udp_port")))
+        if not got:
+            out.append("%s: no c2c of that name in the topology: %s"
+                       % (net, name))
     for net in (NET, PEER):
-        d = "/tmp/cloonix_proxymous_%s" % net
+        d = proxy_dir(net)
         socks = sorted(f for f in os.listdir(d) if f.startswith("dgram_c2c")) \
             if os.path.isdir(d) else []
         out.append("%s: %s" % (d, " ".join(socks) or "no dgram_c2c socket"))
-    r = subprocess.run(["pgrep", "-af", "cloonix-ovs-c2c"], capture_output=True,
+    r = subprocess.run(["pgrep", "-af", "cloonix-c2c"], capture_output=True,
                        text=True)
-    out.append("cloonix-ovs-c2c processes:\n    "
+    out.append("cloonix-c2c processes:\n    "
                + (r.stdout.strip().replace("\n", "\n    ") or "none"))
     out.append("the syslog between the two 'add c2c' of this run says the "
                "rest: grep -E 'c2c|udp proxy' /var/log/syslog")
@@ -895,20 +1845,24 @@ def c2c_peered(name, net):
     return False
 
 
+def add_c2c(name, lan, peer_lan):
+    """A c2c to PEER, peered on tcp and udp, its two ends plugged."""
+    must(cli("add", "c2c", name, PEER), "add c2c")
+    end = time.time() + 60
+    while not (in_topo(name) and in_topo(name, PEER) and
+               c2c_peered(name, NET)):
+        if time.time() > end:
+            raise Fail("the c2c %s is not peered on tcp and udp in 60 s\n%s"
+                       % (name, c2c_evidence(name)))
+        time.sleep(0.2)
+    must(cli("plug", name, lan), "plug c2c")
+    must(cli("plug", name, peer_lan, net=PEER), "plug c2c peer")
+
+
 def t_c2c():
     name = "%s2%s" % (NET, PEER)
     add_cnt("tipeer", "s", net=PEER)
-    must(cli("add", "c2c", name, PEER), "add c2c")
-    end = time.time() + 60
-    while time.time() < end:
-        if in_topo(name) and in_topo(name, PEER) and c2c_peered(name, NET):
-            break
-        time.sleep(1)
-    else:
-        raise Fail("the c2c %s is not peered on tcp and udp within 60s\n%s"
-                   % (name, c2c_evidence(name)))
-    must(cli("plug", name, "tilan1"), "plug c2c")
-    must(cli("plug", name, "tilanp", net=PEER), "plug c2c peer")
+    add_c2c(name, "tilan1", "tilanp")
     must(cli("plug", "tipeer", "eth0", "tilanp", net=PEER), "plug peer")
     wait_answer("tipeer", PEER)
     ssh("ticnt1", "ip addr flush dev eth0")
@@ -928,8 +1882,11 @@ def t_c2c():
 
 
 def t_kvm():
+    need_kvm()
     wait_answer("tikvm1", timeout=180)
     wait_answer("tikvm2", timeout=180)
+    why_says("tikvm1", ("kvm tikvm1: pid", "answers its pings",
+                        "its startup dialog: done", "its stderr ends"))
     must(cli("plug", "tikvm1", "eth0", "tilanK", ack=5), "plug")
     must(cli("plug", "tikvm2", "eth0", "tilanK", ack=5), "plug")
     must(cli("plug", "tikvm1", "eth1", "tilan1", ack=5), "plug")
@@ -956,6 +1913,7 @@ def t_kvm():
 
 
 def t_nat_kvm():
+    need_kvm()
     must(cli("unplug", "tikvm2", "eth0", "tilanK"), "unplug")
     must(cli("add", "nat", "tinatk"), "add nat")
     wait_topo("tinatk", True)
@@ -964,33 +1922,61 @@ def t_nat_kvm():
     ssh("tikvm2", "ip addr flush dev eth0")
     s = Sniff("tikvm2", 0, "udp port 67 or udp port 68").start()
     ssh("tikvm2", "timeout 30 dhclient -1 eth0")
-    expect_count(s, 2, what="the dhcp exchange with passt")
+    expect_count(s, 2, what="the dhcp exchange with the nat")
     got = ssh("tikvm2", "ip -4 -o addr show dev eth0")
     if "10.117.0.10/" not in got:
         raise Fail("dhclient did not get 10.117.0.10: %s" % got.strip())
+    dump_ip("tinatk", "tikvm2", "10.117.0.10")
     ssh("tikvm2", "iperf3 -s -D")
     hport = host_port_free()
     must(cli("cnf", "tinatk", "publish=%d:5201" % hport),
          "cnf publish")
     end = time.time() + 15
     while time.time() < end and not host_connect(hport):
-        time.sleep(1)
+        time.sleep(0.2)
     if not host_connect(hport):
         raise Fail("127.0.0.1:%d published to the kvm's 5201 refuses the "
                    "connection" % hport)
+    # bound on one address of the host: there only, said by dump commands
+    must(cli("cnf", "tinatk", "publish=127.0.0.1:%d:5201" % hport),
+         "cnf publish on 127.0.0.1")
+    end = time.time() + 15
+    while time.time() < end and not host_connect(hport):
+        time.sleep(0.2)
+    if not host_connect(hport):
+        raise Fail("127.0.0.1:%d published on 127.0.0.1 refuses the "
+                   "connection" % hport)
+    other = host_global_v4()
+    if other and host_connect(hport, addr=other):
+        raise Fail("%s:%d answers, the port published on 127.0.0.1 only"
+                   % (other, hport))
+    line = "publish=127.0.0.1:%d:5201" % hport
+    if line not in must(cli("dump", "commands"), "dump commands"):
+        raise Fail("dump commands lacks %s" % line)
+    print("      publish= on 127.0.0.1: answers there%s, in dump commands"
+          % (", not on %s" % other if other else ""))
     must(cli("cnf", "tinatk", "publish=none"), "cnf none")
     end = time.time() + 15
     while time.time() < end and host_connect(hport):
-        time.sleep(1)
+        time.sleep(0.2)
     if host_connect(hport):
         raise Fail("127.0.0.1:%d still answers after publish=none" % hport)
     show("ping -c 1 -W 2 1.1.1.1")
     host_out = subprocess.run(["ping", "-c", "1", "-W", "2", "1.1.1.1"],
                               capture_output=True).returncode == 0
     if host_out:
+        # The internet loses an echo now and then: reached is one answer of 5,
+        # and the sniff sees each request leave and each answer come back.
         s = Sniff("tikvm2", 0, "icmp and host 1.1.1.1").start()
-        ping("tikvm2", "1.1.1.1", 3)
-        expect_count(s, 4, what="the internet through the nat")
+        out = ssh("tikvm2", "ping -c 5 -i 0.3 -W 2 1.1.1.1", check=False)
+        got = [l for l in out.splitlines() if " received" in l]
+        got = int(got[0].split(" received")[0].split()[-1]) if got else 0
+        if got == 0:
+            raise Fail("tikvm2 does not reach 1.1.1.1 through the nat:\n%s"
+                       % out)
+        print("      1.1.1.1 answered %d of 5 echo requests through the nat"
+              % got)
+        expect_count(s, 5 + got, what="the internet through the nat")
     else:
         print("      (the host does not reach 1.1.1.1: the internet through "
               "the nat is not checked)")
@@ -999,6 +1985,7 @@ def t_nat_kvm():
 
 
 def t_save():
+    need_kvm()
     path, seen = shared_file("testitall_%s_tikvm1.qcow2" % NET)
     if os.path.exists(path):
         os.unlink(path)
@@ -1006,7 +1993,7 @@ def t_save():
         must(cli("save", "tikvm1", seen, ack=300), "save")
         end = time.time() + 30
         while time.time() < end and not os.path.exists(path):
-            time.sleep(1)
+            time.sleep(0.2)
         if not os.path.exists(path):
             raise Fail("save answered ok and %s does not exist" % path)
         if open(path, "rb").read(4) != b"QFI\xfb":
@@ -1016,20 +2003,45 @@ def t_save():
             os.unlink(path)
 
 
+def web_status(port, user, pw, ip="127.0.0.1"):
+    """The http status of GET / on the web port with user:pw, as curl -sk -u
+    gives it, in python: the machines of the tests have no curl."""
+    show("curl -sk -o /dev/null -w %%{http_code} -u %s:... https://%s:%s/"
+         % (user, ip, port))
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    auth = base64.b64encode(("%s:%s" % (user, pw)).encode()).decode()
+    got = b""
+    try:
+        with socket.create_connection((ip, int(port)), timeout=15) as raw:
+            with ctx.wrap_socket(raw) as s:
+                s.sendall(("GET / HTTP/1.1\r\nHost: %s:%s\r\nAuthorization: "
+                           "Basic %s\r\nConnection: close\r\n\r\n"
+                           % (ip, port, auth)).encode())
+                # the whole answer, as curl reads it: a client gone before
+                # the end of the page is a cut the server says in a KERR
+                while True:
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        break
+                    got += chunk
+    except OSError as err:
+        # a close with no close_notify of tls, after the answer, is its end
+        if b"\r\n" not in got:
+            return "no answer (%s)" % err
+    m = re.match(rb"HTTP/1\.[01] (\d{3})", got)
+    return m.group(1).decode() if m else "no status in %r" % got[:60]
+
+
 def t_web():
     port = cfg_value(NET, "cloonix_web")
     passwd = cfg_value(NET, "cloonix_passwd")
-    if not port or not passwd or not shutil.which("curl"):
-        print("      (no cloonix_web for %s or no curl: not checked)" % NET)
-        return
+    if not port or not passwd:
+        raise Fail("no cloonix_web or cloonix_passwd for %s in cloonix.cfg"
+                   % NET)
     def code(pw):
-        show("curl -sk -o /dev/null -w %%{http_code} -u %s:... https://127.0.0.1:%s/"
-             % (NET, port))
-        r = subprocess.run(["curl", "-sk", "-o", "/dev/null", "-w",
-                            "%{http_code}", "-u", "%s:%s" % (NET, pw),
-                            "https://127.0.0.1:%s/" % port],
-                           capture_output=True, text=True)
-        return r.stdout.strip()
+        return web_status(port, NET, pw)
     got = code("not_the_password")
     if got != "401":
         raise Fail("https with a wrong password: expected 401, got %s" % got)
@@ -1050,15 +2062,19 @@ IPERF_PORT = 5201
 FA, FB = "tiflowA", "tiflowB"
 
 
-def iperf_server(node, net=None, port=IPERF_PORT):
+def iperf_server(node, net=None, port=IPERF_PORT, idle=None):
     """iperf3 -D forks before it listens, so the process being there is not
     the port being open: a client that connects in between is reset, and
     through a nat the reset reaches the host as the answer of the guest.
-    The listening socket is what is waited for."""
-    ssh(node, "pkill -f 'iperf3 -s' 2>/dev/null; true", net=net, check=False)
+    The listening socket is what is waited for. idle: the seconds with no
+    data after which it leaves a client that is gone, 120 without it, and
+    says busy to the others until then."""
+    more = " --rcv-timeout %d" % (1000 * idle) if idle else ""
+    ssh(node, "pkill -f '[i]perf3 -s' 2>/dev/null; true", net=net, check=False)
     # its own account in /tmp/iperf3_s.log of the guest, for a failure
-    ssh(node, "rm -f /tmp/iperf3_s.log; iperf3 -s -p %d -D "
-              "--logfile /tmp/iperf3_s.log >/dev/null 2>&1" % port, net=net)
+    ssh(node, "rm -f /tmp/iperf3_s.log; iperf3 -s -p %d%s -D "
+              "--logfile /tmp/iperf3_s.log >/dev/null 2>&1" % (port, more),
+        net=net)
     for _ in range(40):
         if ssh(node, "ss -Hltn | grep -q ':%d ' && echo up" % port, net=net,
                check=False).strip():
@@ -1093,9 +2109,14 @@ def iperf_parse(out):
 
 
 def iperf_run(node, target, secs=4, extra="", net=None, port=IPERF_PORT):
-    out = ssh(node, "iperf3 -c %s -p %d -t %d -f m %s 2>&1"
-                    % (target, port, secs, extra), net=net, check=False,
-              timeout=secs + 60)
+    for _ in range(4):
+        out = ssh(node, "iperf3 -c %s -p %d -t %d -f m %s 2>&1"
+                        % (target, port, secs, extra), net=net, check=False,
+                  timeout=secs + 60)
+        # its server still closes the run before
+        if "server is busy" not in out:
+            break
+        time.sleep(1)
     snd, rcv, loss = iperf_parse(out)
     if snd is None and rcv is None:
         raise Fail("iperf3 %s -> %s gave no result:\n%s"
@@ -1241,7 +2262,7 @@ def t_flow_scp():
             n = s.stop()
             bg.kill()
             bg.wait()
-            ssh(FA, "pkill -f 'iperf3 -c' 2>/dev/null; true", check=False)
+            ssh(FA, "pkill -f '[i]perf3 -c' 2>/dev/null; true", check=False)
         print("      the sniff beside the scp received %d packets" % n)
         if n < 1000:
             raise Fail("the sniff beside the scp received %d packets" % n)
@@ -1286,17 +2307,7 @@ def t_flow_a2b():
 def t_flow_c2c():
     name = "%s2%s" % (NET, PEER)
     add_cnt("tiflowP", "s", net=PEER, rootfs=PERF_ROOTFS)
-    must(cli("add", "c2c", name, PEER), "add c2c")
-    end = time.time() + 60
-    while time.time() < end:
-        if in_topo(name) and in_topo(name, PEER) and c2c_peered(name, NET):
-            break
-        time.sleep(1)
-    else:
-        raise Fail("the c2c %s is not peered on tcp and udp within 60s\n%s"
-                   % (name, c2c_evidence(name)))
-    must(cli("plug", name, "tilanF"), "plug c2c")
-    must(cli("plug", name, "tilanP", net=PEER), "plug c2c peer")
+    add_c2c(name, "tilanF", "tilanP")
     must(cli("plug", "tiflowP", "eth0", "tilanP", net=PEER), "plug peer")
     wait_answer("tiflowP", PEER)
     address("tiflowP", 0, "10.6.6.3/24", net=PEER)
@@ -1308,7 +2319,7 @@ def t_flow_c2c():
         if time.time() > end:
             raise Fail("nothing crosses the c2c 30s after both ends are "
                        "cabled\n" + c2c_evidence(name))
-        time.sleep(1)
+        time.sleep(0.2)
     print("      the c2c carried a ping %.0fs after the cabling"
           % (time.time() - t))
     iperf_server("tiflowP", net=PEER)
@@ -1328,30 +2339,17 @@ def t_flow_c2c():
 
 
 def publish_evidence(hport):
-    """What a failed publish leaves behind: who holds the host port, what
-    passt said (proxymous keeps its log next to its socket, bundle and toy
-    alike), what the guest server saw, and the nat lines of the syslog."""
+    """What a failed publish leaves behind: who holds the host port, what the
+    guest server saw, and the nat lines of the syslog."""
     out = []
     r = subprocess.run(["ss", "-ltnp"], capture_output=True, text=True)
     out.append("  host port %d: %s" % (hport, " | ".join(
         l.strip() for l in r.stdout.splitlines() if ":%d " % hport in l)
         or "nobody listens"))
-    for log in sorted(glob.glob("/tmp/*proxymous*/nat_p/tiflownat_passt.log")):
-        try:
-            txt = open(log).read().strip()
-        except OSError as e:
-            txt = str(e)
-        out.append("  %s:\n    %s" % (log, txt[-4000:].replace("\n", "\n    ")
-                                       or "(empty)"))
     out.append("  guest iperf3 -s log:\n    %s"
                % ssh(FB, "cat /tmp/iperf3_s.log", check=False).strip()
                  .replace("\n", "\n    "))
-    # The toy's proxymous, which spawns passt, logs in the host syslog, not
-    # in the toy's own: both are read.
-    syslog = os.environ.get("TESTITALL_SYSLOG", "/var/log/syslog")
-    if syslog != "/var/log/syslog":
-        syslog += " /var/log/syslog"
-    r = subprocess.run("grep -ih 'nat\\|passt' %s | tail -25" % syslog,
+    r = subprocess.run("grep -ih 'nat' %s | tail -25" % SYSLOG,
                        shell=True, capture_output=True, text=True)
     out.append("  syslog nat lines:\n    %s"
                % (r.stdout.strip().replace("\n", "\n    ") or "(none)"))
@@ -1405,7 +2403,7 @@ def t_flow_nat():
                  % (hport, IPERF_PORT)), "cnf publish")
         iperf_server(FB)
         # No probing connect (iperf3 -s takes it as a test, then resets): the ok of
-        # the publish is under test. A passt reset (guest silent to the syn) is
+        # the publish is under test. A reset (guest silent to the syn) is
         # retried once 3 s later, sniffed on the guest: an answer then is a race
         # fault, none a broken publish.
         first = None
@@ -1443,7 +2441,7 @@ def t_flow_nat():
                        % (first, seen, publish_evidence(hport)))
         if first is not None:
             raise Fail("the published port answered only on the second try, "
-                       "3 s after the ok of cnf publish=: the new passt was not "
+                       "3 s after the ok of cnf publish=: the nat was not "
                        "ready for the guest when the ok was given\n%s\n%s\n%s"
                        % (first, seen, publish_evidence(hport)))
         mbits("host to cnt through publish=", snd, rcv)
@@ -1455,7 +2453,7 @@ def t_flow_nat():
     except Fail as e:
         # Every failure of the phase, a hang included, comes with the
         # evidence, once.
-        if "passt.log" in str(e):
+        if "syslog nat lines" in str(e):
             raise
         raise Fail("%s\n%s" % (e, publish_evidence(port)))
     finally:
@@ -1469,6 +2467,7 @@ def t_flow_end():
 
 
 def t_flow_scp_kvm():
+    need_kvm()
     tmp = tempfile.mkdtemp(prefix="testitall_flow_")
     try:
         src = os.path.join(tmp, "big.bin")
@@ -1493,15 +2492,18 @@ def t_flow_scp_kvm():
 
 CHECKS = (
     ("list", t_net),
+    ("recorders", t_recorders),
     ("kvm boot", t_kvm_boot),
     ("cnt+lan, sniff", t_cnt_lan),
     ("eth kinds", t_eth_kinds),
     ("unplug", t_del_lan),
-    ("del", t_del_sat),
+    ("cable", t_link),
+    ("del", t_del_item),
+    ("long name", t_long_name),
     ("scp", t_scp),
     ("vmount, startup_env", t_vmount),
     ("cnf caps", t_cnf_cnt),
-    ("rstp", t_rstp),
+    ("stp", t_stp),
     ("dump", t_dump),
     ("position", t_position),
     ("tap", t_tap),
@@ -1516,6 +2518,7 @@ CHECKS = (
     ("flow nat", t_flow_nat),
     ("flow end", t_flow_end),
     ("kvm", t_kvm),
+    ("kvm cable", t_link_kvm),
     ("flow scp to a kvm", t_flow_scp_kvm),
     ("nat kvm", t_nat_kvm),
     ("save", t_save),
@@ -1527,34 +2530,82 @@ CHECKS = (
 def phase(name):
     """A marker in the syslog so every KERR after it belongs to a named step.
 
-    Outside the KERR namespace: the collector greps for both.
+    Tagged KERR-MARK: a grep KERR keeps it, kerr_triage.py takes it as a
+    marker and not as a KERR.
     """
     try:
+        syslog.openlog("KERR-MARK")
         syslog.syslog("CLOONIX-PHASE %s" % name)
     except Exception:
         pass
 
 
-def run_checks(checks, title, done):
-    """The loop testitall.py and every sub_*.py share: first failure ends it."""
-    print(title)
+def server_gone(name, failed):
+    """After the failed check name: the server of the net answers dump
+    commands within 30 s, or it is gone, a failure of its own added, and
+    the checks after it, each of which stands on it, would only repeat
+    that."""
+    for _ in range(3):
+        if cli("dump", "commands", timeout=10, quiet=True).returncode == 0:
+            return False
+        time.sleep(5)
+    failed.append(("after " + name, Fail(
+        "the server of %s no longer answers: the checks after %s not "
+        "played" % (NET, name))))
+    print("the server of %s no longer answers after %s: the run ends"
+          % (NET, name))
+    return True
+
+
+def checks_played(checks, tag="", more=lambda: ()):
+    """The loop of testitall.py, testfailures.py, testbigflows.py,
+    teststorm.py and every sub_*.py: a check that fails is told whole,
+    with the lines of more(), and the next one goes on, so that one run
+    gives every failure; setup or list ends it, the checks after it having
+    nothing to stand on; so does a failure after which the server of the net
+    no longer answers. The failures returned, (name, err) each."""
+    failed = []
     for name, fn in checks:
         t = time.time()
-        phase(name)
+        phase(tag + name)
+        if len(checks) > 1:
+            points.check(name, NET, PEER)
         print("[%6.1fs] %s" % (t - T0, name))
         try:
             fn()
         except Fail as err:
-            print()
-            print("FAILED: %s" % name)
-            print("  %s" % str(err).replace("\n", "\n  "))
-            print("  the last commands given:")
-            for line in LAST:
-                print("    %s" % line)
-            print("  the nets are left as they are: cloonix cli %s dump topo"
-                  % NET)
-            sys.exit(1)
+            fail_report(name, err, NET, more())
+            failed.append((name, err))
+            if name in ("list", "setup"):
+                print("%s is needed by the checks after it: the run ends"
+                      % name)
+                break
+            if server_gone(name, failed):
+                break
+            continue
+        except Skip as why:
+            skipped("%s, from here" % name, why)
+            continue
+        except Exception as err:
+            err = Fail("a python error of the test, %s: %s\n%s"
+                       % (type(err).__name__, err,
+                          traceback.format_exc().rstrip()))
+            fail_report(name, err, NET, more())
+            failed.append((name, err))
+            if server_gone(name, failed):
+                break
+            continue
         print("      ok in %.1fs" % (time.time() - t))
+    return failed
+
+
+def run_checks(checks, title, done):
+    print(title)
+    failed = checks_played(checks)
+    if failed:
+        if len(checks) > 1:
+            failures_said(failed, len(checks), "check(s)")
+        sys.exit(1)
     print()
     print("%s in %.0fs" % (done, time.time() - T0))
 

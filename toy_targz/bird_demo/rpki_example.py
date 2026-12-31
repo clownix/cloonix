@@ -223,10 +223,10 @@ def main():
 the network is left up. Things to try:
 
   the validation state of a prefix:
-    cloonix cli %s ssh r "birdc eval roa_check(r4, 198.51.100.0/24, 65001)"
+cloonix cli %s ssh r "birdc eval roa_check(r4, 198.51.100.0/24, 65001)"
 
   the RTR exchange, at the next refresh:
-    cloonix cli %s sniff cache eth0 --dump "tcp port 8282"
+cloonix cli %s sniff cache eth0 --dump "tcp port 8282"
 """ % (NET, NET))
 
 main()

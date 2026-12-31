@@ -11,9 +11,6 @@
 #ifndef __DISSECTOR_REGISTER_H__
 #define __DISSECTOR_REGISTER_H__
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 #ifndef NULL
 #define NULL ((void*)0)
@@ -26,24 +23,5 @@ typedef struct _dissector_reg {
 extern dissector_reg_t const dissector_reg_proto[];
 extern dissector_reg_t const dissector_reg_handoff[];
 
-extern unsigned long dissector_reg_proto_count;
-extern unsigned long dissector_reg_handoff_count;
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __DISSECTOR_REGISTER_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local Variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

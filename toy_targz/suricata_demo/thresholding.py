@@ -169,10 +169,10 @@ def main():
 the network is left up. Things to try:
 
   ten more MAIL FROM, a second alert:
-    cloonix cli %s ssh cl "python3 /tmp/mail.py 10"
+cloonix cli %s ssh cl "python3 /tmp/mail.py 10"
 
   the alerts of the threshold rule:
-    cloonix cli %s ssh sen "grep 2002087 /var/log/suricata/fast.log"
+cloonix cli %s ssh sen "grep 2002087 /var/log/suricata/fast.log"
 """ % (NET, NET))
 
 main()

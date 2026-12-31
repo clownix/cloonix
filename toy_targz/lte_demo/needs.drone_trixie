@@ -1,0 +1,11 @@
+# needs.drone_trixie - what cellular/drone.py takes from drone_trixie
+# besides the commands it runs (arducopter, python3), read by
+# lib/special_needs.py.
+# arducopter reads /usr/share/ardupilot/copter.parm, the ground station
+# imports pymavlink: the package whole.
+ardupilot
+# @python: the ground station the demo writes into its container, the
+# standard library it imports.
+@python
+# a key of the state of the ground station of the drone, not a command
+!link

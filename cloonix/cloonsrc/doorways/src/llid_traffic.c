@@ -1,61 +1,54 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
-#include <signal.h>
-#include <sys/types.h>
-#include <sys/time.h>
-#include <math.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 
 #include "io_clownix.h"
 #include "rpc_clownix.h"
-#include "doors_rpc.h"
-#include "util_sock.h"
 #include "llid_traffic.h"
 #include "llid_backdoor.h"
 #include "dispach.h"
+#include "doorways.h"
 #include "doorways_sock.h"
 
-enum {
-  auto_state_idle = 0,
-  auto_state_wait_agent_link,
-  auto_state_complete_link_ok,
-};
-
-#define MAX_AUTO_RESP 500
+/* the answer to a client: 199 characters and a zero, padded with spaces */
+#define RESP_LEN 200
+/* a leg waits for an agent that does not answer yet, a try each 20 ms:
+   12 s, within the 15 s a client waits for its answer by default */
+/* its display port, 4 characters, then what the agent is given */
+#define COOKIE_MIN 4
+#define LEG_WAIT_CS 2
+#define LEG_WAITS 600
+/* the agent opens the byte pipe asked within */
+#define LINK_WAIT_CS 3000
 
 typedef struct t_llid_traf
 {
   int dido_llid;
-  int is_associated;
   char name[MAX_NAME_LEN];
-  int  backdoor_llid; 
-  char auto_resp[MAX_AUTO_RESP];
-  int  auto_must_send_resp;
-  int  auto_state;
-  int  auto_timer_ref;
-  int  del_pending;
-  int  del_pending_queue;
+  t_backdoor_vm *bvm;      /* from the request of the leg to its end */
+  int opened;              /* the agent said yes */
+  char resp[RESP_LEN];     /* why it is refused, until it opens */
+  int del_pending;
+  int del_pending_queue;
+  /* the wait of the agent, of its answer; the end */
   long long auto_timer_abs;
-  int  end_timer_ref;
+  int auto_timer_ref;
   long long end_timer_abs;
-  int  backdoor_told;
-  char *xauth_cookie_format;
-  int display_port; 
+  int end_timer_ref;
   /* flow control of the leg, see pace() */
   int agent_xoff;
   int bd_full;
-  int rx_paused;
-  int told_xoff;
+  t_relay_end in;      /* reads from the client stopped */
+  t_relay_end out;     /* the agent told to stop */
   int watched;
   int stall_q;
   long long stall_ms;
   int stall_said;
+  /* a leg asked while the agent does not answer yet: its request kept */
+  char *leg_req;
+  int leg_waits;
   struct t_llid_traf *wprev;
   struct t_llid_traf *wnext;
 } t_llid_traf;
@@ -63,41 +56,17 @@ typedef struct t_llid_traf
 static t_llid_traf *g_llid_traf[CLOWNIX_MAX_CHANNELS];
 static t_llid_traf *g_watch;
 static int g_watch_timer;
-/* Traffic from the agent for a session the client already left. */
-static int g_late_traffic;
-static int g_late_del;
-static int g_late_open;
-static void traf_shutdown(int dido_llid, int line);
+/* what an agent sent for sessions whose client left already */
+static int g_late;
+static void traf_shutdown(t_llid_traf *lt);
 
-static void cookie_info_store(t_llid_traf *lt, char *cookie)
+static void resp_set(t_llid_traf *lt, char *start, char *name)
 {
-  int len;
-  unsigned int C0, C1;
-  char c0, c1;
-  len = strlen(cookie) + 1;
-  lt->xauth_cookie_format = (char *) clownix_malloc(len-4, 9);
-  memcpy(lt->xauth_cookie_format, cookie+4, len-4);
-  if ((sscanf(&(cookie[0]), "%02X", &C0) == 1) &&
-      (sscanf(&(cookie[2]), "%02X", &C1) == 1))
-    {
-    c0 = (char) (C0 & 0xFF);
-    c1 = (char) (C1 & 0xFF);
-    lt->display_port = ((c0 & 0xFF) << 8) + (c1 & 0xFF);
-    }
-  else
-    lt->display_port = 0;
-}
-
-static void fill_200_char_resp(char *buf, char *start, 
-                               char *name) 
-{
-  char empyness[200];
-  memset(empyness, ' ', 200);
-  snprintf(buf, MAX_AUTO_RESP, "%s DBSSH_CLI_DOORS_RESP name=%s%s", 
-           start, name, empyness);
-  buf[199] = 0;
-  if (strlen(buf) != 199)
-    KOUT("ERROR %d ", (int) strlen(buf));
+  int len = snprintf(lt->resp, RESP_LEN, "%s DBSSH_CLI_DOORS_RESP name=%s",
+                     start, name);
+  if (len < RESP_LEN - 1)
+    memset(lt->resp + len, ' ', RESP_LEN - 1 - len);
+  lt->resp[RESP_LEN - 1] = 0;
 }
 
 static t_llid_traf *llid_traf_get(int dido_llid)
@@ -125,25 +94,26 @@ static void watch_del(t_llid_traf *lt)
   lt->watched = 0;
 }
 
-static void tell_agent_flow(t_llid_traf *lt, int val)
+static void tell_agent(t_llid_traf *lt, int val, char *txt)
 {
-  char buf[MAX_A2D_LEN];
-  int headsize = sock_header_get_size();
-  char *txt = (val == header_val_xoff) ? "xoff" : "xon";
-  if ((!lt->is_associated) || (!lt->backdoor_llid) || (lt->backdoor_told))
-    return;
-  strcpy(buf + headsize, txt);
-  llid_backdoor_tx(lt->name, lt->backdoor_llid, lt->dido_llid,
-                   strlen(txt) + 1, header_type_ctrl_agent, val, buf);
+  if (lt->bvm)
+    llid_backdoor_tx(lt->bvm, lt->dido_llid, header_type_ctrl_agent, val, txt,
+                     strlen(txt) + 1);
+}
+
+static int agent_llid(t_llid_traf *lt)
+{
+  int llid = lt->bvm ? lt->bvm->backdoor_llid : 0;
+  return (llid && msg_exist_channel(llid)) ? llid : 0;
 }
 
 static int held_bytes(t_llid_traf *lt)
 {
-  int q = 0;
+  int q = 0, bd = agent_llid(lt);
   if (msg_exist_channel(lt->dido_llid))
     q += (int) channel_get_tx_queue_len(lt->dido_llid);
-  if (lt->backdoor_llid && msg_exist_channel(lt->backdoor_llid))
-    q += (int) channel_get_tx_queue_len(lt->backdoor_llid);
+  if (bd)
+    q += (int) channel_get_tx_queue_len(bd);
   return q;
 }
 
@@ -169,30 +139,32 @@ static void timer_watch(void *data);
 
 static void pace(t_llid_traf *lt)
 {
-  int bd = (lt->backdoor_llid && msg_exist_channel(lt->backdoor_llid));
+  int bd = agent_llid(lt);
   int cl = msg_exist_channel(lt->dido_llid);
   int want;
-  if ((!lt->bd_full) && bd && msg_tx_queue_high(lt->backdoor_llid))
+  if ((!lt->bd_full) && bd && msg_tx_queue_high(bd))
     lt->bd_full = 1;
-  else if ((lt->bd_full) && ((!bd) || msg_tx_queue_low(lt->backdoor_llid)))
+  else if ((lt->bd_full) && ((!bd) || msg_tx_queue_low(bd)))
     lt->bd_full = 0;
   want = (lt->bd_full || lt->agent_xoff);
-  if (cl && (want != lt->rx_paused))
+  if (cl && (want != lt->in.paused))
     {
     channel_rx_local_flow_ctrl(lt->dido_llid, want);
-    lt->rx_paused = want;
+    lt->in.paused = want;
     }
-  if ((!lt->told_xoff) && cl && msg_tx_queue_high(lt->dido_llid))
+  if ((!lt->out.paused) && cl && msg_tx_queue_high(lt->dido_llid))
     {
-    tell_agent_flow(lt, header_val_xoff);
-    lt->told_xoff = 1;
+    tell_agent(lt, header_val_xoff, "xoff");
+    lt->out.paused = 1;
     }
-  else if ((lt->told_xoff) && ((!cl) || msg_tx_queue_low(lt->dido_llid)))
+  else if ((lt->out.paused) && ((!cl) || msg_tx_queue_low(lt->dido_llid)))
     {
-    tell_agent_flow(lt, header_val_xon);
-    lt->told_xoff = 0;
+    tell_agent(lt, header_val_xon, "xon");
+    lt->out.paused = 0;
     }
-  if ((lt->rx_paused || lt->told_xoff) && (!lt->watched))
+  relay_paused(&g_ways[way_leg_in], &(lt->in));
+  relay_paused(&g_ways[way_leg_out], &(lt->out));
+  if ((lt->in.paused || lt->out.paused) && (!lt->watched))
     {
     lt->watched = 1;
     lt->stall_ms = 0;
@@ -206,7 +178,7 @@ static void pace(t_llid_traf *lt)
       clownix_timeout_add(2, timer_watch, NULL, NULL, NULL);
       }
     }
-  else if ((!lt->rx_paused) && (!lt->told_xoff))
+  else if ((!lt->in.paused) && (!lt->out.paused))
     watch_del(lt);
   if (lt->watched)
     stall_check(lt);
@@ -227,16 +199,20 @@ static void timer_watch(void *data)
     g_watch_timer = 0;
 }
 
-static void send_to_traf_client(int dido_llid, int val, int len, char *buf)
+/* a client found gone there takes its record with it */
+static void send_to_client(int dido_llid, int val, int len, char *buf)
 {
-  if (dispach_send_to_traf_client(dido_llid, val, len, buf))
+  t_llid_traf *lt;
+  if (doorways_tx_bufraw(dido_llid, 0, doors_type_dbssh, val, len, buf))
     {
-    KERR("ERROR %d %d %d", dido_llid, len, val);
-    traf_shutdown(dido_llid, __LINE__);
+    KERR("ERROR %d bytes (val %d) not sent to the client of byte pipe %d, "
+         "closing it", len, val, dido_llid);
+    if ((lt = llid_traf_get(dido_llid)))
+      traf_shutdown(lt);
     }
 }
 
-static void clean_auto_timer(t_llid_traf *lt)
+static void auto_timer_del(t_llid_traf *lt)
 {
   if (lt->auto_timer_abs)
     clownix_timeout_del(lt->auto_timer_abs, lt->auto_timer_ref,
@@ -245,132 +221,42 @@ static void clean_auto_timer(t_llid_traf *lt)
   lt->auto_timer_ref = 0;
 }
 
-static void timer_close_dido_llid(void *data)
+/* once: the end of the agent and that of the client may both ask for it */
+static void agent_left(t_llid_traf *lt)
 {
-  t_llid_traf *lt;
-  unsigned long ul_llid = (unsigned long) data;
-  int dido_llid = (int)ul_llid;
-  lt = llid_traf_get(dido_llid);
-  if (lt == NULL)
-    KERR("ERROR %d", dido_llid);
-  else
-    {
-    /* Clean the llid only while the record is ours: the end callback runs
-       llid_traf_client_gone which frees the record, so look it up again after. */
-    lt->end_timer_abs = 0;
-    lt->end_timer_ref = 0;
-    doorways_clean_llid(dido_llid);
-    lt = llid_traf_get(dido_llid);
-    if (lt)
-      {
-      watch_del(lt);
-      g_llid_traf[dido_llid] = NULL;
-      clownix_free(lt, __FUNCTION__);
-      }
-    }
+  tell_agent(lt, header_val_del_dido_llid, LABREAK);
+  lt->bvm = NULL;
 }
 
-static void differed_dido_llid_end(t_llid_traf *lt)
+/* the end of the client frees the record: llid_traf_client_gone */
+static void timer_end(void *data)
 {
-  unsigned long ul_llid = (unsigned long) lt->dido_llid;
-  if (lt->end_timer_abs == 0)
-    clownix_timeout_add(2, timer_close_dido_llid, (void *)ul_llid,
-                        &(lt->end_timer_abs), &(lt->end_timer_ref));
+  t_llid_traf *lt = (t_llid_traf *) data;
+  lt->end_timer_abs = 0;
+  lt->end_timer_ref = 0;
+  doorways_clean_llid(lt->dido_llid);
 }
 
-/* Tells the agent the session is over and unlists it from the backdoor,
-   once: the agent's end and the client's end can both ask for it. */
-static void tell_backdoor_gone(t_llid_traf *lt)
+static void traf_shutdown(t_llid_traf *lt)
 {
-  char buf[MAX_A2D_LEN];
-  int  headsize = sock_header_get_size();
-  if ((lt->is_associated) && (!lt->backdoor_told))
-    {
-    lt->backdoor_told = 1;
-    if (lt->backdoor_llid)
-      {
-      strcpy(buf+headsize, LABREAK);
-      llid_backdoor_tx(lt->name, lt->backdoor_llid, lt->dido_llid,
-                       strlen(LABREAK) + 1, header_type_ctrl_agent,
-                       header_val_del_dido_llid, buf);
-      }
-    llid_backdoor_del_traf(lt->name, lt->backdoor_llid, lt->dido_llid);
-    }
-}
-
-static void traf_shutdown(int dido_llid, int line)
-{
-  t_llid_traf *lt = llid_traf_get(dido_llid);
-  if (lt)
-    {
-    differed_dido_llid_end(lt);
-    tell_backdoor_gone(lt);
-    clean_auto_timer(lt);
-    if ((lt->auto_must_send_resp) && (msg_exist_channel(lt->dido_llid)))
-      {
-      send_to_traf_client(lt->dido_llid, doors_val_link_ko,
-                          strlen(lt->auto_resp) + 1, lt->auto_resp);
-      }
-    }
-  else
-    KERR("ERROR NO RECORD %d %d", dido_llid, line);
+  if (lt->end_timer_abs)
+    return;
+  clownix_timeout_add(2, timer_end, (void *) lt, &(lt->end_timer_abs),
+                      &(lt->end_timer_ref));
+  agent_left(lt);
+  auto_timer_del(lt);
+  if ((!lt->opened) && msg_exist_channel(lt->dido_llid))
+    send_to_client(lt->dido_llid, doors_val_link_ko, RESP_LEN, lt->resp);
 }
 
 static void timer_auto(void *data)
 {
-  unsigned long ul_llid = (unsigned long) data;
-  t_llid_traf *lt = llid_traf_get((int) ul_llid);
-  if (lt)
-    {
-    lt->auto_timer_abs = 0;
-    lt->auto_timer_ref = 0;
-    traf_shutdown(lt->dido_llid, __LINE__);
-    }
-  else
-    KERR("ERROR NO RECORD %d", (int) ul_llid);
-}
-
-static void arm_auto_timer_with_resp(t_llid_traf *lt, char *resp, char *name,
-                                     int val)
-{
-  unsigned long ul_llid = (unsigned long) (lt->dido_llid);
-  clean_auto_timer(lt);
-  fill_200_char_resp(lt->auto_resp, resp, name);
-  clownix_timeout_add(val, timer_auto, (void *) ul_llid,
-                      &(lt->auto_timer_abs), &(lt->auto_timer_ref));
-}
-
-static void llid_traf_alloc(int dido_llid)
-{
-  t_llid_traf *cur;
-  if (dido_llid <= 0)
-    KOUT("ERROR  ");
-  if (dido_llid >= CLOWNIX_MAX_CHANNELS)
-    KOUT("ERROR  ");
-  if (llid_traf_get(dido_llid))
-    KOUT("ERROR  ");
-  cur = (t_llid_traf *) clownix_malloc(sizeof(t_llid_traf), 9);
-  memset(cur, 0, sizeof(t_llid_traf));
-  g_llid_traf[dido_llid] = cur; 
-  cur->dido_llid = dido_llid;
-}
-
-static void llid_traf_associate(t_llid_traf *llid_traf, char *name, 
-                                int llid_backdoor, int dido_llid)
-{
-  llid_traf->is_associated = 1;
-  strncpy(llid_traf->name, name, MAX_NAME_LEN - 1);
-  llid_traf->backdoor_llid = llid_backdoor; 
-  llid_backdoor_add_traf(name, llid_backdoor, dido_llid);
-}
-
-static void link_associate(t_llid_traf *lt, char *cookie, 
-                          char *name, int llid_backdoor)
-{
-  cookie_info_store(lt, cookie);
-  llid_traf_associate(lt, name, llid_backdoor, lt->dido_llid);
-  lt->auto_state = auto_state_wait_agent_link;
-  arm_auto_timer_with_resp(lt, "KO link_associate timeout", name, 3000);
+  t_llid_traf *lt = (t_llid_traf *) data;
+  lt->auto_timer_abs = 0;
+  lt->auto_timer_ref = 0;
+  KERR("WARNING %s: its agent has not opened byte pipe %d in %d s, closed",
+       lt->name, lt->dido_llid, LINK_WAIT_CS / 100);
+  traf_shutdown(lt);
 }
 
 /* the leg into a guest carries the wire version of its client */
@@ -414,154 +300,149 @@ static void check_wire_version(char *data)
          CLOONIX_WIRE_VERSION_MIN);
 }
 
-static int start_link2agent_auto(t_llid_traf *lt, int len, char *data)
+/* 0 the leg goes on, 1 its guest has no agent answering yet, -1 refused */
+static int leg_try(t_llid_traf *lt)
 {
-  char buf[MAX_A2D_LEN];
-  int res, llid_backdoor, rlen, result = -1;
-  int  headsize = sock_header_get_size();
-  char *name;
-  char *ptrs, *ptre, *cookie;
-  memset(lt->auto_resp, 0, 2*MAX_NAME_LEN);
-  lt->auto_must_send_resp = 1;
-  ptrs = strstr(data, "DBSSH_CLI_DOORS_REQ name=");
-  if (!ptrs)
+  char name[MAX_NAME_LEN], req[MAX_A2D_LEN];
+  char *ptr, *cookie;
+  t_backdoor_vm *bvm;
+  int res;
+  if (!strstr(lt->leg_req, "DBSSH_CLI_DOORS_REQ name="))
     {
-    fill_200_char_resp(lt->auto_resp, "KO err1", "noname");
+    resp_set(lt, "KO err1", "noname");
+    return -1;
+    }
+  check_wire_version(lt->leg_req);
+  ptr = strstr(lt->leg_req, "name=") + strlen("name=");
+  cookie = strstr(ptr, " cookie=");
+  if ((!cookie) || (strlen(cookie) < strlen(" cookie=") + COOKIE_MIN))
+    {
+    KERR("ERROR a byte pipe request with no cookie, refused: %.200s",
+         lt->leg_req);
+    resp_set(lt, "KO err2", "noname");
+    return -1;
+    }
+  snprintf(name, MAX_NAME_LEN, "%.*s", (int) (cookie - ptr), ptr);
+  res = llid_backdoor_ready(name, &bvm);
+  if (res)
+    {
+    resp_set(lt, (res == -1) ? "KO_name_not_found" : (res == -2) ?
+             "KO_bad_connection" : "KO_ping_to_agent", name);
+    return (res == -1) ? -1 : 1;
+    }
+  strcpy(lt->name, name);
+  lt->bvm = bvm;
+  lt->leg_waits = 0;
+  resp_set(lt, "KO link_associate timeout", name);
+  auto_timer_del(lt);
+  clownix_timeout_add(LINK_WAIT_CS, timer_auto, (void *) lt,
+                      &(lt->auto_timer_abs), &(lt->auto_timer_ref));
+  snprintf(req, sizeof(req), DBSSH_SERV_DOORS_REQ,
+           cookie + strlen(" cookie=") + COOKIE_MIN);
+  tell_agent(lt, header_val_add_dido_llid, req);
+  return 0;
+}
+
+static void timer_leg_wait(void *data)
+{
+  t_llid_traf *lt = (t_llid_traf *) data;
+  int res;
+  lt->auto_timer_abs = 0;
+  lt->auto_timer_ref = 0;
+  res = leg_try(lt);
+  if (res == 0)
+    return;
+  if ((res == 1) && (++(lt->leg_waits) < LEG_WAITS))
+    clownix_timeout_add(LEG_WAIT_CS, timer_leg_wait, data,
+                        &(lt->auto_timer_abs), &(lt->auto_timer_ref));
+  else
+    {
+    if (res == 1)
+      KERR("WARNING a leg refused after %d s: its agent does not answer, "
+           "%.100s", LEG_WAITS * LEG_WAIT_CS / 100, lt->resp);
+    traf_shutdown(lt);
+    }
+}
+
+static void agent_answer(t_llid_traf *lt, int val, char *buf)
+{
+  if (val != header_val_add_dido_llid)
+    {
+    KERR("WARNING %s sent %d %d on a byte pipe not yet open", lt->name,
+         header_type_ctrl_agent, val);
+    traf_shutdown(lt);
+    }
+  else if (strncmp(buf, DBSSH_SERV_DOORS_RESP, strlen(DBSSH_SERV_DOORS_RESP)))
+    {
+    /* the agent wrote its reason in its own KERR */
+    KTRC("%s: byte pipe closed on the answer of the agent: %.200s",
+         lt->name, buf);
+    traf_shutdown(lt);
     }
   else
     {
-    check_wire_version(data);
-    ptrs = strstr(data, "name=");
-    ptrs += strlen("name="); 
-    ptre = strstr(ptrs, " cookie="); 
-    if (!ptre)
-      {
-      KERR("%s", data);
-      fill_200_char_resp(lt->auto_resp, "KO err2", "noname");
-      }
-    else
-      {
-      *ptre = 0;
-      name = ptrs;
-      cookie = ptre + strlen(" cookie=");
-      res = llid_backdoor_get_info(name, &llid_backdoor);
-      if (res)
-        {
-        if (res == -2)
-          fill_200_char_resp(lt->auto_resp,"KO_bad_connection",name);
-        else
-          fill_200_char_resp(lt->auto_resp, "KO_name_not_found",name);
-        }
-      else
-        {
-        if (llid_backdoor_ping_status_is_ok(name))
-          {
-          link_associate(lt, cookie, name, llid_backdoor);
-          rlen = snprintf(buf+headsize,MAX_A2D_LEN-1, DBSSH_SERV_DOORS_REQ, 
-                          lt->xauth_cookie_format);
-          llid_backdoor_tx(lt->name, lt->backdoor_llid, lt->dido_llid, 
-                           rlen + 1, header_type_ctrl_agent, 
-                           header_val_add_dido_llid, buf);
-          result = 0;
-          }
-        else
-          fill_200_char_resp(lt->auto_resp,"KO_ping_to_agent",name);
-        }
-      }
-    }
-  return result;
-}
-
-static void send_resp_ok_to_traf_client(int dido_llid) 
-{
-  t_llid_traf *lt = llid_traf_get(dido_llid);
-  if (lt)
-    {
-    lt->auto_state = auto_state_complete_link_ok;
-    clean_auto_timer(lt);
-    fill_200_char_resp(lt->auto_resp, "OK", lt->name); 
-    lt->auto_must_send_resp = 0;
-    send_to_traf_client(lt->dido_llid, doors_val_link_ok,
-                        strlen(lt->auto_resp)+1,lt->auto_resp);
+    auto_timer_del(lt);
+    lt->opened = 1;
+    resp_set(lt, "OK", lt->name);
+    send_to_client(lt->dido_llid, doors_val_link_ok, RESP_LEN, lt->resp);
     }
 }
 
-void llid_traf_tx_to_client(char *name, int dido_llid,
-                            int len, int type, int val,
-                            char  *buf)
+/* for a session whose client left already */
+static void agent_late(int dido_llid, int type, int val)
 {
-  t_llid_traf *lt = llid_traf_get(dido_llid);
-  if (lt && strcmp(lt->name, name))
-    KERR("WARNING %s spoke on the byte pipe %d of %s, dropped",
-         name, dido_llid, lt->name);
-  else if (lt)
-    {
-    if ((lt->auto_state == auto_state_complete_link_ok) &&
-       (type == header_type_traffic) && (val == header_val_none))
-      {
-      send_to_traf_client(dido_llid, doors_val_none, len, buf);
-      lt = llid_traf_get(dido_llid);
-      if (lt)
-        pace(lt);
-      }
-    else if ((lt->auto_state == auto_state_complete_link_ok) &&
-             (type == header_type_ctrl_agent) &&
-             ((val == header_val_xoff) || (val == header_val_xon)))
-      {
-      lt->agent_xoff = (val == header_val_xoff);
-      pace(lt);
-      }
-    else if (type == header_type_ctrl_agent)
-      {
-      if (lt->auto_state == auto_state_wait_agent_link) 
-        {
-        if (val == header_val_add_dido_llid) 
-          {
-          if (!strncmp(buf, DBSSH_SERV_DOORS_RESP,
-                       strlen(DBSSH_SERV_DOORS_RESP)))
-            send_resp_ok_to_traf_client(lt->dido_llid); 
-          else
-            {
-            KERR("WARNING %s refused a byte pipe: %.200s", name, buf);
-            traf_shutdown(dido_llid, __LINE__);
-            }
-          }
-        else
-          {
-          KERR("WARNING %s sent %d %d on a byte pipe not yet open", name,
-               type, val);
-          traf_shutdown(dido_llid, __LINE__);
-          }
-        }
-      if (val == header_val_del_dido_llid)
-        {
-        /* A close with bytes still in flight is ordinary: the peer asks to go
-           while its last output is on the way out. */
-        if ((msg_exist_channel(dido_llid)) &&
-            (doorways_tx_or_rx_still_in_queue(dido_llid)))
-          {
-          lt->del_pending = 1;
-          lt->del_pending_queue = 0;
-          }
-        else  
-          traf_shutdown(dido_llid, __LINE__);
-        }
-      }
-    else
-      KERR("ERROR %d", lt->auto_state);
-    }
-  else if ((type == header_type_traffic) && (val == header_val_none))
-    g_late_traffic += 1;
-  else if ((type == header_type_ctrl_agent) &&
-           (val == header_val_add_dido_llid))
-    g_late_open += 1;
-  else if ((type == header_type_ctrl_agent) &&
-           ((val == header_val_del_dido_llid) || (val == header_val_xoff) ||
-            (val == header_val_xon)))
-    g_late_del += 1;
+  if (((type == header_type_traffic) && (val == header_val_none)) ||
+      ((type == header_type_ctrl_agent) &&
+       ((val == header_val_add_dido_llid) || (val == header_val_del_dido_llid)
+        || (val == header_val_xoff) || (val == header_val_xon))))
+    g_late += 1;
   else
     KERR("ERROR no session %d for header type %d val %d",
          dido_llid, type, val);
+}
+
+void llid_traf_tx_to_client(t_backdoor_vm *bvm, int dido_llid, int len,
+                            int type, int val, char *buf)
+{
+  t_llid_traf *lt = llid_traf_get(dido_llid);
+  if ((!lt) || lt->end_timer_abs)
+    agent_late(dido_llid, type, val);
+  else if (strcmp(lt->name, bvm->name))
+    KERR("WARNING %s spoke on the byte pipe %d of %s, dropped",
+         bvm->name, dido_llid, lt->name);
+  else if ((type == header_type_ctrl_agent) && (!lt->opened))
+    agent_answer(lt, val, buf);
+  else if ((type == header_type_ctrl_agent) &&
+           (val == header_val_del_dido_llid))
+    {
+    /* its last output may still be on the way out to the client */
+    if ((msg_exist_channel(dido_llid)) &&
+        (doorways_tx_or_rx_still_in_queue(dido_llid)))
+      {
+      lt->del_pending = 1;
+      lt->del_pending_queue = 0;
+      }
+    else
+      traf_shutdown(lt);
+    }
+  else if ((type == header_type_traffic) && (val == header_val_none) &&
+           (lt->opened))
+    {
+    relay_read(&g_ways[way_leg_out], len);
+    send_to_client(dido_llid, doors_val_none, len, buf);
+    if ((lt = llid_traf_get(dido_llid)))
+      pace(lt);
+    }
+  else if ((type == header_type_ctrl_agent) &&
+           ((val == header_val_xoff) || (val == header_val_xon)))
+    {
+    lt->agent_xoff = (val == header_val_xoff);
+    pace(lt);
+    }
+  else
+    KERR("ERROR %s: a message of type %d val %d on byte pipe %d, %s, "
+         "dropped", bvm->name, type, val, dido_llid,
+         lt->opened ? "open" : "not open yet");
 }
 
 #define DEL_PENDING_MAX_SEC 30
@@ -570,26 +451,9 @@ void llid_traf_heartbeat(void)
 {
   int i, queue;
   t_llid_traf *lt;
-  if (g_late_traffic)
-    {
-    KERR("WARNING %d traffic chunks arrived for sessions whose client had "
-         "already left, dropped", g_late_traffic);
-    g_late_traffic = 0;
-    }
-  if (g_late_open)
-    {
-    KERR("WARNING %d byte pipe(s) opened by an agent after their client had "
-         "left, closed by the del sent at that leave", g_late_open);
-    g_late_open = 0;
-    }
-  if (g_late_del)
-    {
-    /* The agent's end-of-session for a client that left first: the
-       session was already shut down on its side, nothing to do. */
-    KTRC("%d agent session ends arrived after their client had left",
-         g_late_del);
-    g_late_del = 0;
-    }
+  if (g_late)
+    KTRC("%d messages of agents for sessions whose client had left", g_late);
+  g_late = 0;
   for (i = 0; i < CLOWNIX_MAX_CHANNELS; i++)
     {
     lt = g_llid_traf[i];
@@ -598,15 +462,14 @@ void llid_traf_heartbeat(void)
     /* Ask about the channel only while there is one */
     if (!msg_exist_channel(lt->dido_llid))
       {
-      lt->auto_must_send_resp = 0;
       lt->del_pending = 0;
-      traf_shutdown(lt->dido_llid, __LINE__);
+      traf_shutdown(lt);
       continue;
       }
     if (!doorways_tx_or_rx_still_in_queue(lt->dido_llid))
       {
       lt->del_pending = 0;
-      traf_shutdown(lt->dido_llid, __LINE__);
+      traf_shutdown(lt);
       continue;
       }
     /* A queue that shrinks is a slow client being served, not a stuck
@@ -623,66 +486,84 @@ void llid_traf_heartbeat(void)
            "%d sec, %d bytes still in it, forcing it", lt->dido_llid,
            DEL_PENDING_MAX_SEC, queue);
       lt->del_pending = 0;
-      traf_shutdown(lt->dido_llid, __LINE__);
+      traf_shutdown(lt);
       }
     }
 }
 
-/* dbssh client end died: tell the agent; no deferred close, the caller
-   frees the leg (a second free hit a reused llid). */
+/* the client is no more: called once, by the end of its llid */
 void llid_traf_client_gone(int dido_llid)
 {
   t_llid_traf *lt = llid_traf_get(dido_llid);
-  if (lt)
-    {
-    tell_backdoor_gone(lt);
-    clean_auto_timer(lt);
-    if (lt->end_timer_abs)
-      clownix_timeout_del(lt->end_timer_abs, lt->end_timer_ref,
-                          __FILE__, __LINE__);
-    watch_del(lt);
-    g_llid_traf[dido_llid] = NULL;
-    clownix_free(lt, __FUNCTION__);
-    }
+  if (!lt)
+    return;
+  agent_left(lt);
+  auto_timer_del(lt);
+  if (lt->end_timer_abs)
+    clownix_timeout_del(lt->end_timer_abs, lt->end_timer_ref,
+                        __FILE__, __LINE__);
+  watch_del(lt);
+  g_llid_traf[dido_llid] = NULL;
+  clownix_free(lt->leg_req, __FUNCTION__);
+  clownix_free(lt, __FUNCTION__);
 }
 
-void llid_traf_delete(int dido_llid)
+void llid_traf_end_of(t_backdoor_vm *bvm)
 {
-  traf_shutdown(dido_llid, __LINE__);
+  int i;
+  for (i = 0; i < CLOWNIX_MAX_CHANNELS; i++)
+    if (g_llid_traf[i] && (g_llid_traf[i]->bvm == bvm))
+      traf_shutdown(g_llid_traf[i]);
+}
+
+/* the first bytes of a client: which guest, its cookie */
+static void leg_asked(int dido_llid, int len, char *rx)
+{
+  t_llid_traf *lt = (t_llid_traf *) clownix_malloc(sizeof(t_llid_traf), 9);
+  int res;
+  memset(lt, 0, sizeof(t_llid_traf));
+  g_llid_traf[dido_llid] = lt;
+  lt->dido_llid = dido_llid;
+  lt->leg_req = (char *) clownix_malloc(len + 1, 9);
+  memcpy(lt->leg_req, rx, len);
+  lt->leg_req[len] = 0;
+  res = leg_try(lt);
+  if (res == 1)
+    {
+    lt->leg_waits = 1;
+    clownix_timeout_add(LEG_WAIT_CS, timer_leg_wait, (void *) lt,
+                        &(lt->auto_timer_abs), &(lt->auto_timer_ref));
+    }
+  else if (res)
+    traf_shutdown(lt);
 }
 
 void llid_traf_rx_from_client(int dido_llid, int len, char *rx)
 {
-  char buf[MAX_A2D_LEN];
-  int  headsize = sock_header_get_size();
-  int len_max = MAX_A2D_LEN - headsize;
-  t_llid_traf *lt;
-  if (len > len_max)
-    KOUT("ERROR %d %d", len, len_max);
-  lt = llid_traf_get(dido_llid);
+  t_llid_traf *lt = llid_traf_get(dido_llid);
   if (!lt)
+    leg_asked(dido_llid, len, rx);
+  else if (lt->end_timer_abs)
     {
-    llid_traf_alloc(dido_llid);
-    lt = llid_traf_get(dido_llid);
-    if (!lt)
-      KOUT("ERROR  ");
-    if (len > len_max)
-      KOUT("ERROR %d %d", len, len_max);
-    if (start_link2agent_auto(lt, len, rx))
-      {
-      traf_shutdown(lt->dido_llid, __LINE__);
-      }
+    /* a command that ended before its stdin: nominal */
+    if (lt->opened)
+      KTRC("%s: %d bytes after the end of byte pipe %d", lt->name, len,
+           dido_llid);
+    else
+      KERR("WARNING %d bytes on byte pipe %d, refused, dropped", len,
+           dido_llid);
     }
-  else if (lt->is_associated)
+  else if (lt->leg_waits)
     {
-    memcpy(buf+headsize, rx, len);
-    if (lt->backdoor_llid == 0)
-      KOUT("ERROR");
-    llid_backdoor_tx(lt->name, lt->backdoor_llid, lt->dido_llid, 
-                     len, header_type_traffic, header_val_none, buf);
-    pace(lt);
+    KERR("WARNING %d bytes on byte pipe %d before its leg opened, the leg "
+         "refused", len, dido_llid);
+    traf_shutdown(lt);
     }
   else
-    KOUT("ERROR  ");
+    {
+    llid_backdoor_tx(lt->bvm, dido_llid, header_type_traffic, header_val_none,
+                     rx, len);
+    if ((lt = llid_traf_get(dido_llid)))
+      pace(lt);
+    }
 }
-

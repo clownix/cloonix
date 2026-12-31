@@ -3,16 +3,13 @@
 # tools to poke at mail, and nothing else.
 HERE=`pwd`
 DISTRO="trixie"
-TRIXIE="/var/lib/cloonix/bulk/smtp_trixie"
+. "$(dirname "$0")/../cnt_kvm/cnt_common.sh"
+TRIXIE=$(cnt_common_tree smtp_trixie)
 REPO="http://127.0.0.1/trixie"
 CNTREPO="http://10.117.0.1/trixie"
 MMDEBSTRAP="/usr/bin/mmdebstrap"
 if [ ! -x ${MMDEBSTRAP} ]; then
   echo ${MMDEBSTRAP} not installed
-  exit 1
-fi
-if [ -e $TRIXIE ] || [ -e $TRIXIE.tar.gz ]; then
-  echo $TRIXIE or $TRIXIE.tar.gz already exists, please delete
   exit 1
 fi
 wget -q --spider ${REPO}
@@ -48,6 +45,7 @@ unshare --map-root-user --user --map-auto --mount -- /bin/bash -c \
                --include=${LIST} \
                --aptopt='Acquire::AllowInsecureRepositories \"true\"' \
                --aptopt='APT::Get::AllowUnauthenticated \"true\"' \
+               --aptopt='Acquire::Check-Valid-Until \"false\"' \
                --essential-hook='echo \"${POSTFIX_SEED}\" | chroot \$1 debconf-set-selections' \
                ${DISTRO} ${TRIXIE} \
                \"deb [ trusted=yes allow-insecure=yes ] ${REPO} ${DISTRO} main\" \
@@ -80,6 +78,7 @@ chmod 755 /usr/sbin/policy-rc.d"
 fct_unshare_chroot "${pol}"
 APT_OPT="-o Acquire::AllowInsecureRepositories=true"
 APT_OPT="${APT_OPT} -o APT::Get::AllowUnauthenticated=true"
+APT_OPT="${APT_OPT} -o Acquire::Check-Valid-Until=false"
 # APT::Sandbox::User=root is what makes apt work in here at all.
 APT_OPT="${APT_OPT} -o APT::Sandbox::User=root"
 # And the apt trees have to belong to root before any of that helps.
@@ -120,17 +119,13 @@ fct_unshare_chroot "rm -rf /var/cache/apt/archives/partial"
 # The apt log was for this build, not for the guests that run the image.
 fct_unshare_chroot "rm -f /tmp/apt_extra.log"
 fct_unshare_chroot "${cmd}"
-rm -f ${TRIXIE}/usr/bin/sh
-cd ${TRIXIE}/usr/bin
-ln -s /usr/bin/bash sh
-cd ${HERE}
+ln -sf /usr/bin/bash ${TRIXIE}/usr/bin/sh
 for i in "dev" "proc" "sys"; do
   chmod 755 ${TRIXIE}/${i}
 done
 chmod 700 ${TRIXIE}/root
 # rsyslog, locale, hosts and the accounts: written into the image here,
 # not by cloonixsbininit at every boot.
-. "$(dirname "$0")/../cnt_kvm/cnt_common.sh"
 cnt_common_config "${TRIXIE}" || exit 1
 
 # Guest userns: files of an unmapped owner are claimed for uid 0.

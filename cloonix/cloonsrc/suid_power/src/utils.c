@@ -1,4 +1,5 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -13,19 +14,28 @@
 #include <dirent.h>
 #include <ctype.h>
 #include <sys/prctl.h>
+#include <sys/mount.h>
 
 #include "io_clownix.h"
-#include "config_json.h"
+#include "file_read_write.h"
+#include "box_utils.h"
+#include "guard.h"
+#include "utils.h"
 
+char *get_net_name(void);
+int get_cloonix_rank(void);
+
+/* where the pids of a namespace begin again, RESERVED_PIDS of the kernel */
+#define FIRST_PID 300
 #define MAX_CMD_POPEN 5000
 
 static char g_var_log[MAX_PATH_LEN];
-static char g_var_crun_log[MAX_PATH_LEN];
-static char g_var_crun_json[MAX_PATH_LEN];
 
 void log_write_req(char *line)
 {
   FILE *fp_log;
+  cloonix_as_caller(1);
+  log_bound(g_var_log);
   fp_log = fopen(g_var_log, "a+");
   if (fp_log)
     {
@@ -33,52 +43,47 @@ void log_write_req(char *line)
     fflush(fp_log);
     fclose(fp_log);
     }
+  cloonix_as_caller(0);
 }
 
-int crun_utils_unlink_sub_dir_files(char *dir)
+/* what the caller has, or what is in a directory of the caller */
+int box_utils_unlink_sub_dir_files(char *dir)
 {
-  int result = 0;
-  char pth[MAX_PATH_LEN+MAX_NAME_LEN];
-  DIR *dirptr;
-  struct dirent *ent;
-  char cmd[2*MAX_PATH_LEN];
-  dirptr = opendir(dir);
-  if (dirptr)
+  char path[MAX_PATH_LEN], cmd[2*MAX_PATH_LEN], *name;
+  char err[MAX_PATH_LEN];
+  struct stat top, st;
+  int fd, len, result = -1;
+  snprintf(path, sizeof(path), "%s", dir);
+  for (len = strlen(path); (len > 1) && (path[len-1] == '/'); len--)
+    path[len-1] = 0;
+  name = strrchr(path, '/');
+  if ((!name) || (name == path))
     {
-    while ((result == 0) && ((ent = readdir(dirptr)) != NULL))
-      {
-      if (!strcmp(ent->d_name, "."))
-        continue;
-      if (!strcmp(ent->d_name, ".."))
-        continue;
-      snprintf(pth, MAX_PATH_LEN+MAX_NAME_LEN, "%s/%s", dir, ent->d_name);
-      pth[MAX_PATH_LEN+MAX_NAME_LEN-1] = 0;
-      if(ent->d_type == DT_DIR)
-        result = crun_utils_unlink_sub_dir_files(pth);
-      else if (unlink(pth))
-        {
-        KERR("ERROR File: %s could not be deleted", pth);
-        result = -1;
-        }
-      else
-        {
-        memset(cmd, 0, 2*MAX_PATH_LEN);
-        snprintf(cmd, 2*MAX_PATH_LEN-1, "unlink %s", pth);
-        log_write_req(cmd);
-        }
-      }
-    if (closedir(dirptr))
-      KOUT("%d", errno);
-    if (rmdir(dir))
-      {
-      KERR("ERROR Dir: %s could not be deleted", dir);
-      result = -1;
-      }
-    else
-      {
-      log_write_req(dir);
-      }
+    KERR("ERROR REFUSED erase of %s, its path has no parent directory", dir);
+    return -1;
     }
+  *name++ = 0;
+  fd = open(path, O_PATH | O_DIRECTORY | O_CLOEXEC);
+  if ((fd < 0) || fstat(fd, &top) ||
+      fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW))
+    {
+    if (errno == ENOENT)
+      result = 0;
+    else
+      KERR("ERROR %s not erased: %s", dir, strerror(errno));
+    }
+  else if ((st.st_uid != get_caller_uid()) && (top.st_uid != get_caller_uid()))
+    KERR("ERROR REFUSED erase of %s, of uid %d", dir, (int) st.st_uid);
+  else
+    {
+    snprintf(cmd, sizeof(cmd), "erase %s", dir);
+    log_write_req(cmd);
+    result = rm_tree_at(fd, name, err);
+    if (result)
+      KERR("ERROR under %s, %s", dir, err);
+    }
+  if (fd >= 0)
+    close(fd);
   return result;
 }
 
@@ -86,156 +91,23 @@ int my_mkdir(char *dst_dir)
 {
   char cmd[MAX_PATH_LEN];
   int result = -1;
-  if (crun_utils_unlink_sub_dir_files(dst_dir) == 0)
+  if (box_utils_unlink_sub_dir_files(dst_dir) == 0)
     {
     memset(cmd, 0, MAX_PATH_LEN);
     snprintf(cmd, MAX_PATH_LEN-1, "mkdir %s", dst_dir);
     log_write_req(cmd);
-    result = mkdir(dst_dir, 0777);
+    cloonix_as_caller(1);
+    result = mkdir(dst_dir, 0755);
     if (result)
       {
       if (errno != EEXIST)
-        KERR("ERROR %s, %d", dst_dir, errno);
+        KERR("ERROR mkdir %s: %s", dst_dir, strerror(errno));
       else
-        KERR("WARNING ALREADY EXISTS %s", dst_dir);
+        KERR("WARNING %s exists already", dst_dir);
       }
+    cloonix_as_caller(0);
     }
   return result;
-}
-
-char *get_var_crun_log(void)
-{
-  return g_var_crun_log;
-}
-
-int force_waitpid(int pid, int *status)
-{
-  int count = 0, result = 0;
-  if (pid <= 0)
-    KOUT("ERROR %d", pid);
-  do
-    {
-    if (waitpid(pid, status, 0) != pid)
-      {
-      count++;
-      if (count == 10)
-        KOUT("ERROR");
-      KERR("ERROR waitpid");
-      usleep(1000);
-      result = -1;
-      }
-    else if (!WIFEXITED(*status))
-      {
-      count++;
-      if (count == 10)
-        KOUT("ERROR");
-      usleep(1000);
-      KERR("ERROR waitpid");
-      result = -1;
-      }
-    } while(!WIFEXITED(*status));
-  return result;
-}
-
-/* Three processes: the child forks the worker and a 6 second timeout, then
-   reports whichever finished first and kills the other. */
-static FILE *lio_popen(char *argv[], int *child_pid, int uid)
-{
-  int exited_pid, timeout_pid, worker_pid, wstatus, pid, status;
-  int pdes[2];
-  FILE *iop = NULL;
-  if (pipe(pdes))
-    KOUT("ERROR");
-  if ((pid = fork()) < 0)
-    KOUT("ERROR");
-  if (pid == 0)
-    {
-    lio_clean_all_llid();
-    (void) close(pdes[0]);
-    if (pdes[1] != STDOUT_FILENO)
-      {
-      (void)dup2(pdes[1], STDOUT_FILENO);
-      (void)close(pdes[1]);
-      }
-    worker_pid = fork();
-    if (worker_pid < 0)
-      KOUT("ERROR fork %s", lio_linear(argv));
-    if (worker_pid == 0)
-      {
-      if (uid)
-        {
-        if (setgid(uid))
-          KERR("ERROR uid %d  %s", uid, lio_linear(argv));
-        if (setuid(uid))
-          KERR("ERROR uid %d  %s", uid, lio_linear(argv));
-        }
-      execv(argv[0], argv);
-      KOUT("ERROR FORK %s %s", strerror(errno), lio_linear(argv));
-      }
-    timeout_pid = fork();
-    if (timeout_pid < 0)
-      KOUT("ERROR fork %s", lio_linear(argv));
-    if (timeout_pid == 0)
-      {
-      sleep(6);
-      KERR("WARNING TIMEOUT SLOW CMD 1 %s", lio_linear(argv));
-      exit(1);
-      }
-    exited_pid = wait(&wstatus);
-    if (exited_pid == worker_pid)
-      {
-      status = -1;
-      if (WIFEXITED(wstatus))
-        {
-        status = WEXITSTATUS(wstatus);
-        }
-      else
-        KERR("WARNING CMD %s", lio_linear(argv));
-      kill(timeout_pid, SIGKILL);
-      }
-    else
-      {
-      status = -1;
-      KERR("WARNING EXITED TIMER");
-      kill(worker_pid, SIGKILL);
-      }
-    wait(NULL);
-    exit(status);
-    }
-  else
-    {
-    iop = fdopen(pdes[0], "r");
-    if (iop == NULL)
-      KOUT("ERROR");
-    fcntl(pdes[0], F_SETFD, FD_CLOEXEC);
-    (void)close(pdes[1]);
-    *child_pid = pid;
-    }
-  return iop;
-}
-
-FILE *cmd_lio_popen(char *cmd, int *child_pid, int uid)
-{
-  char *argv[4];
-  char cpcmd[MAX_CMD_POPEN];
-  FILE *iop = NULL;
-  if (!cmd)
-    KOUT("ERROR");
-  if (strlen(cmd) == 0)
-    KOUT("ERROR");
-  if (strlen(cmd) >= MAX_CMD_POPEN)
-    KOUT("ERROR %lu", strlen(cmd));
-  log_write_req(cmd);
-  memset(cpcmd, 0, MAX_CMD_POPEN);
-  strncpy(cpcmd, cmd, MAX_CMD_POPEN - 10);
-  cpcmd[MAX_CMD_POPEN - 10] = 0;
-  strcat(cpcmd, " 2>&1");
-  argv[0] = pthexec_bash_bin();
-  argv[1] = "-c";
-  argv[2] = cpcmd;
-  argv[3] = NULL;
-  iop = lio_popen(argv, child_pid, uid);
-  return iop;
 }
 
 static void drain_available(int fd, char *out, int out_len, int *len)
@@ -243,389 +115,251 @@ static void drain_available(int fd, char *out, int out_len, int *len)
   char buf[1024];
   int i, n;
   while ((n = read(fd, buf, sizeof(buf))) > 0)
-    {
-    if (!out)
-      continue;
-    for (i=0; i<n; i++)
-      {
-      if (*len < out_len - 1)
-        out[(*len)++] = (buf[i] == '\n') ? ' ' : buf[i];
-      }
-    }
+    for (i = 0; (i < n) && (*len < out_len - 1); i++)
+      out[(*len)++] = (buf[i] == '\n') ? ' ' : buf[i];
 }
 
-int execute_cmd_out(char *cmd, int do_log, int uid, char *out, int out_len)
+/* The words of cmd run as root, no shell: 0 when it exited 0 within
+   CMD_WAIT_MS, else what it said is logged. */
+#define CMD_WAIT_MS 6000
+#define CMD_WORDS 200
+int execute_cmd(char *cmd)
 {
-  int child_pid, wstatus = 0, result = -1, len = 0, fd, flags, rc;
-  FILE *fp = cmd_lio_popen(cmd, &child_pid, uid);
-  if (out && out_len)
-    memset(out, 0, out_len);
-  if (fp == NULL)
-    KERR("ERROR could not start: %s", cmd);
+  char words[MAX_CMD_POPEN], said[MAX_PATH_LEN], *argv[CMD_WORDS];
+  int pdes[2], pid, rc, wstatus = 0, len = 0;
+  uint64_t end = cloonix_get_msec() + CMD_WAIT_MS;
+  log_write_req(cmd);
+  snprintf(words, sizeof(words), "%s", cmd);
+  if ((strlen(cmd) >= sizeof(words)) || (!pthexec_words(words, argv, CMD_WORDS)))
+    {
+    KERR("ERROR not run, no command or too long a one: %.100s", cmd);
+    return -1;
+    }
+  if (pipe2(pdes, O_CLOEXEC))
+    {
+    KERR("ERROR pipe: %s, not run: %s", strerror(errno), cmd);
+    return -1;
+    }
+  if ((pid = fork()) < 0)
+    {
+    KERR("ERROR fork: %s, not run: %s", strerror(errno), cmd);
+    close(pdes[0]);
+    close(pdes[1]);
+    return -1;
+    }
+  if (pid == 0)
+    {
+    lio_clean_all_llid();
+    dup2(pdes[1], 1);
+    dup2(pdes[1], 2);
+    execv(argv[0], argv);
+    KERR("ERROR execv %s: %s", argv[0], strerror(errno));
+    _exit(127);
+    }
+  close(pdes[1]);
+  if (fcntl(pdes[0], F_SETFL, O_NONBLOCK))
+    KERR("ERROR could not set the pipe non-blocking for: %s", cmd);
+  while ((rc = waitpid(pid, &wstatus, WNOHANG)) == 0)
+    {
+    drain_available(pdes[0], said, sizeof(said), &len);
+    if (cloonix_get_msec() > end)
+      {
+      KERR("WARNING still running after %d s, killed: %s",
+           CMD_WAIT_MS / 1000, cmd);
+      kill(pid, SIGKILL);
+      rc = waitpid(pid, &wstatus, 0);
+      break;
+      }
+    usleep(1000);
+    }
+  drain_available(pdes[0], said, sizeof(said), &len);
+  close(pdes[0]);
+  said[len] = 0;
+  if (rc != pid)
+    {
+    KERR("ERROR waitpid on pid %d failed, running: %s", pid, cmd);
+    return -1;
+    }
+  if (!wstatus)
+    return 0;
+  if (WIFEXITED(wstatus))
+    KERR("ERROR %s: exit status %d: %s", cmd, WEXITSTATUS(wstatus),
+         len ? said : "nothing said");
   else
-    {
-    fd = fileno(fp);
-    flags = fcntl(fd, F_GETFL, 0);
-    if (flags != -1)
-      {
-      if (fcntl(fd, F_SETFL, flags | O_NONBLOCK))
-        KERR("ERROR could not set the pipe non-blocking for: %s", cmd);
-      }
-    for (;;)
-      {
-      drain_available(fd, out, out_len, &len);
-      rc = waitpid(child_pid, &wstatus, WNOHANG);
-      if (rc == child_pid)
-        {
-        if (WIFEXITED(wstatus) || WIFSIGNALED(wstatus))
-          break;
-        }
-      else if (rc == -1)
-        {
-        KERR("ERROR waitpid on pid %d failed, running: %s", child_pid, cmd);
-        break;
-        }
-      usleep(1000);
-      }
-    drain_available(fd, out, out_len, &len);
-    if (out && (out_len > 1))
-      {
-      out[len] = 0;
-      while ((len > 0) && (out[len-1] == ' '))
-        out[--len] = 0;
-      }
-    result = wstatus;
-    if (result)
-      {
-      if (do_log)
-        {
-        if (WIFEXITED(wstatus))
-          KERR("ERROR exited %d: %s", WEXITSTATUS(wstatus), cmd);
-        else if (WIFSIGNALED(wstatus))
-          KERR("ERROR killed by signal %d: %s", WTERMSIG(wstatus), cmd);
-        else
-          KERR("ERROR failed, wait status 0x%x: %s", wstatus, cmd);
-        log_write_req("PREVIOUS CMD KO 1");
-        }
-      }
-    fclose(fp);
-    }
-  return result;
+    KERR("ERROR killed by signal %d: %s", WTERMSIG(wstatus), cmd);
+  log_write_req("PREVIOUS CMD KO 1");
+  return -1;
 }
 
-int execute_cmd(char *cmd, int do_log, int uid)
+/* 0: path unmounted, or no mount there; -1 with errno. */
+int utils_umount(char *path, int flags)
 {
-  return execute_cmd_out(cmd, do_log, uid, NULL, 0);
+  if (umount2(path, flags | UMOUNT_NOFOLLOW) && (errno != EINVAL) &&
+      (errno != ENOENT))
+    return -1;
+  return 0;
 }
 
-static void format_startup_env(char *startup_env, char *env, int env_len)
-{
-  char *ptr_start, *ptr;
-  int i, nb = 0;
-  char tmp[2*MAX_NAME_LEN];
-  memset(env, 0, env_len);
-  ptr = startup_env;
-  if (strlen(ptr))
-    {
-    nb = 1;
-    while(ptr)
-      {
-      ptr = strchr(ptr, ' ');
-      if (ptr)
-        {
-        nb += 1;
-        ptr += 1;
-        }
-      }
-    ptr_start = startup_env;
-    for (i=0; i<nb; i++)
-      {
-      ptr = strchr(ptr_start, ' ');
-      if (ptr)
-        {
-        *ptr = 0;
-        ptr += 1;
-        }
-      if (!ptr_start[0])
-        {
-        ptr_start = ptr;
-        continue;
-        }
-      memset(tmp, 0, 2*MAX_NAME_LEN);
-      snprintf(tmp, 2*MAX_NAME_LEN-1, ",\"%s\"", ptr_start);
-      if ((int) (strlen(env) + strlen(tmp)) >= env_len)
-        {
-        KERR("ERROR startup env too long, dropped from: %s", ptr_start);
-        break;
-        }
-      strcat(env, tmp);
-      ptr_start = ptr;
-      }
-    }
-  else
-    strcat(env, " ");
-}
-
-static int write_whole_file(char *file_name, char *buf, int len)
+static int write_new_file(char *file_name, char *buf, int len)
 {
   int result = -1;
   int fd, writelen;
-  char cmd[MAX_PATH_LEN];
-  if (!access(file_name, R_OK))
-    {
-    unlink(file_name);
-    memset(cmd, 0, MAX_PATH_LEN);
-    snprintf(cmd, MAX_PATH_LEN-1, "unlink %s", file_name);
-    log_write_req(cmd);
-    }
-  fd = open(file_name, O_CREAT|O_WRONLY|O_TRUNC, 00666);
+  /* in a directory of the user: never through a link of his */
+  cloonix_as_caller(1);
+  unlink(file_name);
+  fd = open(file_name, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
   if (fd >= 0)
     {
     writelen = write(fd, buf, len);
     if (writelen != len)
-      KERR("ERROR write of file %s", file_name);
+      KERR("ERROR write of file %s, %d of %d bytes: %s", file_name, writelen,
+           len, strerror(errno));
     else
       result = 0;
     close (fd);
     }
   else
-    KERR("ERROR open of file %s %d", file_name, errno);
+    KERR("ERROR open of file %s: %s", file_name, strerror(errno));
+  cloonix_as_caller(0);
   return result;
 }
 
-static void extract_vmount(char *vmount,
-                           char vmountunit[MAX_VMOUNT][MAX_PATH_LEN])
-{
-  char *ptrs = vmount;
-  char *ptre;
-  int i = 0;
-  memset(vmountunit, 0, MAX_VMOUNT * MAX_PATH_LEN);
-  while (strlen(ptrs))
-    {
-    ptre = strchr(ptrs, ' ');
-    if (ptre)
-      *ptre = 0;
-    strncpy(vmountunit[i], ptrs, MAX_PATH_LEN-1);
-    i += 1;
-    if ((i == MAX_VMOUNT) || (ptre == NULL))
-      break;
-    ptrs = ptre + 1;
-    }
-}
+/* What a box always holds: the mounts of a container, in their order, then
+   what of the host's kernel it neither reads nor writes. rp_filter 0: a new
+   network namespace takes the host's, which drops what enters through an
+   interface without address, a VRF device. */
+#define BOX_COMMON \
+"mount tmpfs /tmp nosuid,nodev mode=1777\n"\
+"mount tmpfs /dev nosuid,strictatime mode=755\n"\
+"mount tmpfs /dev/net nosuid,strictatime mode=755\n"\
+"mount tmpfs /dev/shm nosuid,noexec,nodev mode=1777\n"\
+"mount devpts /dev/pts nosuid,noexec newinstance,ptmxmode=0666,mode=0666\n"\
+"mount mqueue /dev/mqueue nosuid,noexec,nodev -\n"\
+"mount sysfs /sys nosuid,noexec,nodev -\n"\
+"mount cgroup2 /sys/fs/cgroup nosuid,noexec,nodev -\n"\
+"mount proc /proc nosuid,noexec,nodev -\n"\
+"sysctl net/ipv4/conf/all/rp_filter 0\n"\
+"sysctl net/ipv4/conf/default/rp_filter 0\n"\
+"mask /proc/acpi\nmask /proc/asound\nmask /proc/kcore\nmask /proc/keys\n"\
+"mask /proc/latency_stats\nmask /proc/timer_list\nmask /proc/timer_stats\n"\
+"mask /proc/sched_debug\nmask /proc/scsi\nmask /sys/firmware\n"\
+"ro /proc/bus\nro /proc/fs\nro /proc/irq\nro /proc/sysrq-trigger\n"\
+"env HOME=/root\nenv TERM=xterm\n"\
+"env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
 
-static char *format_buf_mount(char *image, char *mountbear,
-                              char *mounttmp, char *vmount)
+/* its variables, for its agent, then the orders of cloonix-box for it, to
+   free, NULL without memory. A copy to read is left as box.cnf. */
+char *box_utils_cnf(t_box *cur)
 {
-  int i;
-  char *self_rootfs_var_etc;
-  char *buf_mount, *ptrs, *ptre;
-  char vmountunit[MAX_VMOUNT][MAX_PATH_LEN];
-  char vmountjson[MAX_VMOUNT][4*MAX_PATH_LEN];
-  int len_mount = strlen(CONFIG_JSON_MOUNT) +
-           MAX_VMOUNT*(strlen(CONFIG_JSON_MOUNT_ITEM)+(2*MAX_PATH_LEN));
-  extract_vmount(vmount, vmountunit);
-  for (i=0; i<MAX_VMOUNT; i++)
+  char file[MAX_PATH_LEN], *item, *sep, *next, *orders = NULL;
+  char *agent = pthexec_agent_dir_cnt();
+  struct dirent *ent;
+  DIR *dir;
+  size_t len;
+  uint32_t top = 0, id = get_cloonix_rank() * MAX_VM + cur->vm_id;
+  FILE *fp_max, *fp = open_memstream(&orders, &len);
+  if (!fp)
     {
-    memset(vmountjson[i], 0, 4*MAX_PATH_LEN);
-    strcpy(vmountjson[i], " ");
+    KERR("ERROR %s: its orders not written: %s", cur->name, strerror(errno));
+    return NULL;
     }
-  for (i=0; i<MAX_VMOUNT; i++)
+  snprintf(file, sizeof(file), "%s/mountbear/cnf_fs/startup_env", cur->dir);
+  write_new_file(file, cur->env, strlen(cur->env));
+  fprintf(fp, "net %s\nhost %s\nnofile 1024 524288\nquiet\ncwd /\n",
+          get_net_name(), cur->name);
+  if (cur->is_persistent && cur->is_privileged)
+    fprintf(fp, "root %s\n", cur->lower);
+  else
+    fprintf(fp, "root %s/%s\n", cur->dir,
+            cur->is_persistent ? LOWER : ROOTFS);
+  if (!cur->is_privileged)
     {
-    ptrs = vmountunit[i];
-    if (!strlen(ptrs))
-      {
-      break;
-      }
+    fprintf(fp, "cgroup %s_%s/%s %d %d\n", BASE_CGROUP, get_net_name(),
+            cur->name, cur->uid_image, cur->uid_image);
+    fprintf(fp, "uid 0 %d 1\ngid 0 %d 1\n", cur->uid_image, cur->uid_image);
+    if (cur->subuid_start && cur->subuid_qty && cur->subgid_start &&
+        cur->subgid_qty)
+      fprintf(fp, "uid 1 %d %d\ngid 1 %d %d\n", cur->subuid_start,
+              cur->subuid_qty, cur->subgid_start, cur->subgid_qty);
     else
-      {
-      ptre = strchr(vmountunit[i], ':');
-      if (!ptre)
-        {
-        KERR("WARNING vmount item %d '%s' is not host:guest, ignored", i,
-             vmountunit[i]);
-        break;
-        }
-      else
-        {
-        *ptre = 0;
-        ptre += 1;
-        if (!strlen(ptre))
-          {
-          KERR("WARNING vmount item %d '%s:' has no guest path, ignored", i,
-               vmountunit[i]);
-          break;
-          }
-        else
-          {
-          snprintf(vmountjson[i], 4*MAX_PATH_LEN - 1,
-                   CONFIG_JSON_MOUNT_ITEM, ptre, ptrs);
-          }
-        }
-      }
+      KERR("ERROR %s: no /etc/subuid range for uid %d, the container will "
+           "see everything as nobody", cur->name, cur->uid_image);
     }
-  if (!strcmp(image, "self_rootfs"))
-    self_rootfs_var_etc = CONFIG_JSON_SELF_ROOTFS;
-  else
-    self_rootfs_var_etc = " ";
-  buf_mount = (char *) malloc(len_mount);
-  memset(buf_mount, 0, len_mount);
-  snprintf(buf_mount, len_mount-1,  CONFIG_JSON_MOUNT,
-         vmountjson[0], vmountjson[1], vmountjson[2], vmountjson[3],
-         vmountjson[4], vmountjson[5], vmountjson[6], vmountjson[7],
-         mountbear, self_rootfs_var_etc, mounttmp);
-  return buf_mount;
-}
-
-static char *get_config_json(char *image, char *rootfs, char *nspacecrun,
-                             char *mountbear, char *mounttmp,
-                             int is_persistent, int is_privileged,
-                             char *brandtype,
-                             char *startup_env, char *vmount,
-                             char *name, int ovspid, int uid_image,
-                             char *sbin_init, char *sh_starter,
-                             int subuid_start, int subuid_qty,
-                             int subgid_start, int subgid_qty)
-{
-  char *buf, *buf_mount, *buf_uid_gid;
-  char sbin_init_starter[MAX_PATH_LEN];
-  int len;
-  char env[MAX_PATH_LEN+MAX_NAME_LEN];
-  char log_json[MAX_PATH_LEN];
-  char *namespaces, *memory;
-  int len_uid_gid = 2 * strlen(UID_GID_MAPPING);
-
-  if (is_privileged)
+  for (item = cur->vmount; item && *item; item = next)
     {
-    namespaces = NAMESPACES_PRIVILEGED;
-    memory = " ";
+    next = strchr(item, ' ');
+    if (next)
+      *next++ = 0;
+    sep = strchr(item, ':');
+    if (sep && sep[1])
+      fprintf(fp, "bind %.*s %s\n", (int) (sep - item), item, sep + 1);
+    else if (*item)
+      KERR("WARNING vmount '%s' of %s is not host:guest, ignored", item,
+           cur->name);
     }
-  else
+  fprintf(fp, "bind %s/mountbear /cloonixmnt\n"
+          "mount tmpfs /run nosuid,nodev mode=755\n"
+          "mount tmpfs /run/lock nosuid,nodev mode=1777\n", cur->dir);
+  if (!strcmp(cur->image, "self_rootfs"))
+    fprintf(fp, "mount tmpfs /var - mode=0755\n"
+            "bind /dev/null /etc/cloonix.cfg ro\n");
+  fprintf(fp, "%sbind %s/mounttmp /cloonixmnt/tmp\n"
+          "bind %s /cloonixmnt/mountbear\n", BOX_COMMON, cur->dir,
+          box_utils_mountsock(cur->name));
+  /* The kernel knows the hostapd of a radio by its netlink port, made of its
+     pid, the namespace forgotten: the same port closed in another container
+     stops it. The pids of each begin apart, spread by the golden ratio. */
+  if (cur->nb_vwif)
     {
-    namespaces = NAMESPACES_NOT_PRIVILEGED;
-    memory = MEMORY_NOT_LIMITED;
+    fp_max = fopen("/proc/sys/kernel/pid_max", "r");
+    if (fp_max && (fscanf(fp_max, "%u", &top) == 1) && (top > FIRST_PID) &&
+        (!access("/proc/sys/kernel/ns_last_pid", F_OK)))
+      fprintf(fp, "sysctl kernel/ns_last_pid %u\n", FIRST_PID + (uint32_t)
+              (((uint64_t) (id * 2654435769U) * (top - FIRST_PID)) >> 32));
+    else
+      KERR("WARNING %s: no pids of its own, its access point may be stopped "
+           "by the end of another container", cur->name);
+    if (fp_max)
+      fclose(fp_max);
     }
-  memset(sbin_init_starter, 0, MAX_PATH_LEN);
-  memset(log_json, 0, MAX_PATH_LEN);
-  snprintf(log_json, MAX_PATH_LEN-1, "%s/%s", g_var_crun_json, name); 
-  snprintf(sbin_init_starter, MAX_PATH_LEN-1,
-           "\"%s\", \"-c\", \"%s\"", sh_starter, sbin_init);
-  format_startup_env(startup_env, env, (int) sizeof(env));
-  buf_mount = format_buf_mount(image, mountbear, mounttmp, vmount);
-  len = strlen(CONFIG_MAIN_JSON) + strlen(buf_mount) +
-        strlen(UID_GID_MAPPING) + strlen(NAMESPACES_PRIVILEGED) +
-        strlen(MEMORY_NOT_LIMITED) + (5*strlen(CONFIG_JSON_CAPA)) +
-        10*MAX_PATH_LEN;
-  buf = (char *) malloc(len);
-  buf_uid_gid = (char *) malloc(len_uid_gid); 
-  memset(buf, 0, len);
-  memset(buf_uid_gid, 0, len_uid_gid);
-  if ((is_privileged == 0) && (uid_image) &&
-      (subuid_start && subuid_qty && subgid_start && subgid_qty))
+  /* the agent is that of the install, read only */
+  dir = opendir(agent);
+  if (!dir)
+    KERR("ERROR %s: no agent for it, %s: %s", cur->name, agent,
+         strerror(errno));
+  while (dir && ((ent = readdir(dir)) != NULL))
+    if (ent->d_name[0] != '.')
+      fprintf(fp, "bind %s/%s /cloonixmnt/cnf_fs/%s ro\n", agent,
+              ent->d_name, ent->d_name);
+  if (dir)
+    closedir(dir);
+  for (item = cur->env; item && *item; item = next)
     {
-    snprintf(buf_uid_gid, len_uid_gid-1, UID_GID_MAPPING,
-             0, uid_image, 1, 1, subuid_start, subuid_qty,
-             0, uid_image, 1, 1, subgid_start, subgid_qty);
+    next = strchr(item, ' ');
+    if (*item != ' ')
+      fprintf(fp, "env %.*s\n", (int) strcspn(item, " "), item);
+    next = next ? next + 1 : NULL;
     }
-  else
+  /* exec: a shell that forks would keep pid 1, which a systemd must have */
+  fprintf(fp, "arg /bin/sh\narg -c\n"
+          "arg exec /cloonixmnt/cnf_fs/cloonixsbininit\n");
+  if (fclose(fp))
     {
-    if (is_privileged == 0)
-      KERR("ERROR %s: user namespace asked for uid %d with no /etc/subuid "
-           "range, the container will see everything as nobody",
-           name, uid_image);
-    snprintf(buf_uid_gid, len_uid_gid-1, " ");
+    KERR("ERROR %s: its orders not written: %s", cur->name, strerror(errno));
+    free(orders);
+    return NULL;
     }
-  snprintf(buf, len-1, CONFIG_MAIN_JSON, 0, 0, sbin_init_starter, env,
-                                    CONFIG_JSON_CAPA, CONFIG_JSON_CAPA,
-                                    CONFIG_JSON_CAPA, CONFIG_JSON_CAPA,
-                                    CONFIG_JSON_CAPA, rootfs, buf_uid_gid,
-                                    namespaces, memory, buf_mount);
-
-  write_whole_file(log_json, buf, strlen(buf));
-  free(buf_mount);
-  free(buf_uid_gid);
-  return buf;
-}
-
-void crun_utils_startup_env(char *mountbear, char *startup_env,
-                            int nb_vwif, char *mac, int nb_eth)
-{     
-  char path[MAX_PATH_LEN];
-  char line[MAX_NAME_LEN];
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path,MAX_PATH_LEN-1, "%s/cnf_fs/startup_env", mountbear);
-  write_whole_file(path, startup_env, strlen(startup_env));
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path,MAX_PATH_LEN-1, "%s/cnf_fs/startup_nb_eth", mountbear);
-  memset(line, 0, MAX_NAME_LEN);
-  snprintf(line, MAX_NAME_LEN-1, "%d", nb_eth);
-  write_whole_file(path, line, strlen(line));
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path,MAX_PATH_LEN-1, "%s/cnf_fs/startup_nb_vwif", mountbear);
-  memset(line, 0, MAX_NAME_LEN);
-  snprintf(line, MAX_NAME_LEN-1, "%d", nb_vwif);
-  write_whole_file(path, line, strlen(line));
-}
-
-int crun_utils_create_config_json(char *image, char *path, char *rootfs,
-                                 char *nspacecrun,
-                                 char *mountbear, char *mounttmp,
-                                 int is_persistent, int is_privileged,
-                                 char *brandtype,
-                                 char *startup_env, char *vmount,
-                                 char *name, int ovspid, int uid_image,
-                                 char *sbin_init, char *sh_starter,
-                                 int subuid_start, int subuid_qty,
-                                 int subgid_start, int subgid_qty)
-{
-  int len, result;
-  char json_path[MAX_PATH_LEN];
-  char tmp_json_path[MAX_PATH_LEN];
-  char *buf = get_config_json(image, rootfs, nspacecrun, mountbear, mounttmp,
-                              is_persistent, is_privileged, brandtype,
-                              startup_env, vmount, name, ovspid,
-                              uid_image, sbin_init, sh_starter,
-                              subuid_start, subuid_qty,
-                              subgid_start, subgid_qty);
-  memset(json_path, 0, MAX_PATH_LEN);
-  snprintf(json_path, MAX_PATH_LEN-1, "%s/config.json", path); 
-  len = strlen(buf);
-  result = write_whole_file(json_path, buf, len);
-#define CONFIG_JSON_TMP_COPY 0
-#if CONFIG_JSON_TMP_COPY
-  memset(tmp_json_path, 0, MAX_PATH_LEN);
-  snprintf(tmp_json_path, sizeof(tmp_json_path), "/tmp/config.json.%s", name);
-  write_whole_file(tmp_json_path, buf, len);
-#else
-  (void) tmp_json_path;
-#endif
-  free(buf);
-  if (access(json_path, R_OK))
-    KERR("ERROR %s", json_path);
-  return result;
+  snprintf(file, sizeof(file), "%s/%s", cur->dir, BOX_CNF);
+  write_new_file(file, orders, len);
+  return orders;
 }
 
 void utils_init(char *log)
 {
-  if (access(pthexec_crun_bin(), X_OK))
-    KERR("ERROR %s", pthexec_crun_bin());
-  if (access(pthexec_ip_bin(), X_OK))
-    KERR("ERROR %s", pthexec_ip_bin());
-  if (access(pthexec_mount_bin(), X_OK))
-    KERR("ERROR %s", pthexec_mount_bin());
-  if (access(pthexec_umount_bin(), X_OK))
-    KERR("ERROR %s", pthexec_umount_bin());
-  if (access(pthexec_mknod_bin(), X_OK))
-    KERR("ERROR %s", pthexec_mknod_bin());
-  if (access(pthexec_chmod_bin(), X_OK))
-    KERR("ERROR %s", pthexec_chmod_bin());
+  if (access(pthexec_box_bin(), X_OK))
+    KERR("ERROR %s not executable: %s", pthexec_box_bin(), strerror(errno));
   memset(g_var_log, 0, MAX_PATH_LEN);
-  memset(g_var_crun_log, 0, MAX_PATH_LEN);
   snprintf(g_var_log, MAX_PATH_LEN-1, "%s/%s/%s",
            log, LOG_DIR, DEBUG_LOG_SUID);
-  snprintf(g_var_crun_log, MAX_PATH_LEN-1,"%s/%s/%s",
-           log, LOG_DIR, DEBUG_LOG_CRUN);
-  snprintf(g_var_crun_json,MAX_PATH_LEN-1,"%s/%s/%s",
-           log, LOG_DIR, DEBUG_LOG_JSON);
-  my_mkdir(g_var_crun_json);
 }
 

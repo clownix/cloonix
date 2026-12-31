@@ -1,0 +1,39 @@
+name: firewall_dmz
+about: |
+    a firewall: the office goes out, the outside reaches one server and no more
+
+    office -- fw -- outside
+              |
+             www, in the dmz
+
+    fw forwards what fw/etc/nftables.conf lets through and nothing else. The
+    outside sees one address, the one of fw: the office is behind it, and its
+    port 80 is the one of www.
+
+defaults: {image: nft_trixie}
+
+nodes:
+    office:
+    fw:      {run: [sysctl -qw net.ipv4.ip_forward=1, nft -f /etc/nftables.conf]}
+    www:     {run: python3 -m http.server -d /srv/page 80 >/tmp/log 2>&1 &}
+    outside: {run: python3 -m http.server -d /srv/page 80 >/tmp/log 2>&1 &}
+
+links:
+    inside: [office 10.0.1.10/24 gw 10.0.1.1, fw 10.0.1.1/24]
+    dmz:    [www 10.0.2.10/24 gw 10.0.2.1, fw 10.0.2.1/24]
+    wan:    [outside 203.0.113.10/24, fw 203.0.113.1/24]
+
+tests:
+    - office   curl -sm 2 http://203.0.113.10   within 20   says "the outside"
+    - outside  curl -sm 2 http://203.0.113.1    within 20   says "www of the dmz"
+    - outside  ping -c 1 -W 1 203.0.113.1                   fails
+    - office   ping -c 1 -W 1 10.0.2.10
+    - www      ping -c 1 -W 1 10.0.1.10                     fails
+    - www      ping -c 1 -W 1 203.0.113.10                  fails
+
+try:
+    "what each rule has let through or stopped": ssh fw nft list ruleset
+    "the connections fw follows, the addresses it changes": ssh fw conntrack -L
+    "who asks, seen on each side of fw":
+        - sniff fw eth0 --dump tcp port 80
+        - sniff fw eth2 --dump tcp port 80

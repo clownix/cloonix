@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -23,7 +23,8 @@ static void alloc_record(char *name, char *ip, uint32_t ipnum, int port,
                          int c2c_udp_port_low, int web_port)
 {
   if (g_cloonix_nb == MAX_CLOONIX_SERVERS - 1)
-    KOUT("%d", g_cloonix_nb);
+    KOUT("ERROR cloonix.cfg: %d nets, %d at most", g_cloonix_nb,
+         MAX_CLOONIX_SERVERS - 1);
   strncpy(g_name2info[g_cloonix_nb].name, name, MAX_NAME_LEN-1);
   snprintf(g_name2info[g_cloonix_nb].doors,MAX_NAME_LEN-1,"%s:%d",ip,port);
   g_name2info[g_cloonix_nb].ip = ipnum;
@@ -45,12 +46,13 @@ static int find_entry(char *buf, char *entry, char *value, int max)
     {
     ptr_end = strchr(ptr_start, '\n');
     if (!ptr_end)
-      KOUT("%s", ptr_start);
+      KOUT("ERROR cloonix.cfg: no end of line after %.80s", ptr_start);
     len = ptr_end - ptr_start;
     if (len >= max)
-      KOUT("%s      %d", ptr_start, len);
+      KOUT("ERROR cloonix.cfg: a value of %d chars, %d at most: %.80s", len,
+           max, ptr_start);
     if ((len - strlen(entry)) <= 1)
-      KOUT("%s      %d  %s", ptr_start, len, entry);
+      KOUT("ERROR cloonix.cfg: %s has no value: %.80s", entry, ptr_start);
     memcpy(value, ptr_start + strlen(entry), len - strlen(entry)); 
     value[len - strlen(entry)] = 0;
     result = 0;
@@ -92,29 +94,39 @@ static int extract_info(char *buf)
         {
         ptr_end = strchr(ptr_start, '}');
         if (!ptr_end)
-          KOUT("%s", ptr_start);
+          KOUT("ERROR cloonix.cfg: a net block with no closing brace: %.80s",
+               ptr_start);
         *ptr_end = 0;
         /* Keyword fields in any order; the web ports are optional. */
         int web_port = 0;
         { char *p;
           p = find_key(ptr_start, "CLOONIX_NET:");
           if (!p || sscanf(p, "CLOONIX_NET: %63s", name) != 1)
-            KOUT("%s", ptr_start);
+            KOUT("ERROR cloonix.cfg: a net block with no CLOONIX_NET: %.80s",
+                 ptr_start);
           p = find_key(ptr_start, "cloonix_ip");
           if (!p || sscanf(p, "cloonix_ip %63s", ip) != 1)
-            KOUT("%s", ptr_start);
+            KOUT("ERROR cloonix.cfg: a net block with no cloonix_ip: %.80s",
+                 ptr_start);
           p = find_key(ptr_start, "cloonix_port");
           if (!p || sscanf(p, "cloonix_port %d", &port) != 1)
-            KOUT("%s", ptr_start);
+            KOUT("ERROR cloonix.cfg: a net block with no cloonix_port: %.80s",
+                 ptr_start);
           p = find_key(ptr_start, "cloonix_passwd");
           if (!p || sscanf(p, "cloonix_passwd %127s", passwd) != 1)
-            KOUT("%s", ptr_start);
+            KOUT("ERROR cloonix.cfg: a net block with no cloonix_passwd: "
+                 "%.80s", ptr_start);
+          if (strlen(passwd) >= MSG_DIGEST_LEN)
+            KOUT("ERROR cloonix.cfg: the cloonix_passwd of %s has %d chars, "
+                 "%d at most", name, (int) strlen(passwd), MSG_DIGEST_LEN-1);
           p = find_key(ptr_start, "c2c_udp_ip");
           if (!p || sscanf(p, "c2c_udp_ip %63s", c2c_udp_ip) != 1)
-            KOUT("%s", ptr_start);
+            KOUT("ERROR cloonix.cfg: a net block with no c2c_udp_ip: %.80s",
+                 ptr_start);
           p = find_key(ptr_start, "c2c_udp_port_low");
           if (!p || sscanf(p, "c2c_udp_port_low %d", &c2c_udp_port_low) != 1)
-            KOUT("%s", ptr_start);
+            KOUT("ERROR cloonix.cfg: a net block with no c2c_udp_port_low: "
+                 "%.80s", ptr_start);
           p = find_key(ptr_start, "cloonix_web");
           if (p) sscanf(p, "cloonix_web %d", &web_port);
         }
@@ -156,6 +168,11 @@ t_cloonix_conf_info *cloonix_cnf_info_get(char *name, int *rank)
       }
     }
   return result;
+}
+
+t_cloonix_conf_info *cloonix_cnf_info_at(int i)
+{
+  return (i < g_cloonix_nb) ? &(g_name2info[i]) : NULL;
 }
 
 char *cloonix_conf_info_get_version(void)

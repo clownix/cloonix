@@ -88,19 +88,6 @@ wmem_enter_file_scope(void)
     wmem_enter_scope(file_scope);
 }
 
-void
-wmem_leave_file_scope(void)
-{
-    ws_assert(file_scope);
-    ws_assert(wmem_in_scope(file_scope));
-    ws_assert(!wmem_in_scope(packet_scope));
-
-    wmem_leave_scope(file_scope);
-
-    /* this seems like a good time to do garbage collection */
-    wmem_gc(file_scope);
-    wmem_gc(packet_scope);
-}
 
 /* Epan Scope */
 
@@ -132,36 +119,3 @@ wmem_init_scopes(void)
     wmem_leave_scope(file_scope);
 }
 
-void
-wmem_cleanup_scopes(void)
-{
-    ws_assert(packet_scope);
-    ws_assert(file_scope);
-    ws_assert(epan_scope);
-
-    ws_assert(!wmem_in_scope(packet_scope));
-    ws_assert(!wmem_in_scope(file_scope));
-
-    wmem_destroy_allocator(packet_scope);
-    wmem_destroy_allocator(file_scope);
-    wmem_destroy_allocator(epan_scope);
-
-    wmem_cleanup();
-
-    packet_scope = NULL;
-    file_scope   = NULL;
-    epan_scope   = NULL;
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

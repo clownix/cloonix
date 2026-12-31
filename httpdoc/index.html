@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloonix &mdash; virtual networks of VMs and containers</title>
-<meta name="description" content="Cloonix builds a virtual network of QEMU/KVM machines and crun containers on one Linux host. Open vSwitch links, packet capture in the browser, AGPLv3.">
+<meta name="description" content="Cloonix builds a virtual network of KVM machines and containers on one Linux host, joined by cables, wifi, Bluetooth, satellites, LTE and 5G cells. Packet capture in the browser, AGPLv3.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://clownix.net/">
+<meta property="og:title" content="Cloonix &mdash; virtual networks of VMs and containers">
+<meta property="og:description" content="Cloonix builds a virtual network of KVM machines and containers on one Linux host, joined by cables, wifi, Bluetooth, satellites, LTE and 5G cells. Packet capture in the browser, AGPLv3.">
+<meta property="og:image" content="https://clownix.net/img/demo-ospf.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/png" href="img/cloonix32.png">
 </head>
@@ -16,272 +22,478 @@
     <a href="index.html" class="on">Overview</a>
     <a href="learn.html">Learn</a>
     <a href="demos.html">Demos</a>
+    <a href="build-toy/toy.html">Toy demos</a>
     <a href="start.html">Get started</a>
     <a href="downloads.html">Downloads</a>
-    <a href="build_user/user.html">Documentation</a>
-    <a href="build_dev/dev.html">Developers</a>
-    <a href="https://github.com/clownix/cloonix">Source</a>
+    <a href="build-user/user.html">Documentation</a>
+    <a href="build-dev/dev.html">Developers</a>
   </nav>
 </header>
 
+<div class="hero-band">
 <section class="hero">
-  <img class="logo" src="img/smile_cloonix_title.png" width="391" height="165" alt="Cloonix">
-  <h1>A network you can draw, on one machine.</h1>
-  <p class="lead">Cloonix builds, on one Linux host, a network of virtual
-  machines, QEMU/KVM with their own kernel, and of containers, crun on the
-  kernel of the host. It cables them through Open vSwitch bridges the way a
-  lab is cabled with switches, so OSPF, DHCP or a wifi association run as on
-  hardware. The network is drawn on a canvas in the browser or typed as
-  command lines; then any node opens a root shell, and any cable a packet
-  capture.</p>
-  <ul class="facts">
-    <li><a href="learn.html"><b>69 demos</b>, from a ping between two
-    containers to BGP, WireGuard and wifi, each with the history of its
-    protocol</a></li>
-    <li><a href="start.html"><b>The toy, 23&nbsp;MB</b>: one directory to
-    extract, a browser for the rest</a></li>
-    <li><a href="build_user/user.html"><b>No library of the host</b>: cloonix
-    carries its own QEMU, Open vSwitch, crun and passt</a></li>
-  </ul>
-  <p class="cta">
-    <a class="btn" href="start.html">Get started</a>
-    <a class="btn" href="downloads.html">Downloads</a>
-    <a class="btn ghost" href="build_user/user.html">Documentation</a>
+  <img class="logo" src="img/smile-cloonix-title.png" width="391" height="165" alt="Cloonix">
+  <h1>A laboratory of networks, on one Linux computer.</h1>
+<p class="lead">For the student, the teacher and the network engineer. Virtual
+machines and containers joined by cables, wifi, Bluetooth, a satellite, LTE and
+5G cells; a root shell in each machine, a packet capture on each cable.</p>
+<ul class="facts">
+<li class="acc-blue"><a href="build-user/doc/vision.html"><span class="badge"><span class="ico i-layers"></span></span><span><b>One tool for every medium</b>: the cable and the radios in one network, played by its own programs, with no qemu and no docker</span></a></li>
+<li class="acc-green"><a href="build-user/doc/webgui.html"><span class="badge"><span class="ico i-pointer"></span></span><span><b>All in the browser</b>: the drawing, the shells, the desktops, the captures decoded as Wireshark does</span></a></li>
+<li class="acc-purple"><a href="build-user/doc/labfile.html"><span class="badge"><span class="ico i-code"></span></span><span><b>A lab in one file</b>: made, changed and tested by one command; those of containerlab are read too</span></a></li>
+<li class="acc-amber"><a href="build-user/doc/cloonix-toy.html"><span class="badge"><span class="ico i-box"></span></span><span><b>No root with the toy</b>: one archive of 18&nbsp;MB. Installed for all, no service runs while no net is started</span></a></li>
+</ul>
+<pre class="term"><code>wget https://clownix.net/downloads/cloonix-toy.tar.xz   <span class="c"># 18 MB, nothing to install</span>
+tar xf cloonix-toy.tar.xz &amp;&amp; cd cloonix-toy
+./bin/cloonix try                                       <span class="c"># a first network, in the browser</span></code></pre>
+<p class="cta">
+    <a class="btn" href="start.html">Install it, in three steps</a>
+<a class="btn ghost" href="demos.html">See the demos</a>
+    <a class="btn ghost" href="build-user/user.html">Documentation</a>
   </p>
-  <p class="ver">AGPLv3, version 102. A Linux host for cloonix, any browser for the canvas.</p>
+  <p class="ver">AGPLv3, version 102. An x86-64 Linux for cloonix, any browser for the canvas; on
+  a computer with Windows, <a href="build-user/doc/cloonix-toy.html#on-a-computer-with-windows">WSL2</a> has what the toy asks. <b>113 demos</b> make a course.</p>
+</section>
+</div>
+
+<div class="dots">
+<section class="wrap heroshot">
+<a href="demos.html"><img class="fig" src="img/demo-ospf.png" width="1950" height="1222" alt="the web canvas after the lab ospf_ring: four routers in a ring between two machines, the comments with the four tests that hold, a shell of r1 with its OSPF neighbours, and the capture of r1 eth1, an update of its links open"></a>
+<p class="cap">The canvas after <code>cloonix cli nemo apply ospf_ring --test</code>, one of the nineteen labs that come with
+cloonix: four FRR routers in a ring, the tests of the lab, a shell in <i>r1</i>, the OSPF packets of its cable.
+<a href="demos.html">Four networks, as the browser shows them</a>.</p>
+</section>
+</div>
+
+<section class="wrap">
+<p class="kicker acc-red">When it does not answer</p>
+<h2>Where does my ping die, and why</h2>
+<p class="sub">A right-click on a machine, <i>Follow a ping</i>: the way there and back is drawn on the cables, with the time that
+each slow place takes. When it is lost, the machine where it stops says what it lacks, a route, an address, a rule of its
+firewall.</p>
+<video class="fig" src="img/follow-ping.mp4" poster="img/follow-ping.png" width="1200" height="674" autoplay muted loop playsinline controls aria-label="a film of 35 seconds with no sound: two offices joined by a slow line appear on the canvas, a ping is followed from pc1 to srv and back, a route is lost, the ping stops at r2, whose missing route is typed by a click, the ping passes again"></video>
+<pre class="term"><code>cloonix cli nemo why pc1 srv
+...
+STOP  the question reached srv, its answer came into r2 by eth1 and never left it
+cause r2: it has no route to 10.0.1.10
+try   cloonix cli nemo ssh r2 ip route add 10.0.1.0/24 via 10.0.0.1</code></pre>
+<p class="sub">And <i>Reach</i>, one button: every machine pings every other. Cut a cable, ask again: what has just been lost is
+outlined, and a click on a red square follows that ping.</p>
+<a href="build-user/doc/webgui.html#who-reaches-whom"><img class="fig" src="img/reach.png" width="1950" height="1080" loading="lazy" alt="two offices of three machines and their routers, the link between the routers cut; the table of who reaches whom, green inside each office, red between them; the ping of pc1 to srv1 stops at r1"></a>
 </section>
 
-<section class="band">
+<section class="wrap">
+<p class="kicker acc-blue">How it works</p>
+<h2>Build it, run it, look inside</h2>
+<div class="cols">
+<figure class="pic acc-blue">
+<svg viewBox="0 0 320 190" role="img" aria-label="a canvas with two containers joined by a cable, and the command line that does the same" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<rect x="16" y="14" width="288" height="110" rx="9" fill="#12151e"/>
+<path d="M93,62 L227,62" stroke="#6d86b3" stroke-width="2"/>
+<circle cx="160" cy="62" r="4" fill="#3b4459" stroke="#97a3ba" stroke-width="1.6"/>
+<text x="160" y="80" text-anchor="middle" font-size="10" fill="#a3aec4">cnt1-cnt2</text>
+<circle cx="68" cy="62" r="24" fill="#27437c" stroke="#82b0ff" stroke-width="2"/>
+<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" transform="translate(56.84 50.84) scale(0.93)" fill="none" stroke="#eaf1ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="94" cy="62" r="7.71429" fill="#1c6a41" stroke="#5bd98f" stroke-width="1.6"/><text x="94" y="65" text-anchor="middle" font-size="8.57143" font-weight="bold" fill="#fff">0</text>
+<circle cx="252" cy="62" r="24" fill="#27437c" stroke="#82b0ff" stroke-width="2"/>
+<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" transform="translate(240.84 50.84) scale(0.93)" fill="none" stroke="#eaf1ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="226" cy="62" r="7.71429" fill="#1c5663" stroke="#5cbccf" stroke-width="1.6"/><text x="226" y="65" text-anchor="middle" font-size="8.57143" font-weight="bold" fill="#fff">0</text>
+<text x="68" y="104" text-anchor="middle" font-size="12" font-weight="bold" fill="#e8ecf4">cnt1</text>
+<text x="252" y="104" text-anchor="middle" font-size="12" font-weight="bold" fill="#e8ecf4">cnt2</text>
+<rect x="16" y="136" width="288" height="38" rx="7" fill="#fff" stroke="#b9cdea"/>
+<text x="28" y="160" font-family="DejaVu Sans Mono, monospace" font-size="10" fill="#0f3f86">cloonix cli nemo plug cnt1 eth0 cnt2 eth0</text>
+</svg>
+<figcaption><b><span class="num">1</span>Build it</b>Draw the machines and the
+cables on the canvas, or type them: one command line per item, one per cable.</figcaption>
+</figure>
+<figure class="pic acc-green">
+<svg viewBox="0 0 320 190" role="img" aria-label="a virtual machine with its own kernel and a container on the host kernel, each running the software of the internet" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+  <rect x="16" y="16" width="134" height="122" rx="9" fill="#fff" stroke="#13915a" stroke-width="1.6"/>
+  <text x="83" y="38" text-anchor="middle" font-size="13" font-weight="bold" fill="#16202a">kvm</text>
+  <text x="83" y="54" text-anchor="middle" font-size="10" fill="#45525f">its own kernel</text>
+  <rect x="30" y="66" width="106" height="22" rx="11" fill="#e9f1fd"/>
+  <text x="83" y="81" text-anchor="middle" font-size="11" fill="#0f3f86">frr: OSPF, BGP</text>
+  <rect x="30" y="96" width="106" height="22" rx="11" fill="#fdeaed"/>
+  <text x="83" y="111" text-anchor="middle" font-size="11" fill="#a3182c">wireguard</text>
+  <rect x="170" y="16" width="134" height="122" rx="9" fill="#fff" stroke="#13915a" stroke-width="1.6"/>
+  <text x="237" y="38" text-anchor="middle" font-size="13" font-weight="bold" fill="#16202a">cnt</text>
+  <text x="237" y="54" text-anchor="middle" font-size="10" fill="#45525f">the kernel of the host</text>
+  <rect x="184" y="66" width="106" height="22" rx="11" fill="#fdf3dd"/>
+  <text x="237" y="81" text-anchor="middle" font-size="11" fill="#7a5006">bind9: DNS</text>
+  <rect x="184" y="96" width="106" height="22" rx="11" fill="#e4f5ec"/>
+  <text x="237" y="111" text-anchor="middle" font-size="11" fill="#0c6e44">hostapd: wifi</text>
+  <rect x="16" y="150" width="288" height="26" rx="7" fill="#13915a"/>
+  <text x="160" y="167" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#fff">one Linux computer</text>
+</svg>
+<figcaption><b><span class="num">2</span>Run it</b>Virtual machines with
+their own kernel, containers on the kernel of the host, the daemons and the
+servers of the real internet, unchanged.</figcaption>
+</figure>
+<figure class="pic acc-purple">
+<svg viewBox="0 0 320 190" role="img" aria-label="a root shell in a container and a capture of its interface listing icmp packets" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+  <rect x="16" y="14" width="160" height="96" rx="8" fill="#172033"/>
+  <circle cx="28" cy="25" r="3.5" fill="#ff5f57"/><circle cx="39" cy="25" r="3.5" fill="#febc2e"/><circle cx="50" cy="25" r="3.5" fill="#28c840"/>
+  <text x="26" y="50" font-family="DejaVu Sans Mono, monospace" font-size="10" fill="#9fe6a8">root@cnt1:~#</text>
+  <text x="26" y="66" font-family="DejaVu Sans Mono, monospace" font-size="10" fill="#dbe7ff">ping 1.1.1.2</text>
+  <text x="26" y="84" font-family="DejaVu Sans Mono, monospace" font-size="9.5" fill="#dbe7ff">64 bytes from</text>
+  <text x="26" y="98" font-family="DejaVu Sans Mono, monospace" font-size="9.5" fill="#dbe7ff">1.1.1.2: icmp_seq=1</text>
+  <rect x="112" y="72" width="192" height="104" rx="8" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+  <text x="124" y="91" font-size="10.5" font-weight="bold" fill="#8a3fb0">capture: cnt1 eth0</text>
+  <rect x="122" y="100" width="172" height="16" fill="#f4eafa"/>
+  <text x="126" y="112" font-family="DejaVu Sans Mono, monospace" font-size="9" fill="#16202a">1.1.1.1  1.1.1.2  ICMP req</text>
+  <rect x="122" y="120" width="172" height="16" fill="#e9f1fd"/>
+  <text x="126" y="132" font-family="DejaVu Sans Mono, monospace" font-size="9" fill="#16202a">1.1.1.2  1.1.1.1  ICMP rep</text>
+  <rect x="122" y="140" width="172" height="16" fill="#f4eafa"/>
+  <text x="126" y="152" font-family="DejaVu Sans Mono, monospace" font-size="9" fill="#16202a">1.1.1.1  1.1.1.2  ICMP req</text>
+  <text x="126" y="169" font-size="9" fill="#45525f">wireshark dissectors</text>
+</svg>
+<figcaption><b><span class="num">3</span>Look inside</b>A double-click opens
+a root shell in a machine, or a capture on an interface, decoded by the
+dissectors of Wireshark, in the browser.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="media">
 <div class="wrap">
-<h2>Drawn or typed, the same network</h2>
-<p>Two containers on one lan, as the canvas draws them and as a terminal
-builds them, the net <code>nemo</code> started first by
-<code>cloonix start nemo</code> in a terminal of its own. A machine is a circle, its
-interfaces the dots on its border: green when it can be captured, cyan when
-born without capture. For any
-network on the canvas, <b>Commands</b> in the Demo panel prints the lines
-that build it again.</p>
+<p class="kicker acc-green">Four media</p>
+<h2>The cable, wifi and Bluetooth, the satellite, LTE and 5G</h2>
+<p class="sub">Each medium has its own frames and its own items in cloonix; above them runs the same IP, with the same
+programs.</p>
+<div class="figbox">
+<svg viewBox="0 0 900 440" class="fig vmedia" role="img" aria-label="the cable, wifi and Bluetooth, the satellite, LTE and 5G, the four media, each with its items of cloonix" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="vmediaa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="vmediaar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+svg.vmedia text{fill:#1a1a2e;font-size:12px}
+svg.vmedia .m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+svg.vmedia .s{font-size:10px;fill:#5a6472}
+svg.vmedia .b{font-size:12px;font-weight:bold;fill:#0f3460}
+svg.vmedia .big{font-size:15px;font-weight:bold;fill:#0f3460}
+svg.vmedia .wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+svg.vmedia .acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+svg.vmedia .grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+svg.vmedia .blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+svg.vmedia .pur{fill:#f5eefa;stroke:#8e44ad;stroke-width:1.5}
+svg.vmedia .zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vmedia .zoney{fill:#fffbef;stroke:#c8a24a;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vmedia .zonegr{fill:#f4fbf6;stroke:#27ae60;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vmedia .zonep{fill:#faf5fd;stroke:#8e44ad;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vmedia .cab{stroke:#3498db;stroke-width:2.5;fill:none}
+svg.vmedia .arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#vmediaa)}
+svg.vmedia .arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#vmediaar)}
+svg.vmedia .lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+svg.vmedia .wave{stroke:#e94560;stroke-width:1.8;fill:none}
+svg.vmedia .wavep{stroke:#8e44ad;stroke-width:1.8;fill:none}
+svg.vmedia .pink{fill:#e94560}
+svg.vmedia .beam{fill:#fff4c8;fill-opacity:0.55;stroke:#c8a24a;stroke-width:1;stroke-dasharray:4 3}
+svg.vmedia .sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+svg.vmedia .pan{fill:#dce8f7;stroke:#0f3460;stroke-width:1.2}
+</style>
+<rect width="900" height="440" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">Four media of digital communication, one laboratory</text>
+<rect class="zone" x="15" y="40" width="210" height="300" rx="10"/>
+<text x="120" y="62" text-anchor="middle" class="b">the cable</text>
+<text x="120" y="78" text-anchor="middle" class="s">Ethernet, IP</text>
+<rect class="wbox" x="38.2" y="110" width="39.6" height="27" rx="3"/>
+<rect x="42.7" y="114.5" width="30.6" height="16.2" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<rect x="54.4" y="137" width="7.2" height="4.5" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<rect x="45.4" y="141.5" width="25.2" height="2.7" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2"/>
+<rect class="wbox" x="168.5" y="104" width="27" height="39.6" rx="2"/>
+<rect x="172.1" y="109.4" width="19.8" height="6.3" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="189.2" cy="112.6" r="1.4" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="172.1" y="120.2" width="19.8" height="6.3" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="189.2" cy="123.4" r="1.4" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="172.1" y="131" width="19.8" height="6.3" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="189.2" cy="134.2" r="1.4" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect class="grn" x="70" y="200" width="100" height="24" rx="4"/>
+<rect x="81" y="208" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="95" y="208" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="109" y="208" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="123" y="208" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="137" y="208" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="151" y="208" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<path class="cab" d="M58,148 L90,200"/>
+<path class="cab" d="M182,150 L150,200"/>
+<path class="cab" d="M120,224 L120,262"/>
+<circle class="acc" cx="120" cy="280" r="16"/>
+<path class="lin" d="M112,280 L128,280 M120,272 L120,288"/>
+<path class="pink" d="M124,276 L129,280 L124,284 z M116,276 L111,280 L116,284 z"/>
+<text x="120" y="312" text-anchor="middle" class="s">frames on copper and fibre,</text>
+<text x="120" y="324" text-anchor="middle" class="s">packets from router to router</text>
+<rect class="grn" x="15" y="352" width="210" height="46" rx="6"/>
+<text x="120" y="370" text-anchor="middle" class="s">in cloonix</text>
+<text x="120" y="388" text-anchor="middle" class="m">lan</text>
+<rect class="zonegr" x="232" y="40" width="210" height="300" rx="10"/>
+<text x="337" y="62" text-anchor="middle" class="b">the radios nearby</text>
+<text x="337" y="78" text-anchor="middle" class="s">Wifi 802.11, Bluetooth LE</text>
+<rect class="wbox" x="315" y="176" width="44" height="14" rx="3"/>
+<path d="M325,176 L322.6,160" fill="none" stroke="#0f3460" stroke-width="2"/>
+<path d="M349,176 L351.4,160" fill="none" stroke="#0f3460" stroke-width="2"/>
+<circle cx="325" cy="183" r="1.6" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="333" cy="183" r="1.6" fill="#27ae60" stroke="none" stroke-width="0"/>
+<circle cx="341" cy="183" r="1.6" fill="#27ae60" stroke="none" stroke-width="0"/>
+<path class="wave" d="M332.8,155.8 A6,6 0 0 1 341.2,155.8"/>
+<path class="wave" d="M328.5,151.5 A12,12 0 0 1 345.5,151.5"/>
+<path class="wave" d="M324.3,147.3 A18,18 0 0 1 349.7,147.3"/>
+<rect class="wbox" x="257" y="230" width="36" height="23.4" rx="3"/>
+<rect x="260.6" y="233.6" width="28.8" height="16.2" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<path d="M251.6,258.8 L257,253.4 L293,253.4 L298.4,258.8 Z" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<rect class="wbox" x="390" y="218" width="18" height="32.4" rx="4"/>
+<rect x="392.7" y="222.5" width="12.6" height="21.6" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<circle cx="399" cy="247.2" r="1.6" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<path class="wave" d="M271.1,221.4 A6,6 0 0 1 278.9,221.4"/>
+<path class="wave" d="M267.3,216.8 A12,12 0 0 1 282.7,216.8"/>
+<path class="wave" d="M395.1,209.4 A6,6 0 0 1 402.9,209.4"/>
+<path class="wave" d="M391.3,204.8 A12,12 0 0 1 406.7,204.8"/>
+<path class="cab" d="M337,190 L337,268"/>
+<rect class="grn" x="302" y="268" width="70" height="24" rx="4"/>
+<rect x="312.8" y="276" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="326.2" y="276" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="339.8" y="276" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="353.2" y="276" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<text x="337" y="312" text-anchor="middle" class="s">frames in the air, heard by</text>
+<text x="337" y="324" text-anchor="middle" class="s">every radio in range</text>
+<rect class="grn" x="232" y="352" width="210" height="46" rx="6"/>
+<text x="337" y="370" text-anchor="middle" class="s">in cloonix</text>
+<text x="337" y="388" text-anchor="middle" class="m">air, wlan, bt</text>
+<rect class="zoney" x="449" y="40" width="210" height="300" rx="10"/>
+<text x="554" y="62" text-anchor="middle" class="b">the sky</text>
+<text x="554" y="78" text-anchor="middle" class="s">DVB-S2, DVB-RCS2</text>
+<rect class="pan" x="515" y="105.2" width="25.5" height="13.5"/>
+<rect class="pan" x="567.5" y="105.2" width="25.5" height="13.5"/>
+<path d="M523.2,105.2 L523.2,118.8" fill="none" stroke="#0f3460" stroke-width="0.6"/>
+<path d="M531.5,105.2 L531.5,118.8" fill="none" stroke="#0f3460" stroke-width="0.6"/>
+<path d="M575.8,105.2 L575.8,118.8" fill="none" stroke="#0f3460" stroke-width="0.6"/>
+<path d="M584,105.2 L584,118.8" fill="none" stroke="#0f3460" stroke-width="0.6"/>
+<rect class="sat" x="540.5" y="101.5" width="27" height="21" rx="3"/>
+<path class="beam" d="M554,124 L474,262 L634,262 Z"/>
+<path d="M494,262 L494,249.4" fill="none" stroke="#5a6472" stroke-width="2"/>
+<path d="M477.8,238.6 A16.2,12.6 0 0 0 510.2,238.6 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<rect x="553.2" y="245.5" width="25.5" height="16.5" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<path d="M550.2,245.5 L566,233.5 L581.8,245.5 Z" fill="#e8d5c4" stroke="#0f3460" stroke-width="1.2"/>
+<rect x="563" y="253" width="6" height="9" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="1"/>
+<path d="M602.4,250 L633.6,250 L628.8,257.2 L607.2,257.2 Z" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<rect x="613.8" y="244" width="8.4" height="6" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<path d="M598.8,259.6 q8,-4 16,0 t16,0 t16,0 t16,0" fill="none" stroke="#3498db" stroke-width="1.2"/>
+<path class="arr" d="M500,232 L544,128"/>
+<path class="arrr" d="M558,128 L568,226"/>
+<text x="554" y="312" text-anchor="middle" class="s">one carrier down for a beam,</text>
+<text x="554" y="324" text-anchor="middle" class="s">bursts up in shared slots</text>
+<rect class="grn" x="449" y="352" width="210" height="46" rx="6"/>
+<text x="554" y="370" text-anchor="middle" class="s">in cloonix</text>
+<text x="554" y="388" text-anchor="middle" class="m">sat, a2b</text>
+<rect class="zonep" x="666" y="40" width="210" height="300" rx="10"/>
+<text x="771" y="62" text-anchor="middle" class="b">the cell of an operator</text>
+<text x="771" y="78" text-anchor="middle" class="s">LTE and 5G NR, 3GPP</text>
+<path d="M755.6,262 L771,193.8 L786.4,262" fill="none" stroke="#0f3460" stroke-width="1.8"/>
+<path d="M759.3,245.5 L782.7,245.5" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M763.1,229 L778.9,229" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M766.8,212.5 L775.2,212.5" fill="none" stroke="#0f3460" stroke-width="1"/>
+<rect x="762.8" y="198.2" width="5.5" height="15.4" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<rect x="773.8" y="198.2" width="5.5" height="15.4" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<path class="wavep" d="M780,194.1 A11,11 0 0 1 780,206.7"/>
+<path class="wavep" d="M786.3,189.7 A18.7,18.7 0 0 1 786.3,211.1"/>
+<path class="wavep" d="M792.6,185.3 A26.4,26.4 0 0 1 792.6,215.5"/>
+<path class="wavep" d="M762,206.7 A11,11 0 0 1 762,194.1"/>
+<path class="wavep" d="M755.7,211.1 A18.7,18.7 0 0 1 755.7,189.7"/>
+<path class="wavep" d="M749.4,215.5 A26.4,26.4 0 0 1 749.4,185.3"/>
+<rect class="wbox" x="690" y="178" width="18" height="32.4" rx="4"/>
+<rect x="692.7" y="182.5" width="12.6" height="21.6" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<circle cx="699" cy="207.2" r="1.6" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<rect class="wbox" x="832" y="196" width="18" height="32.4" rx="4"/>
+<rect x="834.7" y="200.5" width="12.6" height="21.6" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<circle cx="841" cy="225.2" r="1.6" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<rect class="pur" x="731" y="270" width="80" height="22" rx="4"/>
+<text x="771" y="285" text-anchor="middle" class="s">the core</text>
+<path class="lin" d="M771,262 L771,270"/>
+<text x="771" y="312" text-anchor="middle" class="s">a base station per cell,</text>
+<text x="771" y="324" text-anchor="middle" class="s">a core that follows the phone</text>
+<rect class="grn" x="666" y="352" width="210" height="46" rx="6"/>
+<text x="771" y="370" text-anchor="middle" class="s">in cloonix</text>
+<text x="771" y="388" text-anchor="middle" class="m">lte, nr</text>
+<rect class="blu" x="15" y="408" width="861" height="24" rx="4"/>
+<text x="446" y="424" text-anchor="middle" class="b">the same IP, TCP, UDP, DNS and applications ride every one of them</text>
+</svg>
+</div>
+<div class="cols4">
+  <a class="icard acc-blue" href="build-user/doc/wired.html"><span class="badge"><span class="ico i-lan"></span></span><b>The cable</b>A <strong>lan</strong> is a switch with its cables, an <strong>a2b</strong> a cable given loss, delay and rate.<span class="go">The wire, from zero</span></a>
+  <a class="icard acc-green" href="build-user/doc/wifi.html"><span class="badge"><span class="ico i-wifi"></span></span><b>Wifi and Bluetooth</b>The wifi cards that the Linux kernel simulates, <strong>wlan</strong>, on an <strong>air</strong>: beacons, WPA2, WPA3, roaming, a mesh. A <strong>bt</strong> joins the BlueZ of virtual machines.<span class="go">Wifi, from the radio</span></a>
+  <a class="icard acc-amber" href="build-user/doc/satellites.html"><span class="badge"><span class="ico i-sat"></span></span><b>The satellite</b>A <strong>sat</strong> is a satellite system: DVB-S2 down, DVB-RCS2 up, the delay of the orbit, the rain.<span class="go">Satellites, from the sky</span></a>
+  <a class="icard acc-purple" href="build-user/doc/cellular.html"><span class="badge"><span class="ico i-cell"></span></span><b>LTE and 5G</b>An <strong>lte</strong> is a cellular network: cells, a core, phones, the handover, the paging. An <strong>nr</strong> is its 5G: beams, slices, a hidden identity.<span class="go">LTE, from the radio</span></a>
+</div>
+</div>
+</section>
+
+<section class="wrap">
+<p class="kicker acc-cyan">Drawn, typed, or a file</p>
+<h2>The same network, three ways</h2>
+<p class="sub">Two containers on one lan, on the canvas and in a terminal. <b>Commands</b>, in the Demo panel of
+the canvas, prints the lines of what you drew; <b>Edit lab</b> opens the file, to change it there.</p>
 <div class="duo">
   <div class="canvas">
-  <svg viewBox="0 0 440 270" role="img" aria-label="cnt1 and cnt2 cabled to lan1, as the canvas draws them">
-    <path d="M119,87 L306,132" stroke="#1b63c6" stroke-width="2.5" fill="none"/>
-    <path d="M119,184 L306,144" stroke="#1b63c6" stroke-width="2.5" fill="none"/>
-    <circle cx="90" cy="80" r="30" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
-    <text x="90" y="85" text-anchor="middle" font-size="13" fill="#ffffff">cnt1</text>
-    <text x="90" y="130" class="fs" text-anchor="middle">1.1.1.1/24</text>
-    <circle cx="90" cy="190" r="30" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
-    <text x="90" y="195" text-anchor="middle" font-size="13" fill="#ffffff">cnt2</text>
-    <text x="90" y="240" class="fs" text-anchor="middle">1.1.1.2/24</text>
-    <circle cx="119" cy="87" r="7" fill="#27ae60" stroke="#54ff54" stroke-width="1.5"/>
-    <circle cx="119" cy="184" r="7" fill="#16a3a3" stroke="#33ffff" stroke-width="1.5"/>
-    <text x="150" y="84" class="fs">eth0, sniff=on</text>
-    <text x="150" y="196" class="fs">eth0</text>
-    <circle cx="330" cy="138" r="25" fill="#3a4450"/>
-    <text x="330" y="143" text-anchor="middle" font-size="12" fill="#ffffff">lan1</text>
-  </svg>
+  <svg viewBox="0 0 440 200" role="img" aria-label="cnt1 and cnt2 cabled to lan1, as the canvas draws them" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<path d="M115,90 L325,90" stroke="#6d86b3" stroke-width="2.2"/>
+<circle cx="220" cy="90" r="5.5" fill="#3b4459" stroke="#97a3ba" stroke-width="1.8"/>
+<text x="220" y="112" text-anchor="middle" font-size="12" fill="#a3aec4">lan1</text>
+<circle cx="82" cy="90" r="31" fill="#27437c" stroke="#82b0ff" stroke-width="2"/>
+<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" transform="translate(67.588 75.588) scale(1.201)" fill="none" stroke="#eaf1ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="116" cy="90" r="9.96429" fill="#1c6a41" stroke="#5bd98f" stroke-width="1.6"/><text x="116" y="93.875" text-anchor="middle" font-size="11.0714" font-weight="bold" fill="#fff">0</text>
+<circle cx="358" cy="90" r="31" fill="#27437c" stroke="#82b0ff" stroke-width="2"/>
+<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" transform="translate(343.588 75.588) scale(1.201)" fill="none" stroke="#eaf1ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="324" cy="90" r="9.96429" fill="#1c5663" stroke="#5cbccf" stroke-width="1.6"/><text x="324" y="93.875" text-anchor="middle" font-size="11.0714" font-weight="bold" fill="#fff">0</text>
+<text x="82" y="142" text-anchor="middle" font-size="14" font-weight="bold" fill="#e8ecf4">cnt1</text>
+<text x="82" y="159" text-anchor="middle" font-size="12" fill="#82b4ff">1.1.1.1/24</text>
+<text x="358" y="142" text-anchor="middle" font-size="14" font-weight="bold" fill="#e8ecf4">cnt2</text>
+<text x="358" y="159" text-anchor="middle" font-size="12" fill="#82b4ff">1.1.1.2/24</text>
+<text x="136" y="80" font-size="11" fill="#5bd18b">sniff=on</text>
+</svg>
   </div>
-<pre><code>cloonix cli nemo add cnt cnt1 eth=1 trixie
+<pre class="term"><code>cloonix start nemo
+cloonix cli nemo add cnt cnt1 eth=1 trixie
 cloonix cli nemo add cnt cnt2 eth=1 trixie
 cloonix cli nemo plug cnt1 eth0 lan1
 cloonix cli nemo plug cnt2 eth0 lan1
-cloonix cli nemo cnf cnt1 eth0 sniff=on
-cloonix cli nemo cnf cnt1 note="1.1.1.1/24"
-cloonix cli nemo cnf cnt2 note="1.1.1.2/24"
-cloonix cli nemo dump commands</code></pre>
+cloonix cli nemo cnf cnt1 eth0 ip=1.1.1.1/24
+cloonix cli nemo cnf cnt2 eth0 ip=1.1.1.2/24
+cloonix cli nemo cnf cnt1 eth0 sniff=on</code></pre>
 </div>
-<p class="cap">The last line prints the commands of whatever the net holds,
-drawn or typed. <a href="build_user/doc/first_demo.html">The first run</a>
-adds the addresses and the ping.</p>
+<div class="duo">
+<pre class="term"><code># lab.yml
+nodes:
+    cnt1:
+    cnt2:
+links:
+    lan1: [cnt1 1.1.1.1/24, cnt2 1.1.1.2/24]
+tests:
+    - cnt1  ping -c 1 1.1.1.2  within 10</code></pre>
+<pre class="term"><code>cloonix cli nemo apply lab.yml --test
+...
+# nemo is the file
+1..1
+ok 1 - cnt1  ping -c 1 1.1.1.2  within 10
+# 1 of 1 hold</code></pre>
 </div>
-</section>
-
-<section class="wrap">
-<h2>The canvas</h2>
-<p>The graphical interface is a web page served by cloonix itself. There is
-nothing to install on the machine you browse from.</p>
-<p><code>https://127.0.0.1:4444</code>, user <code>nemo</code>, password
-<code>nemoclown</code>: not secret, they are in
-<code>/usr/libexec/cloonix/cloonfs/etc/cloonix.cfg</code>, where they can be
-changed.</p>
-
-<svg viewBox="0 0 840 300" class="fig" role="img" aria-label="Browser talking to the cloonix host">
-  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b63c6"/></marker></defs>
-  <rect x="20" y="60" width="200" height="120" rx="8" class="fbox"/>
-  <text x="120" y="92" class="ft" text-anchor="middle">Your browser</text>
-  <text x="120" y="118" class="fm" text-anchor="middle">canvas</text>
-  <text x="120" y="138" class="fm" text-anchor="middle">shell in any node</text>
-  <text x="120" y="158" class="fm" text-anchor="middle">packet capture</text>
-
-  <rect x="320" y="30" width="500" height="240" rx="10" class="fzone"/>
-  <text x="340" y="54" class="fz">one linux host</text>
-
-  <rect x="345" y="70" width="200" height="52" rx="6" class="fbox"/>
-  <text x="445" y="101" class="fm" text-anchor="middle">cloonix-main-server</text>
-
-  <rect x="565" y="70" width="230" height="52" rx="6" class="fbox"/>
-  <text x="680" y="94" class="fm" text-anchor="middle">open vswitch</text>
-  <text x="680" y="112" class="fs" text-anchor="middle">private net namespace</text>
-
-  <rect x="345" y="150" width="130" height="90" rx="6" class="facc"/>
-  <text x="410" y="180" class="ft" text-anchor="middle">kvm</text>
-  <text x="410" y="202" class="fs" text-anchor="middle">qemu machine</text>
-  <text x="410" y="220" class="fs" text-anchor="middle">own kernel</text>
-
-  <rect x="495" y="150" width="130" height="90" rx="6" class="facc"/>
-  <text x="560" y="180" class="ft" text-anchor="middle">cnt</text>
-  <text x="560" y="202" class="fs" text-anchor="middle">crun container</text>
-  <text x="560" y="220" class="fs" text-anchor="middle">host kernel</text>
-
-  <rect x="645" y="150" width="150" height="90" rx="6" class="fbox"/>
-  <text x="720" y="180" class="ft" text-anchor="middle">lan, tap, nat</text>
-  <text x="720" y="202" class="fs" text-anchor="middle">c2c to another</text>
-  <text x="720" y="220" class="fs" text-anchor="middle">cloonix, wifi</text>
-
-  <path class="farr" d="M222,110 L340,96"/>
-  <path class="farr" d="M445,124 L445,146"/>
-  <path class="farr" d="M545,96 L561,96"/>
-</svg>
+<p class="cap">The file is kept in git and changed with an editor; <a href="build-user/doc/ci.html">a job of GitHub or GitLab</a>
+tests it at each push, with no root. <a href="build-user/doc/labfile.html">A lab as a file</a> has its keys, and nineteen labs to take:
+DHCP, OSPF, IS-IS, BGP, MPLS, VRRP, an EVPN fabric, a firewall, IPsec, a satellite, 4G and 5G phones. Twelve more have
+<a href="build-user/doc/exercises.html">a fault to find</a>, for a class. <a href="build-user/doc/first-demo.html">The first network</a> types this one line by line.</p>
 </section>
 
 <section class="band">
 <div class="wrap">
-<h2>The items, and how they cable together</h2>
-<p>An item owns one or more <b>ports</b>. Each port carries one connection, drawn
-as a line to a crossroad called a <b>lan</b>, which is an Open vSwitch
-bridge. Every item of this list plugs into every other the same way.</p>
-
-<svg viewBox="0 0 840 250" class="fig" role="img" aria-label="The eight cloonix items around a lan">
-  <g stroke="#1b63c6" stroke-width="2.5" fill="none">
-    <path d="M150,60 L400,112"/><path d="M150,128 L394,128"/>
-    <path d="M150,196 L400,144"/><path d="M690,60 L440,112"/>
-    <path d="M690,128 L446,128"/><path d="M690,196 L440,144"/>
-  </g>
-  <circle cx="420" cy="128" r="26" fill="#3a4450"/>
-  <text x="420" y="133" text-anchor="middle" font-size="11.5" fill="#ffffff">lan</text>
-  <text x="420" y="240" class="fs" text-anchor="middle">an openvswitch bridge: a frame in on one port leaves by the others</text>
-
-  <rect x="20" y="42" width="130" height="36" rx="6" class="facc"/>
-  <text x="85" y="60" class="fm" text-anchor="middle">kvm</text>
-  <text x="85" y="74" class="fs" text-anchor="middle">a qemu machine</text>
-  <rect x="20" y="110" width="130" height="36" rx="6" class="facc"/>
-  <text x="85" y="128" class="fm" text-anchor="middle">cnt</text>
-  <text x="85" y="142" class="fs" text-anchor="middle">a crun container</text>
-  <rect x="20" y="178" width="130" height="36" rx="6" class="fbox"/>
-  <text x="85" y="196" class="fm" text-anchor="middle">nat</text>
-  <text x="85" y="210" class="fs" text-anchor="middle">a way to the internet</text>
-
-  <rect x="690" y="42" width="130" height="36" rx="6" class="fbox"/>
-  <text x="755" y="60" class="fm" text-anchor="middle">a2b</text>
-  <text x="755" y="74" class="fs" text-anchor="middle">loss, delay, rate</text>
-  <rect x="690" y="110" width="130" height="36" rx="6" class="fbox"/>
-  <text x="755" y="128" class="fm" text-anchor="middle">c2c</text>
-  <text x="755" y="142" class="fs" text-anchor="middle">to another cloonix</text>
-  <rect x="690" y="178" width="130" height="36" rx="6" class="fbox"/>
-  <text x="755" y="196" class="fm" text-anchor="middle">tap, phy</text>
-  <text x="755" y="210" class="fs" text-anchor="middle">out to the host</text>
-</svg>
+<p class="kicker acc-amber">In figures</p>
+<h2>What it weighs, how fast it goes</h2>
+<div class="cols4 figures">
+  <div class="acc-green"><b><span class="n">18</span> MB</b>the toy, all that cloonix needs inside</div>
+  <div class="acc-blue"><b><span class="n">60</span> routers</b>of FRR in OSPF, up and converged in about a minute</div>
+  <div class="acc-purple"><b><span class="n">29</span> Gbit/s</b>of tcp between two virtual machines on one lan</div>
+  <div class="acc-amber"><b><span class="n">7</span> distributions</b>on which each version is tested, by its package and by the toy</div>
+</div>
+<p class="cap">Debian, Ubuntu, Fedora, Rocky, openSUSE Leap, Arch and Alpine.
+The rate was measured in a machine of 4 cpus;
+<a href="build-user/doc/speed.html">The speed of a net</a> has the other
+paths, what sets each, and the lines that measure them on yours.</p>
 </div>
 </section>
 
 <section class="wrap">
-<h2>What you do with it</h2>
+<p class="kicker acc-red">Security</p>
+<h2>What is protected, and the test that shows it</h2>
 <div class="cols">
-  <div>
-    <h3>Test routing</h3>
-    <p>Sixty FRR routers in a spider topology start in about a minute. Watch OSPF
-    converge, cut a cable, watch it reconverge.</p>
-  </div>
-  <div>
-    <h3>Read the wire</h3>
-    <p>Double-click a green interface dot to capture it. The dissection engine is
-    wireshark's, the viewer is a web page: no Qt, no X forwarding.</p>
-  </div>
-  <div>
-    <h3>Reproduce a bug</h3>
-    <p>A topology is a python file of a few lines. Send it to somebody and they
-    get the same network.</p>
-  </div>
+  <a class="icard acc-blue" href="build-user/doc/safety.html"><span class="badge"><span class="ico i-globe"></span></span><b>From the network</b>Two ports, both in tls. The password of the net signs what the command line sends and opens the canvas; a page of another site is refused.<span class="go">What holds as installed</span></a>
+  <a class="icard acc-green" href="build-user/doc/safety.html"><span class="badge"><span class="ico i-vm"></span></span><b>From a guest</b>A container in a user namespace, a virtual machine in a program that is not root; the system calls of both are filtered.<span class="go">What each one stops</span></a>
+  <a class="icard acc-amber" href="build-user/doc/safety.html#what-is-not-protected"><span class="badge"><span class="ico i-shield"></span></span><b>On the machine</b>One setuid program, none with the toy. The shipped password is public: change it before others reach the machine.<span class="go">What is not protected</span></a>
 </div>
-
-<h2>Or learn what a network does</h2>
-<p><code>demos/</code> holds subject areas, and under each one python file per
-demo: a running topology, every cloonix command printed as it is typed, and
-the packet that shows the protocol at work.</p>
-
-<table>
-  <tr><td><code>cloonix</code></td><td>cloonix under itself</td><td>a2b c2c cnt cntkvmwifi cntwifi kvm kvmwifi limit mount nat nginx phy realnet snf systemd</td></tr>
-  <tr><td><code>switching</code></td><td>one wire, several networks</td><td>ovn stp vlan vxlan</td></tr>
-  <tr><td><code>routing</code></td><td>how a packet finds a way</td><td>babel batman bird frrmix frrspider frrspider_bgp isis</td></tr>
-  <tr><td><code>address</code></td><td>an address, a name</td><td>dhcp dns ipv6 knot ntp unbound</td></tr>
-  <tr><td><code>security</code></td><td>tunnels, filters, who is let in</td><td>arp ebpf ipsec nftables openvpn radius suricata tinc tls wg</td></tr>
-  <tr><td><code>services</code></td><td>the machines in the middle</td><td>asterisk mqtt proxy smtp squid</td></tr>
-  <tr><td><code>availability</code></td><td>staying up when one stops</td><td>cluster vrrp</td></tr>
-  <tr><td><code>watching</code></td><td>what the path carries, and what it costs</td><td>perf</td></tr>
-  <tr><td><code>wifi</code></td><td>the air, before the ip stack</td><td>cnt_open cnt_wpa2 cnt_wpa3 cnt_bridge cnt_roaming cnt_mesh, their kvm_ twins, cntkvm_home cntkvm_enterprise cntkvm_roaming cntkvm_monitor</td></tr>
-  <tr><td><code>windows.py</code></td><td>a guest with no agent</td><td>the firewall rule everyone forgets</td></tr>
-  <tr><td><code>freebsd.py</code></td><td>a guest that is not linux</td><td>the agent on a disc of its own</td></tr>
-  <tr><td><code>cisco.py</code></td><td>a guest driven over its console</td><td>three ios-xe routers in ospf</td></tr>
-</table>
-
-<p><a class="btn" href="learn.html">What you can learn</a></p>
+<p class="cap">The tests are in the sources, for anyone to run: <code>sub_open_ports.py</code> plays somebody with no password,
+<code>sub_escape_cnt.py</code> a container that wants out, <code>check_kvm.py</code> who took hold of a virtual machine.</p>
 </section>
 
-<section class="band" id="install">
+<section class="band">
 <div class="wrap">
-<h2>Install</h2>
+<p class="kicker acc-green">The demos</p>
+<h2>113 demos, one python file each</h2>
+<p class="sub">From a ping to sixty OSPF routers, WireGuard, a call between two NATs, a car that leaves a cell of LTE. A demo builds
+its network, prints every cloonix command it types, and leaves the network running, to be changed, broken and captured.</p>
+<ul class="chips">
+  <li><a class="chip acc-blue" href="build-user/doc/demos.html"><span class="ico i-layers"></span>cloonix <i>22</i></a></li>
+  <li><a class="chip acc-blue" href="build-user/doc/demos-switching.html"><span class="ico i-lan"></span>switching <i>4</i></a></li>
+  <li><a class="chip acc-blue" href="build-user/doc/demos-routing.html"><span class="ico i-router"></span>routing <i>7</i></a></li>
+  <li><a class="chip acc-cyan" href="build-user/doc/demos-address.html"><span class="ico i-globe"></span>address <i>6</i></a></li>
+  <li><a class="chip acc-red" href="build-user/doc/demos-security.html"><span class="ico i-lock"></span>security <i>10</i></a></li>
+  <li><a class="chip acc-purple" href="build-user/doc/demos-services.html"><span class="ico i-chat"></span>services <i>9</i></a></li>
+  <li><a class="chip acc-green" href="build-user/doc/demos-services.html#availability-vrrp-py"><span class="ico i-check"></span>availability <i>2</i></a></li>
+  <li><a class="chip acc-grey" href="build-user/doc/demos-services.html#watching-perf-py"><span class="ico i-eye"></span>watching <i>1</i></a></li>
+  <li><a class="chip acc-green" href="build-user/doc/demos-wifi.html"><span class="ico i-wifi"></span>wifi <i>24</i></a></li>
+  <li><a class="chip acc-amber" href="build-user/doc/demos-satellite.html"><span class="ico i-sat"></span>satellite <i>8</i></a></li>
+  <li><a class="chip acc-purple" href="build-user/doc/demos-cellular.html"><span class="ico i-cell"></span>cellular <i>9</i></a></li>
+  <li><a class="chip acc-purple" href="build-user/doc/demos-5g.html"><span class="ico i-cell"></span>5g <i>9</i></a></li>
+  <li><a class="chip acc-cyan" href="build-user/doc/demos-tracking.html"><span class="ico i-plane"></span>tracking <i>2</i></a></li>
+</ul>
+<p><a class="btn" href="learn.html">The course of the demos</a>
+<a class="btn ghost" href="build-toy/toy.html">The toy demos</a></p>
+</div>
+</section>
+
+<section class="wrap" id="install">
+<p class="kicker acc-green">Install</p>
+<h2>The toy, a package or the bundle</h2>
 <div class="cols2">
-  <div class="card toy">
-    <h3>The toy: no root</h3>
-    <p>A tarball you extract as a normal user. Cloonix runs inside a container it
-    brings with it. Nothing is written outside the directory, and deleting
-    the directory removes it.</p>
+  <div class="card acc-green">
+    <h3><span class="ico i-box"></span>The toy: no root</h3>
+    <p>A tarball extracted by a normal user: cloonix runs inside a container
+    it brings with it, in one directory.</p>
     <p><a href="downloads/cloonix-toy.tar.xz"><code>cloonix-toy.tar.xz</code></a></p>
-    <p class="note">Everything on this page works in the toy, but six demos it
-    leaves out: limit, systemd, phy and realnet of <code>cloonix</code>, ebpf of
-    <code>security</code>, and <code>cisco.py</code>.</p>
+        <p class="note">Every demo plays in it but four.</p>
   </div>
-  <div class="card">
-    <h3>The bundle: one install, every user</h3>
-    <p>An installation under <code>/usr/libexec/cloonix</code>, done once as root.
-    Several users share it, each running their own networks.</p>
-    <p><a href="downloads/cloonix-bundle.tar.gz"><code>cloonix-bundle.tar.gz</code></a></p>
-    <p class="note">The client <code>cloonix</code> goes in <code>/usr/bin</code>, the
-    demos in <code>/usr/share/cloonix/demos</code>.</p>
+  <div class="card acc-blue">
+    <h3><span class="ico i-server"></span>A package, or the bundle: one install, every user</h3>
+    <p>An installation under <code>/usr/libexec/cloonix</code>, done once as
+    root. Several users share it, each running their own networks.</p>
+    <p><a href="downloads.html#packages"><code>.deb .rpm .pkg.tar.xz .apk</code></a> for
+    debian, ubuntu, fedora, rocky, opensuse, arch and alpine, or
+    <a href="downloads/cloonix-bundle.tar.gz"><code>cloonix-bundle.tar.gz</code></a> for any other</p>
+    <p class="note">The guests are linux: no windows, no cisco, no freebsd.</p>
   </div>
 </div>
-
-<h3>The toy, for one open source project</h3>
-<p>Containers only, no kvm: the project merged into the root of the toy,
-its demos and the examples of its own documentation in the Demo panel.</p>
-<table>
-  <tr><td><a href="downloads/cloonix-frr-toy.tar.xz"><code>cloonix-frr-toy.tar.xz</code></a></td><td>frr: the three routing demos and 26 examples of the FRR User Guide</td></tr>
-  <tr><td><a href="downloads/cloonix-bird-toy.tar.xz"><code>cloonix-bird-toy.tar.xz</code></a></td><td>BIRD: routing/bird.py and 13 examples of the BIRD User's Guide</td></tr>
-  <tr><td><a href="downloads/cloonix-suricata-toy.tar.xz"><code>cloonix-suricata-toy.tar.xz</code></a></td><td>Suricata: security/suricata.py and 7 examples of the Suricata User Guide</td></tr>
-  <tr><td><a href="downloads/cloonix-bind-toy.tar.xz"><code>cloonix-bind-toy.tar.xz</code></a></td><td>BIND 9: address/dns.py and 12 examples of the BIND 9 Administrator Reference Manual</td></tr>
-  <tr><td><a href="downloads/cloonix-asterisk-toy.tar.xz"><code>cloonix-asterisk-toy.tar.xz</code></a></td><td>Asterisk: services/asterisk.py and 14 demos of the Asterisk documentation, SIPp and Kamailio</td></tr>
-</table>
-
-<h3>The sources</h3>
-<p><a href="downloads/cloonix-source-102.tar.gz"><code>cloonix-source-102.tar.gz</code></a>:
-cloonix, the demos, the image builders, the tests, the two books. It
-compiles from
-<a href="downloads/cloonix-targz_store-102.tar.gz"><code>cloonix-targz_store-102.tar.gz</code></a>,
-the open sources it rebuilds, extracted at its root first.</p>
-
-<h3>Guest images, for <code>/var/lib/cloonix/bulk</code></h3>
-<table>
-  <tr><td><a href="downloads/cnt_bulk/">cnt_bulk</a></td><td>10 container images: alpine, debian trixie, ubuntu, rocky, fedora 44 and 45, arch, tumbleweed, openwrt, and trixie with systemd</td></tr>
-  <tr><td><a href="downloads/kvm_bulk/">kvm_bulk</a></td><td>17 machine images: the same nine distributions, and eight desktops</td></tr>
-  <tr><td><a href="downloads/cnt_demo_bulk/">cnt_demo_bulk</a></td><td>29 container images, one per subject of the demos: frr, wireguard, dns, dhcp, mqtt, &hellip;</td></tr>
-  <tr><td><a href="downloads/kvm_demo_bulk/">kvm_demo_bulk</a></td><td>the machine image of the demos that run the cloonix client in a guest</td></tr>
-</table>
+<h3 style="margin:26px 0 4px">The toy, for one subject</h3>
+<p class="note">Containers only, with one open source project and the examples of its documentation, or one medium and
+its demos, inside:</p>
+<ul class="chips">
+  <li><a class="chip acc-blue" href="build-toy/doc/gen/toy-frr.html" title="cloonix-frr-toy.tar.xz"><span class="ico i-router"></span>frr</a></li>
+  <li><a class="chip acc-blue" href="build-toy/doc/gen/toy-bird.html" title="cloonix-bird-toy.tar.xz"><span class="ico i-router"></span>BIRD</a></li>
+  <li><a class="chip acc-red" href="build-toy/doc/gen/toy-suricata.html" title="cloonix-suricata-toy.tar.xz"><span class="ico i-shield"></span>Suricata</a></li>
+  <li><a class="chip acc-cyan" href="build-toy/doc/gen/toy-bind.html" title="cloonix-bind-toy.tar.xz"><span class="ico i-globe"></span>BIND 9</a></li>
+  <li><a class="chip acc-purple" href="build-toy/doc/gen/toy-asterisk.html" title="cloonix-asterisk-toy.tar.xz"><span class="ico i-phone"></span>Asterisk</a></li>
+  <li><a class="chip acc-red" href="build-toy/doc/gen/toy-strongswan.html" title="cloonix-strongswan-toy.tar.xz"><span class="ico i-lock"></span>strongSwan</a></li>
+  <li><a class="chip acc-blue" href="build-toy/doc/gen/toy-ovs.html" title="cloonix-ovs-toy.tar.xz"><span class="ico i-lan"></span>Open vSwitch</a></li>
+  <li><a class="chip acc-cyan" href="build-toy/doc/gen/toy-transport.html" title="cloonix-transport-toy.tar.xz"><span class="ico i-layers"></span>beyond TCP</a></li>
+  <li><a class="chip acc-green" href="build-toy/doc/gen/toy-housekeeping.html" title="cloonix-housekeeping-toy.tar.xz"><span class="ico i-clock"></span>LAN housekeeping</a></li>
+  <li><a class="chip acc-amber" href="build-toy/doc/gen/toy-sat.html" title="cloonix-sat-toy.tar.xz"><span class="ico i-sat"></span>satellites</a></li>
+  <li><a class="chip acc-purple" href="build-toy/doc/gen/toy-lte.html" title="cloonix-lte-toy.tar.xz"><span class="ico i-cell"></span>LTE</a></li>
+  <li><a class="chip acc-green" href="build-toy/doc/gen/toy-wifi.html" title="cloonix-wifi-toy.tar.xz"><span class="ico i-wifi"></span>wifi</a></li>
+</ul>
+<div class="callout login">
+<div class="login-box">
+  <span>address</span><span>user</span><span>password</span>
+  <code>https://127.0.0.1:4444</code><code>nemo</code><code>nemoclown</code>
+</div>
+<p>Not secret, and <a href="build-user/doc/configure.html">changed in one file</a>. The canvas is a page served by cloonix:
+nothing to install on the machine you browse from.</p>
+</div>
 <p><a class="btn" href="start.html">Get started</a>
-<a class="btn ghost" href="downloads.html">Every file, and how to put it in place</a></p>
-</div>
+<a class="btn ghost" href="downloads.html">Every download: specialised toys, sources, images</a></p>
 </section>
 
 <footer>
   <div class="wrap">
+    <div class="cols">
+      <div><b>Discover</b><a href="index.html">Overview</a><a href="learn.html">Learn</a><a href="demos.html">Demos</a><a href="build-toy/toy.html">Toy demos</a></div>
+      <div><b>Use</b><a href="start.html">Get started</a><a href="downloads.html">Downloads</a><a href="build-user/user.html">Documentation</a><a href="build-user/doc/glossary.html">The words</a><a href="build-user/doc/troubleshooting.html">When something goes wrong</a><a href="build-user/doc/troubleshooting.html#telling-about-a-problem">Report a problem</a></div>
+      <div><b>Inside</b><a href="build-dev/dev.html">Developers</a><a href="https://github.com/clownix/cloonix">Source on GitHub</a></div>
+    </div>
     <p>Cloonix is free software under the AGPLv3.
     <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a></p>
   </div>

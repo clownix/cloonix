@@ -1,0 +1,2 @@
+#!/bin/sh
+sh /usr/libexec/cloonix/setup/pre.sh && sh /usr/libexec/cloonix/setup/remove.sh

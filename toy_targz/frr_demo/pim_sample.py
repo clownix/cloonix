@@ -186,10 +186,10 @@ def main():
 the network is left up. Things to try:
 
   the PIM state of the (S,G):
-    cloonix cli %s ssh r1 "vtysh -c 'show ip pim state'"
+cloonix cli %s ssh r1 "vtysh -c 'show ip pim state'"
 
   the multicast routes in the kernel:
-    cloonix cli %s ssh r2 "ip mroute show"
+cloonix cli %s ssh r2 "ip mroute show"
 """ % (NET, NET))
 
 main()

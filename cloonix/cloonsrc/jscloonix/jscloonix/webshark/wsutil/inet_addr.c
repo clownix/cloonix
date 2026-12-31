@@ -52,11 +52,6 @@ inet_ntop_internal(int af, const void *src, char *dst, size_t dst_size,
     return dst;
 }
 
-const char *
-ws_inet_ntop4(const void *src, char *dst, size_t dst_size)
-{
-    return inet_ntop_internal(AF_INET, src, dst, dst_size, "AF_INET");
-}
 
 bool
 ws_inet_pton4(const char *src, ws_in4_addr *dst)

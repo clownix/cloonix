@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 336" width="900" height="336" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8e44ad"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.pur{fill:#f5eefa;stroke:#8e44ad;stroke-width:1.5}
+.zonep{fill:#faf5fd;stroke:#8e44ad;stroke-width:1.5;stroke-dasharray:7 4}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.arrp{stroke:#8e44ad;stroke-width:2;fill:none;marker-end:url(#ap)}
+.dash{stroke:#7a8695;stroke-width:1.2;fill:none;stroke-dasharray:4 3}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+.wavep{stroke:#8e44ad;stroke-width:1.8;fill:none}
+</style>
+<rect width="900" height="336" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">An lte: a cellular network in one item, its PDNs and UEs on lans</text>
+<path class="cab" d="M88,160 L146,160"/>
+<path class="cab" d="M174,160 L222,160"/>
+<circle cx="70" cy="160" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="70" y="164" text-anchor="middle" class="w">srv</text>
+<text x="70" y="194" text-anchor="middle" class="ms">172.17.0.2</text>
+<circle cx="160" cy="160" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="160" y="140" text-anchor="middle" class="ms">lan_pdn</text>
+<rect class="zonep" x="230" y="48" width="440" height="236" rx="10"/>
+<text x="450" y="68" text-anchor="middle" class="b">lte1: one process, cloonix-lte, one clock of 1 ms</text>
+<rect class="pur" x="258" y="92" width="112" height="136" rx="6"/>
+<text x="314" y="110" text-anchor="middle" class="b">the core</text>
+<text x="270" y="132" class="m">PGW</text>
+<text x="304" y="132" class="s">addresses</text>
+<text x="270" y="156" class="m">SGW</text>
+<text x="304" y="156" class="s">the tunnels</text>
+<text x="270" y="180" class="m">MME</text>
+<text x="304" y="180" class="s">the attach</text>
+<text x="270" y="204" class="m">HSS</text>
+<text x="304" y="204" class="s">the SIMs</text>
+<path d="M416,140 L430,78 L444,140" fill="none" stroke="#0f3460" stroke-width="1.8"/>
+<path d="M419.36,125.12 L440.64,125.12" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M422.72,110.24 L437.28,110.24" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M426.08,95.36 L433.92,95.36" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path class="wavep" d="M438.192,78.2642 A10,10 0 0 1 438.192,89.7358"/>
+<path class="wavep" d="M421.808,89.7358 A10,10 0 0 1 421.808,78.2642"/>
+<path class="wavep" d="M443.926,74.2492 A17,17 0 0 1 443.926,93.7508"/>
+<path class="wavep" d="M416.074,93.7508 A17,17 0 0 1 416.074,74.2492"/>
+<path class="wavep" d="M449.66,70.2342 A24,24 0 0 1 449.66,97.7658"/>
+<path class="wavep" d="M410.34,97.7658 A24,24 0 0 1 410.34,70.2342"/>
+<path d="M416,250 L430,188 L444,250" fill="none" stroke="#0f3460" stroke-width="1.8"/>
+<path d="M419.36,235.12 L440.64,235.12" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M422.72,220.24 L437.28,220.24" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M426.08,205.36 L433.92,205.36" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path class="wavep" d="M438.192,188.264 A10,10 0 0 1 438.192,199.736"/>
+<path class="wavep" d="M421.808,199.736 A10,10 0 0 1 421.808,188.264"/>
+<path class="wavep" d="M443.926,184.249 A17,17 0 0 1 443.926,203.751"/>
+<path class="wavep" d="M416.074,203.751 A17,17 0 0 1 416.074,184.249"/>
+<path class="wavep" d="M449.66,180.234 A24,24 0 0 1 449.66,207.766"/>
+<path class="wavep" d="M410.34,207.766 A24,24 0 0 1 410.34,180.234"/>
+<text x="462" y="132" class="ms">enb1</text>
+<text x="462" y="242" class="ms">enb2</text>
+<path class="arrp" d="M372,130 L414,116"/>
+<path class="arrp" d="M372,190 L414,220"/>
+<text x="386" y="112" class="s">S1</text>
+<text x="384" y="220" class="s">S1</text>
+<path class="dash" d="M430,146 L430,186"/>
+<text x="436" y="170" class="s">X2</text>
+<rect class="wbox" x="590" y="100" width="20" height="36" rx="4"/>
+<rect x="593" y="105" width="14" height="24" fill="#dce8f7" stroke="none"/>
+<circle cx="600" cy="132.5" r="1.8" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<rect class="wbox" x="590" y="210" width="20" height="36" rx="4"/>
+<rect x="593" y="215" width="14" height="24" fill="#dce8f7" stroke="none"/>
+<circle cx="600" cy="242.5" r="1.8" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<text x="600" y="150" text-anchor="middle" class="s">ue1, its modem</text>
+<text x="600" y="260" text-anchor="middle" class="s">ue2, its modem</text>
+<path class="wavep" d="M462,92 Q520,78 584,118" stroke-dasharray="5 3"/>
+<path class="wavep" d="M462,204 Q520,190 584,228" stroke-dasharray="5 3"/>
+<text x="520" y="98" text-anchor="middle" class="s">the air</text>
+<text x="520" y="196" text-anchor="middle" class="s">a TTI each ms</text>
+<circle cx="230" cy="160" r="9" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="230" y="163" text-anchor="middle" class="w" font-size="8">P1</text>
+<circle cx="670" cy="118" r="9" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="670" y="121" text-anchor="middle" class="w" font-size="8">U1</text>
+<circle cx="670" cy="228" r="9" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="670" y="231" text-anchor="middle" class="w" font-size="8">U2</text>
+<path class="lin" d="M610,118 L661,118"/>
+<path class="lin" d="M610,228 L661,228"/>
+<path class="lin" d="M370,160 L239,160"/>
+<path class="cab" d="M679,118 L746,118"/>
+<path class="cab" d="M679,228 L746,228"/>
+<path class="cab" d="M774,118 L822,118"/>
+<path class="cab" d="M774,228 L822,228"/>
+<circle cx="760" cy="118" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="760" y="98" text-anchor="middle" class="ms">lan_ue1</text>
+<circle cx="760" cy="228" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="760" y="208" text-anchor="middle" class="ms">lan_ue2</text>
+<circle cx="840" cy="118" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="840" y="122" text-anchor="middle" class="w">pc1</text>
+<text x="840" y="152" text-anchor="middle" class="ms">172.16.0.2</text>
+<circle cx="840" cy="228" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="840" y="232" text-anchor="middle" class="w">pc2</text>
+<text x="840" y="262" text-anchor="middle" class="ms">172.16.0.3</text>
+<text x="450" y="306" text-anchor="middle" class="s">outside: the lans, ethernet; the server of a PDN, the machine behind each UE, its gateway 172.16.0.1, the modem</text>
+<text x="450" y="322" text-anchor="middle" class="s">inside: the cells, the core, the UEs; the transport blocks of every TTI, S1 and X2, GTP-U</text>
+</svg>

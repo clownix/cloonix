@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # cloonix_atop.py -- the topology of "cloonix cli <net> dump drawing", drawn.
 
 # The client module, handed over by render(): term_size() lives there.
@@ -11,9 +10,7 @@ ATOP_MIN_WIDTH = 80
 ATOP_GAP = 3
 
 class _AtopCanvas:
-    """A character grid that counts the cable crossings it draws; the caller
-    decides from the count whether the drawing is shown.
-    """
+    """A character grid that counts the cable crossings it draws."""
 
     def __init__(self, w, h):
         self.w = w
@@ -72,12 +69,12 @@ def _atop_collect(topo):
     """The topology as boxes and cables, and nothing else."""
     vx = {}
     notes = []
-    kinds = (("cnt", "cnt"), ("kvm", "kvm"), ("c2c", "c2c"), ("tap", "tap"),
-             ("nat", "nat"), ("a2b", "a2b"), ("phy", "phy"))
-    for key, label in kinds:
+    skies = CL.attached(topo)
+    for key in CL.TOPO_KINDS:
         for obj in topo.get(key, []) or []:
             name = obj.get("name", "?")
-            vx[("obj", name)] = _AtopBox("obj", name, label)
+            vx[("obj", name)] = _AtopBox("obj", name,
+                                         "nr" if obj.get("nr") else key)
             if obj.get("ping_ok") == 0:
                 notes.append("%s is not answering" % name)
 
@@ -91,8 +88,10 @@ def _atop_collect(topo):
             if ("lan", lan) not in vx:
                 vx[("lan", lan)] = _AtopBox("lan", lan, "")
             idx = len(edges)
+            word = (CL.attached_word(skies[name], num) if name in skies else
+                    str(num))
             edges.append({"obj": ("obj", name), "lan": ("lan", lan),
-                          "num": str(num)})
+                          "num": word})
             vx[("obj", name)].edges.append(idx)
             vx[("lan", lan)].edges.append(idx)
 
@@ -131,19 +130,11 @@ def _atop_components(vx, edges):
     return out
 
 def _atop_levels(vx, edges, comp):
-    """Rows, breadth first from the middle of the component.
-
-    The root is the box whose furthest box is nearest, the centre, so the
-    drawing is half as tall as from an end; among equals the box with the most
-    cables, which puts a lan above its machines.
-    """
-    best = None
-    for key in comp:
-        level = _atop_bfs(vx, edges, key)
-        rank = (max(level.values()), -len(vx[key].edges), key)
-        if best is None or rank < best[0]:
-            best = (rank, level)
-    level = best[1]
+    """Rows, breadth first from the box whose furthest is nearest, among equals
+    the one with the most cables."""
+    level = min(((max(lv.values()), -len(vx[key].edges), key, lv)
+                 for key, lv in ((k, _atop_bfs(vx, edges, k)) for k in comp)),
+                key=lambda r: r[:3])[3]
     rows = {}
     for k in comp:
         rows.setdefault(level[k], []).append(k)
@@ -153,11 +144,7 @@ def _atop_levels(vx, edges, comp):
 
 def _atop_order(vx, edges, level, rows):
     """Left to right inside each row, by the average position of the
-    neighbours in the row above, then in the row below, a few times over.
-
-    The barycentre heuristic. It is not exact and does not pretend to be,
-    but every crossing it removes is one that does not have to be drawn as
-    a plus sign, and on a dozen boxes it usually removes them all."""
+    neighbours in the row above, then in the row below, a few times over."""
     order = {}
     for lv in rows:
         for i, k in enumerate(rows[lv]):
@@ -183,8 +170,7 @@ def _atop_order(vx, edges, level, rows):
     return rows
 
 def _atop_measure(vx, edges, comp):
-    """How wide a box has to be. It depends on what is written in it and on
-    how many cables leave it, and on nothing that is decided later."""
+    """How wide a box has to be, by its words and its cables."""
     for k in comp:
         v = vx[k]
         n = len(v.edges)
@@ -197,12 +183,8 @@ def _atop_measure(vx, edges, comp):
         v.w = inner + 4
 
 def _atop_place(vx, rows):
-    """Boxes packed left to right in a row, each row centred on the widest.
-
-    Then the one case worth a rule of its own: a row that is a single lan
-    with three or more cables is a bus, and a bus is drawn as one. It is
-    widened to the whole drawing so its cables drop straight down onto the
-    machines instead of fanning out of a small box in the middle."""
+    """Boxes packed left to right in a row, each row centred on the widest. A
+    lan alone in its row with three cables or more takes the whole width."""
     widths = {}
     for lv in sorted(rows):
         widths[lv] = (sum(vx[k].w for k in rows[lv])
@@ -222,14 +204,8 @@ def _atop_place(vx, rows):
     return total
 
 def _atop_spread(targets, sizes, left, right, gap):
-    """Port columns as near as they can be to where their cable goes.
-
-    Each port wants the column above or below the far end of its cable, inside
-    its box and clear of the others: pushed apart from the left, back from the
-    right, apart again, each lands on its wish or the nearest the constraints
-    allow. The box is wide enough for the tightest packing, so the ports end in
-    order.
-    """
+    """Port columns as near as they can be to where their cable goes: pushed
+    apart from the left, back from the right, apart again."""
     n = len(targets)
     step = [sizes[i] + gap for i in range(n)]
     p = list(targets)
@@ -244,14 +220,8 @@ def _atop_spread(targets, sizes, left, right, gap):
     return p
 
 def _atop_ports(vx, edges, rows):
-    """The column each cable leaves its box by, row by row from the top.
-
-    A box sorts its cables by where the far end sits, so they leave in the left
-    to right order of their targets, which removes most crossings. A far end in
-    the row above gives its port column, decided already, so the cable is
-    straight; one in the row below gives the middle of its box. On an object
-    the port column is where the interface number is printed.
-    """
+    """The column each cable leaves its box by, row by row from the top, in the
+    order of the far ends: the port of one above, the middle of one below."""
     for lv in sorted(rows):
         for k in rows[lv]:
             v = vx[k]
@@ -280,11 +250,8 @@ def _atop_ports(vx, edges, rows):
                 v.ports[idx] = cols[i]
 
 def _atop_channels(band_edges):
-    """One row of the band per horizontal run, two runs sharing a row when they
-    do not overlap; a straight cable takes none. The cable reaching furthest
-    gets the row nearest its box, so the ones inside it pass under it rather
-    than through.
-    """
+    """One row of the band per horizontal run, two sharing it when they do not
+    overlap; the cable reaching furthest gets the row nearest its box."""
     chan = {}
     used = []
     left = sorted([e for e in band_edges if e[2] < e[1]],
@@ -370,12 +337,7 @@ def _atop_draw(vx, edges, rows, total_w):
     return cv
 
 def render_topo_ascii(topo, width=None):
-    """The topology as a drawing, or a line saying why not.
-
-    Each connected piece is drawn on its own, so a net cut in two comes out as
-    two drawings; objects on no lan are named on one line, and a lan with a
-    single end is noted under the drawing, as topo flags it.
-    """
+    """The topology as a drawing for each connected piece, or why not."""
     if width is None:
         width = CL.term_size()[0]
     width = max(width, ATOP_MIN_WIDTH)

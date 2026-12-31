@@ -2,26 +2,26 @@
 Recipes
 =======
 
-Command sequences for the situations that come back, each saying what it
-builds, then the commands, then what to check. Every block pastes on a
-running net *nemo*; the host commands need *sudo*.
+.. container:: inshort l2
+
+   **Level 2, use.** The lines for situations that come back: a guest on the real network,
+   the host and a guest, the internet, a session turned into a script.
+   **Read before:** :doc:`interface`.
+
+Each block can be pasted on a running net *nemo* with nothing in it: between two, *cloonix cli
+nemo del all*. The first three want the bundle or a package: a toy has a network of its own, where
+the cards and the bridges of the host are not.
 
 
 A guest on the real network
 ===========================
 
-The machine runs cloonix and is a station of an ethernet segment, here
-192.168.100.0/24, with its cable on *eno1* and its address on a kernel
-bridge *br0* that holds *eno1*. A guest of the net is to become another
-station of that segment, 192.168.100.153, seen by every machine on the
-cable as if it were plugged into the same switch.
+.. image:: /svg/recipe_realnet.svg
+   :align: center
+   :width: 100%
 
-The path is one segment from end to end: guest interface, cloonix lan,
-tap, *br0*, *eno1*, cable::
-
-    guest eth0 --- lan1 --- tap1 (cloonix side) === tap1 (host) --- br0 --- eno1 --- cable
-
-::
+The host has its address, 192.168.100.175, on a bridge *br0* that holds its cable *eno1*. A
+guest is to be another machine of that network, 192.168.100.153::
 
     cloonix cli nemo add kvm Cloon1 ram=2000 cpu=2 eth=1 trixie.qcow2
     cloonix cli nemo add tap tap1
@@ -29,37 +29,14 @@ tap, *br0*, *eno1*, cable::
     cloonix cli nemo plug tap1 lan1
     sudo ip link set tap1 master br0
     sudo ip link set tap1 up
-    cloonix cli nemo ssh Cloon1 "ip addr add 192.168.100.153/24 dev eth0"
-    cloonix cli nemo ssh Cloon1 "ip link set eth0 up"
+    cloonix cli nemo cnf Cloon1 eth0 ip=192.168.100.153/24
     cloonix cli nemo ssh Cloon1 "ping -c 3 192.168.100.238"
 
-The line that is forgotten is ``ip link set tap1 master br0``. *add tap*
-makes the pair and puts one end on the lan; the host end is attached to
-nothing, and a frame of the guest reaching it stops at the ip stack of the
-host. The bridge carries it on to *eno1*. Without that line the guest and
-the host can talk if *tap1* has an address, and nothing beyond the host
-answers.
+The line that is often forgotten is ``ip link set tap1 master br0``: without it nothing beyond
+the host answers. The default route of the guest is the gateway of the real network,
+*gw=192.168.100.1* on the same line, and no nat on that interface.
 
-The guest's default route, if it needs one, is the real gateway of the
-segment, set inside the guest: ``ip route add default via 192.168.100.1``.
-No nat is involved and none must be on that interface: a second path out
-of the guest makes the answers leave the wrong way.
-
-To check::
-
-    bridge link                                 tap1 is a port of br0, state forwarding
-    sudo ip netns exec cloonix_nemo ip link     _k_1_<id>_0 and the cloonix end of tap1 on _b_lan1
-    cloonix cli nemo dump ovs-vsctl list-ports _b_lan1
-
-If the ping answers only thirty seconds after the cable is made, *br0*
-runs spanning tree and holds a new port in listening and learning first.
-One path from the guest to the cable cannot loop, so::
-
-    sudo ip link set br0 type bridge stp_state 0
-
-or, keeping it, ``sudo ip link set br0 type bridge forward_delay 200`` for
-two seconds instead of fifteen. A bridge that does not exist yet is made
-the same way from the cable::
+If the host has no *br0* yet, over a console and not over ssh, since the address moves::
 
     sudo ip link add br0 type bridge
     sudo ip link set eno1 master br0
@@ -67,13 +44,25 @@ the same way from the cable::
     sudo ip addr add 192.168.100.175/24 dev br0
     sudo ip link set br0 up
 
+Does it work? *tap1* is a port of *br0*, and the lan learns the macs of the real network behind
+it::
+
+    bridge link
+    cloonix cli nemo dump lans lan1
+
+A ping that answers only after thirty seconds is a *br0* that runs a spanning tree: with one way
+only from the guest to the cable there is no loop, ``sudo ip link set br0 type bridge stp_state
+0``.
+
 
 The host and a guest, nothing else
 ==================================
 
-The same tap without a bridge: an address on the host end, and the host
-and the guests of the lan share a segment of their own. This is how a
-server, a capture or a test tool running on the host faces a guest::
+.. image:: /svg/recipe_hostguest.svg
+   :align: center
+   :width: 100%
+
+The same tap, with an address and no bridge. Nothing outside the machine sees 10.0.0.0/24::
 
     cloonix cli nemo add cnt cnt1 eth=1 trixie
     cloonix cli nemo add tap tap1
@@ -81,110 +70,70 @@ server, a capture or a test tool running on the host faces a guest::
     cloonix cli nemo plug tap1 lan1
     sudo ip addr add 10.0.0.1/24 dev tap1
     sudo ip link set tap1 up
-    cloonix cli nemo ssh cnt1 "ip addr add 10.0.0.2/24 dev eth0"
-    cloonix cli nemo ssh cnt1 "ip link set eth0 up"
+    cloonix cli nemo cnf cnt1 eth0 ip=10.0.0.2/24
     ping -c 3 10.0.0.2
-    sudo tcpdump -ni tap1
-
-The address stays on the host; nothing outside the machine sees 10.0.0.0/24.
 
 
-A whole physical interface to the guests
-========================================
+A real interface given to the guests
+====================================
 
-A spare cable, *enp6s0*, with no address of the host on it, given entirely
-to the net: the guests of *lanx* are stations of whatever is at the far end
-of that cable, and the host no longer sees the interface::
+A spare cable of the host, *enp6s0*: the guests of *lanx* are on whatever is at its other end,
+and the host no longer sees it until *cloonix cli nemo del enp6s0_0*::
 
+    cloonix cli nemo add cnt cnt1 eth=1 trixie
     cloonix cli nemo add phy enp6s0
     cloonix cli nemo plug enp6s0_0 lanx
-    cloonix cli nemo plug Cloon1 eth0 lanx
-    sudo ip netns exec cloonix_nemo ip link       enp6s0 is here now, as enp6s0_0
-    cloonix cli nemo del enp6s0_0             gives it back to the host
+    cloonix cli nemo plug cnt1 eth0 lanx
 
-When the host keeps using the interface, *macvlan* makes a second station
-on it with its own mac and leaves *enp6s0* where it is; the upstream switch
-then sees two macs on one port, which a home switch accepts and a managed
-one may not::
-
-    cloonix cli nemo add phy enp6s0 --macvlan
-    cloonix cli nemo plug enp6s0_1 lanx
-
-*add phy* followed by a tab lists the interfaces the server has.
+To share it with the host instead, for one guest: *add phy enp6s0 --macvlan*, then *plug enp6s0_1 lanx*. The limits
+of both: section *phy* of :doc:`items`.
 
 
 The internet for a guest
 ========================
 
-A guest that only needs to go out, not to be reached, takes a nat: passt
-answers dhcp with 10.117.0.10 and gateway 10.117.0.1, the same addresses
-set by hand below, forwards dns and carries tcp, udp and icmp out through
-the host's own connectivity, with no bridge, no address and no privilege
-on the host::
+A **nat** on its lan, that gives it an address, a route and the name servers::
 
     cloonix cli nemo add cnt cnt1 eth=1 trixie
     cloonix cli nemo add nat nat1
     cloonix cli nemo plug cnt1 eth0 lan1
     cloonix cli nemo plug nat1 lan1
-    cloonix cli nemo ssh cnt1 "ip addr add 10.117.0.10/24 dev eth0"
-    cloonix cli nemo ssh cnt1 "ip link set eth0 up"
-    cloonix cli nemo ssh cnt1 "ip route add default via 10.117.0.1"
-    cloonix cli nemo ssh cnt1 "ping -c 3 9.9.9.9"
+    cloonix cli nemo cnf cnt1 eth0 ip=dhcp
+    cloonix cli nemo ssh cnt1 "ping -c 3 debian.org"
 
-A service of the guest reached from the host goes through a published
-port of the same nat::
+A second machine of *lan1* gets another address, by the same line. A guest that has a dhcp client may ask with it.
+When this computer goes to another network, the names go on being found: the nat asks its new name server in the place
+of the one the machine was given.
 
-    cloonix cli nemo cnf nat1 publish=8080:80
+
+A server of Docker Hub, seen from this machine
+==============================================
+
+The nat brings a port back in, and the image starts its program by itself::
+
+    cloonix cli nemo add cnt web eth=1 docker:nginx
+    cloonix cli nemo add nat nat1 publish=8080:80
+    cloonix cli nemo plug web eth0 lan1
+    cloonix cli nemo plug nat1 lan1
+    cloonix cli nemo cnf web eth0 ip=dhcp
     curl http://127.0.0.1:8080/
 
-A guest that must be reached by its own address from other machines is the
-first recipe, not this one.
-
-
-Seeing the frames
-=================
-
-Three instruments, on the same cable, from the quickest to the most
-complete::
-
-    cloonix cli nemo cnf cnt1 eth0 sniff=on        the interface becomes capturable, its dot green
-    double-click the green dot                       webshark, live, filter box: icmp / tcp.port == 80 / ip.addr == 10.0.0.2
-    PcapRec button of the header                     one .pcap per capturable interface, in /usr/share/cloonix/pcap
-    sudo ip netns exec cloonix_nemo tcpdump -ni _b_lan1
-    cloonix cli nemo dump ovs-vsctl list Mirror      the mirror ports the captures read
-
-webshark and PcapRec can read the same interface at once: one dumpcap per
-interface serves both.
-
-
-Looking inside the machine
-==========================
-
-What runs, and in which namespace::
-
-    cloonix cli nemo dump pid            every process of the net, cpu and memory
-    cloonix cli nemo dump namespaces     every namespace, its members, and the nsenter to get in
-
-The two commands that are always looked up, written by *dump namespaces*
-with the right pid filled in::
-
-    sudo nsenter -t <pid of the ovs> -n ip addr         the lans and the vhost ports
-    sudo nsenter -t <pid of a cnt> -p -m ps aux         the processes of a container
-
-*ps* needs *-p* and *-m* together: the pid namespace gives it the
-processes, the mount namespace gives it the */proc* that lists them.
-``sudo ip netns exec cloonix_nemo`` is the same as ``nsenter -n`` on the
-ovs, by the name of the namespace instead of a pid.
+Any image goes the same way: :doc:`rootfs`.
 
 
 From a session to a script
 ==========================
 
-Once a topology works, *dump commands* prints the command lines that
-rebuild it, captures, settings and places included, one shell line each::
+*dump commands* writes the lines that rebuild the net, captures, settings and places included;
+*Commands*, in the Demo panel of the canvas, does the same, and *History*, in its header, saves what was done with the mouse::
 
     cloonix cli nemo dump commands > mytopo.sh
     cloonix cli nemo del all
     sh mytopo.sh
 
-The *Commands* button of the Demo panel prints the same lines in its log.
+A long script goes faster in one client, which takes the lines of cloonix alone, no word of the shell::
+
+    cloonix - < mytopo.sh
+
+The addresses are not in it: *dump commands --ip* adds them, *dump lab* keeps the files of the
+machines too (:doc:`labfile`).

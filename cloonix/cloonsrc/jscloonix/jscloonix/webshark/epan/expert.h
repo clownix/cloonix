@@ -18,9 +18,6 @@
 #include <epan/packet_info.h>
 #include "value_string.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 typedef struct expert_info_s {
 	uint32_t     packet_num;
@@ -38,9 +35,6 @@ typedef struct expert_field
 	int hf;
 } expert_field;
 
-#define EI_INIT_EI -1
-#define EI_INIT_HF -1
-#define EI_INIT {EI_INIT_EI, EI_INIT_HF}
 
 typedef struct expert_field_info {
 	/* ---------- set by dissector --------- */
@@ -76,13 +70,6 @@ extern void expert_init(void);
 
 extern void expert_packet_init(void);
 
-extern void expert_cleanup(void);
-
-extern void expert_packet_cleanup(void);
-
-int expert_get_highest_severity(void);
-
-void expert_update_comment_count(uint64_t count);
 
 proto_item * expert_add_info(packet_info *pinfo, proto_item *pi, expert_field *eiindex);
 
@@ -97,29 +84,15 @@ proto_item * proto_tree_add_expert_format(proto_tree *tree, packet_info *pinfo, 
 
 expert_module_t *expert_register_protocol(int id);
 
-void expert_deregister_expertinfo (const char *abbrev);
-
-void expert_deregister_protocol (expert_module_t *module);
-
-void expert_free_deregistered_expertinfos (void);
 
 const char* expert_get_summary(expert_field *eiindex);
 
 void expert_register_field_array(expert_module_t *module, ei_register_info *ei, const int num_records);
 
-#define EXPERT_CHECKSUM_DISABLED    -2
-#define EXPERT_CHECKSUM_UNKNOWN     -1
-#define EXPERT_CHECKSUM_GOOD        0
-#define EXPERT_CHECKSUM_BAD         1
 
 extern const value_string expert_group_vals[];
 
 extern const value_string expert_severity_vals[];
 
-extern const value_string expert_checksum_vals[];
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __EXPERT_H__ */

@@ -1,18 +1,11 @@
-#!/usr/bin/env python3
 # cloonix_completion.py -- the words cloonix accepts, and who may ask for
 # them.
-import os
-import shlex
 import sys
-import threading
 import time
+# glob, shlex, threading: where they serve, a tab waits for this file
 
-# The client module, handed over by the loader: resolve() and Doorways live
-# there and are not duplicated here.
+# the client module, handed over by the loader; it holds the verbs
 CL = None
-
-# The verbs live in the entrance, beside the help that prints them, and are
-# read from there through CL so there is one list and not two.
 
 COMPLETE_DUMP = {
     "config":   "dump config",
@@ -20,23 +13,25 @@ COMPLETE_DUMP = {
     "json":     "the whole topo as json, every field of it",
     "drawing":  "the topo drawn",
     "commands": "the commands that would rebuild the net",
+    "lab":    "[<file>]: the net as a lab.yml, for apply",
+    "last":   "those of the net before its last del all or stop",
     "pid":    "the pid of every process",
     "images": "what bulk holds, cnt directories and qcow2, with owners",
+    "map":    "the machines on the map, their places and motion, the airs",
     "ip":     "<nat> <guest>: the address the nat gave the guest",
     "namespaces": "every namespace of the net, and how to enter each",
+    "reach":  "which guest answers a ping from which, one table",
+    "lans":   "[<lan>]: the ports of every lan, their state, the macs behind",
 }
 
-# The ovs dumps, offered beside the six above but taking a subcommand of their own.
-COMPLETE_DUMP_OVS = {
-    "ovs-vsctl":  "the ovs config db of this net",
-}
-
-# A literal like COMPLETE_DUMP: the entrance carries its own copy and runs without this file.
 COMPLETE_TRACE = {
-    "qemu": "the command line of every kvm created from now on",
+    "kvm": "the command line of every kvm created from now on",
     "json_cli": "every json message in and out of the server, from now on",
-    "crun": "the command line of every container created from now on",
+    "box": "the command line of every container created from now on",
     "nspace": "the namespaces every container gets and gives up",
+    "c2c": "the steps of every c2c: peering, udp, lan, silences, end",
+    "snf": "the steps of every capture process",
+    "lan": "every plug and unplug, every lan made and gone",
 }
 
 COMPLETE_TRACE_PROBE = {
@@ -44,45 +39,315 @@ COMPLETE_TRACE_PROBE = {
              "far end",
 }
 
-# The kinds of add/del/cnf and the two phy kinds live in the entrance beside the verbs.
-
-# the objects that have interfaces
-ITEM_KINDS = ("kvm", "cnt", "tap", "nat", "a2b", "c2c", "phy")
-
 COMPLETE_SNIFF = {"sniff=on": "capturable", "sniff=off": "not capturable"}
 COMPLETE_ANGLE = {"angle=90": "its place around the item, 0 top, 90 right"}
+COMPLETE_LINK = {"link=down": "cut its cable: no carrier, nothing crosses",
+                 "link=up": "mend its cable"}
+COMPLETE_ADDR = {"ip=10.0.0.1/24": "its address and mask, set in the guest, or "
+                                   "off",
+                 "ip=dhcp": "what a nat or a dhcp server of its lan gives",
+                 "gw=10.0.0.254": "the default route of the guest, or off"}
 COMPLETE_PLACE = {"x=300": "then y=, the item on the canvas, pinned there",
                   "note=gateway": "a comment shown on the canvas, quoted for "
                                   "spaces, note= removes it"}
 
+COMPLETE_MAP = {"map": "its place on the map of the net, then x= y= "
+                       "alt= climb= speed= heading= power= gps= follow= "
+                       "ais= adsb= path=, or off"}
+# after map
+COMPLETE_MAP_KEYS = {
+    "x=40": "metres toward the east, then y=",
+    "y=0": "metres toward the north",
+    "alt=3000": "metres above the ground, 0 to 15000",
+    "climb=10": "m/s up, negative down, -100 to 100, from the alt= at that "
+                "moment",
+    "speed=5": "km/h, 0 to 1000",
+    "heading=90": "degrees, 0 toward x, 90 toward y",
+    "power=20": "dBm of its radios, 0 to 30",
+    "path=walk.txt": "a file of <seconds> <x> <y> lines, loop at the end, or "
+                     "the track of a .gpx",
+    "gps=on": "its place to its programs every second, nmea on udp "
+              "127.0.0.1:10110",
+    "follow=on": "its place from its programs, nmea on udp "
+                 "127.0.0.1:10111",
+    "ais=227006760": "a ship, its mmsi: its place to the machines with a "
+                     "gps within 40 km",
+    "adsb=4840d6": "an aircraft, its icao address: its squitters to the "
+                   "machines of adsb=rx in its radio horizon",
+    "adsb=rx": "a receiver of 1090 MHz: the squitters raw on tcp "
+               "127.0.0.1:30001",
+    "off": "off the map: heard by all its air, as on a lan"}
+
+# after cnf map
+COMPLETE_MAP_ORIGIN = {
+    "lat=51.4779": "degrees north of x=0 y=0, south below 0",
+    "lon=0": "degrees east of x=0 y=0, west below 0"}
+
 # cnf <name>, what comes next, by the kind of the name: an interface, a
-# direction or a key; no two kinds share a key.
+# direction or a key; no two kinds share a key, an lte and an nr apart,
+# one helper.
 COMPLETE_CNF = {
-    "kvm":  {"eth0": "an interface, then sniff= or angle="},
-    "cnt":  {"eth0": "an interface, then sniff= or angle=",
-             "cpu=50": "percent of one core, 0 for no cap",
-             "ram=200": "megabytes, 0 for no cap"},
+    "kvm":  dict({"eth0": "an interface, then sniff=, angle= or link=",
+                  "bt=bt1": "its controller on a Bluetooth air, or off"},
+                 **COMPLETE_MAP),
+    "cnt":  dict({"eth0": "an interface, then sniff=, angle= or link=",
+                  "cpu=50": "percent of one core, 0 for no cap",
+                  "ram=200": "megabytes, 0 for no cap"}, **COMPLETE_MAP),
     "tap":  dict(COMPLETE_SNIFF, **COMPLETE_ANGLE),
     "phy":  dict(COMPLETE_SNIFF, **COMPLETE_ANGLE),
     "nat":  dict(COMPLETE_SNIFF, **dict(COMPLETE_ANGLE, **{
-             "publish=8080:80": "hostport:guestport[/udp], or none"})),
+             "publish=8080:80": "[address:]hostport:guestport[/udp], or "
+                                "none"})),
     "c2c":  dict(COMPLETE_SNIFF, **dict(COMPLETE_ANGLE, **{
              "mac_mangle=": "rewrite the source mac of what crosses"})),
     "a2b":  {"A": "side A, then sniff=on|off",
              "B": "side B, then sniff=on|off",
-             "A2B": "the a to b direction, then a setting",
-             "B2A": "the b to a direction, then a setting"},
-    "lan":  {"rstp=on": "let the bridge run rapid spanning tree",
-             "rstp=off": "stop it running rstp"},
-    "air":  COMPLETE_SNIFF,
+             "A2B": "the a to b direction, then its settings",
+             "B2A": "the b to a direction, then its settings",
+             "delay=50": "milliseconds added, both ways",
+             "loss=100": "packets dropped in 1/10000, both ways",
+             "rate=1000": "kilobytes per second, both ways"},
+    "sat":  {"gw1": "gateway 1, then a setting of it, or sniff=",
+             "st1": "terminal 1, then a setting of it, or sniff=",
+             "show": "the state of its gateways and terminals, or show events",
+             "sniff=on": "capture its satellite, the frames of the sky",
+             "topology=mesh": "star: two terminals through the gateway; mesh: "
+                              "straight",
+             "fwd_ms=10": "the forward frame tick, ms",
+             "rtn_ms=26.5": "the return superframe, ms",
+             "sync=1000": "the SAC period, ms: c/n and capacity requests",
+             "fwd_margin=0": "dB taken off the c/n before a modcod is chosen",
+             "rtn_margin=0": "dB taken off the c/n before a waveform is chosen",
+             "isl_delay=10": "ms of the link between two satellites, or a file",
+             "rle_crc=on": "RLE ALPDU protected by a CRC-32, off: by a sequence",
+             "modcods=default": "a file of <id> <efficiency> <threshold> lines",
+             "waveforms=default": "a file of <id> <efficiency> <threshold> "
+                                  "lines",
+             "delay=125": "ms ground to satellite, every station, or a file",
+             "fade_down=3": "dB, onoff:<on>:<off>:<dB>, tri:<period>:<dB>, "
+                            "or a file, every station"},
+    "bt":   {"show": "its kvm, their controllers and their links",
+             "sniff=on": "capture its air, every pdu of BLE",
+             "env=indoor": "indoor, open or free: the path loss of its air"},
+    "lte":  {"enb1": "cell 1, then a setting of it",
+             "pdn1": "pdn 1, then a setting of it, or sniff=",
+             "ue1": "ue 1, then a setting of it, or sniff=",
+             "show": "the state of its cells, pdns and ues, or show events",
+             "sniff=on": "capture its air and its core",
+             "sched=pf": "pf proportional fair, or rr round robin",
+             "pf=1": "the exponent of the proportional fairness, 0 to 2",
+             "seed=1": "the seed of the random draws of the radio",
+             "pathloss=urban": "urban rural free, uma rma umi of TR 38.901",
+             "shadow=0": "dB of the log normal shadowing, 0 none",
+             "s1_ms=2": "ms of the s1 and x2 between the cells and the core",
+             "inactivity=30000": "ms with no data before a ue goes idle, 0 "
+                                 "never",
+             "cipher=eea2": "eea0 none, eea1 snow 3g, eea2 aes, eea3 zuc: "
+                            "the ciphering of nas, rrc and user plane",
+             "ho=on": "handover on event a3, or off",
+             "a3=3": "dB a neighbour is better by for event a3",
+             "hyst=0": "dB of hysteresis added to a3, 0 to 15",
+             "ttt=480": "ms of the time to trigger of event a3",
+             "mcc=001": "the mobile country code of the network, 3 digits",
+             "mnc=01": "the mobile network code, 2 digits",
+             "tac=7": "the tracking area code of the cells, 0 to 65535",
+             "endc=on": "EN-DC of its en-gnbs, on or off: their ues add a "
+                        "secondary cell group of the nr",
+             "b1=-110": "dBm of rsrp of an en-gnb, the threshold of event "
+                        "B1"},
+    "nr":   {"gnb1": "cell 1, then a setting of it",
+             "dn1": "data network 1, then a setting of it, or sniff=",
+             "ue1": "ue 1, then a setting of it, or sniff=",
+             "show": "the state of its cells, dns and ues, or show events",
+             "sniff=on": "capture its air and its core",
+             "scs=30": "kHz of the subcarriers of every cell, 15 or 30 in "
+                       "FR1, 60 or 120 in FR2 on n258",
+             "ng_ms=2": "ms of the ng, n3 and xn between the cells and the "
+                        "core",
+             "inactive=0": "ms with no data before RRC_INACTIVE, 0 never",
+             "cipher=nea2": "nea0 none, nea1 snow 3g, nea2 aes, nea3 zuc: "
+                            "the ciphering of nas, rrc and user plane"},
+    "lan":  {"stp=on": "a spanning tree on the lan: no loop through it",
+             "stp=off": "none, every port forwards"},
+    "air":  dict(COMPLETE_SNIFF, **{
+             "env=open": "indoor, open or free: how fast the signal falls",
+             "fading=4": "dB of a random fading on each frame, 0 none",
+             "show": "its radios, their places, what each hears of the "
+                     "others"}),
 }
+
+# the keys an nr shares with an lte
+COMPLETE_CNF["nr"].update((k, d) for k, d in COMPLETE_CNF["lte"].items()
+                          if k.split("=")[0] in (
+                              "sched", "pf", "seed", "pathloss", "shadow",
+                              "inactivity", "ho", "a3", "hyst", "ttt", "mcc",
+                              "mnc", "tac"))
+
+# after enb<k>, pdn<k>, ue<k> of an lte
+COMPLETE_LTE_ENB = {
+    "power=off": "off: the cell stops, its ues go to another",
+    "x=500": "metres, then y=: where the cell is",
+    "bw=10": "MHz: 1.4 3 5 10 15 20",
+    "tx=46": "dBm of the cell",
+    "gain=15": "dBi of the antenna of the cell, 0 to 30",
+    "az=120": "degrees the antenna points to, 0 toward x, or off",
+    "tilt=8": "degrees the antenna points down, 0 to 30, or off",
+    "earfcn=3350": "the downlink channel: band 1 3 7 8 20 28, 40 of TDD",
+    "tdd=2": "the configuration 0 to 6 of a cell of band 40",
+    "tm=1": "1 one antenna, 2 diversity, 3 two layers",
+    "cfi=auto": "auto, or 1 to 3 control symbols",
+    "load=50": "percent of its prbs used by other users",
+}
+COMPLETE_LTE_PDN = {
+    "ip=172.17.0.1/24": "the address of the gateway on its lan",
+    "gw=172.17.0.254": "the router of its lan, none by default",
+    "nat=on": "on: its ues behind its address; off: routed",
+    "apn=internet": "the name the ues ask for",
+    "pool=172.16.0.0/24": "the addresses of its ues",
+    "dns=8.8.8.8": "the dns its ues are given",
+    "bearer=1:udp:10000-20000": "a dedicated bearer of its ues: qci, "
+                                "protocol, ports, or off",
+    "ipv6=on": "on: its ues of ipv4v6, a /64 each; off: ipv4 only",
+    "gw6=fd17::fe": "the ipv6 router of its lan, none by default",
+}
+COMPLETE_LTE_UE = {
+    "power=off": "off: detach; on: attach again",
+    "x=200": "metres, then y=: where the ue is",
+    "speed=50": "km/h, along heading=",
+    "heading=90": "degrees, 0 to x, 90 to y",
+    "path=": "a file of <seconds> <x> <y> lines, loop a line alone",
+    "at=": "a cnt or a kvm of the map it goes with, or off",
+    "loss=10": "dB taken off all its links",
+    "indoor=low": "in a building, low or high loss walls, or off",
+    "fading=eva70": "off, epa5, eva70 or etu300",
+    "rlf=10000:2000": "ms with the link, ms without, again, or off",
+    "apn=2": "the pdn it attaches to",
+    "ip=172.16.0.11": "an address of its own, or dynamic",
+    "imsi=001010000000001": "15 digits",
+    "k=00112233445566778899aabbccddeeff": "the key of its subscription in "
+                                          "the hss, 32 hex digits",
+    "opc=63bfa50ee6523365ff14c1f45f88737d": "the opc of its subscription, "
+                                            "32 hex digits",
+    "usim_k=": "a key of its usim other than the network's, or same",
+}
+
+# after gnb<k>, dn<k>, ue<k> of an nr: theirs, then those of an lte they
+# share
+COMPLETE_NR_GNB = dict({
+    "band=n7": "n1, n3, n7 or n28 of FDD, n78 of TDD, n258 of FR2",
+    "tdd=DDDSU": "its D, S and U slots on n78 and n258, a period of 0.5 "
+                 "to 10 ms",
+    "bw=20": "MHz: at 15 kHz 5 to 25, at 30 kHz 10 to 50, at 120 kHz 50 "
+             "to 200",
+    "beams=8": "its ssb beams: 1, 4 below 3 GHz, 8 on n78, 64 on n258",
+    "coreset=auto": "auto, or 1 to 3 symbols of control"},
+    **dict((k, d) for k, d in COMPLETE_LTE_ENB.items()
+           if k.split("=")[0] not in ("bw", "earfcn", "tm", "cfi")))
+COMPLETE_NR_DN = dict({
+    "dnn=internet": "the name the ues ask for",
+    "sst=1": "its slice: 1 eMBB, 2 URLLC, 3 MIoT, 4 V2X",
+    "sd=000001": "the differentiator of its slice, 6 hex digits, or none",
+    "qos=1:udp:10000-20000": "a second flow of its sessions: 5qi, "
+                             "protocol, ports, or off"},
+    **dict((k, d) for k, d in COMPLETE_LTE_PDN.items()
+           if k.split("=")[0] not in ("apn", "bearer")))
+COMPLETE_NR_UE = dict({
+    "suci=a": "null, a or b: how its supi is hidden in its registration",
+    "sst=1": "the slice it asks",
+    "supi=001010000000001": "15 digits, the imsi of its subscription",
+    "dn=2": "the data network of its session"},
+    **dict((k, d) for k, d in COMPLETE_LTE_UE.items()
+           if k.split("=")[0] not in ("imsi", "apn")))
+
+def parts_with(keys):
+    """The word that comes before all these keys: the map of a machine, a part
+    of an lte or of an nr."""
+    return [part for part, table in (
+        ("map", COMPLETE_MAP_KEYS),
+        ("enb1", COMPLETE_LTE_ENB), ("pdn1", COMPLETE_LTE_PDN),
+        ("ue1", {**COMPLETE_LTE_UE, **COMPLETE_NR_UE}),
+        ("gnb1", COMPLETE_NR_GNB), ("dn1", COMPLETE_NR_DN))
+        if set(keys) <= {k.split("=")[0] for k in table}]
+
+
+# after gw<k> of a sat, after st<k>
+COMPLETE_SAT_NODE = {
+    "up=20": "clear sky c/n of its uplink, dB",
+    "down=20": "clear sky c/n of its downlink, dB",
+    "fade_up=3": "dB, onoff:<on_ms>:<off_ms>:<dB>, tri:<period_ms>:<dB>, "
+                 "or a file of <seconds> <dB> lines",
+    "fade_down=3": "the same, for its downlink",
+    "delay=125": "ms to the satellite, or a file of <seconds> <ms> lines",
+    "min_cn=acm": "acm, or a constant c/n in dB: no modcod follows the fade",
+    "pcp_map=be,be,af,af,af,ef,sig,nm": "the class of each pcp 0..7",
+    "default_pcp=0": "the pcp of a frame with no tag",
+    "dscp=on": "a frame with no tag classed by its ip dscp",
+    "fifo=1000,3000,1000,2000,6000": "frames in its nm,ef,sig,af,be fifos",
+}
+COMPLETE_SAT_GW = dict(COMPLETE_SAT_NODE, **{
+    "fwd_mode=bbframe": "transparent, bbframe or ip: what the satellite "
+                        "regenerates forward",
+    "rtn_mode=bbframe": "transparent, bbframe or ip: the same, return",
+    "fwd_bw=54000": "forward carrier, kHz",
+    "fwd_ro=0.35": "forward roll-off",
+    "rtn_bw=48000": "return band, kHz",
+    "rtn_ro=0.2": "return roll-off",
+    "burst=536": "return burst, 536 or 1616 symbols",
+    "fca=0": "free capacity to each terminal, kb/s",
+    "fwd_mc=1-28": "the modcods its forward carrier may use",
+    "rtn_wf=3-22": "the waveforms its return may use",
+    "vcm=4:30:ef": "off, or up to 4 <modcod>:<percent>:<class> carriers",
+    "fwd_groups=100": "percent of the forward carrier per group, up to 4",
+    "rtn_groups=100": "percent of the return band per group, up to 4",
+    "dama_simu=off": "off, <n>:<cra>:<rbdc>:<vbdc>:<mean>:<amplitude> or a "
+                     "trace file: terminals that are simulated",
+    "aloha_bw=0": "kHz of the return band for Slotted Aloha",
+    "aloha=crdsa": "crdsa or dsa",
+    "aloha_simu=0": "packets of other terminals in each aloha frame",
+    "sa_frame=3": "superframes in an aloha frame",
+    "isl=on": "its gateway reached over the inter satellite link",
+})
+COMPLETE_SAT_ST = dict(COMPLETE_SAT_NODE, **{
+    "spot=1": "the gateway it is in the beam of",
+    "access=dama": "dama, aloha or scpc",
+    "group=1": "its carrier group, 1 to 4",
+    "power=off": "off: logged off, on: logs on again",
+    "cra=3000": "constant rate assignment, kb/s",
+    "rbdc=0": "most it asks as rate, kb/s",
+    "vbdc=0": "most it asks as volume per SAC, kb",
+    "rbdc_inject=0": "kb/s asked for it once, until its next SAC",
+    "fifo_access=rbdc,rbdc,rbdc,rbdc,rbdc": "rbdc, vbdc, cra or aloha for "
+                                            "its nm,ef,sig,af,be fifos",
+    "msl=23": "minimum scheduling latency, superframes",
+    "scpc_bw=2000": "its scpc carrier, kHz",
+    "scpc_ms=5": "its scpc frame tick, ms",
+    "replicas=2": "aloha copies of each packet, 1 to 3",
+    "sa_max=3": "aloha packets in one frame at most",
+    "sa_timeout=10": "aloha frames before a packet with no ack is sent again",
+    "sa_retry=5": "aloha sendings again before a packet is dropped",
+    "backoff=beb": "beb, eied or mimd",
+    "cw_max=64": "the largest backoff window, aloha frames",
+    "cw_mult=2": "the factor of the backoff window",
+})
+
+PARTS = {
+    ("lte", "enb"): COMPLETE_LTE_ENB, ("lte", "gnb"): COMPLETE_NR_GNB,
+    ("lte", "pdn"): COMPLETE_LTE_PDN, ("lte", "ue"): COMPLETE_LTE_UE,
+    ("nr", "gnb"): COMPLETE_NR_GNB, ("nr", "dn"): COMPLETE_NR_DN,
+    ("nr", "ue"): COMPLETE_NR_UE, ("sat", "gw"): COMPLETE_SAT_GW,
+    ("sat", "st"): COMPLETE_SAT_ST}
 
 COMPLETE_A2B_CMD = {
     "loss=100":         "packets dropped in 1/10000, 100 is 1%",
     "delay=50":         "milliseconds added",
     "rate=1000":        "kilobytes per second",
-    "silentms=200":     "bursts: closed n ms, open n ms",
+    "silentms=200":     "closed n ms, open n ms",
     "jitter=20":        "random extra delay 0 to n ms, order kept",
+    "reorder=1":        "1: a packet due passes those of more jitter, 0 off",
+    "burstms=500":      "losses in bursts of n ms on average",
+    "framems=10":       "packets leave at the start of n ms frames",
+    "damams=500":       "an idle direction waits n ms for its grant",
+    "profile=geo.prof": "a file of times and settings played in a loop, or off",
     "qsize=":           "queue size (rate sets it by itself)",
     "bsize=":           "burst size (rate sets it by itself)",
     "replace_ipsrc":    "A.B.C.D with A.B.C.D",
@@ -98,52 +363,12 @@ COMPLETE_OPTS = {
         "cpu=":            "number of processors",
         "eth=":            "interfaces, born not sniffed: sniff=on sniffs one",
         "--persistent":    "the writes survive the shutdown",
-        "--uefi":          "boot through OVMF, for a gpt disk",
         "--no_qemu_ga":    "the guest has no qemu-guest-agent",
-        "--fullvirt":      "full virtualisation, rootfs on the ide bus",
-        "added_cdrom=":  "add a second cdrom",
+        "added_cdrom=":  "add an iso, a read only disk of the guest",
         "added_disk=":   "add a second disk",
-        "install_cdrom=": "boot on an installation iso",
-        "--no_reboot":     "do not reboot at the end of an install",
+        "--no_reboot":     "a reboot of the guest ends it",
         "mac_addr=":     "eth<n>:<6 bytes>, instead of a random one",
         "wlan=":           "number of emulated wlan interfaces",
-    },
-    # windows and --uefi are what "add win" is, so they are not offered here.
-    "win": {
-        "ram=":            "memory in megabytes, or 2G",
-        "cpu=":            "number of processors",
-        "eth=":            "interfaces, born not sniffed: sniff=on sniffs one",
-        "--persistent":    "the writes survive the shutdown",
-        "--no_qemu_ga":    "the guest has no qemu-guest-agent",
-        "added_cdrom=":  "a disc instead of virtio-win.iso",
-        "added_disk=":   "add a second disk",
-        "install_cdrom=": "boot on an installation iso",
-        "--no_reboot":     "do not reboot at the end of an install",
-        "mac_addr=":     "eth<n>:<6 bytes>, instead of a random one",
-    },
-    # freebsd is what "add freebsd" is, so it is not offered here.
-    "freebsd": {
-        "ram=":            "memory in megabytes, or 2G",
-        "cpu=":            "number of processors",
-        "eth=":            "interfaces, born not sniffed: sniff=on sniffs one",
-        "--persistent":    "the writes survive the shutdown",
-        "--uefi":          "boot through OVMF, for an efi-only disk",
-        "--no_qemu_ga":    "the guest has no qemu-guest-agent",
-        "added_cdrom=":  "add a second cdrom",
-        "added_disk=":   "add a second disk",
-        "install_cdrom=": "boot on an installation iso",
-        "--no_reboot":     "do not reboot at the end of an install",
-        "mac_addr=":     "eth<n>:<6 bytes>, instead of a random one",
-    },
-    # no_qemu_ga is what "add cisco" is, so it is not offered here.
-    "cisco": {
-        "ram=":            "memory in megabytes, 4000 and up",
-        "cpu=":            "number of processors",
-        "eth=":            "interfaces, born not sniffed: sniff=on sniffs one",
-        "--persistent":    "the writes survive the shutdown",
-        "added_cdrom=":  "add a second cdrom",
-        "added_disk=":   "add a second disk",
-        "mac_addr=":     "eth<n>:<6 bytes>, instead of a random one",
     },
     "cnt": {
         "eth=":           "interfaces, born not sniffed: sniff=on sniffs one",
@@ -157,104 +382,145 @@ COMPLETE_OPTS = {
         "wlan=":          "number of emulated wlan interfaces",
         "mac_addr=":    "eth<n>:<6 bytes>, instead of a random one",
     },
+    "sat": {"gateways=1": "1 to 4, a spot each", "terminals=2": "1 to 28"},
+    "lte": {"enbs=2": "1 to 8 cells",
+            "gnbs=1": "0 to 7 en-gnbs of EN-DC, the 5G of an lte",
+            "pdns=1": "1 to 4 pdns, a lan each",
+            "ues=3": "1 to 28 ues, a lan each, 14 with en-gnbs"},
+    "nr": {"gnbs=2": "1 to 8 cells",
+           "dns=1": "1 to 4 data networks, a lan each",
+           "ues=3": "1 to 28 ues, a lan each"},
 }
 
 COMPLETE_USAGE = [
     (["cli", "*", "plug"],
-     "<name> [ethN|wlanN|A|B] <lan>    an air for a wlan; tap, nat, c2c, "
-     "phy: no interface",
+     "<name> [ethN|wlanN|A|B|gwN|stN|pdnN|dnN|ueN] <lan>    an air for a wlan; "
+     "tap, nat, c2c, phy: no interface; in the place of the lan a second name "
+     "and its interface: a cable between the two",
      ["cnt1", "eth0", "lan1"]),
     (["cli", "*", "unplug"],
-     "<name> [ethN|wlanN|A|B] [lan]    the lan it is on when not given",
+     "<name> [ethN|wlanN|A|B|gwN|stN|pdnN|dnN|ueN] [lan]    the lan it is on "
+     "when not given",
      ["cnt1", "eth0", "lan1"]),
     (["cli", "*", "add", "kvm"],
      "<name> [ram=N|NG] [cpu=N] [eth=N] [--persistent] "
-     "[--uefi] [--no_qemu_ga] [--fullvirt] [--no_reboot] "
-     "[install_cdrom=iso] [added_cdrom=path] "
+     "[--no_qemu_ga] [--no_reboot] [added_cdrom=path] "
      "[added_disk=path] [mac_addr=ethN:xx:xx:xx:xx:xx:xx] [wlan=N] "
      "<rootfs>",
      ["kvm1", "ram=2000", "cpu=2", "eth=1", "trixie.qcow2"]),
-    (["cli", "*", "add", "win"],
-     "<name> [ram=N|NG] [cpu=N] [eth=N] [--persistent] [--no_qemu_ga] "
-     "[--no_reboot] [install_cdrom=iso] [added_cdrom=disc] "
-     "[added_disk=path] [mac_addr=ethN:xx:xx:xx:xx:xx:xx] "
-     "<rootfs.qcow2>",
-     ["Win1", "ram=4000", "cpu=2", "eth=1", "win.qcow2"]),
-    (["cli", "*", "add", "freebsd"],
-     "<n> [ram=N|NG] [cpu=N] [eth=N] [--persistent] [--uefi] "
-     "[--no_qemu_ga] [--no_reboot] [install_cdrom=iso] [added_cdrom=path] "
-     "[added_disk=path] [mac_addr=ethN:xx:xx:xx:xx:xx:xx] "
-     "<rootfs.qcow2>",
-     ["bsd1", "ram=2000", "cpu=2", "eth=1", "freebsd.qcow2"]),
-    (["cli", "*", "add", "cisco"],
-     "<n> [ram=N|NG] [cpu=N] [eth=N] [--persistent] "
-     "[added_cdrom=path] [added_disk=path] "
-     "[mac_addr=ethN:xx:xx:xx:xx:xx:xx] <rootfs.qcow2>",
-     ["cisco1", "ram=6000", "cpu=4", "eth=3", "c8000v.qcow2"]),
     (["cli", "*", "add", "cnt"],
      "<name> [eth=N] [--persistent] "
      "[startup_env=VAR=val] [vmount=spec] [wlan=N] "
-     "[mac_addr=ethN:xx:xx:xx:xx:xx:xx] <directory>",
+     "[mac_addr=ethN:xx:xx:xx:xx:xx:xx] <image>",
      ["cnt1", "eth=1", "trixie"]),
     (["cli", "*", "add", "tap"], "<name>", ["tap1"]),
     (["cli", "*", "add", "nat"],
-     "<name> [publish=hostport:guestport[/tcp|/udp]]", ["nat1"]),
+     "<name> [publish=[address:]hostport:guestport[/tcp|/udp]]", ["nat1"]),
     (["cli", "*", "add", "a2b"], "<name>", ["a2b1"]),
-    (["cli", "*", "add", "c2c"], "<name> <distant_net>", ["c2c1"]),
+    (["cli", "*", "add", "sat"],
+     "<name> [gateways=1..4] [terminals=1..28]",
+     ["sat1", "gateways=1", "terminals=2"]),
+    (["cli", "*", "add", "lte"],
+     "<name> [enbs=1..8] [gnbs=0..7] [pdns=1..4] [ues=1..28]",
+     ["lte1", "enbs=2", "ues=3"]),
+    (["cli", "*", "add", "nr"],
+     "<name> [gnbs=1..8] [dns=1..4] [ues=1..28]",
+     ["nr1", "gnbs=2", "ues=3"]),
+    (["cli", "*", "add", "bt"], "<name>    then cnf <kvm> bt=<name>",
+     ["bt1"]),
+    (["cli", "*", "add", "c2c"], "<name> <distant_net>", ["c2c1", "fido"]),
     (["cli", "*", "add", "phy"],
      "<host_interface> [--macvlan]    absorbed by default; tab lists them",
      ["eth0", "--macvlan"]),
     (["cli", "*", "add"],
-     "<kvm|win|freebsd|cisco|cnt|tap|nat|a2b|c2c|phy> ...", []),
-    (["cli", "*", "del"],      "<name>    or all", ["cnt1"]),
+     "<kvm|cnt|tap|nat|a2b|sat|lte|nr|bt|c2c|phy> ...",
+     []),
+    (["cli", "*", "del"],      "<name> ...    or all", ["cnt1"]),
     (["cli", "*", "cnf"],
-     "<name> [ethN|A|B|A2B|B2A] <key=value>    sniff= x= y= angle= note= "
-     "publish= cpu= ram= rstp= mac_mangle= delay= loss= rate= silentms= jitter=",
+     "<name> [ethN|wlanN|A|B|A2B|B2A|gwN|stN|enbN|gnbN|pdnN|dnN|ueN] "
+     "<key=value>    sniff= x= y= angle= note= link= publish= cpu= ram= "
+     "stp= mac_mangle= env= fading= bt= tx= ip= gw= delay= loss= rate= "
+     "silentms= "
+     "jitter= qsize= bsize= burstms= framems= damams= reorder= profile=, the "
+     "keys of a sat, an lte or an nr, map, show",
      ["cnt1", "eth0", "sniff=on"]),
     (["cli", "*", "dump", "ip"], "<nat> <guest>", ["nat1", "vm1"]),
+    (["cli", "*", "dump", "commands"],
+     "[--ip]    the addresses and the default routes of the guests too", []),
     (["cli", "*", "sniff"],
-     "<name> [ethN|A|B] [--dump|--bytes|--line|--count] [filter]",
+     "<name> [ethN|wlanN|A|B|gwN|stN|pdnN|dnN|ueN] [--dump|--bytes|"
+     "--line|--count|--pcap] [filter]    or all [--pcap] [filter]",
      ["cnt1", "eth0", "--dump"]),
-    (["cli", "*", "save"],     "<name> <path>", ["kvm1", "/tmp/sav"]),
+    (["cli", "*", "save"], "<name> <path>    of a kvm; <name> <image> of a "
+     "container: a new image of bulk for add cnt", ["kvm1", "/tmp/sav"]),
     (["cli", "*", "rpc"],      "'<json>'    one json_interface.c message, verbatim",
      ['{"fctident":"list_pid_req","tid":0}']),
     (["cli", "*", "scp"],  "<guest>:<path> <local>   or the other way round",
      ["cnt1:/root/file", "."]),
-    (["cli", "*", "ssh"],  "<guest> [command]", ["cnt1", "ip -br addr"]),
+    (["cli", "*", "ssh"],  "<guest> [command]    or all command",
+     ["cnt1", "ip -br addr"]),
+    (["cli", "*", "why"],  "<guest> [<guest>|<address>] [<port>] [--lines]    "
+     "where a ping, or a connection to that port, stops, and why; <guest> "
+     "alone: its state, its startup, its last warnings",
+     ["pc1", "10.0.2.10"]),
     (["cli", "*", "files"],
      "<guest> [<guest>]   two panes, copy between",
      ["cnt1", "cnt2"]),
+    (["cli", "*", "open"], "<guest> <port>    or <port here>:<port>",
+     ["cnt1", "80"]),
+    (["cli", "*", "outage"], "<guest> <address> [cut name ethN]    until "
+     "ctrl-c with no cable to cut", ["pc", "10.0.4.2", "cut", "r1", "eth1"]),
+    (["cli", "*", "wait"], "<guest> ...    or all", ["all"]),
+    (["cli", "*", "apply"], "<file>|<lab>    the net made to be a lab.yml; --dry "
+     "says it only, --only deletes the rest, --test plays its tests",
+     ["lab.yml"]),
+    (["cli", "*", "test"], "<file>    a lab.yml, or <guest> <command> "
+     "[within <s>] [says <regex>] [never <regex>] [fails] a line",
+     ["lab.txt"]),
     (["cli", "*", "demo"], "[<area>/<demo>.py]    none: the list",
      ["routing/frrmix.py"]),
     (["start"], "<net>", []),
     (["stop"], "<net>", []),
+    (["try"], "[<net>]", []),
+    (["report"], "[<net>]", []),
+    (["learn"], "[<exercise>|list|answer|again]    none: what is next",
+     ["list"]),
 ]
 
 COMPLETE_USAGE += [(["cli", "*", "dump", w], "is the whole command", [])
-                   for w in COMPLETE_DUMP]
+                   for w in COMPLETE_DUMP
+                   if w not in ("lans", "commands", "lab")]
 COMPLETE_USAGE += [(["cli", "*", "trace", w],
                     "is the whole command, it waits until ctrl-c", [])
                    for w in COMPLETE_TRACE]
-# The other two kinds of dump want a subcommand, so they are not whole
-# commands and get an entry each.
 COMPLETE_USAGE += [(["cli", "*", "trace", "probe"],
                     "<guest>    where the pipe into it breaks", ["cnt1"])]
-COMPLETE_USAGE += [(["cli", "*", "dump", tool], "<subcommand> [args]",
-                    [ex, arg])
-                   for tool, ex, arg in (("ovs-vsctl", "list-br", "Bridge"),)]
+COMPLETE_USAGE += [
+    (["cli", "*", "dump", "lans"], "[<lan>]", ["lan1"]),
+    (["cli", "*", "dump", "lab"], "[<file>]    the files of the machines go "
+     "beside it", ["lab.yml"])]
 COMPLETE_USAGE += [
     (["cli", "*", "dump"],
-     "<%s>" % "|".join(list(COMPLETE_DUMP) + list(COMPLETE_DUMP_OVS)), [""]),
+     "<%s>" % "|".join(COMPLETE_DUMP), ["topo"]),
     (["cli", "*", "trace"],
      "<%s>" % "|".join(list(COMPLETE_TRACE) + list(COMPLETE_TRACE_PROBE)),
-     [""]),
+     ["lan"]),
     (["list"], "[seconds]    every net asked at once, 5 s by default; "
                "0 asks nothing", ["5"]),
+    (["check"], "is the whole command", []),
+    (["get"], "[<image>...]    none: the list of the images; trixie for a cnt, "
+              "trixie.qcow2 for a kvm; docker:nginx, of docker hub, takes "
+              "name=<its name>, start=<script> or init=<script>",
+     ["trixie"]),
 ]
+
+def places(syntax):
+    """The words of the places, not what is said after them, two spaces on."""
+    return syntax.split("  ")[0].split()
 
 def required_places(syntax):
     """The <...> tokens after the pattern, in order."""
-    return [t for t in syntax.split() if "<" in t and not t.startswith("[")]
+    return [t for t in places(syntax) if "<" in t and t[0] != "["]
 
 def places_required(syntax):
     """How many words the syntax still wants after its pattern."""
@@ -262,33 +528,29 @@ def places_required(syntax):
 
 def choices(token):
     """The words a <a|b|c> place takes, or [] where it takes anything."""
-    return token.strip("<>").split("|") if "|" in token else []
+    return token.strip("<>").split("|") if "|" in token and \
+        "<" not in token[1:] else []
 
 def places_repeat(syntax):
     """True when optional words sit BETWEEN two required ones -- add kvm,
-    add win, add freebsd, add cisco, add cnt, where any number of options
-    come before the image. A word that is an option or a key=value fills no
+    add cnt, where any number of options come before the image. A word that is an option or a key=value fills no
     required place there."""
-    toks = syntax.split()
+    toks = places(syntax)
     req = [i for i, t in enumerate(toks) if "<" in t and not t.startswith("[")]
     return bool(req) and any(t.startswith("[") for t in toks[req[0]:req[-1]])
 
 def line_is_command(client, words):
-    """True when the line can be run as it stands.
-
-    False is a word missing or a word wrong: an error from a script, a question
-    from a terminal, guide(). Called before guide() and run(); the demo test
-    reaches load_sibling through it.
-    """
+    """True when the line can be run as it stands, no word missing or wrong."""
     global CL
     CL = client
     if len(words) > 2 and words[0] == "cli" and words[2] == "demo":
         return demo_is_named(words)
     # cnf is a command once a setting follows the name
     if len(words) > 2 and words[0] == "cli" and words[2] == "cnf":
-        return len(words) > 4 and any(
+        return len(words) > 4 and (words[4] == "show" or
+                                   words[4:] == ["map", "off"] or any(
             "=" in w or w.startswith(("replace_", "unreplace_"))
-            for w in words[4:])
+            for w in words[4:]))
     entry = complete_entry(words)
     if entry is None:
         return False
@@ -302,19 +564,10 @@ def line_is_command(client, words):
                if choices(place))
 
 def trim_to_menu(client, words):
-    """The line back to the first word its place does not take.
-
-    The whole tail after that word goes, typed for a command that does not
-    exist; the place left is the one the guide asks again, its menu under the
-    prompt. Only a menu of this client counts: a net or a guest missing from a
-    server's list proves nothing, a net silent for 0.7 s or a guest made a
-    second ago, so <net> and <guest> are never trimmed. The demos are read off
-    this disk, demo_table, so a demo name that reaches nothing is trimmed word
-    by word.
-    """
+    """The line up to the first word its place does not take. A net or a guest
+    is never one: the list of a server proves nothing."""
     global CL
     CL = client
-    # The two menus the entrance owns, which are in no syntax string.
     if words and words[0] not in CL.VERBS:
         return []
     if len(words) > 2 and words[0] == "cli" and words[2] not in CL.CLI_VERBS:
@@ -340,31 +593,16 @@ def complete_entry(words):
     return None
 
 def demo_usage(words):
-    """The line above a demo choice: what is built, then what is asked next. A
-    demo name is walked a directory at a time, so the line names the place
-    being answered, <area> then <demo>, until it reaches a demo.
-    """
-    demo = demo_helper()
-    place = "<demo>"
+    """The line above a demo choice: <area>, then <demo>, then no more."""
+    demo, place = demo_helper(), "<demo>"
     if demo:
-        try:
-            target = demo.demo_target(words[3:])
-            if target and demo.demo_find(target):
-                place = "is the whole command"
-            else:
-                place = demo.demo_place(target)
-        except Exception:
-            pass
+        target = demo.demo_target(words[3:])
+        place = "is the whole command" if target and demo.demo_find(target) \
+            else demo.demo_place(target)
     return "cloonix %s %s" % (" ".join(words), place)
 
 def complete_usage(words):
-    """The syntax of the command being typed, or "".
-
-    Matched on the words given, so "cli nemo add kvm" finds the kvm entry
-    whatever the net. The command comes back from its first word, the words
-    typed then the places that follow; what was put in those places is not
-    repeated.
-    """
+    """The syntax of the command being typed, or ""."""
     if len(words) > 2 and words[0] == "cli" and words[2] == "demo":
         return demo_usage(words)
     entry = complete_entry(words)
@@ -374,14 +612,8 @@ def complete_usage(words):
     return "cloonix %s %s" % (" ".join(words[:len(pattern)]), entry[1])
 
 def complete_example(words):
-    """One typical value for the place being typed, or "".
-
-    On a fixed shape, plug, unplug, save, the place is counted from the end of
-    the matched pattern. Where options and a required word mix, add kvm, win,
-    freebsd, cisco, cnt, the examples are walked and the first one not on the
-    line answers, so the example command keeps its own order and a finished
-    line is offered nothing.
-    """
+    """One typical value for the place being typed, or "": by its position, or
+    where options and a required word mix, the first not on the line."""
     if len(words) > 2 and words[0] == "cli" and words[2] == "demo":
         return ""
     entry = complete_entry(words)
@@ -408,91 +640,53 @@ def complete_example(words):
 
 GUEST_KINDS = ("kvm", "cnt")
 
-def objects_of(net, nets):
-    """Every object of a running net as {name: kind}, asked of the server.
-
-    list_commands_req answers the script that rebuilds the net, one command per
-    entry of an "items" array: word 4 of an add is the kind, word 5 the name,
-    the last word of a plug a lan, or an air for a wlan; the airs a radio
-    starts on are in no plug, its wlan= says they exist. A round trip behind a
-    keypress: a short timeout, and every failure silent, no candidates.
-    """
+def asked(net, nets, what, wait=1.0):
+    """What a running net answers to dump <what>, {} for any failure."""
+    door = None
     try:
-        ip, port, passwd = CL.resolve(net, nets, None)
-        door = CL.Doorways(ip, port, passwd, 1.0)
+        door = CL.Doorways(*CL.resolve(net, nets, None), 1.0)
+        door.sock.settimeout(wait)
+        return CL.answer_of(door, CL.DUMP_REQ[what], CL.EXPECT[what]) or {}
     except (Exception, SystemExit):
-        # resolve raises SystemExit for a net missing from the config or a field.
         return {}
-    found = {}
-    try:
-        door.send_json({"fctident": "list_commands_req", "tid": 0,
-                        "is_layout": 0})
-        door.sock.settimeout(1.0)
-        while True:
-            reply = door.recv_json()
-            if reply is None:
-                break
-            if reply.get("fctident") != "list_commands_resp":
-                continue
-            for line in (reply.get("items") or []):
-                w = line.split()
-                if len(w) < 6 or w[0] != "cloonix" or w[1] != "cli":
-                    continue
-                if w[3] == "plug":
-                    found[w[-1]] = ("air" if w[5].startswith("wlan")
-                                    else "lan")
-                elif w[3] == "add":
-                    kind = {"win": "kvm", "freebsd": "kvm",
-                            "cisco": "kvm"}.get(w[4], w[4])
-                    found[w[5]] = kind
-                    if any(x.startswith("wlan=") for x in w[6:]):
-                        found[CL.CNTWIFI if kind == "cnt"
-                              else CL.KVMWIFI] = "air"
-            break
-    except Exception:
-        pass
-    try:
-        door.close()
-    except Exception:
-        pass
-    return found
+    finally:
+        if door:
+            door.close()
 
-PHY_TOPO_WAIT = 2.5
+def objects_of(net, nets):
+    """Every object of a running net as {name: kind}."""
+    return kinds_of(asked(net, nets, "commands").get("items") or [])
+
+def kinds_of(lines):
+    """Of dump commands; the airs a radio starts on are in no plug, its wlan=
+    says they exist."""
+    found = {}
+    for line in lines:
+        w = line.split()
+        if len(w) < 6 or w[:2] != ["cloonix", "cli"]:
+            continue
+        if w[3] == "plug":
+            found[w[-1]] = "air" if w[5].startswith("wlan") else "lan"
+        elif w[3] == "add":
+            found[w[5]] = w[4]
+            if any(x.startswith("wlan=") for x in w[6:]):
+                found[CL.CNTWIFI if w[4] == "cnt" else CL.KVMWIFI] = "air"
+    return found
 
 def host_phys(net, nets):
     """The physical interfaces of the server of a net, from its topo."""
-    try:
-        ip, port, passwd = CL.resolve(net, nets, None)
-        door = CL.Doorways(ip, port, passwd, 1.0)
-    except (Exception, SystemExit):
-        return []
-    try:
-        door.send_json({"fctident": "event_topo_sub", "tid": 0})
-        door.sock.settimeout(PHY_TOPO_WAIT)
-        while True:
-            reply = door.recv_json()
-            if reply is None:
-                return []
-            if reply.get("fctident") == "event_topo":
-                return sorted(reply.get("info_phy") or [])
-    except (OSError, IOError, ValueError, KeyError):
-        return []
-    finally:
-        try:
-            door.close()
-        except Exception:
-            pass
+    return sorted(asked(net, nets, "topo", 2.5).get("info_phy") or [])
 
 def complete_guests(net, nets, kinds=GUEST_KINDS):
-    """The names of a running net that fit this place, of the kinds wanted.
+    """The names of a running net of the kinds wanted."""
+    return sorted(n for n, kind in objects_of(net, nets).items()
+                  if kind in kinds)
 
-    kinds None means every object, which is what "del <name>" deletes."""
-    found = objects_of(net, nets)
-    return sorted(n for n, kind in found.items()
-                  if kinds is None or kind in kinds)
+def lines_of(names):
+    """The table of names with nothing to say of them."""
+    return dict.fromkeys(names, "")
 
-# What one net is given to answer, and how long every one of them has
-# together: they are asked at the same moment, not one after the other.
+# what the nets have to answer, all asked at once
 NET_PROBE_TIMEOUT = 0.7
 
 NET_PROBE_FRESH = 10.0
@@ -500,23 +694,19 @@ NET_PROBE_FRESH = 10.0
 _PROBE = {"nets": None, "answered": None, "threads": None, "t0": 0.0}
 
 def probe_start(nets):
-    """Ask every net now, so the answers are in before anybody needs them.
-
-    It does not wait: called at the top of the guide, while the person reads
-    the verbs, so the tab at the net position waits for nothing. A line already
-    a command never calls it. Started again when the answers are older than
-    NET_PROBE_FRESH, or were asked of another config.
-    """
+    """Every net asked now, with no wait, so the answers are in before the tab
+    that needs them."""
     fresh = (_PROBE["answered"] is not None
              and _PROBE["nets"] is nets
              and time.monotonic() - _PROBE["t0"] < NET_PROBE_FRESH)
     if fresh:
         return
+    import threading
     answered = {}
 
     def ask(name):
         try:
-            if CL.server_version(nets[name], NET_PROBE_TIMEOUT):
+            if CL.probe_net(nets[name], NET_PROBE_TIMEOUT)[0]:
                 answered[name] = True
         except Exception:
             pass
@@ -529,88 +719,53 @@ def probe_start(nets):
                   t0=time.monotonic())
 
 def nets_running(nets):
-    """The nets whose server answers, all asked at once.
-
-    The question is server_version's, work_dir_req, answered on the spot. A
-    thread per net, so the wait is one timeout, none when probe_start ran early
-    enough.
-    """
+    """The nets whose server answers."""
     probe_start(nets)
     left = NET_PROBE_TIMEOUT + 0.2 - (time.monotonic() - _PROBE["t0"])
     for t in _PROBE["threads"]:
         t.join(max(left, 0.0))
-    return _PROBE["answered"]
+    # a late answer still comes in the other
+    return dict(_PROBE["answered"])
 
 def demo_helper():
     """cloonix_demo.py, or None when it is not beside the client."""
     return CL.load_sibling("cloonix_demo")
 
 def demo_table(words):
-    """What comes next in a demo name, one directory level at a time.
-
-    The one candidate list read from the local disk: a demo is a programme this
-    client runs here, while a bulk image lives on the server. Asked of
-    cloonix_demo.py, so what is offered and what plays are one list.
-    """
+    """What comes next in a demo name, one directory level at a time."""
     demo = demo_helper()
-    if not demo:
-        return {}
-    try:
-        target = demo.demo_target(words[3:])
-        if target and demo.demo_find(target):
-            return {}
-        return demo.demo_level(target)
-    except Exception:
-        return {}
+    target = demo.demo_target(words[3:]) if demo else ""
+    return {} if not demo or target and demo.demo_find(target) else \
+        demo.demo_level(target)
 
 def demo_kept(rest):
-    """The demo words as far as they lead somewhere.
-
-    One more component at a time: a word is kept while what it builds is a
-    demo or a directory holding some, and dropped with the tail after it
-    where it is neither.
-    """
+    """The demo words as far as they lead to a demo or to some."""
     demo = demo_helper()
     if not demo:
         return list(rest)
     kept = []
     for word in rest:
-        try:
-            target = demo.demo_target(kept + [word])
-            if not demo.demo_find(target) and not demo.demo_level(target):
-                break
-        except Exception:
+        target = demo.demo_target(kept + [word])
+        if not demo.demo_find(target) and not demo.demo_level(target):
             break
         kept.append(word)
     return kept
 
 def demo_is_named(words):
-    """True when the words after the net leave nothing to choose.
-
-    A demo name is walked a directory at a time, so the count of places cannot
-    tell; the player can, the name reaching a file or not. A directory holding
-    one demo reaches it, "cli nemo demo cloonix a2b" being a2b.py; one holding
-    several reaches nothing.
-    """
+    """True when the words after the net leave nothing to choose."""
     demo = demo_helper()
     if not demo or len(words) < 4:
         return False
-    try:
-        return bool(demo.demo_find(demo.demo_target(words[3:])))
-    except Exception:
-        return False
+    target = demo.demo_target(words[3:])
+    return bool(demo.demo_find(target) or not demo.demo_level(target) and
+                demo.demo_about(target))
 
 def net_table(nets, verb=None):
-    """The nets this verb can be given, with their address and web ports.
-
-    start starts a server: the nets that answered are left out. Every other
-    verb speaks to a running server: the nets that stayed silent are left out.
-    An answer is proof, a silence may be a timeout, so start hides only on
-    proof; when no net answers at all, the whole config comes back, as before
-    there was a probe.
-    """
+    """The nets this verb can be given, with their address and web ports: for
+    start those that do not answer, for the others those that do, all of them
+    when none does."""
     show = nets
-    if verb in ("start", "stop", "cli"):
+    if verb in ("start", "stop", "cli", "report"):
         answered = nets_running(nets)
         if verb == "start":
             show = dict((n, nets[n]) for n in nets if n not in answered)
@@ -625,14 +780,8 @@ def net_table(nets, verb=None):
         for name in sorted(show))
 
 def complete_table(words, nets):
-    """The candidates for the word about to be typed, each with its line.
-
-    words holds what is on the line after "cloonix", so its length is the
-    position completed: [] the top verb, ["cli"] the net, ["cli", "nemo"] the
-    verb of cli, ["cli", "nemo", "add"] what to add, ["cli", "nemo", "add",
-    "cnt"] the name, which nobody knows. A candidate with nothing to say, a
-    guest, has an empty line, put together by two_columns.
-    """
+    """The candidates for the word after those of the line, each with what it
+    is, "" for nothing to say."""
     n = len(words)
 
     if n == 0:
@@ -641,16 +790,20 @@ def complete_table(words, nets):
     verb = words[0]
     if verb not in CL.VERBS:
         return {}
-    # The one that asks every net at once, so it takes none.
-    if verb == "list":
+    if verb in ("list", "check", "get"):
         return {}
 
-    # The net, and which nets those are depends on the verb: see net_table.
+    if verb == "learn":
+        lab = CL.load_sibling("cloonix_apply")
+        return dict({"list": "each, done or not", "answer": "of the one in "
+                     "hand", "again": "the one in hand made anew"}, **dict(
+                         (name, "") for name in lab.labs()
+                         if name.startswith("fix_"))) if n == 1 else {}
+
     if n == 1:
         return net_table(nets, verb)
 
-    # start and stop take the net and nothing else.
-    if verb in ("start", "stop"):
+    if verb != "cli":
         return {}
 
     net = words[1]
@@ -658,23 +811,8 @@ def complete_table(words, nets):
         return dict(CL.CLI_VERBS)
     return cli_table(words, net, nets)
 
-OVS_SUBCMD = {
-    "ovs-vsctl": (
-        ("list",       "list Mirror, list Port, list Bridge ..."),
-        ("show",       "the whole database, briefly"),
-        ("find",       "find Port name=s_k_1_5_0"),
-        ("get",        "one column of one row"),
-        ("list-br",    "the bridges, one lan each"),
-        ("list-ports", "list-ports _b_lan1"),
-        ("list-ifaces", "the interfaces of a bridge"),
-    ),
-}
-
 def cli_table(words, net, nets):
-    """The candidates after "cli <net> <verb>", the verb being words[2].
-
-    m counts from the verb of cli, so m == 1 is the place right after it.
-    """
+    """The candidates after cli <net> <verb>, m the place from the verb on."""
     verb = words[2]
     if verb not in CL.CLI_VERBS:
         return {}
@@ -683,74 +821,110 @@ def cli_table(words, net, nets):
     if verb == "demo":
         return demo_table(words)
 
-    # Nothing follows the verb for these.
-    if verb == "rpc":
-        return {}
-
-    if verb in ("ssh", "scp", "files", "save"):
-        # After the guest there is a path, a command: nothing anybody can
-        # offer, so the syntax line is shown instead.
-        if m != 1 and not (verb == "files" and m == 2):
+    if verb in ("ssh", "scp", "files", "save", "why", "open", "outage"):
+        if m != 1 and not (verb in ("files", "why") and m == 2):
             return {}
-        # save writes a qcow2, which only a kvm has.
-        kinds = ("kvm",) if verb == "save" else GUEST_KINDS
-        return dict((g, "") for g in complete_guests(net, nets, kinds))
+        return dict(lines_of(complete_guests(net, nets)), **{
+            "all": "a command in every guest"} if verb == "ssh" else {})
+
+    if verb in ("apply", "test"):
+        import glob
+        here = sorted(glob.glob("*.yml") + glob.glob("*/lab.yml"))
+        lab = CL.load_sibling("cloonix_apply")
+        here = [(f, "") for f in here] + [
+            (n, "a lab that comes with cloonix") for n in lab.labs()]
+        return dict([h for h in here if m == 1] +
+                    [("--dry", "says the lines, does nothing"),
+                     ("--only", "deletes what the file has not"),
+                     ("--test", "then plays its tests"),
+                     ("--image=", "of the machines it gives no image")] *
+                    (verb == "apply" and m > 1))
+
+    if verb == "wait":
+        return dict([(g, "") for g in complete_guests(net, nets)
+                     if g not in words[3:]] + [("all", "")] * (m == 1))
 
     if verb == "sniff":
         # anything with an interface, and the airs
-        if m != 1:
-            return {}
-        return dict((g, "") for g in complete_guests(
-            net, nets, ITEM_KINDS + ("air",)))
+        return lines_of(complete_guests(net, nets, [
+            *CL.ADD_KINDS, "air"]) + ["all"]) if m == 1 else {}
 
     if verb in ("plug", "unplug"):
-        if m != 1:
-            return {}
-        return dict((g, "") for g in complete_guests(net, nets, ITEM_KINDS))
+        if m == 1:
+            return lines_of(complete_guests(net, nets, CL.ADD_KINDS))
+        if m in (2, 4):
+            lines = [l.split() for l in
+                     asked(net, nets, "commands").get("items") or []]
+            return dict((i, "on " + lan if lan else "free") for i, lan in
+                        CL.cables_of(lines, words[-1]).items())
+        if m == 3 and verb == "plug":
+            return dict((g, "" if kind == "lan" else "a cable to this %s"
+                         % kind) for g, kind in sorted(objects_of(
+                             net, nets).items()) if kind != "air")
+        return {}
 
     if verb == "dump":
         if m == 1:
-            return dict(COMPLETE_DUMP, **COMPLETE_DUMP_OVS)
-        if m == 2 and words[3] == "ip":
-            return dict((g, "") for g in complete_guests(net, nets, ("nat",)))
-        if m == 3 and words[3] == "ip":
-            return dict((g, "") for g in complete_guests(net, nets))
-        if m == 2 and words[3] in OVS_SUBCMD:
-            return dict(OVS_SUBCMD[words[3]])
+            return dict(COMPLETE_DUMP)
+        if words[3] == "ip" and m < 4:
+            return lines_of(complete_guests(net, nets, *[("nat",)] * (m == 2)))
         return {}
 
     if verb == "trace":
         if m == 1:
             return dict(COMPLETE_TRACE, **COMPLETE_TRACE_PROBE)
-        # probe names a guest, the four subscriptions name nothing.
-        if m == 2 and words[3] == "probe":
-            return dict((g, "") for g in complete_guests(net, nets))
-        return {}
+        return lines_of(complete_guests(net, nets)) if m == 2 and \
+            words[3] == "probe" else {}
 
     if verb == "del":
-        if m != 1:
-            return {}
-        out = dict(CL.DEL_KINDS)
+        out = dict(CL.DEL_KINDS) if m == 1 else {}
         # an air goes with its last radio, it is not deleted
         out.update((g, "") for g, kind in objects_of(net, nets).items()
-                   if kind != "air")
+                   if kind != "air" and g not in words[3:])
         return out
 
     if verb == "cnf":
         found = objects_of(net, nets)
         if m == 1:
-            return dict((g, found[g]) for g in sorted(found))
+            return dict([(g, found[g]) for g in sorted(found)] +
+                        [("map", "the map itself, then lat= lon=")])
         kind = found.get(words[3])
+        if m >= 2 and words[3] == "map" and not kind:
+            return dict(COMPLETE_MAP_ORIGIN)
+        if m == 2 and kind == "bt":
+            return dict(dict(COMPLETE_CNF["bt"], **COMPLETE_PLACE),
+                        **dict((g, "a kvm, then tx=") for g, k in
+                               found.items() if k == "kvm"))
         if m == 2:
             return dict(COMPLETE_CNF.get(kind, {}), **COMPLETE_PLACE)
         if m == 3 and words[4].startswith("x="):
             return {"y=200": "the item on the canvas, pinned there"}
+        if m == 3 and kind in ("sat", "lte", "nr") and words[4] == "show":
+            return {"events": "the events of its dama, as dama_simu reads "
+                    "them" if kind == "sat" else "its attaches or "
+                    "registrations, sessions, handovers, paging, failures"}
+        part = PARTS.get((kind, words[4].rstrip("0123456789")))
+        if m == 3 and part and (CL.is_iface(words[4]) or "nb" in words[4]):
+            return dict({} if "nb" in words[4] else COMPLETE_SNIFF, **part)
         # after an interface, its sniff or its angle; after a direction, its
         # setting
+        # cnf bt1 kvm1: then tx=
+        if m == 3 and kind == "bt" and found.get(words[4]) == "kvm":
+            return {"tx=4": "dBm of its controller, -20 to 20"}
+        if m == 3 and kind in ("cnt", "kvm") and CL.is_iface(words[4]):
+            return dict(COMPLETE_SNIFF, **dict(
+                COMPLETE_ANGLE, **dict(COMPLETE_ADDR, **(
+                    COMPLETE_LINK if words[4].startswith("eth") else {}))))
         if m == 3 and CL.is_iface(words[4]):
             return dict(COMPLETE_SNIFF, **COMPLETE_ANGLE)
         if m == 3 and words[4] in CL.A2B_DIR:
             return dict(COMPLETE_A2B_CMD)
+        if m >= 3 and kind == "a2b" and CL.a2b_ways("", words[4:]):
+            have = [w.split("=")[0] for w in words[4:]]
+            return dict((k, v) for k, v in COMPLETE_A2B_CMD.items()
+                        if "=" in k and k.split("=")[0] not in have)
+        if m >= 3 and kind in ("cnt", "kvm") and words[4] == "map":
+            return dict(COMPLETE_MAP_KEYS)
         # cnf cnt1 cpu=50, then ram=
         if m == 3 and kind == "cnt" and words[4].startswith("cpu="):
             return {"ram=200": "megabytes, 0 for no cap"}
@@ -770,21 +944,16 @@ def cli_table(words, net, nets):
         far = net_table(nets)
         return dict((x, far[x]) for x in far if x != net)
     if kind == "phy":
-        # The name is a host interface of the server, which only the server
-        # can list: its topo carries them as info_phy.
         if m == 2:
-            return dict((p, "host interface") for p in host_phys(net, nets))
+            return dict((p, "nic of the host") for p in host_phys(net, nets))
         return ({"--macvlan": "the host keeps the interface, absorbed "
                               "without"} if m == 3 else {})
-    if kind in ("kvm", "win", "freebsd", "cisco", "cnt"):
-        # The options, in any order, until the image closes the command.
-        if any(not w.startswith("-") and "=" not in w for w in words[5:]):
-            return {}
-        return dict((o, d) for o, d in COMPLETE_OPTS[kind].items()
-                    if not any(w == o or (o.endswith("=") and
-                                          w.startswith(o))
-                               for w in words[5:]))
-    return {}
+    # the options, in any order, until an image closes the command
+    if any(not w.startswith("-") and "=" not in w for w in words[5:]):
+        return {}
+    given = {w.split("=")[0] for w in words[5:]}
+    return dict((o, d) for o, d in COMPLETE_OPTS.get(kind, {}).items()
+                if o.split("=")[0] not in given)
 
 def complete(words, nets):
     """The candidate words alone, which is all the shell hook can show."""
@@ -802,13 +971,10 @@ fi
 
 _cloonix_complete()
 {
-    # $((...)) around the length, not a bare COMP_CWORD-1: bash takes
-    # either, zsh reads the bare name as a history modifier and fails with
-    # "unrecognized modifier".
+    # $((...)) for zsh, which reads a bare name there as a history modifier
     local cur cmd candidates usage
     cur="${COMP_WORDS[COMP_CWORD]}"
     cmd="${COMP_WORDS[0]}"
-    # A dash later in the line is an option of the built command, in the table like any word.
     candidates=$("${cmd}" --complete \
                  "${COMP_WORDS[@]:1:$((COMP_CWORD-1))}" 2>/dev/null)
     COMPREPLY=( $(compgen -W "${candidates}" -- "${cur}") )
@@ -828,8 +994,12 @@ complete -F _cloonix_complete cloonix
 """
 
 PROMPT = "cloonix "
+# the beginning of the line, of a libedit, which cannot put it in what is typed
+KEPT = [""]
 
-TYPED = []
+def _libedit(rl):
+    return "libedit" in (getattr(rl, "__doc__", "") or "") or \
+        getattr(rl, "backend", "") == "editline"
 
 def _readline():
     """The readline module, or None where python has none."""
@@ -841,7 +1011,7 @@ def _readline():
 
 def _bind_tab(rl, nets):
     """Tab on our prompt answers out of the same tables the hook uses."""
-    if "libedit" in (getattr(rl, "__doc__", "") or ""):
+    if _libedit(rl):
         rl.parse_and_bind("bind ^I rl_complete")
     else:
         rl.parse_and_bind("tab: complete")
@@ -850,7 +1020,7 @@ def _bind_tab(rl, nets):
 
     def answer(text, state):
         try:
-            buf = rl.get_line_buffer()[:rl.get_endidx()]
+            buf = KEPT[0] + rl.get_line_buffer()[:rl.get_endidx()]
             done = buf.split()
             if buf and not buf.endswith(" "):
                 done = done[:-1]
@@ -859,6 +1029,8 @@ def _bind_tab(rl, nets):
                 example = complete_example(done)
                 if example and example.startswith(text):
                     cands = [example]
+            if len(cands) == 1 and cands[0][-1:] not in "=:/":
+                cands = [cands[0] + " "]
             return cands[state] if state < len(cands) else None
         except Exception:
             return None
@@ -867,7 +1039,7 @@ def _bind_tab(rl, nets):
 
     def show(substitution, matches, longest):
         try:
-            buf = rl.get_line_buffer()
+            buf = KEPT[0] + rl.get_line_buffer()
             done = buf.split()
             if buf and not buf.endswith(" "):
                 done = done[:-1]
@@ -883,13 +1055,8 @@ def _bind_tab(rl, nets):
         rl.set_completion_display_matches_hook(show)
 
 def _example(words, table):
-    """The example for the place being typed, ready to print, or "".
-
-    With no candidate the example is all there is. Candidates, guests or verbs,
-    are the answer and no example is shown, but on the add kvm, win, freebsd,
-    cisco and cnt line, where the options are offered and only the example says
-    how the line ends, with its image.
-    """
+    """The example for the place being typed, "" when candidates say enough: not
+    for add kvm and cnt, whose line ends with an image."""
     example = complete_example(words)
     if not example:
         return ""
@@ -899,10 +1066,7 @@ def _example(words, table):
     return ("\n" if table else "") + "  for example:  %s\n" % example
 
 def _hint(words, nets):
-    """The syntax of the place, then every word that fits it with its line. A
-    word that is no verb, a typo, is answered with the verbs, so no place is
-    met with silence.
-    """
+    """The syntax of the place, then every word that fits it, else the verbs."""
     out = ""
     usage = complete_usage(words)
     if usage:
@@ -912,106 +1076,17 @@ def _hint(words, nets):
         table = dict(CL.VERBS)
     return out + CL.two_columns(table) + _example(words, table)
 
-def _keys():
-    """The msvcrt module, or None where python is not on windows."""
-    try:
-        import msvcrt
-    except Exception:
-        return None
-    return msvcrt
-
-def _tab(buf, pos, nets):
-    """Tab at pos: the one candidate typed in, or the list under the line."""
-    head = buf[:pos]
-    done = head.split()
-    text = "" if (not head or head.endswith(" ")) else done.pop()
-    cands = [c for c in complete(done, nets) if c.startswith(text)]
-    if not cands:
-        example = complete_example(done)
-        cands = [example] if example and example.startswith(text) else []
-    if len(cands) == 1:
-        add = cands[0][len(text):] + " "
-        return buf[:pos] + add + buf[pos:], pos + len(add)
-    if cands:
-        table = complete_table(done, nets)
-        sys.stdout.write("\n" + CL.two_columns(
-            dict((c, table.get(c, "")) for c in cands))
-            + _example(done, table) + "\n")
-    return buf, pos
-
-def _ask_keys(kb, line, nets):
-    """The windows line editor, on msvcrt: type, backspace, left, right, home,
-    end, delete, up and down through the history, tab for the candidates,
-    enter. A redraw is a carriage return and the line, so a line wider than
-    the console smears.
-
-    Written from the documented msvcrt api, never run on windows: if it
-    misbehaves, the _keys() branch of _ask goes and the plain prompt takes
-    over.
-    """
-    buf = (line + " ") if line else ""
-    pos = shown = len(buf)
-    seen = TYPED + [buf]
-    idx = len(seen) - 1
-
-    def draw():
-        nonlocal shown
-        sys.stdout.write("\r" + PROMPT + buf + " " * max(shown - len(buf), 0)
-                         + "\r" + PROMPT + buf[:pos])
-        sys.stdout.flush()
-        shown = len(buf)
-
-    draw()
-    while True:
-        ch = kb.getwch()
-        if ch in ("\x00", "\xe0"):
-            code = kb.getwch()
-            if code == "H" and idx > 0:
-                idx -= 1
-                buf, pos = seen[idx], len(seen[idx])
-            elif code == "P" and idx < len(seen) - 1:
-                idx += 1
-                buf, pos = seen[idx], len(seen[idx])
-            elif code == "K" and pos:
-                pos -= 1
-            elif code == "M" and pos < len(buf):
-                pos += 1
-            elif code == "G":
-                pos = 0
-            elif code == "O":
-                pos = len(buf)
-            elif code == "S" and pos < len(buf):
-                buf = buf[:pos] + buf[pos + 1:]
-        elif ch in ("\r", "\n"):
-            sys.stdout.write("\n")
-            return buf.strip()
-        elif ch == "\x03":
-            raise KeyboardInterrupt
-        elif ch == "\x1a":
-            raise EOFError
-        elif ch == "\x08":
-            if pos:
-                buf = buf[:pos - 1] + buf[pos:]
-                pos -= 1
-        elif ch == "\t":
-            buf, pos = _tab(buf, pos, nets)
-        elif ch >= " ":
-            buf = buf[:pos] + ch + buf[pos:]
-            pos += 1
-        draw()
-
 def _ask(rl, line, words, nets):
     """The line back, with whatever the person added to it."""
     start = (line + " ") if line else ""
-    if rl:
+    if rl and _libedit(rl):
+        KEPT[0] = start
+    elif rl:
         rl.set_startup_hook(lambda: rl.insert_text(start))
         try:
             return input(PROMPT)
         finally:
             rl.set_startup_hook()
-    kb = _keys()
-    if kb:
-        return _ask_keys(kb, line, nets)
     got = input(PROMPT + start).strip()
     if got:
         got = CL.unabbrev(got, complete(words, nets))
@@ -1019,22 +1094,17 @@ def _ask(rl, line, words, nets):
 
 def split(line):
     """The words of a line, quotes honoured, half-typed quotes tolerated."""
+    import shlex
     try:
         return shlex.split(line)
     except ValueError:
         return line.split()
 
 def guide(client, nets, words, hinted=False):
-    """Ask until the line is a command, and give back its words.
-
-    hinted: the caller has shown what the first place accepts, bare cloonix
-    printing its help, so it is not printed twice. None when the person added
-    nothing, an unchanged line being a give up, which also ends the loop.
-    """
+    """Ask until the line is a command, and give back its words, None when the
+    person added nothing. hinted: the help of the first place is shown."""
     global CL
     CL = client
-    # First thing, before readline, before the help is printed: ask every net
-    # whether it is there.
     probe_start(nets)
     rl = _readline()
     if rl:
@@ -1042,17 +1112,18 @@ def guide(client, nets, words, hinted=False):
             _bind_tab(rl, nets)
         except Exception:
             rl = None
-    line = " ".join(words)
+    import shlex
+    line = shlex.join(words)
     while True:
         # Expanded first so a short verb reads as on the command line.
-        line = " ".join(client.expand(split(line)))
+        line = shlex.join(client.expand(split(line)))
         kept = trim_to_menu(client, split(line))
         gone = split(line)[len(kept):]
         if gone:
             sys.stdout.write("'%s' is not one of these, so the line stops "
                              "here:\n" % gone[0])
             hinted = False
-        line = " ".join(kept)
+        line = shlex.join(kept)
         if line_is_command(client, split(line)):
             break
         if hinted:
@@ -1067,7 +1138,6 @@ def guide(client, nets, words, hinted=False):
             return None
         if got == line:
             return None
-        TYPED.append(got)
         line = got
     return split(line)
 
@@ -1082,8 +1152,7 @@ def run(client, nets, words, mode):
     try:
         if mode == "hook":
             # bash and zsh only.
-            if os.name != "nt":
-                sys.stdout.write(HOOK)
+            sys.stdout.write(HOOK)
             return 0
         if mode == "words":
             for cand in complete(words, nets):

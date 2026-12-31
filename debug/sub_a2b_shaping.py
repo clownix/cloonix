@@ -4,7 +4,9 @@ just accepts the setting. Two hosts on one wire made of two lans joined by an
 a2b: a clean baseline ping, then delay added in both directions lifts the
 round trip, then loss added in both directions drops a measurable share,
 then jitter added in both directions spreads the round trips and is given
-back by dump commands, and clearing the cable brings the baseline back.
+back by dump commands, keeping the order of the echoes, reorder=1 lets them
+pass each other, and clearing the cable brings the baseline back. Before
+that, several settings in one line: both ways, then one way for the last.
 
 The thresholds are deliberately wide and every one is an env var, so a run
 that comes out just outside a bound is tuned without touching the code:
@@ -22,19 +24,11 @@ that comes out just outside a bound is tuned without touching the code:
     A2B_JITTER_PINGS pings for the jitter measure            (default 20)
     A2B_BASE_PINGS   pings for the baseline and the recovery (default 10)
 """
-import os
 from sublib import *
 
 A, B = "tisubAa", "tisubAb"
 LAN_A, LAN_B = "tisubAla", "tisubAlb"
 CABLE = "tisubAc"
-
-
-def env_i(name, default):
-    try:
-        return int(os.environ.get(name, default))
-    except ValueError:
-        return default
 
 
 DELAY_MS = env_i("A2B_DELAY_MS", 100)
@@ -52,10 +46,20 @@ BASE_PINGS = env_i("A2B_BASE_PINGS", 10)
 
 
 def impair(cmd, val):
-    for d in (0, 1):
-        way = ("A2B", "B2A")[d]
-        must(cli("cnf", CABLE, way, "%s=%d" % (cmd, val)),
-             "cnf %s %s %s=%d" % (CABLE, way, cmd, val))
+    must(cli("cnf", CABLE, "%s=%d" % (cmd, val)),
+         "cnf %s %s=%d" % (CABLE, cmd, val))
+
+
+def one_line():
+    line = ("delay=3", "jitter=1", "B2A", "rate=900", "delay=4")
+    must(cli("cnf", CABLE, *line), "cnf %s %s" % (CABLE, " ".join(line)))
+    want = {"A2B delay=3", "A2B jitter=1", "B2A delay=4", "B2A jitter=1",
+            "B2A rate=900"}
+    got = set(re.findall(r"cnf %s ([AB]2[AB] \w+=[1-9]\d*)" % CABLE,
+                         cli("dump", "commands", quiet=True).stdout))
+    if got != want:
+        raise Fail("cnf %s: %s wanted in dump commands, got %s"
+                   % (" ".join(line), sorted(want), sorted(got)))
 
 
 def ping_spread(node, target, count):
@@ -73,11 +77,20 @@ def ping_spread(node, target, count):
     return loss, lo, hi
 
 
+def inversions(node, target):
+    """40 pings 10 ms apart: the echoes come back in the order of their
+    icmp_seq or not; how many come after a greater one."""
+    out = ssh(node, "ping -c 40 -i 0.01 -W 3 %s" % target, check=False)
+    seqs = [int(w.split("=")[1]) for l in out.splitlines()
+            for w in l.split() if w.startswith("icmp_seq=")]
+    if len(seqs) < 36:
+        raise Fail("40 pings 10 ms apart, %d echoes:\n%s" % (len(seqs), out))
+    return sum(1 for i in range(1, len(seqs)) if seqs[i] < max(seqs[:i]))
+
+
 def clean_cable():
-    for cmd in ("delay", "loss", "rate", "silentms", "jitter"):
-        for d in (0, 1):
-            cli("cnf", CABLE, ("A2B", "B2A")[d], "%s=0" % cmd,
-                quiet=True)
+    cli("cnf", CABLE, "delay=0", "loss=0", "rate=0", "silentms=0", "jitter=0",
+        "reorder=0", quiet=True)
 
 
 def sub_a2b_shaping():
@@ -94,6 +107,7 @@ def sub_a2b_shaping():
         wait_answer(B)
         address(A, 0, "10.60.0.1/24")
         address(B, 0, "10.60.0.2/24")
+        one_line()
         clean_cable()
 
         base_loss, base_avg = ping_stats(A, "10.60.0.2", BASE_PINGS)
@@ -145,6 +159,18 @@ def sub_a2b_shaping():
         if j_hi - j_lo < JITTER_SPREAD:
             raise Fail("jitter %d ms each way spread the round trips by %.1f ms, "
                        "%d at least wanted" % (JITTER_MS, j_hi - j_lo, JITTER_SPREAD))
+        kept = inversions(A, "10.60.0.2")
+        impair("reorder", 1)
+        if "cnf %s A2B reorder=1" % CABLE not in \
+           cli("dump", "commands", quiet=True).stdout:
+            raise Fail("dump commands lacks reorder=1")
+        passed = inversions(A, "10.60.0.2")
+        print("      jitter, 40 echoes 10 ms apart: %d out of order, %d under "
+              "reorder=1" % (kept, passed))
+        if kept or not passed:
+            raise Fail("jitter keeps the order, reorder=1 lets the echoes "
+                       "pass: %d and %d out of order" % (kept, passed))
+        impair("reorder", 0)
         impair("jitter", 0)
         if "jitter=" in cli("dump", "commands", quiet=True).stdout:
             raise Fail("dump commands still names a jitter once it is 0")

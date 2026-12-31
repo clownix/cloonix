@@ -12,20 +12,12 @@
 
 #include <epan/to_str.h>
 #include <epan/packet.h>
-#include <epan/capture_dissectors.h>
 #include <epan/exceptions.h>
 #include <epan/ipproto.h>
 #include <epan/expert.h>
 #include <epan/ip_opts.h>
-#include <epan/follow.h>
-#include <epan/prefs.h>
 #include <epan/show_exception.h>
-#include <epan/conversation_table.h>
-#include <epan/conversation_filter.h>
-#include <epan/sequence_analysis.h>
 #include <epan/reassemble.h>
-#include <epan/decode_as.h>
-#include <epan/exported_pdu.h>
 #include <epan/in_cksum.h>
 #include <epan/proto_data.h>
 #include <epan/tfs.h>
@@ -43,26 +35,6 @@ void proto_register_tcp(void);
 void proto_reg_handoff_tcp(void);
 static void conversation_completeness_fill(char*, uint32_t);
 
-static int tcp_tap;
-static int tcp_follow_tap;
-static int mptcp_tap;
-static int exported_pdu_tap;
-
-/* Place TCP summary in proto tree */
-static bool tcp_summary_in_tree = true;
-
-
-
-
-static char *
-wmem_utoa(wmem_allocator_t *allocator, unsigned port)
-{
-    char *bp = (char *)wmem_alloc(allocator, MAXNAMELEN);
-
-    /* XXX, uint32_to_str() ? */
-    uint32_to_str_buf(port, bp, MAXNAMELEN);
-    return bp;
-}
 
 static char *
 port_with_resolution_to_str(wmem_allocator_t *scope, port_type proto, unsigned port)
@@ -70,42 +42,6 @@ port_with_resolution_to_str(wmem_allocator_t *scope, port_type proto, unsigned p
     return wmem_strdup_printf(scope, "%u", port);
 }
 
-
-static char *
-udp_port_to_display(wmem_allocator_t *allocator, unsigned port)
-{
-  return wmem_utoa(allocator, port);
-}
-
-static char *
-tcp_port_to_display(wmem_allocator_t *allocator, unsigned port)
-{
-    return wmem_utoa(allocator, port);
-}
-
-
-static inline uint64_t keep_32msb_of_uint64(uint64_t nb) {
-    return (nb >> 32) << 32;
-}
-
-#define MPTCP_DSS_FLAG_DATA_ACK_PRESENT     0x01
-#define MPTCP_DSS_FLAG_DATA_ACK_8BYTES      0x02
-#define MPTCP_DSS_FLAG_MAPPING_PRESENT      0x04
-#define MPTCP_DSS_FLAG_DSN_8BYTES           0x08
-#define MPTCP_DSS_FLAG_DATA_FIN_PRESENT     0x10
-
-/*
- * Flag to control whether to check the TCP checksum.
- *
- * In at least some Solaris network traces, there are packets with bad
- * TCP checksums, but the traffic appears to indicate that the packets
- * *were* received; the packets were probably sent by the host on which
- * the capture was being done, on a network interface to which
- * checksumming was offloaded, so that DLPI supplied an un-checksummed
- * packet to the capture program but a checksummed packet got put onto
- * the wire.
- */
-static bool tcp_check_checksum;
 
 /*
  * Window scaling values to be used when not known (set as a preference) */
@@ -128,46 +64,9 @@ static bool tcp_check_checksum;
   WindowScaling_14
 };
 
-/*
- * Analysis overriding values to be used when not satisfied by the automatic
- * result. (Accessed through preferences but not stored as a preference)
- */
- enum override_analysis_value {
-  OverrideAnalysis_0=0,
-  OverrideAnalysis_1,
-  OverrideAnalysis_2,
-  OverrideAnalysis_3,
-  OverrideAnalysis_4
-};
-
-/*
- * Using enum instead of boolean make API easier
- */
-enum mptcp_dsn_conversion {
-    DSN_CONV_64_TO_32,
-    DSN_CONV_32_TO_64,
-    DSN_CONV_NONE
-} ;
-
-#define MPTCP_TCPRST_FLAG_T_PRESENT     0x1
-#define MPTCP_TCPRST_FLAG_W_PRESENT     0x2
-#define MPTCP_TCPRST_FLAG_V_PRESENT     0x4
-#define MPTCP_TCPRST_FLAGPRESENT     0x8
-
-static const value_string mp_tcprst_reasons[] = {
-        { 0x0, "Unspecified error" },
-        { 0x1, "MPTCP-specific error" },
-        { 0x2, "Lack of resources" },
-        { 0x3, "Administratively prohibited" },
-        { 0x4, "Too much outstanding data" },
-        { 0x5, "Unacceptable performance" },
-        { 0x6, "Middlebox interference" },
-        { 0, NULL },
-};
 
 static int tcp_default_window_scaling = (int)WindowScaling_NotKnown;
 
-static int tcp_default_override_analysis = (int)OverrideAnalysis_0;
 
 static int proto_tcp;
 static int proto_ip;
@@ -192,6 +91,7 @@ static int proto_tcp_option_snack;
 static int proto_tcp_option_scpsrec;
 static int proto_tcp_option_scpscor;
 static int proto_tcp_option_qs;
+static int proto_tcp_option_mptcp;
 static int proto_tcp_option_user_to;
 static int proto_tcp_option_tfo;
 static int proto_tcp_option_acc_ecn;
@@ -199,7 +99,6 @@ static int proto_tcp_option_rvbd_probe;
 static int proto_tcp_option_rvbd_trpy;
 static int proto_tcp_option_exp;
 static int proto_tcp_option_unknown;
-static int proto_mptcp;
 
 static int hf_tcp_srcport;
 static int hf_tcp_dstport;
@@ -238,7 +137,6 @@ static int hf_tcp_window_size;
 static int hf_tcp_window_size_scalefactor;
 static int hf_tcp_checksum;
 static int hf_tcp_checksum_status;
-static int hf_tcp_checksum_calculated;
 static int hf_tcp_len;
 static int hf_tcp_urgent_pointer;
 static int hf_tcp_analysis;
@@ -289,6 +187,29 @@ static int hf_tcp_option_ao_rnextkeyid;
 static int hf_tcp_option_ao_mac;
 static int hf_tcp_option_qs_rate;
 static int hf_tcp_option_qs_ttl_diff;
+static int hf_tcp_option_mptcp_subtype;
+static int hf_tcp_option_mptcp_version;
+static int hf_tcp_option_mptcp_backup_flag;
+static int hf_tcp_option_mptcp_address_id;
+static int hf_tcp_option_mptcp_sender_key;
+static int hf_tcp_option_mptcp_recv_key;
+static int hf_tcp_option_mptcp_recv_token;
+static int hf_tcp_option_mptcp_sender_rand;
+static int hf_tcp_option_mptcp_sender_trunc_hmac;
+static int hf_tcp_option_mptcp_sender_hmac;
+static int hf_tcp_option_mptcp_A_flag;
+static int hf_tcp_option_mptcp_a_flag;
+static int hf_tcp_option_mptcp_M_flag;
+static int hf_tcp_option_mptcp_m_flag;
+static int hf_tcp_option_mptcp_F_flag;
+static int hf_tcp_option_mptcp_data_ack_raw;
+static int hf_tcp_option_mptcp_data_seq_no_raw;
+static int hf_tcp_option_mptcp_subflow_seq_no;
+static int hf_tcp_option_mptcp_data_lvl_len;
+static int hf_tcp_option_mptcp_checksum;
+static int hf_tcp_option_mptcp_ipv4;
+static int hf_tcp_option_mptcp_ipv6;
+static int hf_tcp_option_mptcp_port;
 static int hf_tcp_option_tarr_rate;
 static int hf_tcp_option_tarr_reserved;
 static int hf_tcp_option_acc_ecn_ee0b;
@@ -328,61 +249,8 @@ static int hf_tcp_option_rvbd_trpy_src_port;
 static int hf_tcp_option_rvbd_trpy_dst_port;
 static int hf_tcp_option_rvbd_trpy_client_port;
 
-static int hf_tcp_option_mptcp_flags;
-static int hf_tcp_option_mptcp_backup_flag;
-static int hf_tcp_option_mptcp_checksum_flag;
-static int hf_tcp_option_mptcp_B_flag;
-static int hf_tcp_option_mptcp_C_flag;
-static int hf_tcp_option_mptcp_H_v0_flag;
-static int hf_tcp_option_mptcp_H_v1_flag;
-static int hf_tcp_option_mptcp_F_flag;
-static int hf_tcp_option_mptcp_m_flag;
-static int hf_tcp_option_mptcp_M_flag;
-static int hf_tcp_option_mptcp_a_flag;
-static int hf_tcp_option_mptcp_A_flag;
-static int hf_tcp_option_mptcpflag;
-static int hf_tcp_option_mptcp_V_flag;
-static int hf_tcp_option_mptcp_W_flag;
-static int hf_tcp_option_mptcp_T_flag;
-static int hf_tcp_option_mptcp_tcprst_reason;
 static int hf_tcp_option_mptcp_reserved_v0_flag;
 static int hf_tcp_option_mptcp_reserved_v1_flag;
-static int hf_tcp_option_mptcp_subtype;
-static int hf_tcp_option_mptcp_version;
-static int hf_tcp_option_mptcp_reserved;
-static int hf_tcp_option_mptcp_address_id;
-static int hf_tcp_option_mptcp_recv_token;
-static int hf_tcp_option_mptcp_sender_key;
-static int hf_tcp_option_mptcp_recv_key;
-static int hf_tcp_option_mptcp_sender_rand;
-static int hf_tcp_option_mptcp_sender_trunc_hmac;
-static int hf_tcp_option_mptcp_sender_hmac;
-static int hf_tcp_option_mptcp_addaddr_trunc_hmac;
-static int hf_tcp_option_mptcp_data_ack_raw;
-static int hf_tcp_option_mptcp_data_seq_no_raw;
-static int hf_tcp_option_mptcp_subflow_seq_no;
-static int hf_tcp_option_mptcp_data_lvl_len;
-static int hf_tcp_option_mptcp_checksum;
-static int hf_tcp_option_mptcp_ipver;
-static int hf_tcp_option_mptcp_echo;
-static int hf_tcp_option_mptcp_ipv4;
-static int hf_tcp_option_mptcp_ipv6;
-static int hf_tcp_option_mptcp_port;
-static int hf_mptcp_expected_idsn;
-
-static int hf_mptcp_dsn;
-static int hf_mptcp_rawdsn64;
-static int hf_mptcp_dss_dsn;
-static int hf_mptcp_ack;
-static int hf_mptcp_stream;
-static int hf_mptcp_expected_token;
-static int hf_mptcp_analysis;
-static int hf_mptcp_analysis_master;
-static int hf_mptcp_analysis_subflows;
-static int hf_mptcp_number_of_removed_addresses;
-static int hf_mptcp_related_mapping;
-static int hf_mptcp_reinjection_of;
-static int hf_mptcp_reinjected_in;
 
 
 static int hf_tcp_option_fast_open_cookie_request;
@@ -406,27 +274,11 @@ static int hf_tcp_option_snack_le;
 static int hf_tcp_option_snack_re;
 static int hf_tcp_option_user_to_granularity;
 static int hf_tcp_option_user_to_val;
-static int hf_tcp_proc_src_uid;
-static int hf_tcp_proc_src_pid;
-static int hf_tcp_proc_src_uname;
-static int hf_tcp_proc_src_cmd;
-static int hf_tcp_proc_dst_uid;
-static int hf_tcp_proc_dst_pid;
-static int hf_tcp_proc_dst_uname;
-static int hf_tcp_proc_dst_cmd;
-static int hf_tcp_segment_data;
 static int hf_tcp_payload;
 static int hf_tcp_reset_cause;
 static int hf_tcp_fin_retransmission;
 static int hf_tcp_option_rvbd_probe_reserved;
 static int hf_tcp_option_scps_binding_data;
-static int hf_tcp_syncookie_time;
-static int hf_tcp_syncookie_mss;
-static int hf_tcp_syncookie_hash;
-static int hf_tcp_syncookie_option_timestamp;
-static int hf_tcp_syncookie_option_ecn;
-static int hf_tcp_syncookie_option_sack;
-static int hf_tcp_syncookie_option_wscale;
 static int hf_tcp_ns_reset_window_error_code;
 
 static int ett_tcp;
@@ -440,19 +292,14 @@ static int ett_tcp_option_sack;
 static int ett_tcp_option_snack;
 static int ett_tcp_option_scps;
 static int ett_tcp_scpsoption_flags;
-static int ett_tcp_option_scps_extended;
 static int ett_tcp_option_user_to;
 static int ett_tcp_option_exp;
 static int ett_tcp_option_acc_ecn;
 static int ett_tcp_option_sack_perm;
 static int ett_tcp_analysis;
-static int ett_tcp_analysis_faults;
 static int ett_tcp_timestamps;
 static int ett_tcp_segments;
 static int ett_tcp_segment;
-static int ett_tcp_checksum;
-static int ett_tcp_process_info;
-static int ett_tcp_option_mptcp;
 static int ett_tcp_opt_rvbd_probe;
 static int ett_tcp_opt_rvbd_probe_flags;
 static int ett_tcp_opt_rvbd_trpy;
@@ -462,14 +309,11 @@ static int ett_tcp_opt_cc;
 static int ett_tcp_opt_md5;
 static int ett_tcp_opt_ao;
 static int ett_tcp_opt_qs;
+static int ett_tcp_option_mptcp;
 static int ett_tcp_opt_recbound;
 static int ett_tcp_opt_scpscor;
 static int ett_tcp_unknown_opt;
 static int ett_tcp_option_other;
-static int ett_tcp_syncookie;
-static int ett_tcp_syncookie_option;
-static int ett_mptcp_analysis;
-static int ett_mptcp_analysis_subflows;
 
 static expert_field ei_tcp_opt_len_invalid;
 static expert_field ei_tcp_analysis_retransmission;
@@ -507,8 +351,6 @@ static expert_field ei_tcp_connection_fin;
 static expert_field ei_tcp_connection_rst;
 static expert_field ei_tcp_connection_fin_active;
 static expert_field ei_tcp_connection_fin_passive;
-static expert_field ei_tcp_checksum_ffff;
-static expert_field ei_tcp_checksum_partial;
 static expert_field ei_tcp_checksum_bad;
 static expert_field ei_tcp_urgent_pointer_non_zero;
 static expert_field ei_tcp_suboption_malformed;
@@ -516,52 +358,11 @@ static expert_field ei_tcp_nop;
 static expert_field ei_tcp_non_zero_bytes_after_eol;
 static expert_field ei_tcp_bogus_header_length;
 
-/* static expert_field ei_mptcp_analysis_unexpected_idsn; */
-static expert_field ei_mptcp_analysis_echoed_key_mismatch;
-static expert_field ei_mptcp_analysis_missing_algorithm;
-static expert_field ei_mptcp_analysis_unsupported_algorithm;
-static expert_field ei_mptcp_infinite_mapping;
-static expert_field ei_mptcp_mapping_missing;
-/* static expert_field ei_mptcp_stream_incomplete; */
-/* static expert_field ei_mptcp_analysis_dsn_out_of_order; */
-
-/* Some protocols such as encrypted DCE/RPCoverHTTP have dependencies
- * from one PDU to the next PDU and require that they are called in sequence.
- * These protocols would not be able to handle PDUs coming out of order
- * or for example when a PDU is seen twice, like for retransmissions.
- * This preference can be set for such protocols to make sure that we don't
- * invoke the subdissectors for retransmitted or out-of-order segments.
- */
-static bool tcp_no_subdissector_on_error = true;
 
 /* Enable buffering of out-of-order TCP segments before passing it to a
  * subdissector (depends on "tcp_desegment"). */
 static bool tcp_reassemble_out_of_order;
 
-/*
- * FF: https://www.rfc-editor.org/rfc/rfc6994.html
- * With this flag set we assume the option structure for experimental
- * codepoints (253, 254) has an Experiment Identifier (ExID), which is
- * the first 16-bit field after the Kind and Length.
- * The ExID is used to differentiate different experiments and thus will
- * be used in data dissection.
- */
-static bool tcp_exp_options_rfc6994 = true;
-
-/*
- * This flag indicates which of Fast Retransmission or Out-of-Order
- * interpretation should supersede when analyzing an ambiguous packet as
- * things are not always clear. The user is authorized to change this
- * behavior.
- * When set, we keep the historical interpretation (Fast RT > OOO)
- */
-static bool tcp_fastrt_precedence = true;
-
-/* Process info, currently discovered via IPFIX */
-static bool tcp_display_process_info;
-
-/* Read the sequence number as syn cookie */
-static bool read_seq_as_syn_cookie;
 
 /*
  *  TCP option
@@ -584,6 +385,15 @@ static bool read_seq_as_syn_cookie;
 #define TCPOPT_RECBOUND         22      /* SCPS Record Boundary */
 #define TCPOPT_CORREXP          23      /* SCPS Corruption Experienced */
 #define TCPOPT_QS               27      /* RFC4782 Quick-Start Response */
+#define TCPOPT_MPTCP_MP_CAPABLE    0x0    /* Multipath TCP Multipath Capable */
+#define TCPOPT_MPTCP_MP_JOIN       0x1    /* Multipath TCP Join Connection */
+#define TCPOPT_MPTCP_DSS           0x2    /* Multipath TCP Data Sequence Signal */
+#define TCPOPT_MPTCP_ADD_ADDR      0x3    /* Multipath TCP Add Address */
+#define TCPOPT_MPTCP_REMOVE_ADDR   0x4    /* Multipath TCP Remove Address */
+#define TCPOPT_MPTCP_MP_PRIO       0x5    /* Multipath TCP Change Subflow Priority */
+#define TCPOPT_MPTCP_MP_FAIL       0x6    /* Multipath TCP Fallback */
+#define TCPOPT_MPTCP_MP_FASTCLOSE  0x7    /* Multipath TCP Fast Close */
+#define TCPOPT_MPTCP_MP_TCPRST     0x8    /* Multipath TCP Reset */
 #define TCPOPT_USER_TO          28      /* RFC5482 User Timeout Option */
 #define TCPOPT_AO               29      /* RFC5925 The TCP Authentication Option */
 #define TCPOPT_MPTCP            30      /* RFC6824 Multipath TCP */
@@ -602,22 +412,13 @@ static bool read_seq_as_syn_cookie;
 #define TCPOLEN_MSS            4
 #define TCPOLEN_WINDOW         3
 #define TCPOLEN_SACK_PERM      2
-#define TCPOLEN_SACK_MIN       2
 #define TCPOLEN_ECHO           6
-#define TCPOLEN_ECHOREPLY      6
 #define TCPOLEN_TIMESTAMP     10
 #define TCPOLEN_CC             6
-#define TCPOLEN_CCNEW          6
-#define TCPOLEN_CCECHO         6
 #define TCPOLEN_MD5           18
-#define TCPOLEN_SCPS           4
 #define TCPOLEN_SNACK          6
-#define TCPOLEN_RECBOUND       2
-#define TCPOLEN_CORREXP        2
 #define TCPOLEN_QS             8
 #define TCPOLEN_USER_TO        4
-#define TCPOLEN_MPTCP_MIN      3
-#define TCPOLEN_TFO_MIN        2
 #define TCPOLEN_RVBD_PROBE_MIN 3
 #define TCPOLEN_RVBD_TRPY_MIN 16
 #define TCPOLEN_EXP_MIN        4
@@ -646,15 +447,6 @@ static bool read_seq_as_syn_cookie;
 /*
  *     Multipath TCP subtypes
  */
-#define TCPOPT_MPTCP_MP_CAPABLE    0x0    /* Multipath TCP Multipath Capable */
-#define TCPOPT_MPTCP_MP_JOIN       0x1    /* Multipath TCP Join Connection */
-#define TCPOPT_MPTCP_DSS           0x2    /* Multipath TCP Data Sequence Signal */
-#define TCPOPT_MPTCP_ADD_ADDR      0x3    /* Multipath TCP Add Address */
-#define TCPOPT_MPTCP_REMOVE_ADDR   0x4    /* Multipath TCP Remove Address */
-#define TCPOPT_MPTCP_MP_PRIO       0x5    /* Multipath TCP Change Subflow Priority */
-#define TCPOPT_MPTCP_MP_FAIL       0x6    /* Multipath TCP Fallback */
-#define TCPOPT_MPTCP_MP_FASTCLOSE  0x7    /* Multipath TCP Fast Close */
-#define TCPOPT_MPTCP_MP_TCPRST     0x8    /* Multipath TCP Reset */
 
 /*
  *     Conversation Completeness values
@@ -751,19 +543,6 @@ static const fragment_items tcp_segment_items = {
     "Segments"
 };
 
-
-static const value_string mptcp_subtype_vs[] = {
-    { TCPOPT_MPTCP_MP_CAPABLE, "Multipath Capable" },
-    { TCPOPT_MPTCP_MP_JOIN, "Join Connection" },
-    { TCPOPT_MPTCP_DSS, "Data Sequence Signal" },
-    { TCPOPT_MPTCP_ADD_ADDR, "Add Address"},
-    { TCPOPT_MPTCP_REMOVE_ADDR, "Remove Address" },
-    { TCPOPT_MPTCP_MP_PRIO, "Change Subflow Priority" },
-    { TCPOPT_MPTCP_MP_FAIL, "TCP Fallback" },
-    { TCPOPT_MPTCP_MP_FASTCLOSE, "Fast Close" },
-    { TCPOPT_MPTCP_MP_TCPRST, "TCP Reset" },
-    { 0, NULL }
-};
 
 /*  Source https://support.citrix.com/article/CTX200852/citrix-adc-netscaler-reset-codes-reference
     Dates of source: Created: 31 Mar 2015 | Modified: 21 Jan 2023
@@ -995,59 +774,9 @@ static dissector_handle_t data_handle;
 static dissector_handle_t tcp_handle;
 static dissector_handle_t sport_handle;
 static dissector_handle_t tcp_opt_unknown_handle;
-static capture_dissector_handle_t tcp_cap_handle;
 
 static uint32_t tcp_stream_count;
-static uint32_t mptcp_stream_count;
 
-
-
-/*
- * Maps an MPTCP token to a mptcp_analysis structure
- * Collisions are not handled
- */
-static wmem_tree_t *mptcp_tokens;
-
-static int * const tcp_option_mptcp_capable_v0_flags[] = {
-  &hf_tcp_option_mptcp_checksum_flag,
-  &hf_tcp_option_mptcp_B_flag,
-  &hf_tcp_option_mptcp_H_v0_flag,
-  &hf_tcp_option_mptcp_reserved_v0_flag,
-  NULL
-};
-
-static int * const tcp_option_mptcp_capable_v1_flags[] = {
-  &hf_tcp_option_mptcp_checksum_flag,
-  &hf_tcp_option_mptcp_B_flag,
-  &hf_tcp_option_mptcp_C_flag,
-  &hf_tcp_option_mptcp_H_v1_flag,
-  &hf_tcp_option_mptcp_reserved_v1_flag,
-  NULL
-};
-
-static int * const tcp_option_mptcp_join_flags[] = {
-  &hf_tcp_option_mptcp_backup_flag,
-  NULL
-};
-
-static int * const tcp_option_mptcp_dss_flags[] = {
-  &hf_tcp_option_mptcp_F_flag,
-  &hf_tcp_option_mptcp_m_flag,
-  &hf_tcp_option_mptcp_M_flag,
-  &hf_tcp_option_mptcp_a_flag,
-  &hf_tcp_option_mptcp_A_flag,
-  NULL
-};
-
-static int * const tcp_option_mptcp_tcprst_flags[] = {
-  &hf_tcp_option_mptcpflag,
-  &hf_tcp_option_mptcp_V_flag,
-  &hf_tcp_option_mptcp_W_flag,
-  &hf_tcp_option_mptcp_T_flag,
-  NULL
-};
-
-static const unit_name_string units_64bit_version = { " (64bits version)", NULL };
 
 static uint8_t
 tcp_get_ace(const struct tcpheader *tcph)
@@ -1177,687 +906,10 @@ completeness_flags_to_str_first_letter(wmem_allocator_t *scope, uint8_t flags)
     return wmem_strbuf_finalize(buf);
 }
 
-static void
-tcp_src_prompt(packet_info *pinfo, char *result)
-{
-    uint32_t port = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo, hf_tcp_srcport, pinfo->curr_layer_num));
-
-    snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "source (%u%s)", port, UTF8_RIGHTWARDS_ARROW);
-}
-
-static void *
-tcp_src_value(packet_info *pinfo)
-{
-    return p_get_proto_data(pinfo->pool, pinfo, hf_tcp_srcport, pinfo->curr_layer_num);
-}
-
-static void
-tcp_dst_prompt(packet_info *pinfo, char *result)
-{
-    uint32_t port = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo, hf_tcp_dstport, pinfo->curr_layer_num));
-
-    snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "destination (%s%u)", UTF8_RIGHTWARDS_ARROW, port);
-}
-
-static void *
-tcp_dst_value(packet_info *pinfo)
-{
-    return p_get_proto_data(pinfo->pool, pinfo, hf_tcp_dstport, pinfo->curr_layer_num);
-}
-
-static void
-tcp_both_prompt(packet_info *pinfo, char *result)
-{
-    uint32_t srcport = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo, hf_tcp_srcport, pinfo->curr_layer_num)),
-            destport = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo, hf_tcp_dstport, pinfo->curr_layer_num));
-    snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "both (%u%s%u)", srcport, UTF8_LEFT_RIGHT_ARROW, destport);
-}
-
-static const char* tcp_conv_get_filter_type(conv_item_t* conv, conv_filter_type_e filter)
-{
-
-    if (filter == CONV_FT_SRC_PORT)
-        return "tcp.srcport";
-
-    if (filter == CONV_FT_DST_PORT)
-        return "tcp.dstport";
-
-    if (filter == CONV_FT_ANY_PORT)
-        return "tcp.port";
-
-    if(!conv) {
-        return CONV_FILTER_INVALID;
-    }
-
-    if (filter == CONV_FT_SRC_ADDRESS) {
-        if (conv->src_address.type == AT_IPv4)
-            return "ip.src";
-        if (conv->src_address.type == AT_IPv6)
-            return "ipv6.src";
-    }
-
-    if (filter == CONV_FT_DST_ADDRESS) {
-        if (conv->dst_address.type == AT_IPv4)
-            return "ip.dst";
-        if (conv->dst_address.type == AT_IPv6)
-            return "ipv6.dst";
-    }
-
-    if (filter == CONV_FT_ANY_ADDRESS) {
-        if (conv->src_address.type == AT_IPv4)
-            return "ip.addr";
-        if (conv->src_address.type == AT_IPv6)
-            return "ipv6.addr";
-    }
-
-    return CONV_FILTER_INVALID;
-}
-
-static ct_dissector_info_t tcp_ct_dissector_info = {&tcp_conv_get_filter_type};
-
-/*
- * callback function for conversation stats
- */
-static int tcp_conv_cb_update(conversation_t *conv)
-{
-    struct tcp_analysis *tcpd;
-    tcpd=get_tcp_conversation_data_idempotent(conv);
-    if(tcpd)
-        return tcpd->flow1.flow_count + tcpd->flow2.flow_count;
-    else
-        return 0;
-}
-
-static tap_packet_status
-tcpip_conversation_packet(void *pct, packet_info *pinfo, epan_dissect_t *edt , const void *vip, tap_flags_t flags)
-{
-    conv_hash_t *hash = (conv_hash_t*) pct;
-    hash->flags = flags;
-
-    const struct tcpheader *tcphdr=(const struct tcpheader *)vip;
-
-    add_conversation_table_data_extended(hash, &tcphdr->ip_src, &tcphdr->ip_dst, tcphdr->th_sport, tcphdr->th_dport, (conv_id_t) tcphdr->th_stream, 1, pinfo->fd->pkt_len,
-                                              &pinfo->rel_ts, &pinfo->abs_ts, &tcp_ct_dissector_info, CONVERSATION_TCP, (uint32_t)pinfo->num, tcp_conv_cb_update);
-
-
-    return TAP_PACKET_REDRAW;
-}
-
-static tap_packet_status
-mptcpip_conversation_packet(void *pct, packet_info *pinfo, epan_dissect_t *edt , const void *vip, tap_flags_t flags)
-{
-    conv_hash_t *hash = (conv_hash_t*) pct;
-    hash->flags = flags;
-
-    const struct tcp_analysis *tcpd=(const struct tcp_analysis *)vip;
-    const mptcp_meta_flow_t *meta=(const mptcp_meta_flow_t *)tcpd->fwd->mptcp_subflow->meta;
-
-    add_conversation_table_data_with_conv_id(hash, &meta->ip_src, &meta->ip_dst,
-        meta->sport, meta->dport, (conv_id_t) tcpd->mptcp_analysis->stream, 1, pinfo->fd->pkt_len,
-                                              &pinfo->rel_ts, &pinfo->abs_ts, &tcp_ct_dissector_info, CONVERSATION_TCP);
-
-    return TAP_PACKET_REDRAW;
-}
-
-static const char* tcp_endpoint_get_filter_type(endpoint_item_t* endpoint, conv_filter_type_e filter)
-{
-    if (filter == CONV_FT_SRC_PORT)
-        return "tcp.srcport";
-
-    if (filter == CONV_FT_DST_PORT)
-        return "tcp.dstport";
-
-    if (filter == CONV_FT_ANY_PORT)
-        return "tcp.port";
-
-    if(!endpoint) {
-        return CONV_FILTER_INVALID;
-    }
-
-    if (filter == CONV_FT_SRC_ADDRESS) {
-        if (endpoint->myaddress.type == AT_IPv4)
-            return "ip.src";
-        if (endpoint->myaddress.type == AT_IPv6)
-            return "ipv6.src";
-    }
-
-    if (filter == CONV_FT_DST_ADDRESS) {
-        if (endpoint->myaddress.type == AT_IPv4)
-            return "ip.dst";
-        if (endpoint->myaddress.type == AT_IPv6)
-            return "ipv6.dst";
-    }
-
-    if (filter == CONV_FT_ANY_ADDRESS) {
-        if (endpoint->myaddress.type == AT_IPv4)
-            return "ip.addr";
-        if (endpoint->myaddress.type == AT_IPv6)
-            return "ipv6.addr";
-    }
-
-    return CONV_FILTER_INVALID;
-}
-
-static et_dissector_info_t tcp_endpoint_dissector_info = {&tcp_endpoint_get_filter_type};
-
-static tap_packet_status
-tcpip_endpoint_packet(void *pit, packet_info *pinfo, epan_dissect_t *edt , const void *vip, tap_flags_t flags)
-{
-    conv_hash_t *hash = (conv_hash_t*) pit;
-    hash->flags = flags;
-
-    const struct tcpheader *tcphdr=(const struct tcpheader *)vip;
-
-    /* Take two "add" passes per packet, adding for each direction, ensures that all
-    packets are counted properly (even if address is sending to itself)
-    XXX - this could probably be done more efficiently inside endpoint_table */
-    add_endpoint_table_data(hash, &tcphdr->ip_src, tcphdr->th_sport, true, 1, pinfo->fd->pkt_len, &tcp_endpoint_dissector_info, ENDPOINT_TCP);
-    add_endpoint_table_data(hash, &tcphdr->ip_dst, tcphdr->th_dport, false, 1, pinfo->fd->pkt_len, &tcp_endpoint_dissector_info, ENDPOINT_TCP);
-
-    return TAP_PACKET_REDRAW;
-}
-
-static bool
-tcp_filter_valid(packet_info *pinfo, void *user_data )
-{
-    return proto_is_frame_protocol(pinfo->layers, "tcp");
-}
-
-static char*
-tcp_build_filter_by_id(packet_info *pinfo, void *user_data )
-{
-        return ws_strdup_printf("tcp.stream eq %d", pinfo->stream_id);
-}
-
 
 /****************************************************************************/
 /* whenever a TCP packet is seen by the tap listener */
-/* Add a new tcp frame into the graph */
-static tap_packet_status
-tcp_seq_analysis_packet( void *ptr, packet_info *pinfo, epan_dissect_t *edt , const void *tcp_info, tap_flags_t tapflags )
-{
-    seq_analysis_info_t *sainfo = (seq_analysis_info_t *) ptr;
-    const struct tcpheader *tcph = (const struct tcpheader *)tcp_info;
-    char* flags;
-    seq_analysis_item_t *sai = sequence_analysis_create_sai_with_addresses(pinfo, sainfo);
 
-    if (!sai)
-        return TAP_PACKET_DONT_REDRAW;
-
-    sai->frame_number = pinfo->num;
-
-    sai->port_src=pinfo->srcport;
-    sai->port_dst=pinfo->destport;
-
-    flags = tcp_flags_to_str(NULL, tcph);
-
-    if ((tcph->th_have_seglen)&&(tcph->th_seglen!=0)){
-        sai->frame_label = ws_strdup_printf("%s - Len: %u",flags, tcph->th_seglen);
-    }
-    else{
-        sai->frame_label = g_strdup(flags);
-    }
-
-    wmem_free(NULL, flags);
-
-    if (tcph->th_flags & TH_ACK)
-        sai->comment = ws_strdup_printf("Seq = %u Ack = %u",tcph->th_seq, tcph->th_ack);
-    else
-        sai->comment = ws_strdup_printf("Seq = %u",tcph->th_seq);
-
-    sai->line_style = 1;
-    sai->conv_num = (uint16_t) tcph->th_stream;
-    sai->display = true;
-
-    g_queue_push_tail(sainfo->items, sai);
-
-    return TAP_PACKET_REDRAW;
-}
-
-
-char *tcp_follow_conv_filter(epan_dissect_t *edt , packet_info *pinfo, unsigned *stream, unsigned *sub_stream )
-{
-    conversation_t *conv;
-    struct tcp_analysis *tcpd;
-
-    /* XXX: Since TCP doesn't use the endpoint API, we can only look
-     * up using the current pinfo addresses and ports. We don't want
-     * to create a new conversation or new TCP stream.
-     * Eventually the endpoint API should support storing multiple
-     * endpoints and TCP should be changed to use the endpoint API.
-     */
-    conv = find_conversation_strat(pinfo, CONVERSATION_TCP, 0);
-    if (((pinfo->net_src.type == AT_IPv4 && pinfo->net_dst.type == AT_IPv4) ||
-        (pinfo->net_src.type == AT_IPv6 && pinfo->net_dst.type == AT_IPv6))
-        && (pinfo->ptype == PT_TCP) &&
-        conv != NULL)
-    {
-        /* TCP over IPv4/6 */
-        tcpd=get_tcp_conversation_data(conv, pinfo);
-        if (tcpd == NULL)
-            return NULL;
-
-        *stream = tcpd->stream;
-        return ws_strdup_printf("tcp.stream eq %u", tcpd->stream);
-    }
-
-    return NULL;
-}
-
-char *tcp_follow_index_filter(unsigned stream, unsigned sub_stream )
-{
-    return ws_strdup_printf("tcp.stream eq %u", stream);
-}
-
-char *tcp_follow_address_filter(address *src_addr, address *dst_addr, int src_port, int dst_port)
-{
-    const char   *ip_version = src_addr->type == AT_IPv6 ? "v6" : "";
-    char          src_addr_str[WS_INET6_ADDRSTRLEN];
-    char          dst_addr_str[WS_INET6_ADDRSTRLEN];
-
-    address_to_str_buf(src_addr, src_addr_str, sizeof(src_addr_str));
-    address_to_str_buf(dst_addr, dst_addr_str, sizeof(dst_addr_str));
-
-    return ws_strdup_printf("((ip%s.src eq %s and tcp.srcport eq %d) and "
-                     "(ip%s.dst eq %s and tcp.dstport eq %d))"
-                     " or "
-                     "((ip%s.src eq %s and tcp.srcport eq %d) and "
-                     "(ip%s.dst eq %s and tcp.dstport eq %d))",
-                     ip_version, src_addr_str, src_port,
-                     ip_version, dst_addr_str, dst_port,
-                     ip_version, dst_addr_str, dst_port,
-                     ip_version, src_addr_str, src_port);
-
-}
-
-typedef struct tcp_follow_tap_data
-{
-    tvbuff_t *tvb;
-    struct tcpheader* tcph;
-    struct tcp_analysis *tcpd;
-
-} tcp_follow_tap_data_t;
-
-/*
- * Tries to apply segments from fragments list to the reconstructed payload.
- * Fragments that can be appended to the end of the payload will be applied (and
- * removed from the list). Fragments that should have been received (according
- * to the ack number) will also be appended to the payload (preceded by some
- * dummy data to mark packet loss if any).
- *
- * Returns true if one fragment has been applied or false if no more fragments
- * can be added to the payload (there might still be unacked fragments with
- * missing segments before them).
- */
-static bool
-check_follow_fragments(follow_info_t *follow_info, bool is_server, uint32_t acknowledged, uint32_t packet_num, bool use_ack)
-{
-    GList *fragment_entry;
-    follow_record_t *fragment, *follow_record;
-    uint32_t lowest_seq = 0;
-    char *dummy_str;
-
-    fragment_entry = g_list_first(follow_info->fragments[is_server]);
-    if (fragment_entry == NULL)
-        return false;
-
-    fragment = (follow_record_t*)fragment_entry->data;
-    lowest_seq = fragment->seq;
-
-    for (; fragment_entry != NULL; fragment_entry = g_list_next(fragment_entry))
-    {
-        fragment = (follow_record_t*)fragment_entry->data;
-
-        if( GT_SEQ(lowest_seq, fragment->seq) ) {
-            lowest_seq = fragment->seq;
-        }
-
-        if( LT_SEQ(fragment->seq, follow_info->seq[is_server]) ) {
-            uint32_t newseq;
-            /* this sequence number seems dated, but
-               check the end to make sure it has no more
-               info than we have already seen */
-            newseq = fragment->seq + fragment->data->len;
-            if( GT_SEQ(newseq, follow_info->seq[is_server]) ) {
-                uint32_t new_pos;
-
-                /* this one has more than we have seen. let's get the
-                   payload that we have not seen. This happens when
-                   part of this frame has been retransmitted */
-
-                new_pos = follow_info->seq[is_server] - fragment->seq;
-
-                if ( fragment->data->len > new_pos ) {
-                    uint32_t new_frag_size = fragment->data->len - new_pos;
-
-                    follow_record = g_new0(follow_record_t,1);
-
-                    follow_record->is_server = is_server;
-                    follow_record->packet_num = fragment->packet_num;
-                    follow_record->abs_ts = fragment->abs_ts;
-                    follow_record->seq = follow_info->seq[is_server] + new_frag_size;
-
-                    follow_record->data = g_byte_array_append(g_byte_array_new(),
-                                                              fragment->data->data + new_pos,
-                                                              new_frag_size);
-
-                    follow_info->payload = g_list_prepend(follow_info->payload, follow_record);
-                }
-
-                follow_info->seq[is_server] += (fragment->data->len - new_pos);
-            }
-
-            /* Remove the fragment from the list as the "new" part of it
-             * has been processed or its data has been seen already in
-             * another packet. */
-            g_byte_array_free(fragment->data, true);
-            g_free(fragment);
-            follow_info->fragments[is_server] = g_list_delete_link(follow_info->fragments[is_server], fragment_entry);
-            return true;
-        }
-
-        if( EQ_SEQ(fragment->seq, follow_info->seq[is_server]) ) {
-            /* this fragment fits the stream */
-            if( fragment->data->len > 0 ) {
-                follow_info->payload = g_list_prepend(follow_info->payload, fragment);
-            }
-
-            follow_info->seq[is_server] += fragment->data->len;
-            follow_info->fragments[is_server] = g_list_delete_link(follow_info->fragments[is_server], fragment_entry);
-            return true;
-        }
-    }
-
-    if( use_ack && GT_SEQ(acknowledged, lowest_seq) ) {
-        /* There are frames missing in the capture file that were seen
-         * by the receiving host. Add dummy stream chunk with the data
-         * "[xxx bytes missing in capture file]".
-         */
-        dummy_str = ws_strdup_printf("[%d bytes missing in capture file]",
-                        (int)(lowest_seq - follow_info->seq[is_server]) );
-        // XXX the dummy replacement could be larger than the actual missing bytes.
-
-        follow_record = g_new0(follow_record_t,1);
-
-        follow_record->data = g_byte_array_append(g_byte_array_new(),
-                                                  (unsigned char*)dummy_str,
-                                                  (unsigned)strlen(dummy_str)+1);
-        g_free(dummy_str);
-        follow_record->is_server = is_server;
-        follow_record->packet_num = packet_num;
-        follow_record->seq = lowest_seq;
-
-        follow_info->seq[is_server] = lowest_seq;
-        follow_info->payload = g_list_prepend(follow_info->payload, follow_record);
-        return true;
-    }
-
-    return false;
-}
-
-static tap_packet_status
-follow_tcp_tap_listener(void *tapdata, packet_info *pinfo,
-                      epan_dissect_t *edt , const void *data, tap_flags_t flags )
-{
-    follow_record_t *follow_record;
-    follow_info_t *follow_info = (follow_info_t *)tapdata;
-    const tcp_follow_tap_data_t *follow_data = (const tcp_follow_tap_data_t *)data;
-    bool is_server;
-    uint32_t sequence = follow_data->tcph->th_seq;
-    uint32_t length = follow_data->tcph->th_have_seglen
-                        ? follow_data->tcph->th_seglen
-                        : 0;
-    uint32_t data_offset = 0;
-    uint32_t data_length = tvb_captured_length(follow_data->tvb);
-
-    if (follow_data->tcph->th_flags & TH_SYN) {
-        sequence++;
-    }
-
-    if (follow_info->client_port == 0) {
-        follow_info->client_port = pinfo->srcport;
-        copy_address(&follow_info->client_ip, &pinfo->src);
-        follow_info->server_port = pinfo->destport;
-        copy_address(&follow_info->server_ip, &pinfo->dst);
-    }
-
-    is_server = !(addresses_equal(&follow_info->client_ip, &pinfo->src) && follow_info->client_port == pinfo->srcport);
-
-   /* Check whether this frame ACKs fragments in flow from the other direction.
-    * This happens when frames are not in the capture file, but were actually
-    * seen by the receiving host (Fixes bug 592).
-    */
-    if (follow_info->fragments[!is_server] != NULL) {
-        while (check_follow_fragments(follow_info, !is_server, follow_data->tcph->th_ack, pinfo->fd->num, true));
-    }
-
-    /*
-     * If this is the first segment of this stream, initialize the next expected
-     * sequence number. If there is any data, it will be added below.
-     */
-    if (follow_info->bytes_written[is_server] == 0 && follow_info->seq[is_server] == 0) {
-        follow_info->seq[is_server] = sequence;
-    }
-
-    /* We have already seen this src (and received some segments), let's figure
-     * out whether this segment extends the stream or overlaps a previous gap. */
-    if (LT_SEQ(sequence, follow_info->seq[is_server])) {
-        /* This sequence number seems dated, but check the end in case it was a
-         * retransmission with more data. */
-        uint32_t nextseq = sequence + length;
-        if (GT_SEQ(nextseq, follow_info->seq[is_server])) {
-            /* The begin of the segment was already seen, try to add the
-             * remaining data that we have not seen to the payload. */
-            data_offset = follow_info->seq[is_server] - sequence;
-            if (data_length <= data_offset) {
-                data_length = 0;
-            } else {
-                data_length -= data_offset;
-            }
-
-            sequence = follow_info->seq[is_server];
-            length = nextseq - follow_info->seq[is_server];
-        }
-    }
-    /*
-     * Ignore segments that have no new data (either because it was empty, or
-     * because it was fully overlapping with previously received data).
-     */
-    if (data_length == 0 || LT_SEQ(sequence, follow_info->seq[is_server])) {
-        return TAP_PACKET_DONT_REDRAW;
-    }
-
-    follow_record = g_new0(follow_record_t, 1);
-    follow_record->is_server = is_server;
-    follow_record->packet_num = pinfo->fd->num;
-    follow_record->abs_ts = pinfo->fd->abs_ts;
-    follow_record->seq = sequence;  /* start of fragment, used by check_follow_fragments. */
-    follow_record->data = g_byte_array_append(g_byte_array_new(),
-                                              tvb_get_ptr(follow_data->tvb, data_offset, data_length),
-                                              data_length);
-
-    if (EQ_SEQ(sequence, follow_info->seq[is_server])) {
-        /* The segment overlaps or extends the previous end of stream. */
-        follow_info->seq[is_server] += length;
-        follow_info->bytes_written[is_server] += follow_record->data->len;
-        follow_info->payload = g_list_prepend(follow_info->payload, follow_record);
-
-        /* done with the packet, see if it caused a fragment to fit */
-        while(check_follow_fragments(follow_info, is_server, 0, pinfo->fd->num, false));
-    } else {
-        /* Out of order packet (more preceding segments are expected). */
-        follow_info->fragments[is_server] = g_list_append(follow_info->fragments[is_server], follow_record);
-    }
-    return TAP_PACKET_DONT_REDRAW;
-}
-
-#define EXP_PDU_TCP_INFO_DATA_LEN   20
-#define EXP_PDU_TCP_INFO_VERSION    1
-#define EXP_PDU_TAG_TCP_STREAM_ID_LEN   4
-
-static int exp_pdu_tcp_dissector_data_size(packet_info *pinfo , void* data )
-{
-    return EXP_PDU_TCP_INFO_DATA_LEN+4;
-}
-
-static int exp_pdu_tcp_dissector_data_populate_data(packet_info *pinfo , void* data, uint8_t *tlv_buffer, uint32_t buffer_size )
-{
-    struct tcpinfo* dissector_data = (struct tcpinfo*)data;
-
-    phton16(&tlv_buffer[0], EXP_PDU_TAG_TCP_INFO_DATA);
-    phton16(&tlv_buffer[2], EXP_PDU_TCP_INFO_DATA_LEN); /* tag length */
-    phton16(&tlv_buffer[4], EXP_PDU_TCP_INFO_VERSION);
-    phton32(&tlv_buffer[6], dissector_data->seq);
-    phton32(&tlv_buffer[10], dissector_data->nxtseq);
-    phton32(&tlv_buffer[14], dissector_data->lastackseq);
-    tlv_buffer[18] = dissector_data->is_reassembled;
-    phton16(&tlv_buffer[19], dissector_data->flags);
-    phton16(&tlv_buffer[21], dissector_data->urgent_pointer);
-
-    return exp_pdu_tcp_dissector_data_size(pinfo, data);
-}
-
-static tvbuff_t*
-handle_export_pdu_check_desegmentation(packet_info *pinfo, tvbuff_t *tvb)
-{
-    /* Check to see if the tvb we're planning on exporting PDUs from was
-     * dissected fully, or whether it requested further desegmentation.
-     * This should only matter on the first pass (so in one-pass tshark.)
-     */
-    if (pinfo->can_desegment > 0 && pinfo->desegment_len != 0) {
-        /* Desegmentation was requested. How much did we desegment here?
-         * The rest, presumably, will be handled in another frame.
-         */
-        if (pinfo->desegment_offset == 0) {
-            /* We couldn't, in fact, dissect any of it. */
-            return NULL;
-        }
-        tvb = tvb_new_subset_length(tvb, 0, pinfo->desegment_offset);
-    }
-    return tvb;
-}
-
-static void
-handle_export_pdu_dissection_table(packet_info *pinfo, tvbuff_t *tvb, uint32_t port, struct tcpinfo *tcpinfo)
-{
-    if (have_tap_listener(exported_pdu_tap)) {
-        tvb = handle_export_pdu_check_desegmentation(pinfo, tvb);
-        if (tvb == NULL) {
-            return;
-        }
-        exp_pdu_data_item_t exp_pdu_data_table_value = {exp_pdu_data_dissector_table_num_value_size, exp_pdu_data_dissector_table_num_value_populate_data, NULL};
-        exp_pdu_data_item_t exp_pdu_data_dissector_data = {exp_pdu_tcp_dissector_data_size, exp_pdu_tcp_dissector_data_populate_data, NULL};
-
-        const exp_pdu_data_item_t *tcp_exp_pdu_items[] = {
-            &exp_pdu_data_src_ip,
-            &exp_pdu_data_dst_ip,
-            &exp_pdu_data_port_type,
-            &exp_pdu_data_src_port,
-            &exp_pdu_data_dst_port,
-            &exp_pdu_data_orig_frame_num,
-            &exp_pdu_data_table_value,
-            &exp_pdu_data_dissector_data,
-            NULL
-        };
-
-        exp_pdu_data_t *exp_pdu_data;
-
-        exp_pdu_data_table_value.data = GUINT_TO_POINTER(port);
-        exp_pdu_data_dissector_data.data = tcpinfo;
-
-        exp_pdu_data = export_pdu_create_tags(pinfo, "tcp.port", EXP_PDU_TAG_DISSECTOR_TABLE_NAME, tcp_exp_pdu_items);
-        exp_pdu_data->tvb_captured_length = tvb_captured_length(tvb);
-        exp_pdu_data->tvb_reported_length = tvb_reported_length(tvb);
-        exp_pdu_data->pdu_tvb = tvb;
-
-        /* match uint is restored after calling dissector, so in order to have the right value in exported PDU
-         * we need to set it here.
-         */
-        tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-    }
-}
-
-static void
-handle_export_pdu_heuristic(packet_info *pinfo, tvbuff_t *tvb, heur_dtbl_entry_t *hdtbl_entry, struct tcpinfo *tcpinfo)
-{
-    exp_pdu_data_t *exp_pdu_data = NULL;
-
-    if (have_tap_listener(exported_pdu_tap)) {
-        tvb = handle_export_pdu_check_desegmentation(pinfo, tvb);
-        if (tvb == NULL) {
-            return;
-        }
-        if ((!hdtbl_entry->enabled) ||
-            (hdtbl_entry->protocol != NULL && !proto_is_protocol_enabled(hdtbl_entry->protocol))) {
-            exp_pdu_data = export_pdu_create_common_tags(pinfo, "data", EXP_PDU_TAG_DISSECTOR_NAME);
-        } else if (hdtbl_entry->protocol != NULL) {
-            exp_pdu_data_item_t exp_pdu_data_dissector_data = {exp_pdu_tcp_dissector_data_size, exp_pdu_tcp_dissector_data_populate_data, NULL};
-            const exp_pdu_data_item_t *tcp_exp_pdu_items[] = {
-                &exp_pdu_data_src_ip,
-                &exp_pdu_data_dst_ip,
-                &exp_pdu_data_port_type,
-                &exp_pdu_data_src_port,
-                &exp_pdu_data_dst_port,
-                &exp_pdu_data_orig_frame_num,
-                &exp_pdu_data_dissector_data,
-                NULL
-            };
-
-            exp_pdu_data_dissector_data.data = tcpinfo;
-
-            exp_pdu_data = export_pdu_create_tags(pinfo, hdtbl_entry->short_name, EXP_PDU_TAG_HEUR_DISSECTOR_NAME, tcp_exp_pdu_items);
-        }
-
-        if (exp_pdu_data != NULL) {
-            exp_pdu_data->tvb_captured_length = tvb_captured_length(tvb);
-            exp_pdu_data->tvb_reported_length = tvb_reported_length(tvb);
-            exp_pdu_data->pdu_tvb = tvb;
-
-            tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-        }
-    }
-}
-
-static void
-handle_export_pdu_conversation(packet_info *pinfo, tvbuff_t *tvb, int src_port, int dst_port, struct tcpinfo *tcpinfo)
-{
-    if (have_tap_listener(exported_pdu_tap)) {
-        tvb = handle_export_pdu_check_desegmentation(pinfo, tvb);
-        if (tvb == NULL) {
-            return;
-        }
-        conversation_t *conversation = find_conversation(pinfo->num, &pinfo->src, &pinfo->dst, CONVERSATION_TCP, src_port, dst_port, 0);
-        if (conversation != NULL)
-        {
-            dissector_handle_t handle = (dissector_handle_t)wmem_tree_lookup32_le(conversation->dissector_tree, pinfo->num);
-            if (handle != NULL)
-            {
-                exp_pdu_data_item_t exp_pdu_data_dissector_data = {exp_pdu_tcp_dissector_data_size, exp_pdu_tcp_dissector_data_populate_data, NULL};
-                const exp_pdu_data_item_t *tcp_exp_pdu_items[] = {
-                    &exp_pdu_data_src_ip,
-                    &exp_pdu_data_dst_ip,
-                    &exp_pdu_data_port_type,
-                    &exp_pdu_data_src_port,
-                    &exp_pdu_data_dst_port,
-                    &exp_pdu_data_orig_frame_num,
-                    &exp_pdu_data_dissector_data,
-                    NULL
-                };
-
-                exp_pdu_data_t *exp_pdu_data;
-
-                exp_pdu_data_dissector_data.data = tcpinfo;
-
-                exp_pdu_data = export_pdu_create_tags(pinfo, dissector_handle_get_dissector_name(handle), EXP_PDU_TAG_DISSECTOR_NAME, tcp_exp_pdu_items);
-                exp_pdu_data->tvb_captured_length = tvb_captured_length(tvb);
-                exp_pdu_data->tvb_reported_length = tvb_reported_length(tvb);
-                exp_pdu_data->pdu_tvb = tvb;
-
-                tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-            }
-        }
-    }
-}
 
 /*
  * display the TCP Conversation Completeness
@@ -1932,13 +984,6 @@ static void conversation_completeness_fill(char *buf, uint32_t value)
 static bool tcp_analyze_seq           = true;
 static bool tcp_relative_seq          = true;
 static bool tcp_track_bytes_in_flight = true;
-static bool tcp_bif_seq_based;
-static bool tcp_calculate_ts          = true;
-
-static bool tcp_analyze_mptcp                   = true;
-static bool mptcp_relative_seq                  = true;
-static bool mptcp_analyze_mappings;
-static bool mptcp_intersubflows_retransmission;
 
 
 #define TCP_A_RETRANSMISSION          0x0001
@@ -1964,7 +1009,6 @@ static bool mptcp_intersubflows_retransmission;
  * (E.g., TCP_A_RETRANSMISSION or TCP_A_SPURIOUS_RETRANSMISSION
  * can be set even when first appearance in the capture file.)
  */
-#define TCP_A_OLD_DATA                0x8000
 
 /* Static TCP flags. Set in tcp_flow_t:static_flags */
 #define TCP_S_BASE_SEQ_SET 0x01
@@ -1972,53 +1016,7 @@ static bool mptcp_intersubflows_retransmission;
 #define TCP_S_SAW_SYNACK   0x05
 
 
-/* Describe the fields sniffed and set in mptcp_meta_flow_t:static_flags */
-#define MPTCP_META_HAS_BASE_DSN_MSB  0x01
-#define MPTCP_META_HAS_KEY  0x03
-#define MPTCP_META_HAS_TOKEN  0x04
-#define MPTCP_META_HAS_ADDRESSES  0x08
-
-/* Describe the fields sniffed and set in mptcp_meta_flow_t:static_flags */
-#define MPTCP_SUBFLOW_HAS_NONCE 0x01
-#define MPTCP_SUBFLOW_HAS_ADDRESS_ID 0x02
-
 /* MPTCP meta analysis related */
-#define MPTCP_META_CHECKSUM_REQUIRED   0x0002
-
-/* if we have no key for this connection, some conversion become impossible,
- * thus return false
- */
-static
-bool
-mptcp_convert_dsn(uint64_t dsn, mptcp_meta_flow_t *meta, enum mptcp_dsn_conversion conv, bool relative, uint64_t *result ) {
-
-    *result = dsn;
-
-    /* if relative is set then we need the 64 bits version anyway
-     * we assume no wrapping was done on the 32 lsb so this may be wrong for elephant flows
-     */
-    if(conv == DSN_CONV_32_TO_64 || relative) {
-
-        if(!(meta->static_flags & MPTCP_META_HAS_BASE_DSN_MSB)) {
-            /* can't do those without the expected_idsn based on the key */
-            return false;
-        }
-    }
-
-    if(conv == DSN_CONV_32_TO_64) {
-        *result = keep_32msb_of_uint64(meta->base_dsn) | dsn;
-    }
-
-    if(relative) {
-        *result -= meta->base_dsn;
-    }
-
-    if(conv == DSN_CONV_64_TO_32) {
-        *result = (uint32_t) *result;
-    }
-
-    return true;
-}
 
 
 static void
@@ -2055,11 +1053,6 @@ init_tcp_conversation_data(packet_info *pinfo, int direction)
         tcpd->flow2.tcp_analyze_seq_info = wmem_new0(wmem_file_scope(), struct tcp_analyze_seq_flow_info_t);
     }
     /* Only allocate the data if its actually going to be displayed */
-    if (tcp_display_process_info)
-    {
-        tcpd->flow1.process_info = wmem_new0(wmem_file_scope(), struct tcp_process_info_t);
-        tcpd->flow2.process_info = wmem_new0(wmem_file_scope(), struct tcp_process_info_t);
-    }
 
     tcpd->acked_table=wmem_tree_new(wmem_file_scope());
     tcpd->ts_first.secs=pinfo->abs_ts.secs;
@@ -2085,30 +1078,6 @@ init_tcp_conversation_data(packet_info *pinfo, int direction)
     return tcpd;
 }
 
-/* setup meta as well */
-static void
-mptcp_init_subflow(tcp_flow_t *flow)
-{
-    struct mptcp_subflow *sf = wmem_new0(wmem_file_scope(), struct mptcp_subflow);
-
-    DISSECTOR_ASSERT(flow->mptcp_subflow == 0);
-    flow->mptcp_subflow = sf;
-    sf->ssn2dsn_mappings        = wmem_itree_new(wmem_file_scope());
-    sf->dsn2packet_map         = wmem_itree_new(wmem_file_scope());
-}
-
-
-/* add a new subflow to an mptcp connection */
-static void
-mptcp_attach_subflow(struct mptcp_analysis* mptcpd, struct tcp_analysis* tcpd) {
-
-    if(!wmem_list_find(mptcpd->subflows, tcpd)) {
-        wmem_list_prepend(mptcpd->subflows, tcpd);
-    }
-
-    /* in case we merge 2 mptcp connections */
-    tcpd->mptcp_analysis = mptcpd;
-}
 
 struct tcp_analysis *
 get_tcp_conversation_data_idempotent(conversation_t *conv)
@@ -2174,55 +1143,7 @@ get_tcp_conversation_data(conversation_t *conv, packet_info *pinfo)
 }
 
 /* Attach process info to a flow */
-/* XXX - We depend on the TCP dissector finding the conversation first */
-void
-add_tcp_process_info(uint32_t frame_num, address *local_addr, address *remote_addr, uint16_t local_port, uint16_t remote_port, uint32_t uid, uint32_t pid, char *username, char *command) {
-    conversation_t *conv;
-    struct tcp_analysis *tcpd;
-    tcp_flow_t *flow = NULL;
 
-    if (!tcp_display_process_info)
-        return;
-
-    conv = find_conversation(frame_num, local_addr, remote_addr, CONVERSATION_TCP, local_port, remote_port, 0);
-    if (!conv) {
-        return;
-    }
-
-    tcpd = (struct tcp_analysis *)conversation_get_proto_data(conv, proto_tcp);
-    if (!tcpd) {
-        return;
-    }
-
-    if (cmp_address(local_addr, conversation_key_addr1(conv->key_ptr)) == 0 && local_port == conversation_key_port1(conv->key_ptr)) {
-        flow = &tcpd->flow1;
-    } else if (cmp_address(remote_addr, conversation_key_addr1(conv->key_ptr)) == 0 && remote_port == conversation_key_port1(conv->key_ptr)) {
-        flow = &tcpd->flow2;
-    }
-    if (!flow || (flow->process_info && flow->process_info->command)) {
-        return;
-    }
-
-    if (flow->process_info == NULL)
-        flow->process_info = wmem_new0(wmem_file_scope(), struct tcp_process_info_t);
-
-    flow->process_info->process_uid = uid;
-    flow->process_info->process_pid = pid;
-    flow->process_info->username = wmem_strdup(wmem_file_scope(), username);
-    flow->process_info->command = wmem_strdup(wmem_file_scope(), command);
-}
-
-/* Return the current stream count */
-uint32_t get_tcp_stream_count(void)
-{
-    return tcp_stream_count;
-}
-
-/* Return the mptcp current stream count */
-uint32_t get_mptcp_stream_count(void)
-{
-    return mptcp_stream_count;
-}
 
 /* Calculate the timestamps relative to this conversation */
 static void
@@ -2275,100 +1196,6 @@ tcp_print_timestamps(packet_info *pinfo, tvbuff_t *tvb, proto_tree *parent_tree,
     }
 }
 
-static void
-print_pdu_tracking_data(packet_info *pinfo, tvbuff_t *tvb, proto_tree *tcp_tree, struct tcp_multisegment_pdu *msp)
-{
-    proto_item *item;
-
-    col_prepend_fence_fstr(pinfo->cinfo, COL_INFO, "[Continuation to #%u] ", msp->first_frame);
-    item=proto_tree_add_uint(tcp_tree, hf_tcp_continuation_to,
-        tvb, 0, 0, msp->first_frame);
-    proto_item_set_generated(item);
-}
-
-/* if we know that a PDU starts inside this segment, return the adjusted
-   offset to where that PDU starts or just return offset back
-   and let TCP try to find out what it can about this segment
-*/
-static int
-scan_for_next_pdu(tvbuff_t *tvb, proto_tree *tcp_tree, packet_info *pinfo, int offset, uint32_t seq, uint32_t nxtseq, wmem_tree_t *multisegment_pdus)
-{
-    struct tcp_multisegment_pdu *msp=NULL;
-
-    if(!pinfo->fd->visited) {
-        msp=(struct tcp_multisegment_pdu *)wmem_tree_lookup32_le(multisegment_pdus, seq-1);
-        if(msp) {
-            /* If this is a continuation of a PDU started in a
-             * previous segment we need to update the last_frame
-             * variables.
-            */
-            if(seq>msp->seq && seq<msp->nxtpdu) {
-                msp->last_frame=pinfo->num;
-                msp->last_frame_time=pinfo->abs_ts;
-                print_pdu_tracking_data(pinfo, tvb, tcp_tree, msp);
-            }
-
-            /* If this segment is completely within a previous PDU
-             * then we just skip this packet
-             */
-            if(seq>msp->seq && nxtseq<=msp->nxtpdu) {
-                return -1;
-            }
-            if(seq<msp->nxtpdu && nxtseq>msp->nxtpdu) {
-                offset+=msp->nxtpdu-seq;
-                return offset;
-            }
-
-        }
-    } else {
-        /* First we try to find the start and transfer time for a PDU.
-         * We only print this for the very first segment of a PDU
-         * and only for PDUs spanning multiple segments.
-         * Se we look for if there was any multisegment PDU started
-         * just BEFORE the end of this segment. I.e. either inside this
-         * segment or in a previous segment.
-         * Since this might also match PDUs that are completely within
-         * this segment we also verify that the found PDU does span
-         * beyond the end of this segment.
-         */
-        msp=(struct tcp_multisegment_pdu *)wmem_tree_lookup32_le(multisegment_pdus, nxtseq-1);
-        if(msp) {
-            if(pinfo->num==msp->first_frame) {
-                proto_item *item;
-                nstime_t ns;
-
-                item=proto_tree_add_uint(tcp_tree, hf_tcp_pdu_last_frame, tvb, 0, 0, msp->last_frame);
-                proto_item_set_generated(item);
-
-                nstime_delta(&ns, &msp->last_frame_time, &pinfo->abs_ts);
-                item = proto_tree_add_time(tcp_tree, hf_tcp_pdu_time,
-                        tvb, 0, 0, &ns);
-                proto_item_set_generated(item);
-            }
-        }
-
-        /* Second we check if this segment is part of a PDU started
-         * prior to the segment (seq-1)
-         */
-        msp=(struct tcp_multisegment_pdu *)wmem_tree_lookup32_le(multisegment_pdus, seq-1);
-        if(msp) {
-            /* If this segment is completely within a previous PDU
-             * then we just skip this packet
-             */
-            if(seq>msp->seq && nxtseq<=msp->nxtpdu) {
-                print_pdu_tracking_data(pinfo, tvb, tcp_tree, msp);
-                return -1;
-            }
-
-            if(seq<msp->nxtpdu && nxtseq>msp->nxtpdu) {
-                offset+=msp->nxtpdu-seq;
-                return offset;
-            }
-        }
-
-    }
-    return offset;
-}
 
 /* if we saw a PDU that extended beyond the end of the segment,
    use this function to remember where the next pdu starts
@@ -2425,18 +1252,6 @@ verify_tcp_window_scaling(bool is_synack, struct tcp_analysis *tcpd)
     }
 }
 
-/* given a tcpd, returns the mptcp_subflow that sides with meta */
-static struct mptcp_subflow *
-mptcp_select_subflow_from_meta(const struct tcp_analysis *tcpd, const mptcp_meta_flow_t *meta)
-{
-    /* select the tcp_flow with appropriate direction */
-    if( tcpd->flow1.mptcp_subflow->meta == meta) {
-        return tcpd->flow1.mptcp_subflow;
-    }
-    else {
-        return tcpd->flow2.mptcp_subflow;
-    }
-}
 
 /* if we saw a window scaling option, store it for future reference
 */
@@ -2479,7 +1294,6 @@ tcp_analyze_get_acked_struct(uint32_t frame, uint32_t seq, uint32_t ack, bool cr
 }
 
 
-
 /* fwd contains a list of all segments processed but not yet ACKed in the
  *     same direction as the current segment.
  * rev contains a list of all segments received but not yet ACKed in the
@@ -2497,15 +1311,6 @@ tcp_analyze_sequence_number(packet_info *pinfo, uint32_t seq, uint32_t ack, uint
     tcp_unacked_t *prevual=NULL;
     uint32_t nextseq;
 
-#if 0
-    printf("\nanalyze_sequence numbers   frame:%u\n",pinfo->num);
-    printf("FWD list lastflags:0x%04x base_seq:%u: nextseq:%u lastack:%u\n",tcpd->fwd->lastsegmentflags,tcpd->fwd->base_seq,tcpd->fwd->tcp_analyze_seq_info->nextseq,tcpd->rev->tcp_analyze_seq_info->lastack);
-    for(ual=tcpd->fwd->tcp_analyze_seq_info->segments; ual; ual=ual->next)
-            printf("Frame:%d Seq:%u Nextseq:%u\n",ual->frame,ual->seq,ual->nextseq);
-    printf("REV list lastflags:0x%04x base_seq:%u nextseq:%u lastack:%u\n",tcpd->rev->lastsegmentflags,tcpd->rev->base_seq,tcpd->rev->tcp_analyze_seq_info->nextseq,tcpd->fwd->tcp_analyze_seq_info->lastack);
-    for(ual=tcpd->rev->tcp_analyze_seq_info->segments; ual; ual=ual->next)
-            printf("Frame:%d Seq:%u Nextseq:%u\n",ual->frame,ual->seq,ual->nextseq);
-#endif
 
     if (!tcpd) {
         return;
@@ -2674,21 +1479,15 @@ tcp_analyze_sequence_number(packet_info *pinfo, uint32_t seq, uint32_t ack, uint
     &&  ack==tcpd->fwd->tcp_analyze_seq_info->lastack
     &&  (flags&(TH_SYN|TH_FIN|TH_RST))==0 ) {
 
-        /* MPTCP tolerates duplicate acks in some circumstances, see RFC 8684 4. */
-        if(tcpd->mptcp_analysis && (tcpd->mptcp_analysis->mp_operations!=tcpd->fwd->mp_operations)) {
-            /* just ignore this DUPLICATE ACK */
-        } else {
-            tcpd->fwd->tcp_analyze_seq_info->dupacknum++;
+        tcpd->fwd->tcp_analyze_seq_info->dupacknum++;
 
-            if(!tcpd->ta) {
-                tcp_analyze_get_acked_struct(pinfo->num, seq, ack, true, tcpd);
-            }
-            tcpd->ta->flags|=TCP_A_DUPLICATE_ACK;
-            tcpd->ta->dupack_num=tcpd->fwd->tcp_analyze_seq_info->dupacknum;
-            tcpd->ta->dupack_frame=tcpd->fwd->tcp_analyze_seq_info->lastnondupack;
-       }
+        if(!tcpd->ta) {
+            tcp_analyze_get_acked_struct(pinfo->num, seq, ack, true, tcpd);
+        }
+        tcpd->ta->flags|=TCP_A_DUPLICATE_ACK;
+        tcpd->ta->dupack_num=tcpd->fwd->tcp_analyze_seq_info->dupacknum;
+        tcpd->ta->dupack_frame=tcpd->fwd->tcp_analyze_seq_info->lastnondupack;
     }
-
 
 
 finished_fwd:
@@ -2843,7 +1642,7 @@ finished_fwd:
             t = 0;
         }
 
-        bool precedence_count = tcp_fastrt_precedence;
+        bool precedence_count = true;
         do {
             if (precedence_count) {
                     /* If there were >=2 duplicate ACKs in the reverse direction
@@ -2941,7 +1740,7 @@ finished_fwd:
                     }
                     precedence_count=!precedence_count;
             }
-        } while (precedence_count!=tcp_fastrt_precedence) ;
+        } while (!precedence_count) ;
 
         /* Then it has to be a generic retransmission */
         if(!tcpd->ta) {
@@ -3123,10 +1922,6 @@ finished_checking_retransmission_type:
     tcpd->fwd->tcp_analyze_seq_info->lastacktime.secs=pinfo->abs_ts.secs;
     tcpd->fwd->tcp_analyze_seq_info->lastacktime.nsecs=pinfo->abs_ts.nsecs;
 
-    /* remember the MPTCP operations if any */
-    if( tcpd->mptcp_analysis ) {
-        tcpd->fwd->mp_operations=tcpd->mptcp_analysis->mp_operations;
-    }
 
     /* if there were any flags set for this segment we need to remember them
      * we only remember the flags for the very last segment though.
@@ -3225,35 +2020,25 @@ finished_checking_retransmission_type:
          * historical calculation method based on payloads, which is
          * by now still the default.
          */
-        if(!tcp_bif_seq_based) {
-            ual=tcpd->fwd->tcp_analyze_seq_info->segments;
+        ual=tcpd->fwd->tcp_analyze_seq_info->segments;
 
-            if (seglen!=0 && ual && tcpd->fwd->valid_bif) {
-                uint32_t first_seq, last_seq;
+        if (seglen!=0 && ual && tcpd->fwd->valid_bif) {
+            uint32_t first_seq, last_seq;
 
-                dry_bif_handling = true;
+            dry_bif_handling = true;
 
-                first_seq = ual->seq - tcpd->fwd->base_seq;
-                last_seq = ual->nextseq - tcpd->fwd->base_seq;
-                while (ual) {
-                    if ((ual->nextseq-tcpd->fwd->base_seq)>last_seq) {
-                        last_seq = ual->nextseq-tcpd->fwd->base_seq;
-                    }
-                    if ((ual->seq-tcpd->fwd->base_seq)<first_seq) {
-                        first_seq = ual->seq-tcpd->fwd->base_seq;
-                    }
-                    ual = ual->next;
+            first_seq = ual->seq - tcpd->fwd->base_seq;
+            last_seq = ual->nextseq - tcpd->fwd->base_seq;
+            while (ual) {
+                if ((ual->nextseq-tcpd->fwd->base_seq)>last_seq) {
+                    last_seq = ual->nextseq-tcpd->fwd->base_seq;
                 }
-                in_flight = last_seq-first_seq;
+                if ((ual->seq-tcpd->fwd->base_seq)<first_seq) {
+                    first_seq = ual->seq-tcpd->fwd->base_seq;
+                }
+                ual = ual->next;
             }
-        } else { /* calculation based on SEQ numbers (see issue 7703) */
-            if (seglen!=0 && tcpd->fwd->tcp_analyze_seq_info && tcpd->fwd->valid_bif) {
-
-                dry_bif_handling = true;
-
-                in_flight = tcpd->fwd->tcp_analyze_seq_info->nextseq
-                          - tcpd->rev->tcp_analyze_seq_info->lastack;
-            }
+            in_flight = last_seq-first_seq;
         }
         if(dry_bif_handling) {
             /* subtract any SACK block */
@@ -3502,322 +2287,6 @@ tcp_sequence_number_analysis_print_bytes_in_flight(packet_info * pinfo ,
 
         proto_item_set_generated(flags_item);
     }
-}
-
-
-/* Print formatted list of tcp stream ids that are part of the connection */
-static void
-mptcp_analysis_add_subflows(packet_info *pinfo,  tvbuff_t *tvb,
-    proto_tree *parent_tree, struct mptcp_analysis* mptcpd)
-{
-    wmem_list_frame_t *it;
-    proto_item *item;
-
-    wmem_strbuf_t *val = wmem_strbuf_new(pinfo->pool, "");
-
-    /* for the analysis, we set each subflow tcp stream id */
-    for(it = wmem_list_head(mptcpd->subflows); it != NULL; it = wmem_list_frame_next(it)) {
-        struct tcp_analysis *sf = (struct tcp_analysis *)wmem_list_frame_data(it);
-        wmem_strbuf_append_printf(val, "%u ", sf->stream);
-    }
-
-    item = proto_tree_add_string(parent_tree, hf_mptcp_analysis_subflows, tvb, 0, 0, wmem_strbuf_get_str(val));
-    proto_item_set_generated(item);
-}
-
-/* Compute raw dsn if relative tcp seq covered by DSS mapping */
-static bool
-mptcp_map_relssn_to_rawdsn(mptcp_dss_mapping_t *mapping, uint32_t relssn, uint64_t *dsn)
-{
-    if( (relssn < mapping->ssn_low) || (relssn > mapping->ssn_high)) {
-        return false;
-    }
-
-    *dsn = mapping->rawdsn + (relssn - mapping->ssn_low);
-    return true;
-}
-
-
-/* Add duplicated data */
-static mptcp_dsn2packet_mapping_t *
-mptcp_add_duplicated_dsn(packet_info *pinfo, proto_tree *tree, tvbuff_t *tvb, struct mptcp_subflow *subflow,
-uint64_t rawdsn64low, uint64_t rawdsn64high
-)
-{
-    wmem_list_t *results = NULL;
-    wmem_list_frame_t *packet_it = NULL;
-    mptcp_dsn2packet_mapping_t *packet = NULL;
-    proto_item *item = NULL;
-
-    results = wmem_itree_find_intervals(subflow->dsn2packet_map,
-                    pinfo->pool,
-                    rawdsn64low,
-                    rawdsn64high
-                    );
-
-    for(packet_it = wmem_list_head(results);
-        packet_it != NULL;
-        packet_it = wmem_list_frame_next(packet_it))
-    {
-
-        packet = (mptcp_dsn2packet_mapping_t *) wmem_list_frame_data(packet_it);
-        DISSECTOR_ASSERT(packet);
-
-        if(pinfo->num > packet->frame) {
-            item = proto_tree_add_uint(tree, hf_mptcp_reinjection_of, tvb, 0, 0, packet->frame);
-        }
-        else {
-            item = proto_tree_add_uint(tree, hf_mptcp_reinjected_in, tvb, 0, 0, packet->frame);
-        }
-        proto_item_set_generated(item);
-    }
-
-    return packet;
-}
-
-
-/* Lookup mappings that describe the packet and then converts the tcp seq number
- * into the MPTCP Data Sequence Number (DSN)
- */
-static void
-mptcp_analysis_dsn_lookup(packet_info *pinfo , tvbuff_t *tvb,
-    proto_tree *parent_tree, struct tcp_analysis* tcpd, struct tcpheader * tcph, mptcp_per_packet_data_t *mptcppd)
-{
-    struct mptcp_analysis* mptcpd = tcpd->mptcp_analysis;
-    proto_item *item = NULL;
-    mptcp_dss_mapping_t *mapping = NULL;
-    uint32_t relseq;
-    uint64_t rawdsn = 0;
-    enum mptcp_dsn_conversion convert;
-
-    if(!mptcp_analyze_mappings)
-    {
-        /* abort analysis */
-        return;
-    }
-
-    /* for this to work, we need to know the original seq number from the SYN, not from a subsequent packet
-    * hence, we abort if we didn't capture the SYN
-    */
-    if(!(tcpd->fwd->static_flags & ~TCP_S_BASE_SEQ_SET & (TCP_S_SAW_SYN | TCP_S_SAW_SYNACK))) {
-        return;
-    }
-
-    /* if seq not relative yet, we compute it */
-    relseq = (tcp_relative_seq) ? tcph->th_seq : tcph->th_seq - tcpd->fwd->base_seq;
-
-    DISSECTOR_ASSERT(mptcpd);
-    DISSECTOR_ASSERT(mptcppd);
-
-    /* in case of a SYN, there is no mapping covering the DSN */
-    if(tcph->th_flags & TH_SYN) {
-
-        rawdsn = tcpd->fwd->mptcp_subflow->meta->base_dsn;
-        convert = DSN_CONV_NONE;
-    }
-    /* if it's a non-syn packet without data (just used to convey TCP options)
-     * then there would be no mappings */
-    else if(relseq == 1 && tcph->th_seglen == 0) {
-        rawdsn = tcpd->fwd->mptcp_subflow->meta->base_dsn + 1;
-        convert = DSN_CONV_NONE;
-    }
-    else {
-
-        wmem_list_frame_t *dss_it = NULL;
-        wmem_list_t *results = NULL;
-        uint32_t ssn_low = relseq;
-        uint32_t seglen = tcph->th_seglen;
-
-        results = wmem_itree_find_intervals(tcpd->fwd->mptcp_subflow->ssn2dsn_mappings,
-                    pinfo->pool,
-                    ssn_low,
-                    (seglen) ? ssn_low + seglen - 1 : ssn_low
-                    );
-        dss_it = wmem_list_head(results); /* assume it's always ok */
-        if(dss_it) {
-            mapping = (mptcp_dss_mapping_t *) wmem_list_frame_data(dss_it);
-        }
-        if(dss_it == NULL || mapping == NULL) {
-            expert_add_info(pinfo, parent_tree, &ei_mptcp_mapping_missing);
-            return;
-        }
-        else {
-            mptcppd->mapping = mapping;
-        }
-
-        DISSECTOR_ASSERT(mapping);
-        if(seglen) {
-            /* Finds mappings that cover the sent data and adds them to the dissection tree */
-            for(dss_it = wmem_list_head(results);
-                dss_it != NULL;
-                dss_it = wmem_list_frame_next(dss_it))
-            {
-                mapping = (mptcp_dss_mapping_t *) wmem_list_frame_data(dss_it);
-                DISSECTOR_ASSERT(mapping);
-
-                item = proto_tree_add_uint(parent_tree, hf_mptcp_related_mapping, tvb, 0, 0, mapping->frame);
-                proto_item_set_generated(item);
-            }
-        }
-
-        convert = (mapping->extended_dsn) ? DSN_CONV_NONE : DSN_CONV_32_TO_64;
-        DISSECTOR_ASSERT(mptcp_map_relssn_to_rawdsn(mapping, relseq, &rawdsn));
-    }
-
-    /* Make sure we have the 64bit raw DSN */
-    if(mptcp_convert_dsn(rawdsn, tcpd->fwd->mptcp_subflow->meta,
-        convert, false, &tcph->th_mptcp->mh_rawdsn64)) {
-
-        /* always display the rawdsn64 (helpful for debug) */
-        item = proto_tree_add_uint64(parent_tree, hf_mptcp_rawdsn64, tvb, 0, 0, tcph->th_mptcp->mh_rawdsn64);
-
-        /* converts to relative if required */
-        if (mptcp_relative_seq
-            && mptcp_convert_dsn(tcph->th_mptcp->mh_rawdsn64, tcpd->fwd->mptcp_subflow->meta, DSN_CONV_NONE, true, &tcph->th_mptcp->mh_dsn)) {
-            item = proto_tree_add_uint64(parent_tree, hf_mptcp_dsn, tvb, 0, 0, tcph->th_mptcp->mh_dsn);
-            proto_item_append_text(item, " (Relative)");
-        }
-
-        /* register dsn->packet mapping */
-        if(mptcp_intersubflows_retransmission
-            && !PINFO_FD_VISITED(pinfo)
-            && tcph->th_seglen > 0
-          ) {
-                mptcp_dsn2packet_mapping_t *packet = 0;
-                packet = wmem_new0(wmem_file_scope(), mptcp_dsn2packet_mapping_t);
-                packet->frame = pinfo->fd->num;
-                packet->subflow = tcpd;
-
-                wmem_itree_insert(tcpd->fwd->mptcp_subflow->dsn2packet_map,
-                        tcph->th_mptcp->mh_rawdsn64,
-                        tcph->th_mptcp->mh_rawdsn64 + (tcph->th_seglen - 1 ),
-                        packet
-                        );
-        }
-        proto_item_set_generated(item);
-
-        /* We can do this only if rawdsn64 is valid !
-        if enabled, look for overlapping mappings on other subflows */
-        if(mptcp_intersubflows_retransmission
-            && tcph->th_have_seglen
-            && tcph->th_seglen) {
-
-            wmem_list_frame_t *subflow_it = NULL;
-
-            /* results should be some kind of list in case 2 DSS are needed to cover this packet */
-            for(subflow_it = wmem_list_head(mptcpd->subflows); subflow_it != NULL; subflow_it = wmem_list_frame_next(subflow_it)) {
-                struct tcp_analysis *sf_tcpd = (struct tcp_analysis *)wmem_list_frame_data(subflow_it);
-                struct mptcp_subflow *sf = mptcp_select_subflow_from_meta(sf_tcpd, tcpd->fwd->mptcp_subflow->meta);
-
-                /* for current subflow */
-                if (sf == tcpd->fwd->mptcp_subflow) {
-                    /* skip, this is the current subflow */
-                }
-                /* in case there were retransmissions on other subflows */
-                else  {
-                    mptcp_add_duplicated_dsn(pinfo, parent_tree, tvb, sf,
-                                             tcph->th_mptcp->mh_rawdsn64,
-                                             tcph->th_mptcp->mh_rawdsn64 + tcph->th_seglen-1);
-                }
-            }
-        }
-    }
-    else {
-        /* could not get the rawdsn64, ignore and continue */
-    }
-
-}
-
-
-/* Print subflow list */
-static void
-mptcp_add_analysis_subtree(packet_info *pinfo, tvbuff_t *tvb, proto_tree *parent_tree,
-                          struct tcp_analysis *tcpd, struct mptcp_analysis *mptcpd, struct tcpheader * tcph)
-{
-
-    proto_item *item = NULL;
-    proto_tree *tree = NULL;
-    mptcp_per_packet_data_t *mptcppd = NULL;
-
-    if(mptcpd == NULL) {
-        return;
-    }
-
-    item=proto_tree_add_item(parent_tree, hf_mptcp_analysis, tvb, 0, 0, ENC_NA);
-    proto_item_set_generated(item);
-    tree=proto_item_add_subtree(item, ett_mptcp_analysis);
-    proto_item_set_generated(tree);
-
-    /* set field with mptcp stream */
-    if(mptcpd->master) {
-
-        item = proto_tree_add_boolean_format_value(tree, hf_mptcp_analysis_master, tvb, 0,
-                                     0, (mptcpd->master->stream == tcpd->stream) ? true : false
-                                     , "Master is tcp stream %u", mptcpd->master->stream
-                                     );
-
-    }
-    else {
-          item = proto_tree_add_boolean(tree, hf_mptcp_analysis_master, tvb, 0,
-                                     0, false);
-    }
-
-    proto_item_set_generated(item);
-
-#if 0 // nbOptionsChanged is currently unused.
-    /* store the TCP Options related to MPTCP then we will avoid false DUP ACKs later */
-    uint8_t nbOptionsChanged = 0;
-    if((tcpd->mptcp_analysis->mp_operations&(0x01))!=tcph->th_mptcp->mh_mpc) {
-        tcpd->mptcp_analysis->mp_operations |= 0x01;
-        nbOptionsChanged++;
-    }
-    if((tcpd->mptcp_analysis->mp_operations&(0x02))!=tcph->th_mptcp->mh_join) {
-        tcpd->mptcp_analysis->mp_operations |= 0x02;
-        nbOptionsChanged++;
-    }
-    if((tcpd->mptcp_analysis->mp_operations&(0x04))!=tcph->th_mptcp->mh_dss) {
-        tcpd->mptcp_analysis->mp_operations |= 0x04;
-        nbOptionsChanged++;
-    }
-    if((tcpd->mptcp_analysis->mp_operations&(0x08))!=tcph->th_mptcp->mh_add) {
-        tcpd->mptcp_analysis->mp_operations |= 0x08;
-        nbOptionsChanged++;
-    }
-    if((tcpd->mptcp_analysis->mp_operations&(0x10))!=tcph->th_mptcp->mh_remove) {
-        tcpd->mptcp_analysis->mp_operations |= 0x10;
-        nbOptionsChanged++;
-    }
-    if((tcpd->mptcp_analysis->mp_operations&(0x20))!=tcph->th_mptcp->mh_prio) {
-        tcpd->mptcp_analysis->mp_operations |= 0x20;
-        nbOptionsChanged++;
-    }
-    if((tcpd->mptcp_analysis->mp_operations&(0x40))!=tcph->th_mptcp->mh_fail) {
-        tcpd->mptcp_analysis->mp_operations |= 0x40;
-        nbOptionsChanged++;
-    }
-    if((tcpd->mptcp_analysis->mp_operations&(0x80))!=tcph->th_mptcp->mh_fastclose) {
-        tcpd->mptcp_analysis->mp_operations |= 0x80;
-        nbOptionsChanged++;
-    }
-    /* we could track MPTCP option changes here, with nbOptionsChanged */
-#endif
-
-    item = proto_tree_add_uint(tree, hf_mptcp_stream, tvb, 0, 0, mptcpd->stream);
-    proto_item_set_generated(item);
-
-    /* retrieve saved analysis of packets, else create it */
-    mptcppd = (mptcp_per_packet_data_t *)p_get_proto_data(wmem_file_scope(), pinfo, proto_mptcp, pinfo->curr_layer_num);
-    if(!mptcppd) {
-        mptcppd = (mptcp_per_packet_data_t *)wmem_new0(wmem_file_scope(), mptcp_per_packet_data_t);
-        p_add_proto_data(wmem_file_scope(), pinfo, proto_mptcp, pinfo->curr_layer_num, mptcppd);
-    }
-
-    /* Print formatted list of tcp stream ids that are part of the connection */
-    mptcp_analysis_add_subflows(pinfo, tvb, tree, mptcpd);
-
-    /* Converts TCP seq number into its MPTCP DSN */
-    mptcp_analysis_dsn_lookup(pinfo, tvb, tree, tcpd, tcph, mptcppd);
-
 }
 
 
@@ -4133,1135 +2602,7 @@ static reassembly_table tcp_reassembly_table;
 
 /* functions to trace tcp segments */
 /* Enable desegmenting of TCP streams */
-static bool tcp_desegment = true;
 
-/* Returns the maximum contiguous sequence number of the reassembly associated
- * with the msp *if* a new fragment were added ending in the given maxnextseq.
- * The new fragment is from the current frame and may not have been added yet.
- */
-static uint32_t
-find_maxnextseq(packet_info *pinfo, struct tcp_multisegment_pdu *msp, uint32_t maxnextseq)
-{
-    fragment_head *fd_head;
-
-    DISSECTOR_ASSERT(msp);
-
-    fd_head = fragment_get(&tcp_reassembly_table, pinfo, msp->first_frame, msp);
-    /* msp implies existence of fragments, this should never be NULL. */
-    DISSECTOR_ASSERT(fd_head);
-
-    /* Find length of contiguous fragments.
-     * Start with the first gap, but the new fragment is allowed to
-     * fill that gap. */
-    uint32_t max_len = maxnextseq - msp->seq;
-    fragment_item* frag = (fd_head->first_gap) ? fd_head->first_gap : fd_head->next;
-    for (; frag && frag->offset <= max_len; frag = frag->next) {
-        max_len = MAX(max_len, frag->offset + frag->len);
-    }
-
-    return max_len + msp->seq;
-}
-
-static struct tcp_multisegment_pdu*
-split_msp(packet_info *pinfo, struct tcp_multisegment_pdu *msp, struct tcp_analysis *tcpd)
-{
-    fragment_head *fd_head;
-    uint32_t first_frame = 0;
-    uint32_t last_frame = 0;
-    const uint32_t split_offset = pinfo->desegment_offset;
-
-    fd_head = fragment_get(&tcp_reassembly_table, pinfo, msp->first_frame, msp);
-    /* This is for splitting defragmented MSPs, so fd_head should exist
-     * and be defragmented. This also ensures that fd_i->tvb_data exists.
-     */
-    DISSECTOR_ASSERT(fd_head && fd_head->flags & FD_DEFRAGMENTED);
-
-    fragment_item *fd_i, *first_frag = NULL;
-
-    /* The fragment list is sorted in offset order, but not nec. frame order
-     * or end offset order due to out of order reassembly and possible overlap.
-     * fd_i->offset < split_offset - some bytes are before the split
-     * fd_i->offset + fd_i->len >= split_offset - some bytes are after split
-     * Look through all the fragments that have some data before the split point.
-     */
-    for (fd_i = fd_head->next; fd_i && (fd_i->offset < split_offset); fd_i = fd_i->next) {
-        if (last_frame < fd_i->frame) {
-            last_frame = fd_i->frame;
-        }
-        if (fd_i->offset + fd_i->len >= split_offset) {
-            if (first_frag == NULL) {
-                first_frag = fd_i;
-                first_frame = fd_i->frame;
-            } else if (fd_i->frame < first_frame) {
-                first_frame = fd_i->frame;
-            }
-        }
-    };
-
-    /* Now look through all the remaining fragments that only have bytes after
-     * the split.
-     */
-    for (; fd_i; fd_i = fd_i->next) {
-        uint32_t frag_end = fd_i->offset + fd_i->len;
-        if (split_offset <= frag_end && fd_i->frame < first_frame) {
-            first_frame = fd_i->frame;
-        }
-    }
-
-    /* We only call this when the frame the fragments were reassembled in
-     * (which is the current frame) includes some data before the split
-     * point, so that it won't change and we can be consistent dissecting
-     * between passes. We also should have at least some data after the
-     * split point (because the subdissector claimed there was undissected
-     * data.)
-     */
-    DISSECTOR_ASSERT(fd_head->reassembled_in == last_frame);
-    DISSECTOR_ASSERT(first_frag != NULL);
-
-    uint32_t new_seq = msp->seq + pinfo->desegment_offset;
-    struct tcp_multisegment_pdu *newmsp;
-    newmsp = pdu_store_sequencenumber_of_next_pdu(pinfo, new_seq,
-        new_seq+1, tcpd->fwd->multisegment_pdus);
-    newmsp->first_frame = first_frame;
-    newmsp->nxtpdu = msp->nxtpdu;
-
-    /* XXX: Could do the adding the new fragments in fragment_truncate */
-    for (fd_i = first_frag; fd_i; fd_i = fd_i->next) {
-        uint32_t frag_offset = fd_i->offset;
-        uint32_t frag_len = fd_i->len;
-        /* Check for some unusual out of order overlapping segment situations. */
-        if (split_offset < frag_offset + frag_len) {
-            if (fd_i->offset < split_offset) {
-                frag_offset = split_offset;
-                frag_len -= (split_offset - fd_i->offset);
-            }
-            fragment_add_out_of_order(&tcp_reassembly_table, fd_head->tvb_data,
-                         frag_offset, pinfo, first_frame, newmsp,
-                         frag_offset - split_offset, frag_len, true, fd_i->frame);
-        }
-    }
-
-    fragment_truncate(&tcp_reassembly_table, pinfo, msp->first_frame, msp, split_offset);
-    msp->nxtpdu = msp->seq + split_offset;
-
-    /* The newmsp nxtpdu will be adjusted after leaving this function. */
-    return newmsp;
-}
-
-typedef struct _ooo_segment_item {
-    uint32_t frame;
-    uint32_t seq;
-    uint32_t len;
-    uint8_t *data;
-} ooo_segment_item;
-
-static int
-compare_ooo_segment_item(const void *a, const void *b)
-{
-    const ooo_segment_item *fd_a = a;
-    const ooo_segment_item *fd_b = b;
-
-    /* We only insert segments into this list that satisfy
-     * LT_SEQ(tcpd->fwd->maxnextseq, seq), for the current value
-     * of maxnextseq (removing segments when maxnextseq is advanced)
-     * so these rollover-aware comparisons are transitive over the
-     * domain (never greater than 2^31).
-     */
-    if (LT_SEQ(fd_a->seq, fd_b->seq))
-        return -1;
-
-    if (GT_SEQ(fd_a->seq, fd_b->seq))
-        return 1;
-
-    if (fd_a->frame < fd_b->frame)
-        return -1;
-
-    if (fd_a->frame > fd_b->frame)
-        return 1;
-
-    return 0;
-}
-
-/* Search through our list of out of order segments and add the ones that are
- * now contiguous onto a MSP until we use them all or reach another gap.
- *
- * If the MSP parameter is a incomplete, returns it with any OOO segments added.
- * If the MSP parameter is NULL or complete, returns a newly created MSP with
- * OOO segments added, or NULL if there were no segments to add.
- */
-static struct tcp_multisegment_pdu *
-msp_add_out_of_order(packet_info *pinfo, struct tcp_multisegment_pdu *msp, struct tcp_analysis *tcpd, uint32_t seq)
-{
-
-    /* Whether a previous MSP exists with missing segments. */
-    bool has_unfinished_msp = msp && !(msp->flags & MSP_FLAGS_GOT_ALL_SEGMENTS);
-    bool updated_maxnextseq = false;
-
-    if (msp) {
-        uint32_t maxnextseq = find_maxnextseq(pinfo, msp, tcpd->fwd->maxnextseq);
-        if (LE_SEQ(tcpd->fwd->maxnextseq, maxnextseq)) {
-            tcpd->fwd->maxnextseq = maxnextseq;
-        }
-        updated_maxnextseq = true;
-    }
-    wmem_list_frame_t *curr_entry;
-    curr_entry = wmem_list_head(tcpd->fwd->ooo_segments);
-    ooo_segment_item *fd;
-    tvbuff_t         *tvb_data;
-    while (curr_entry) {
-        fd = (ooo_segment_item *)wmem_list_frame_data(curr_entry);
-        if (LT_SEQ(tcpd->fwd->maxnextseq, fd->seq)) {
-            /* There might be segments already added to the msp that now extend
-             * the maximum contiguous sequence number. Check for them. */
-            if (msp && !updated_maxnextseq) {
-                tcpd->fwd->maxnextseq = find_maxnextseq(pinfo, msp, tcpd->fwd->maxnextseq);
-                updated_maxnextseq = true;
-            }
-            if (LT_SEQ(tcpd->fwd->maxnextseq, fd->seq)) {
-                break;
-            }
-        }
-        /* We have filled in the gap, so this out of order
-         * segment is now contiguous and can be processed along
-         * with the segment we just received.
-         */
-        tcpd->fwd->maxnextseq = fd->seq + fd->len;
-        tvb_data = tvb_new_real_data(fd->data, fd->len, fd->len);
-        if (has_unfinished_msp) {
-
-            /* Increase the expected MSP size if necessary. Yes, the
-             * subdissector may have told us that a PDU ended here, but we
-             * might have enough newly contiguous data to dissect another
-             * PDU past that, and we should send that to the subdissector
-             * too. */
-            if (LT_SEQ(msp->nxtpdu, fd->seq + fd->len)) {
-                msp->nxtpdu = fd->seq + fd->len;
-            }
-            /* Add this OOO segment to the unfinished MSP */
-            fragment_add_out_of_order(&tcp_reassembly_table,
-                tvb_data, 0,
-                pinfo, msp->first_frame, msp,
-                fd->seq - msp->seq, fd->len,
-                msp->nxtpdu, fd->frame);
-        } else {
-            /* No MSP in progress, so create one starting
-             * at the sequence number of segment received
-             * in this frame. Note that we will be adding
-             * the first segment below, and this is the frame
-             * of the first segment, so first_frame_with_seq
-             * is already correct (and unnecessary) and
-             * we don't need MSP_FLAGS_MISSING_FIRST_SEGMENT. */
-            msp = pdu_store_sequencenumber_of_next_pdu(pinfo,
-                seq, fd->seq + fd->len,
-                tcpd->fwd->multisegment_pdus);
-            fragment_add_out_of_order(&tcp_reassembly_table,
-                        tvb_data, 0, pinfo, msp->first_frame,
-                        msp, fd->seq - msp->seq, fd->len,
-                        msp->nxtpdu, fd->frame);
-            has_unfinished_msp = true;
-        }
-        updated_maxnextseq = false;
-        tvb_free(tvb_data);
-        wmem_list_remove_frame(tcpd->fwd->ooo_segments, curr_entry);
-        curr_entry = wmem_list_head(tcpd->fwd->ooo_segments);
-
-    }
-    /* There might be segments already added to the msp that now extend
-     * the maximum contiguous sequence number. Check for them. */
-    if (msp && !updated_maxnextseq) {
-        tcpd->fwd->maxnextseq = find_maxnextseq(pinfo, msp, tcpd->fwd->maxnextseq);
-    }
-    return msp;
-}
-
-static void
-desegment_tcp(tvbuff_t *tvb, packet_info *pinfo, int offset,
-              uint32_t seq, uint32_t nxtseq,
-              uint32_t sport, uint32_t dport,
-              proto_tree *tree, proto_tree *tcp_tree,
-              struct tcp_analysis *tcpd, struct tcpinfo *tcpinfo)
-{
-    fragment_head *ipfd_head;
-    int last_fragment_len;
-    bool must_desegment;
-    bool called_dissector;
-    bool has_gap;
-    int another_pdu_follows;
-    int deseg_offset;
-    uint32_t deseg_seq;
-    int nbytes;
-    proto_item *item;
-    struct tcp_multisegment_pdu *msp;
-    bool cleared_writable = col_get_writable(pinfo->cinfo, COL_PROTOCOL);
-    bool first_pdu = true;
-    const bool reassemble_ooo = tcp_analyze_seq && tcp_desegment && tcp_reassemble_out_of_order && tcpd && tcpd->fwd->ooo_segments;
-
-    tcp_endpoint_t orig_endpoint, new_endpoint;
-
-    save_endpoint(pinfo, &orig_endpoint);
-    save_endpoint(pinfo, &new_endpoint);
-
-again:
-    ipfd_head = NULL;
-    last_fragment_len = 0;
-    must_desegment = false;
-    called_dissector = false;
-    has_gap = false;
-    another_pdu_follows = 0;
-    msp = NULL;
-
-    /*
-     * Initialize these to assume no desegmentation.
-     * If that's not the case, these will be set appropriately
-     * by the subdissector.
-     */
-    pinfo->desegment_offset = 0;
-    pinfo->desegment_len = 0;
-
-    /*
-     * Initialize this to assume that this segment will just be
-     * added to the middle of a desegmented chunk of data, so
-     * that we should show it all as data.
-     * If that's not the case, it will be set appropriately.
-     */
-    deseg_offset = offset;
-
-    /*
-     * TODO: Some notes on current limitations with TCP desegmentation:
-     *
-     * This function can be called with either relative or absolute sequence
-     * numbers; the ??_SEQ macros are called for comparisons to deal with
-     * with sequence number rollover. (With relative sequence numbers, if
-     * early TCP segments are received out of order before the SYN it can be
-     * possible for rollover to occur at the very beginning of a connection.)
-     *
-     * However, multi-segment PDU lookup does not work for MSPs that span
-     * TCP sequence number rollover, and desegmentation fails.
-     *
-     * When there is a single TCP connection that is longer than 4 GiB and
-     * thus sequence numbers are reused, multi-segment PDU lookup and
-     * retransmission identification does not work. (Bug 10503).
-     *
-     * Distinguishing between sequence number reuse on a very long connection
-     * and sequence number reuse due to retransmission is difficult. Right
-     * now very long connections are just not handled as the rarer case.
-     * Perhaps retransmission identification could be entirely left up to TCP
-     * analysis (if enabled, not done at all if disabled), instead of TCP
-     * analysis results only used to supplement work here?
-     *
-     * TCP sequence analysis can set TCP_A_RETRANSMISSION in cases where
-     * we still need to process the segment anyway because something other
-     * than the sequence number is different from the prior segment. That
-     * includes "retransmitted but with additional data" (Bug 13523) and
-     * "retransmitted due to bad checksum" (especially if checksum verification
-     * is enabled.)
-     *
-     * "Reassemble out-of-order segments" uses its own method of detecting
-     * retranmission, but uses more memory and CPU, and when used, a TCP stream
-     * that has missing segments that are never retransmitted stop processing
-     * after the missing segment.
-     *
-     * If multiple TCP/IP packets are encapsulated in the same frame (such
-     * as with GSE, which has very long Baseband Frames) this causes issues:
-     *
-     * If a subdissector reports that it can handle a payload, but needs
-     * more data (pinfo->desegment_len > 0) and did not actually dissect
-     * any of it (pinfo->desegment_offset == 0), on the first pass it
-     * still adds layers to the frame. On subsequent passes, the MSP created
-     * (or extended) in the first pass means that the subdissector won't be
-     * called at all. If there are other protocols contained in the frame
-     * that are dissected on the second pass they will have different
-     * layer numbers than in the first pass, which can disturb proto_data
-     * lookup, reassembly, etc. (Bug 16109 describes this for TLS.)
-     */
-
-    if (tcpd) {
-
-        if (reassemble_ooo) {
-            /* If we are reassembling out of order, we can do this retransmission
-             * check. Anything before the latest consecutive sequence number we've
-             * already processed is a retransmission (from the perspective of has
-             * been passed to subdissectors; the judgment of TCP Sequence Analysis
-             * may be different, because it considers RTO and ACKs and so forth).
-             *
-             * XXX: If these segments are part of incomplete MSPs, we pass them
-             * to the reassembly code which tests for overlap conflicts.
-             * For those which are part of completed reassemblies or not part
-             * of MSPs, we just don't process them. The former would throw a
-             * ReassemblyError, which is likely acceptable in the case of
-             * retransmission of the same segment but not if retransmitted with
-             * additional data, where we'd need to catch the exception to
-             * process the extra data. For ones that were not added to MSPs at
-             * all, we can't do much. (Bug #13061)
-             *
-             * Retransmissions of out of order segments after our latest
-             * consecutive sequence number will all be stored and then eventually
-             * put on multisegment PDUs and go to the reassembler, which should
-             * be able to handle retransmission, as those are still incomplete.
-             */
-
-            msp = (struct tcp_multisegment_pdu *)wmem_tree_lookup32_le(tcpd->fwd->multisegment_pdus, seq);
-
-            bool has_unfinished_msp = false;
-            if (msp && LE_SEQ(msp->seq, seq) && GT_SEQ(msp->nxtpdu, seq) && !(msp->flags & MSP_FLAGS_GOT_ALL_SEGMENTS)) {
-                has_unfinished_msp = true;
-            }
-
-            if (!PINFO_FD_VISITED(pinfo) && first_pdu) {
-                if (tcpd->fwd->maxnextseq && LT_SEQ(seq, tcpd->fwd->maxnextseq) && !has_unfinished_msp) {
-                    if(!tcpd->ta) {
-                        tcp_analyze_get_acked_struct(pinfo->num, seq, tcpinfo->lastackseq, true, tcpd);
-                    }
-                    tcpd->ta->flags |= TCP_A_OLD_DATA;
-                    if (GT_SEQ(nxtseq, tcpd->fwd->maxnextseq)) {
-                        tcpd->ta->new_data_seq = tcpd->fwd->maxnextseq;
-                    } else {
-                        tcpd->ta->new_data_seq = nxtseq;
-                    }
-                }
-            }
-
-            if(tcpd->ta && first_pdu) {
-                if((tcpd->ta->flags&TCP_A_OLD_DATA) == TCP_A_OLD_DATA) {
-                    nbytes = tcpd->ta->new_data_seq - seq;
-
-                    proto_tree_add_bytes_format(tcp_tree, hf_tcp_segment_data, tvb,
-                        offset, nbytes, NULL,
-                        "Retransmitted TCP segment data (%u byte%s)",
-                        nbytes, plurality(nbytes, "", "s"));
-
-                    offset += nbytes;
-                    seq = tcpd->ta->new_data_seq;
-                    first_pdu = false;
-                    if (tvb_captured_length_remaining(tvb, offset) > 0)
-                        goto again;
-                    goto clean_exit;
-                }
-            }
-        } else {
-
-            /* Have we seen this PDU before (and is it the start of a multi-
-             * segment PDU)?
-             *
-             * If the sequence number was seen before, it is part of a
-             * retransmission if the whole segment fits within the MSP.
-             * (But if this is this frame was already visited and the first frame of
-             * the MSP matches the current frame, then it is not a retransmission,
-             * but the start of a new MSP.)
-             *
-             * If only part of the segment fits in the MSP, then either:
-             * - The previous segment included with the MSP was a Zero Window Probe
-             *   with one byte of data and the subdissector just asked for one more
-             *   byte. Do not mark it as retransmission (Bug 15427).
-             * - Data was actually being retransmitted, but with additional data
-             *   (Bug 13523). Do not mark it as retransmission to handle the extra
-             *   bytes. (NOTE Due to the TCP_A_RETRANSMISSION check below, such
-             *   extra data will still be ignored.)
-             * - The MSP contains multiple segments, but the subdissector finished
-             *   reassembly using a subset of the final segment (thus "msp->nxtpdu"
-             *   is smaller than the nxtseq of the previous segment). If that final
-             *   segment was retransmitted, then "nxtseq > msp->nxtpdu".
-             *   Unfortunately that will *not* be marked as retransmission here.
-             *   The next TCP_A_RETRANSMISSION hopefully takes care of it though.
-             *
-             * Only shortcircuit here when the first segment of the MSP is known,
-             * and when this first segment is not one to complete the MSP.
-             */
-            if ((msp = (struct tcp_multisegment_pdu *)wmem_tree_lookup32(tcpd->fwd->multisegment_pdus, seq)) &&
-                    nxtseq <= msp->nxtpdu &&
-                    !(msp->flags & MSP_FLAGS_MISSING_FIRST_SEGMENT) && msp->last_frame != pinfo->num) {
-                const char* str;
-                bool is_retransmission = false;
-
-                /* Yes.  This could be because we've dissected this frame before
-                 * or because this is a retransmission of a previously-seen
-                 * segment.  Either way, we don't need to hand it off to the
-                 * subdissector and we certainly don't want to re-add it to the
-                 * multisegment_pdus list: if we did, subsequent lookups would
-                 * find this retransmission instead of the original transmission
-                 * (breaking desegmentation if we'd already linked other segments
-                 * to the original transmission's entry).
-                 *
-                 * Cases to handle here:
-                 * - In-order stream, pinfo->num matches begin of MSP.
-                 * - In-order stream, but pinfo->num does not match the begin of the
-                 *   MSP. Must be a retransmission.
-                 * - OoO stream where this segment fills the gap in the begin of the
-                 *   MSP. msp->first_frame is the start where the gap was detected
-                 *   (and does NOT match pinfo->num).
-                 */
-
-                if (msp->first_frame == pinfo->num || msp->first_frame_with_seq == pinfo->num) {
-                    str = "";
-                } else {
-                    str = "Retransmitted ";
-                    is_retransmission = true;
-                    /* TCP analysis already flags this (in COL_INFO) as a retransmission--if it's enabled */
-                }
-
-                /* Fix for bug 3264: look up ipfd for this (first) segment,
-                   so can add tcp.reassembled_in generated field on this code path. */
-                if (!is_retransmission) {
-                    ipfd_head = fragment_get(&tcp_reassembly_table, pinfo, msp->first_frame, msp);
-                    if (ipfd_head) {
-                        if (ipfd_head->reassembled_in != 0) {
-                            item = proto_tree_add_uint(tcp_tree, hf_tcp_reassembled_in, tvb, 0,
-                                               0, ipfd_head->reassembled_in);
-                            proto_item_set_generated(item);
-
-                            if (first_pdu) {
-                                col_append_sep_fstr(pinfo->cinfo, COL_INFO, " ", "[TCP PDU reassembled in %u]",
-                                    ipfd_head->reassembled_in);
-                            }
-                        }
-                    }
-                }
-
-                nbytes = tvb_reported_length_remaining(tvb, offset);
-
-                proto_tree_add_bytes_format(tcp_tree, hf_tcp_segment_data, tvb, offset,
-                    nbytes, NULL, "%sTCP segment data (%u byte%s)", str, nbytes,
-                    plurality(nbytes, "", "s"));
-                goto clean_exit;
-            }
-
-            /* Else, find the most previous PDU starting before this sequence number */
-            if (!msp) {
-                msp = (struct tcp_multisegment_pdu *)wmem_tree_lookup32_le(tcpd->fwd->multisegment_pdus, seq-1);
-            }
-
-            bool has_unfinished_msp = false;
-            if (msp && LE_SEQ(msp->seq, seq) && GT_SEQ(msp->nxtpdu, seq) && !(msp->flags & MSP_FLAGS_GOT_ALL_SEGMENTS)) {
-                has_unfinished_msp = true;
-            }
-
-            /* The above code only finds retransmission if the PDU boundaries and the seq coincide
-             * If we have sequence analysis active use the TCP_A_RETRANSMISSION flag.
-             * XXXX Could the above code be improved?
-             */
-            if(tcpd->ta) {
-                /* If we have an unfinished MSP that this segment belongs to
-                 * or if the sequence number is newer than anything we've seen,
-                 * then this is Out of Order from the reassembly perspective
-                 * and we want to process it anyway.
-                 */
-                if (!PINFO_FD_VISITED(pinfo) && tcpd->fwd->maxnextseq && LE_SEQ(seq, tcpd->fwd->maxnextseq) && !has_unfinished_msp) {
-                    /* Otherwise, if TCP Analysis calls the segment a
-                     * Spurious Retransmission or Retransmission, ignore it
-                     * here and on future passes.
-                     * See issue 10289
-                     * XXX: There are still some cases where TCP Analysis
-                     * marks segments as Retransmissions when they are
-                     * Out of Order from this perspective (#10725, #13843)
-                     */
-                    if((tcpd->ta->flags&TCP_A_SPURIOUS_RETRANSMISSION) == TCP_A_SPURIOUS_RETRANSMISSION ||
-                      ((tcpd->ta->flags&TCP_A_RETRANSMISSION) == TCP_A_RETRANSMISSION)) {
-                        tcpd->ta->flags |= TCP_A_OLD_DATA;
-                    }
-                }
-                if((tcpd->ta->flags&TCP_A_OLD_DATA) == TCP_A_OLD_DATA) {
-                    const char* str = "Retransmitted ";
-                    nbytes = tvb_reported_length_remaining(tvb, offset);
-                    proto_tree_add_bytes_format(tcp_tree, hf_tcp_segment_data, tvb, offset,
-                        nbytes, NULL, "%sTCP segment data (%u byte%s)", str, nbytes,
-                        plurality(nbytes, "", "s"));
-                    goto clean_exit;
-                }
-            }
-        }
-    }
-
-    if (reassemble_ooo && tcpd && !(tcpd->fwd->flags & TCP_FLOW_REASSEMBLE_UNTIL_FIN)) {
-        if (!PINFO_FD_VISITED(pinfo)) {
-            /* If there is a gap between this segment and any previous ones
-             * (that is, seqno is larger than the maximum expected seqno), then
-             * it is possibly an out-of-order segment. The very first segment
-             * is expected to be in-order though (otherwise captures starting
-             * in midst of a connection would never be reassembled).
-             * (maxnextseq is 0 if we have not seen a SYN packet, even with
-             * absolute sequence numbers.)
-             *
-             * Do not bother checking for OoO segments for streams that are
-             * reassembled at FIN, the order of segments before FIN does not
-             * matter as reordering and reassembly occurs at FIN.
-             */
-
-            if (tcpd->fwd->maxnextseq) {
-                /* Segments may be missing due to packet loss (assume later
-                 * retransmission) or out-of-order (assume it appears later).
-                 *
-                 * XXX: It would be nice to handle captures that have both
-                 * out-of-order packets and some lost packets that are
-                 * never retransmitted. But using the reverse flow ACK
-                 * (like follow_tcp_tap_listener) or using a known end of
-                 * a MSP (that we haven't fully received yet) to process a
-                 * segment that starts right afterwards would both break the
-                 * promise of in-order delivery, if a missing packet did arrive
-                 * later, which is a problem for any state-based dissector
-                 * (including TLS.)
-                 */
-
-                /* Whether the new segment has a gap from our latest contiguous
-                 * sequence number. */
-                has_gap = LT_SEQ(tcpd->fwd->maxnextseq, seq);
-            }
-
-            if (!has_gap) {
-                /* Update the maximum expected seqno if no SYN packet was seen
-                 * before, or if the new segment succeeds previous segments. */
-                tcpd->fwd->maxnextseq = nxtseq;
-
-                /* If there is no gap, look for any OOO packets that are now
-                 * contiguous. */
-                msp = msp_add_out_of_order(pinfo, msp, tcpd, seq);
-            }
-        } else {
-            /* If we have visited this frame before, look for the frame in the
-             * list of unused out of order segments. Since we know the gap will
-             * never be filled, we could pass it to the subdissector, but
-             * we want to be consistent between passes.
-             */
-            ooo_segment_item *fd;
-            fd = wmem_new0(pinfo->pool, ooo_segment_item);
-            fd->frame = pinfo->num;
-            fd->seq = seq;
-            fd->len = nxtseq - seq;
-            if (wmem_list_find_custom(tcpd->fwd->ooo_segments, fd, compare_ooo_segment_item)) {
-                has_gap = true;
-            }
-        }
-    }
-
-    /* If we are not processing out of order, update the max nextseq value if
-     * is later than our current value (or our first value.)
-     */
-    if (!reassemble_ooo && tcpd && !(tcpd->fwd->flags & TCP_FLOW_REASSEMBLE_UNTIL_FIN)) {
-        if (!PINFO_FD_VISITED(pinfo)) {
-            if (LT_SEQ(tcpd->fwd->maxnextseq, nxtseq) || tcpd->fwd->maxnextseq == 0) {
-                tcpd->fwd->maxnextseq = nxtseq;
-            }
-        }
-    }
-
-    if (msp && LE_SEQ(msp->seq, seq) && GT_SEQ(msp->nxtpdu, seq)) {
-        int len;
-
-        if (!PINFO_FD_VISITED(pinfo)) {
-            msp->last_frame=pinfo->num;
-            msp->last_frame_time=pinfo->abs_ts;
-        }
-
-        /* OK, this PDU was found, which means the segment continues
-         * a higher-level PDU and that we must desegment it.
-         */
-        if (msp->flags&MSP_FLAGS_REASSEMBLE_ENTIRE_SEGMENT) {
-            /* The dissector asked for the entire segment */
-            len = tvb_captured_length_remaining(tvb, offset);
-        } else {
-            /* Wraparound is possible, so subtraction does not
-             * distribute across MIN(x, y)
-             */
-            len = MIN(nxtseq - seq, msp->nxtpdu - seq);
-        }
-        last_fragment_len = len;
-
-
-        if (reassemble_ooo && tcpd && !(tcpd->fwd->flags & TCP_FLOW_REASSEMBLE_UNTIL_FIN)) {
-            /*
-             * If the previous segment requested more data (setting
-             * FD_PARTIAL_REASSEMBLY as the next segment length is unknown), but
-             * subsequently an OoO segment was received (for an earlier hole),
-             * then "fragment_add" would truncate the reassembled PDU to the end
-             * of this OoO segment. To prevent that, explicitly specify the MSP
-             * length before calling "fragment_add".
-             *
-             * When a subdissector requests reassembly at the end of the
-             * connection (DESEGMENT_UNTIL_FIN), then it is not
-             * possible for an earlier segment to complete reassembly
-             * (more_frags for fragment_add is always true). Thus we do not
-             * have to worry about increasing the fragment length here.
-             */
-            fragment_reset_tot_len(&tcp_reassembly_table, pinfo,
-                                   msp->first_frame, msp,
-                                   MAX(seq + len, msp->nxtpdu) - msp->seq);
-        }
-
-        ipfd_head = fragment_add(&tcp_reassembly_table, tvb, offset,
-                                 pinfo, msp->first_frame, msp,
-                                 seq - msp->seq, len,
-                                 (LT_SEQ (nxtseq,msp->nxtpdu)) );
-
-        if (!PINFO_FD_VISITED(pinfo) && ipfd_head
-        && msp->flags & MSP_FLAGS_REASSEMBLE_ENTIRE_SEGMENT) {
-            msp->flags &= (~MSP_FLAGS_REASSEMBLE_ENTIRE_SEGMENT);
-
-            /* If we consumed the entire segment there is no
-             * other pdu starting anywhere inside this segment.
-             * So update nxtpdu to point at least to the start
-             * of the next segment.
-             * (If the subdissector asks for even more data we
-             * will advance nxtpdu even further later down in
-             * the code.)
-             */
-            if (LT_SEQ(msp->nxtpdu, nxtseq)) {
-                msp->nxtpdu = nxtseq;
-            }
-        }
-
-        if (reassemble_ooo && !PINFO_FD_VISITED(pinfo)) {
-            /* Remember when all segments are ready to avoid subsequent
-             * out-of-order packets from extending this MSP. If a subsdissector
-             * needs more segments, the flag will be cleared below. */
-            if (ipfd_head) {
-                msp->flags |= MSP_FLAGS_GOT_ALL_SEGMENTS;
-            }
-        }
-
-        if( (msp->nxtpdu < nxtseq)
-        &&  (msp->nxtpdu >= seq)
-        &&  (len > 0)) {
-            another_pdu_follows=msp->nxtpdu - seq;
-        }
-    } else if (has_gap) {
-        /* This is an OOO segment with a gap and past the known end of
-         * the current MSP, if any. We don't know for certain which MSP
-         * it belongs to, and the reassembly functions don't let us remove
-         * fragment items added by mistake. Keep it around in a separate
-         * structure, and add it later.
-         *
-         * On the second and later passes, we know that this gap will
-         * never be filled in, so we could hand the segment to the
-         * subdissector anyway. However, we want dissection to be
-         * consistent between passes.
-         */
-        if (!PINFO_FD_VISITED(pinfo)) {
-            ooo_segment_item *fd;
-            fd = wmem_new0(wmem_file_scope(), ooo_segment_item);
-            fd->frame = pinfo->num;
-            fd->seq = seq;
-            fd->len = nxtseq - seq;
-            /* We only enter here if dissect_tcp set can_desegment,
-             * which means that these bytes exist. */
-            fd->data = tvb_memdup(wmem_file_scope(), tvb, offset, fd->len);
-            wmem_list_append_sorted(tcpd->fwd->ooo_segments, fd, compare_ooo_segment_item);
-        }
-        ipfd_head = NULL;
-    } else {
-        /* This segment was not found in our table, so it doesn't
-         * contain a continuation of a higher-level PDU.
-         * Call the normal subdissector.
-         */
-
-        /*
-         * Supply the sequence number of this segment. We set this here
-         * because this segment could be after another in the same packet,
-         * in which case seq was incremented at the end of the loop.
-         */
-        tcpinfo->seq = seq;
-
-        process_tcp_payload(tvb, offset, pinfo, tree, tcp_tree,
-                            sport, dport, 0, 0, false, tcpd, tcpinfo);
-
-        /* Unless it failed to dissect any data at all, the subdissector
-         * might have changed the addresses and/or ports. Save them, and
-         * set them back to the original values temporarily so that the
-         * fragment functions work correctly (including in any later PDU.)
-         *
-         * (If we didn't dissect any data, the subdissector *shouldn't*
-         * have changed the addresses or ports, so don't save them, but
-         * restore them just in case.)
-         */
-        if (!(pinfo->desegment_len && pinfo->desegment_offset == 0)) {
-            save_endpoint(pinfo, &new_endpoint);
-        }
-        restore_endpoint(pinfo, &orig_endpoint);
-        called_dissector = true;
-
-        /* Did the subdissector ask us to desegment some more data
-         * before it could handle the packet?
-         * If so we'll have to handle that later.
-         */
-        if(pinfo->desegment_len) {
-            must_desegment = true;
-
-            /*
-             * Set "deseg_offset" to the offset in "tvb"
-             * of the first byte of data that the
-             * subdissector didn't process.
-             */
-            deseg_offset = offset + pinfo->desegment_offset;
-        }
-
-        /* Either no desegmentation is necessary, or this is
-         * segment contains the beginning but not the end of
-         * a higher-level PDU and thus isn't completely
-         * desegmented.
-         */
-        ipfd_head = NULL;
-    }
-
-
-    /* is it completely desegmented? */
-    if (ipfd_head) {
-        /*
-         * Yes, we think it is.
-         * We only call subdissector for the last segment.
-         * Note that the last segment may include more than what
-         * we needed.
-         */
-        if (ipfd_head->reassembled_in == pinfo->num && ipfd_head->reas_in_layer_num == pinfo->curr_layer_num) {
-            /*
-             * OK, this is the last segment.
-             * Let's call the subdissector with the desegmented
-             * data.
-             */
-            tvbuff_t *next_tvb;
-
-            /* create a new TVB structure for desegmented data */
-            next_tvb = tvb_new_chain(tvb, ipfd_head->tvb_data);
-
-            /* add desegmented data to the data source list */
-            add_new_data_source(pinfo, next_tvb, "Reassembled TCP");
-
-            /*
-             * Supply the sequence number of the first of the
-             * reassembled bytes.
-             */
-            tcpinfo->seq = msp->seq;
-
-            /* indicate that this is reassembled data */
-            tcpinfo->is_reassembled = true;
-
-            /* call subdissector */
-            process_tcp_payload(next_tvb, 0, pinfo, tree, tcp_tree, sport,
-                                dport, 0, 0, false, tcpd, tcpinfo);
-
-            /* Unless it failed to dissect any data at all, the subdissector
-             * might have changed the addresses and/or ports. Save them, and
-             * set them back to the original values temporarily so that the
-             * fragment functions work correctly (including in any later PDU.)
-             *
-             * (If we didn't dissect any data, the subdissector *shouldn't*
-             * have changed the addresses or ports, so don't save them, but
-             * restore them just in case.)
-             */
-            if (!(pinfo->desegment_len && pinfo->desegment_offset == 0)) {
-                save_endpoint(pinfo, &new_endpoint);
-            }
-            restore_endpoint(pinfo, &orig_endpoint);
-            called_dissector = true;
-
-            /*
-             * OK, did the subdissector think it was completely
-             * desegmented, or does it think we need even more
-             * data?
-             */
-            if (pinfo->desegment_len) {
-                /*
-                 * "desegment_len" isn't 0, so it needs more data
-                 * to fully dissect the current MSP. msp->nxtpdu was
-                 * not accurate and needs to be updated.
-                 *
-                 * This can happen if a dissector asked for one
-                 * more segment (but didn't know exactly how much data)
-                 * or if segments were added out of order.
-                 *
-                 * This is opposed to the current MSP being completely
-                 * desegmented, but the stuff at the end of the
-                 * current frame past last_fragment_len starting a new
-                 * higher-level PDU that may also need desegmentation.
-                 * That case is handled on the next loop.
-                 *
-                 * We want to keep the same dissection and protocol layer
-                 * numbers on subsequent passes.
-                 *
-                 * If "desegment_offset" is 0, then nothing in the reassembled
-                 * TCP segments was dissected, so remove the data source.
-                 */
-                if (pinfo->desegment_offset == 0) {
-                    if (reassemble_ooo && !PINFO_FD_VISITED(pinfo)) {
-                        msp->flags &= ~MSP_FLAGS_GOT_ALL_SEGMENTS;
-                    }
-                    remove_last_data_source(pinfo);
-                    fragment_set_partial_reassembly(&tcp_reassembly_table,
-                                                    pinfo, msp->first_frame,
-                                                    msp);
-                } else {
-                    /* If "desegment_offset" is not 0, then a PDU in the
-                     * reassembled segments was dissected, but some stuff
-                     * that was added previously is part of a later PDU.
-                     */
-                    if (LE_SEQ(msp->seq + pinfo->desegment_offset, seq)) {
-                        /* If we don't use anything from the current frame's
-                         * segment, then we can't split the msp. The frames of
-                         * the earlier PDU weren't reassembled until now, so
-                         * they need to point to a reassembled_in frame here
-                         * or later.
-                         *
-                         * Since this segment is the first of newly contiguous
-                         * segments, this means the subdissector is asking for
-                         * fewer bytes than it did before.
-                         * XXX: Report this as a dissector bug?
-                         */
-                        if (reassemble_ooo && !PINFO_FD_VISITED(pinfo)) {
-                            msp->flags &= ~MSP_FLAGS_GOT_ALL_SEGMENTS;
-                        }
-                        fragment_set_partial_reassembly(&tcp_reassembly_table,
-                                                        pinfo, msp->first_frame,
-                                                        msp);
-                    } else {
-                        /* If we did use bytes from the current segment, then
-                         * we want to split the MSP; the earlier part is
-                         * dissected in this frame on the first pass, so for
-                         * consistency we want to do so on future passes, but
-                         * the latter part we cannot dissect until later.
-                         * We only need to do this on the first pass; split_msp
-                         * truncates the msp so we don't get here a second
-                         * time.
-                         */
-                        /* nxtpdu adjustment for the new msp is the same. */
-                        if (!PINFO_FD_VISITED(pinfo)) {
-                            /* We don't need to clear MSP_FLAGS_GOT_ALL_SEGMENTS
-                             * since we are spliting the MSP.
-                             */
-                            msp = split_msp(pinfo, msp, tcpd);
-                        }
-                        print_tcp_fragment_tree(ipfd_head, tree, tcp_tree, pinfo, next_tvb);
-                    }
-                }
-
-                if (!PINFO_FD_VISITED(pinfo)) {
-                    /* Update msp->nxtpdu to point to the new next
-                     * pdu boundary.
-                     * We only do this on the first pass, though we shouldn't
-                     * get here on a second pass (since we truncated the msp.)
-                     */
-                    if (pinfo->desegment_len == DESEGMENT_ONE_MORE_SEGMENT) {
-                        /* We want reassembly of at least one
-                         * more segment so set the nxtpdu
-                         * boundary to one byte into the next
-                         * segment.
-                         * This means that the next segment
-                         * will complete reassembly even if it
-                         * is only one single byte in length.
-                         * If this is an OoO segment, then increment
-                         * the MSP end.
-                         */
-                        msp->nxtpdu = MAX(seq + tvb_reported_length_remaining(tvb, offset), msp->nxtpdu) + 1;
-                        msp->flags |= MSP_FLAGS_REASSEMBLE_ENTIRE_SEGMENT;
-                    } else if (pinfo->desegment_len == DESEGMENT_UNTIL_FIN) {
-                        tcpd->fwd->flags |= TCP_FLOW_REASSEMBLE_UNTIL_FIN;
-                        /* This is not the first segment, and we thought the
-                         * reassembly would be done now, but now know we must
-                         * desgment until FIN. (E.g., HTTP Response with headers
-                         * split across segments, and no Content-Length or
-                         * Transfer-Encoding (RFC 7230, Section 3.3.3, case 7.)
-                         * For the same reasons as below when we encounter
-                         * DESEGMENT_UNTIL_FIN on the first segment, give
-                         * msp->nxtpdu a big (but not too big) offset so
-                         * reassembly will pick up the segments later.
-                         */
-                        msp->nxtpdu = msp->seq + 0x40000000;
-                    } else {
-                        if (seq + last_fragment_len >= msp->nxtpdu) {
-                            /* This is the segment (overlapping) the end of
-                             * the MSP.
-                             */
-                            msp->nxtpdu = seq + last_fragment_len + pinfo->desegment_len;
-                        } else {
-                            /* This is a segment before the end of the MSP, so
-                             * it must be an out-of-order segment that completed
-                             * the MSP. The requested additional data is
-                             * relative to that end.
-                             */
-                            msp->nxtpdu += pinfo->desegment_len;
-                        }
-                    }
-                }
-
-                /* Since we need at least some more data
-                 * there can be no pdu following in the
-                 * tail of this segment.
-                 */
-                another_pdu_follows = 0;
-                offset += last_fragment_len;
-                seq += last_fragment_len;
-                if (tvb_captured_length_remaining(tvb, offset) > 0)
-                    goto again;
-            } else {
-                /*
-                 * Show the stuff in this TCP segment as
-                 * just raw TCP segment data.
-                 */
-                nbytes = another_pdu_follows > 0
-                    ? another_pdu_follows
-                    : tvb_reported_length_remaining(tvb, offset);
-                proto_tree_add_bytes_format(tcp_tree, hf_tcp_segment_data, tvb, offset,
-                    nbytes, NULL, "TCP segment data (%u byte%s)", nbytes,
-                    plurality(nbytes, "", "s"));
-
-                print_tcp_fragment_tree(ipfd_head, tree, tcp_tree, pinfo, next_tvb);
-            }
-        }
-    }
-
-    if (must_desegment) {
-        /*
-         * The sequence number at which the stuff to be desegmented
-         * starts is the sequence number of the byte at an offset
-         * of "deseg_offset" into "tvb".
-         *
-         * The sequence number of the byte at an offset of "offset"
-         * is "seq", i.e. the starting sequence number of this
-         * segment, so the sequence number of the byte at
-         * "deseg_offset" is "seq + (deseg_offset - offset)".
-         */
-        deseg_seq = seq + (deseg_offset - offset);
-
-        /* We have to create some structures in our table but
-         * this is something we only do the first time we see this
-         * packet. */
-        if (!PINFO_FD_VISITED(pinfo)) {
-            /* If the dissector requested "reassemble until FIN"
-             * just set this flag for the flow and let reassembly
-             * proceed at normal.  We will check/pick up these
-             * reassembled PDUs later down in dissect_tcp() when checking
-             * for the FIN flag.
-             */
-            if (tcpd && pinfo->desegment_len == DESEGMENT_UNTIL_FIN) {
-                tcpd->fwd->flags |= TCP_FLOW_REASSEMBLE_UNTIL_FIN;
-            }
-            if (tcpd && ((nxtseq - deseg_seq) <= 1024*1024)) {
-                if(pinfo->desegment_len == DESEGMENT_ONE_MORE_SEGMENT) {
-                    /* The subdissector asked to reassemble using the
-                     * entire next segment.
-                     * Just ask reassembly for one more byte
-                     * but set this msp flag so we can pick it up
-                     * above.
-                     */
-                    msp = pdu_store_sequencenumber_of_next_pdu(pinfo, deseg_seq,
-                        nxtseq+1, tcpd->fwd->multisegment_pdus);
-                    msp->flags |= MSP_FLAGS_REASSEMBLE_ENTIRE_SEGMENT;
-                } else if (pinfo->desegment_len == DESEGMENT_UNTIL_FIN) {
-                    /*
-                     * The subdissector asked to reassemble at the end of the
-                     * connection. That will be done in dissect_tcp, but here we
-                     * have to ask reassembly to collect all future segments.
-                     * Note that TCP_FLOW_REASSEMBLE_UNTIL_FIN was set before,
-                     * this ensures that OoO detection is skipped.
-                     * The exact nxtpdu offset does not matter, but it should be
-                     * smaller than half of the maximum 32-bit unsigned integer
-                     * to allow detection of sequence number wraparound, and
-                     * larger than the largest possible stream size. Hopefully
-                     * 1GiB (0x40000000 bytes) should be enough.
-                     */
-                    msp = pdu_store_sequencenumber_of_next_pdu(pinfo, deseg_seq,
-                        nxtseq+0x40000000, tcpd->fwd->multisegment_pdus);
-                } else {
-                    msp = pdu_store_sequencenumber_of_next_pdu(pinfo,
-                        deseg_seq, nxtseq+pinfo->desegment_len, tcpd->fwd->multisegment_pdus);
-                }
-
-                /* add this segment as the first one for this new pdu */
-                fragment_add(&tcp_reassembly_table, tvb, deseg_offset,
-                             pinfo, msp->first_frame, msp,
-                             0, nxtseq - deseg_seq,
-                             LT_SEQ(nxtseq, msp->nxtpdu));
-            }
-        } else {
-            /* If this is not the first time we have seen the packet, then
-             * the MSP should already be created. Retrieve it to see if we
-             * know what later frame the PDU is reassembled in.
-             */
-            if (tcpd && (msp = (struct tcp_multisegment_pdu *)wmem_tree_lookup32(tcpd->fwd->multisegment_pdus, deseg_seq))) {
-                    ipfd_head = fragment_get(&tcp_reassembly_table, pinfo, msp->first_frame, msp);
-            }
-        }
-    }
-
-    if (!called_dissector || pinfo->desegment_len != 0) {
-        if (ipfd_head != NULL && ipfd_head->reassembled_in != 0 &&
-            ipfd_head->reassembled_in != pinfo->num &&
-            !(ipfd_head->flags & FD_PARTIAL_REASSEMBLY)) {
-            /*
-             * We know what other frame this PDU is reassembled in;
-             * let the user know.
-             */
-            item = proto_tree_add_uint(tcp_tree, hf_tcp_reassembled_in, tvb, 0,
-                                       0, ipfd_head->reassembled_in);
-            proto_item_set_generated(item);
-        }
-
-        /*
-         * Either we didn't call the subdissector at all (i.e.,
-         * this is a segment that contains the middle of a
-         * higher-level PDU, but contains neither the beginning
-         * nor the end), or the subdissector couldn't dissect it
-         * all, as some data was missing (i.e., it set
-         * "pinfo->desegment_len" to the amount of additional
-         * data it needs).
-         */
-        if (pinfo->desegment_offset == 0) {
-            /*
-             * It couldn't, in fact, dissect any of it (the
-             * first byte it couldn't dissect is at an offset
-             * of "pinfo->desegment_offset" from the beginning
-             * of the payload, and that's 0).
-             * Just mark this as TCP.
-             */
-            if (first_pdu && ipfd_head != NULL && ipfd_head->reassembled_in != 0) {
-                col_append_sep_fstr(pinfo->cinfo, COL_INFO, " ", "[TCP PDU reassembled in %u]",
-                    ipfd_head->reassembled_in);
-            }
-        }
-
-        /*
-         * Show what's left in the packet as just raw TCP segment
-         * data. (It's possible that another PDU follows in the case
-         * of an out of order frame that is part of two MSPs.)
-         * XXX - remember what protocol the last subdissector
-         * was, and report it as a continuation of that, instead?
-         */
-        nbytes = another_pdu_follows ? another_pdu_follows : tvb_reported_length_remaining(tvb, deseg_offset);
-
-        proto_tree_add_bytes_format(tcp_tree, hf_tcp_segment_data, tvb, deseg_offset,
-            nbytes, NULL, "TCP segment data (%u byte%s)", nbytes,
-            plurality(nbytes, "", "s"));
-    }
-    pinfo->can_desegment = 0;
-    pinfo->desegment_offset = 0;
-    pinfo->desegment_len = 0;
-
-    if(another_pdu_follows) {
-        /* there was another pdu following this one. */
-        pinfo->can_desegment = 2;
-        /* we also have to prevent the dissector from changing the
-         * PROTOCOL and INFO columns since what follows may be an
-         * incomplete PDU and we don't want it be changed back from
-         *  <Protocol>   to <TCP>
-         */
-        col_set_fence(pinfo->cinfo, COL_INFO);
-        cleared_writable |= col_get_writable(pinfo->cinfo, COL_PROTOCOL);
-        col_set_writable(pinfo->cinfo, COL_PROTOCOL, false);
-        first_pdu = false;
-        offset += another_pdu_follows;
-        seq += another_pdu_follows;
-        goto again;
-    } else {
-        /* remove any blocking set above otherwise the
-         * proto,colinfo tap will break
-         */
-        if(cleared_writable) {
-            col_set_writable(pinfo->cinfo, COL_PROTOCOL, true);
-        }
-    }
-
-clean_exit:
-    /* Restore the addresses and ports to whatever they were after
-     * the last segment that successfully dissected some data, if any.
-     */
-    restore_endpoint(pinfo, &new_endpoint);
-}
 
 void
 tcp_dissect_pdus(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
@@ -5401,10 +2742,6 @@ tcp_dissect_pdus(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
             frame = wmem_list_frame_prev(frame);
             curr_layer_num--;
         }
-#if 0
-        if (captured_length_remaining >= plen || there are more packets)
-        {
-#endif
                 /*
                  * Display the PDU length as a field
                  */
@@ -5412,14 +2749,6 @@ tcp_dissect_pdus(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
                                          hf_tcp_pdu_size,
                                          tvb, offset, plen, plen);
                 proto_item_set_generated(item);
-#if 0
-        } else {
-                item = proto_tree_add_expert_format((proto_tree *)p_get_proto_data(pinfo->pool, pinfo, proto_tcp, curr_layer_num),
-                                        tvb, offset, -1,
-                    "PDU Size: %u cut short at %u",plen,captured_length_remaining);
-                proto_item_set_generated(item);
-        }
-#endif
 
         /*
          * Construct a tvbuff containing the amount of the payload we have
@@ -5749,56 +3078,50 @@ dissect_tcpopt_exp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* da
     proto_tree_add_item(exp_tree, hf_tcp_option_kind, tvb, offset, 1, ENC_BIG_ENDIAN);
     kind = tvb_get_uint8(tvb, offset);
     length_item = proto_tree_add_item(exp_tree, hf_tcp_option_len, tvb, offset + 1, 1, ENC_BIG_ENDIAN);
-    if (tcp_exp_options_rfc6994) {
-        if (optlen >= TCPOLEN_EXP_MIN) {
-            exid = tvb_get_ntohs(tvb, offset + 2);
-            proto_tree_add_item(exp_tree, hf_tcp_option_exp_exid, tvb,
-                                offset + 2, 2, ENC_BIG_ENDIAN);
-            proto_item_append_text(item, ": %s", val_to_str_const(exid, tcp_exid_vs, "Unknown"));
-            switch (exid) {
-            case TCPEXID_TARR:
-                if (optlen != 4 && optlen != 5) {
-                    expert_add_info_format(pinfo, length_item, &ei_tcp_opt_len_invalid,
-                                           "option length should be 4 or 5 instead of %d",
-                                           optlen);
-                } else {
-                    dissect_tcpopt_tarr_data(tvb, offset + 4, optlen - 4,
-                                             pinfo, exp_tree, item, data);
-                }
-                break;
-            case 0xACC0:  /* draft-ietf-tcpm-accurate-ecn-20 */
-            case 0xACC1:
-                if (optlen != 4 && optlen != 7 && optlen != 10 && optlen != 13) {
-                    expert_add_info_format(pinfo, length_item, &ei_tcp_opt_len_invalid,
-                                           "option length should be 4, 7, 10, or 13 instead of %d",
-                                           optlen);
-                } else {
-                    proto_item_append_text(item, ": Accurate ECN");
-                    dissect_tcpopt_acc_ecn_data(tvb, offset + 4, optlen - 4,
-                                                exid == 0xACC0, pinfo, exp_tree,
-                                                item, data);
-                }
-                break;
-            case TCPEXID_FO:
-                dissect_tcpopt_tfo_payload(tvb, offset + 2, optlen - 2, pinfo, exp_tree, data);
-                break;
-            default:
-                if (optlen > TCPOLEN_EXP_MIN) {
-                    proto_tree_add_item(exp_tree, hf_tcp_option_exp_data, tvb,
-                                        offset + TCPOLEN_EXP_MIN,
-                                        optlen - TCPOLEN_EXP_MIN, ENC_NA);
-                }
-                tcp_info_append_hex_uint(pinfo, "ExID", exid);
-                break;
+    if (optlen >= TCPOLEN_EXP_MIN) {
+        exid = tvb_get_ntohs(tvb, offset + 2);
+        proto_tree_add_item(exp_tree, hf_tcp_option_exp_exid, tvb,
+                            offset + 2, 2, ENC_BIG_ENDIAN);
+        proto_item_append_text(item, ": %s", val_to_str_const(exid, tcp_exid_vs, "Unknown"));
+        switch (exid) {
+        case TCPEXID_TARR:
+            if (optlen != 4 && optlen != 5) {
+                expert_add_info_format(pinfo, length_item, &ei_tcp_opt_len_invalid,
+                                       "option length should be 4 or 5 instead of %d",
+                                       optlen);
+            } else {
+                dissect_tcpopt_tarr_data(tvb, offset + 4, optlen - 4,
+                                         pinfo, exp_tree, item, data);
             }
-        } else {
-            expert_add_info_format(pinfo, length_item, &ei_tcp_opt_len_invalid,
-                                   "option length %u smaller than 4", optlen);
+            break;
+        case 0xACC0:  /* draft-ietf-tcpm-accurate-ecn-20 */
+        case 0xACC1:
+            if (optlen != 4 && optlen != 7 && optlen != 10 && optlen != 13) {
+                expert_add_info_format(pinfo, length_item, &ei_tcp_opt_len_invalid,
+                                       "option length should be 4, 7, 10, or 13 instead of %d",
+                                       optlen);
+            } else {
+                proto_item_append_text(item, ": Accurate ECN");
+                dissect_tcpopt_acc_ecn_data(tvb, offset + 4, optlen - 4,
+                                            exid == 0xACC0, pinfo, exp_tree,
+                                            item, data);
+            }
+            break;
+        case TCPEXID_FO:
+            dissect_tcpopt_tfo_payload(tvb, offset + 2, optlen - 2, pinfo, exp_tree, data);
+            break;
+        default:
+            if (optlen > TCPOLEN_EXP_MIN) {
+                proto_tree_add_item(exp_tree, hf_tcp_option_exp_data, tvb,
+                                    offset + TCPOLEN_EXP_MIN,
+                                    optlen - TCPOLEN_EXP_MIN, ENC_NA);
+            }
+            tcp_info_append_hex_uint(pinfo, "ExID", exid);
+            break;
         }
     } else {
-        proto_tree_add_item(exp_tree, hf_tcp_option_exp_data, tvb,
-                            offset + 2, optlen - 2, ENC_NA);
-        tcp_info_append_uint(pinfo, "Exp", (kind == TCPOPT_EXP_FD) ? 1 : 2);
+        expert_add_info_format(pinfo, length_item, &ei_tcp_opt_len_invalid,
+                               "option length %u smaller than 4", optlen);
     }
     return tvb_captured_length(tvb);
 }
@@ -5962,23 +3285,18 @@ dissect_tcpopt_sack(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* d
      */
     if( tcp_analyze_seq && tcpd && tcpd->ta && tcpd->ta->flags&TCP_A_WINDOW_UPDATE ) {
 
-        /* MPTCP tolerates duplicate acks in some circumstances, see RFC 8684 4. */
-        if(tcpd->mptcp_analysis && (tcpd->mptcp_analysis->mp_operations!=tcpd->fwd->mp_operations)) {
-            /* just ignore this DUPLICATE ACK */
-        } else {
-            /* no initialization required of the tcpd->ta as this code would
-             * be unreachable otherwise
-             */
-            tcpd->ta->flags &= ~TCP_A_WINDOW_UPDATE;
-            tcpd->ta->flags |= TCP_A_DUPLICATE_ACK;
+        /* no initialization required of the tcpd->ta as this code would
+         * be unreachable otherwise
+         */
+        tcpd->ta->flags &= ~TCP_A_WINDOW_UPDATE;
+        tcpd->ta->flags |= TCP_A_DUPLICATE_ACK;
 
-            if (tcpd->fwd->tcp_analyze_seq_info) {
-                tcpd->fwd->tcp_analyze_seq_info->dupacknum++;
+        if (tcpd->fwd->tcp_analyze_seq_info) {
+            tcpd->fwd->tcp_analyze_seq_info->dupacknum++;
 
-                tcpd->ta->dupack_num=tcpd->fwd->tcp_analyze_seq_info->dupacknum;
-                tcpd->ta->dupack_frame=tcpd->fwd->tcp_analyze_seq_info->lastnondupack;
-            }
-       }
+            tcpd->ta->dupack_num=tcpd->fwd->tcp_analyze_seq_info->dupacknum;
+            tcpd->ta->dupack_frame=tcpd->fwd->tcp_analyze_seq_info->lastnondupack;
+        }
     }
 
     ti = proto_tree_add_item(tree, proto_tcp_option_sack, tvb, offset, -1, ENC_NA);
@@ -6100,8 +3418,6 @@ dissect_tcpopt_echo(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* d
     return tvb_captured_length(tvb);
 }
 
-/* If set, do not put the TCP timestamp information on the summary line */
-static bool tcp_ignore_timestamps;
 
 static int
 dissect_tcpopt_timestamp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
@@ -6132,146 +3448,10 @@ dissect_tcpopt_timestamp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, vo
                         4, ENC_BIG_ENDIAN, &ts_ecr);
 
     proto_item_append_text(ti, ": TSval %u, TSecr %u", ts_val, ts_ecr);
-    if (tcp_ignore_timestamps == false) {
-        tcp_info_append_uint(pinfo, "TSval", ts_val);
-        tcp_info_append_uint(pinfo, "TSecr", ts_ecr);
-    }
-
-    if (read_seq_as_syn_cookie) {
-      proto_item_append_text(ti, " (syn cookie)");
-      proto_item* syncookie_ti = proto_item_add_subtree(tsval_ti, ett_tcp_syncookie_option);
-      uint32_t timestamp = tvb_get_bits32(tvb, offset * 8, 26, ENC_NA) << 6;
-      proto_tree_add_uint_bits_format_value(syncookie_ti, hf_tcp_syncookie_option_timestamp, tvb, offset * 8,
-        26, timestamp, ENC_TIME_SECS, "%s", abs_time_secs_to_str(pinfo->pool, timestamp, ABSOLUTE_TIME_LOCAL, true));
-      proto_tree_add_bits_item(syncookie_ti, hf_tcp_syncookie_option_ecn, tvb, offset * 8 + 26, 1, ENC_NA);
-      proto_tree_add_bits_item(syncookie_ti, hf_tcp_syncookie_option_sack, tvb, offset * 8 + 27, 1, ENC_NA);
-      proto_tree_add_bits_item(syncookie_ti, hf_tcp_syncookie_option_wscale, tvb, offset * 8 + 28, 4, ENC_NA);
-    }
+    tcp_info_append_uint(pinfo, "TSval", ts_val);
+    tcp_info_append_uint(pinfo, "TSecr", ts_ecr);
 
     return tvb_captured_length(tvb);
-}
-
-static struct mptcp_analysis*
-mptcp_alloc_analysis(struct tcp_analysis* tcpd) {
-
-    struct mptcp_analysis* mptcpd;
-
-    DISSECTOR_ASSERT(tcpd->mptcp_analysis == 0);
-
-    mptcpd = (struct mptcp_analysis*)wmem_new0(wmem_file_scope(), struct mptcp_analysis);
-    mptcpd->subflows = wmem_list_new(wmem_file_scope());
-
-    mptcpd->stream = mptcp_stream_count++;
-    tcpd->mptcp_analysis = mptcpd;
-
-    memset(&mptcpd->meta_flow, 0, 2*sizeof(mptcp_meta_flow_t));
-
-    /* arbitrary assignment. Callers may override this */
-    tcpd->fwd->mptcp_subflow->meta = &mptcpd->meta_flow[0];
-    tcpd->rev->mptcp_subflow->meta = &mptcpd->meta_flow[1];
-
-    return mptcpd;
-}
-
-
-/* will create necessary structure if fails to find a match on the token */
-static struct mptcp_analysis*
-mptcp_get_meta_from_token(struct tcp_analysis* tcpd, tcp_flow_t *tcp_flow, uint32_t token) {
-
-    struct mptcp_analysis* result = NULL;
-    struct mptcp_analysis* mptcpd = tcpd->mptcp_analysis;
-    uint8_t assignedMetaId = 0;  /* array id < 2 */
-
-    DISSECTOR_ASSERT(tcp_flow == tcpd->fwd || tcp_flow == tcpd->rev);
-
-
-
-    /* if token already set for this meta */
-    if( tcp_flow->mptcp_subflow->meta  && (tcp_flow->mptcp_subflow->meta->static_flags & MPTCP_META_HAS_TOKEN)) {
-        return mptcpd;
-    }
-
-    /* else look for a registered meta with this token */
-    result = (struct mptcp_analysis*)wmem_tree_lookup32(mptcp_tokens, token);
-
-    /* if token already registered than just share it across TCP connections */
-    if(result) {
-        mptcpd = result;
-        mptcp_attach_subflow(mptcpd, tcpd);
-    }
-    else {
-        /* we create it if this connection */
-        if(!mptcpd) {
-            /* don't care which meta to choose assign each meta to a direction */
-            mptcpd = mptcp_alloc_analysis(tcpd);
-            mptcp_attach_subflow(mptcpd, tcpd);
-        }
-        else {
-
-            /* already exists, thus some meta may already have been configured */
-            if(mptcpd->meta_flow[0].static_flags & MPTCP_META_HAS_TOKEN) {
-                assignedMetaId = 1;
-            }
-            else if(mptcpd->meta_flow[1].static_flags & MPTCP_META_HAS_TOKEN) {
-                assignedMetaId = 0;
-            }
-            else {
-                DISSECTOR_ASSERT_NOT_REACHED();
-            }
-            tcp_flow->mptcp_subflow->meta = &mptcpd->meta_flow[assignedMetaId];
-        }
-        DISSECTOR_ASSERT(tcp_flow->mptcp_subflow->meta);
-
-        tcp_flow->mptcp_subflow->meta->token = token;
-        tcp_flow->mptcp_subflow->meta->static_flags |= MPTCP_META_HAS_TOKEN;
-
-        wmem_tree_insert32(mptcp_tokens, token, mptcpd);
-    }
-
-    DISSECTOR_ASSERT(mptcpd);
-
-
-    /* compute the meta id assigned to tcp_flow */
-    assignedMetaId = (tcp_flow->mptcp_subflow->meta == &mptcpd->meta_flow[0]) ? 0 : 1;
-
-    /* computes the metaId tcpd->fwd should be assigned to */
-    assignedMetaId = (tcp_flow == tcpd->fwd) ? assignedMetaId : (assignedMetaId +1) %2;
-
-    tcpd->fwd->mptcp_subflow->meta = &mptcpd->meta_flow[ (assignedMetaId) ];
-    tcpd->rev->mptcp_subflow->meta = &mptcpd->meta_flow[ (assignedMetaId +1) %2];
-
-    return mptcpd;
-}
-
-
-/* record this mapping */
-static
-void analyze_mapping(struct tcp_analysis *tcpd, packet_info *pinfo, uint16_t len, uint64_t dsn, bool extended, uint32_t ssn) {
-
-    /* store mapping only if analysis is enabled and mapping is not unlimited */
-    if (!mptcp_analyze_mappings || !len) {
-        return;
-    }
-
-    if (PINFO_FD_VISITED(pinfo)) {
-        return;
-    }
-
-    /* register SSN range described by the mapping into a subflow interval_tree */
-    mptcp_dss_mapping_t *mapping = NULL;
-    mapping = wmem_new0(wmem_file_scope(), mptcp_dss_mapping_t);
-
-    mapping->rawdsn  = dsn;
-    mapping->extended_dsn = extended;
-    mapping->frame = pinfo->fd->num;
-    mapping->ssn_low = ssn;
-    mapping->ssn_high = ssn + len - 1;
-
-    wmem_itree_insert(tcpd->fwd->mptcp_subflow->ssn2dsn_mappings,
-        mapping->ssn_low,
-        mapping->ssn_high,
-        mapping
-        );
 }
 
 
@@ -6361,6 +3541,112 @@ dissect_tcpopt_ao(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* dat
         proto_tree_add_item(field_tree, hf_tcp_option_ao_mac, tvb,
                             offset + 4, optlen - 4, ENC_NA);
 
+    return tvb_captured_length(tvb);
+}
+
+static const value_string mptcp_subtype_vs[] = {
+    { TCPOPT_MPTCP_MP_CAPABLE, "Multipath Capable" },
+    { TCPOPT_MPTCP_MP_JOIN, "Join Connection" },
+    { TCPOPT_MPTCP_DSS, "Data Sequence Signal" },
+    { TCPOPT_MPTCP_ADD_ADDR, "Add Address"},
+    { TCPOPT_MPTCP_REMOVE_ADDR, "Remove Address" },
+    { TCPOPT_MPTCP_MP_PRIO, "Change Subflow Priority" },
+    { TCPOPT_MPTCP_MP_FAIL, "TCP Fallback" },
+    { TCPOPT_MPTCP_MP_FASTCLOSE, "Fast Close" },
+    { TCPOPT_MPTCP_MP_TCPRST, "TCP Reset" },
+    { 0, NULL }
+};
+
+/* Multipath TCP, RFC 8684: a field is shown when the option is long enough
+   for it */
+static int
+dissect_tcpopt_mptcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data)
+{
+    proto_item *item;
+    proto_tree *mt;
+    int len = tvb_reported_length(tvb), off = 4, left, n;
+    uint32_t sub = 0;
+    uint8_t flags;
+
+    item = proto_tree_add_item(tree, proto_tcp_option_mptcp, tvb, 0, -1, ENC_NA);
+    mt = proto_item_add_subtree(item, ett_tcp_option_mptcp);
+    proto_tree_add_item(mt, hf_tcp_option_kind, tvb, 0, 1, ENC_BIG_ENDIAN);
+    item = proto_tree_add_item(mt, hf_tcp_option_len, tvb, 1, 1, ENC_BIG_ENDIAN);
+    if (len < 4) {
+        expert_add_info(pinfo, item, &ei_tcp_opt_len_invalid);
+        return tvb_captured_length(tvb);
+    }
+    proto_tree_add_item_ret_uint(mt, hf_tcp_option_mptcp_subtype, tvb, 2, 1,
+                                 ENC_BIG_ENDIAN, &sub);
+    switch (sub) {
+    case TCPOPT_MPTCP_MP_CAPABLE:
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_version, tvb, 2, 1, ENC_BIG_ENDIAN);
+        if (len >= 12)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_sender_key, tvb, 4, 8, ENC_BIG_ENDIAN);
+        if (len >= 20)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_recv_key, tvb, 12, 8, ENC_BIG_ENDIAN);
+        break;
+    case TCPOPT_MPTCP_MP_JOIN:
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_backup_flag, tvb, 2, 1, ENC_BIG_ENDIAN);
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_address_id, tvb, 3, 1, ENC_BIG_ENDIAN);
+        if (len == 12) {
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_recv_token, tvb, 4, 4, ENC_BIG_ENDIAN);
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_sender_rand, tvb, 8, 4, ENC_BIG_ENDIAN);
+        } else if (len == 16) {
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_sender_trunc_hmac, tvb, 4, 8, ENC_BIG_ENDIAN);
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_sender_rand, tvb, 12, 4, ENC_BIG_ENDIAN);
+        } else if (len == 24)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_sender_hmac, tvb, 4, 20, ENC_NA);
+        break;
+    case TCPOPT_MPTCP_DSS:
+        flags = tvb_get_uint8(tvb, 3);
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_F_flag, tvb, 3, 1, ENC_BIG_ENDIAN);
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_m_flag, tvb, 3, 1, ENC_BIG_ENDIAN);
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_M_flag, tvb, 3, 1, ENC_BIG_ENDIAN);
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_a_flag, tvb, 3, 1, ENC_BIG_ENDIAN);
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_A_flag, tvb, 3, 1, ENC_BIG_ENDIAN);
+        n = (flags & 0x02) ? 8 : 4;
+        if ((flags & 0x01) && (len >= off + n)) {
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_data_ack_raw, tvb, off, n, ENC_BIG_ENDIAN);
+            off += n;
+        }
+        n = (flags & 0x08) ? 8 : 4;
+        if ((flags & 0x04) && (len >= off + n + 6)) {
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_data_seq_no_raw, tvb, off, n, ENC_BIG_ENDIAN);
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_subflow_seq_no, tvb, off + n, 4, ENC_BIG_ENDIAN);
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_data_lvl_len, tvb, off + n + 4, 2, ENC_BIG_ENDIAN);
+            if (len >= off + n + 8)
+                proto_tree_add_item(mt, hf_tcp_option_mptcp_checksum, tvb, off + n + 6, 2, ENC_BIG_ENDIAN);
+        }
+        break;
+    case TCPOPT_MPTCP_ADD_ADDR:
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_address_id, tvb, 3, 1, ENC_BIG_ENDIAN);
+        /* an address, then a port, then an hmac of 8, each or not */
+        left = (len - 4) & ~0x02;
+        n = ((left == 16) || (left == 24)) ? 16 : ((left == 4) || (left == 12)) ? 4 : 0;
+        if (n == 4)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_ipv4, tvb, 4, 4, ENC_BIG_ENDIAN);
+        else if (n == 16)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_ipv6, tvb, 4, 16, ENC_NA);
+        if (n && ((len - 4) & 0x02))
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_port, tvb, 4 + n, 2, ENC_BIG_ENDIAN);
+        break;
+    case TCPOPT_MPTCP_REMOVE_ADDR:
+        for (off = 3; off < len; off++)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_address_id, tvb, off, 1, ENC_BIG_ENDIAN);
+        break;
+    case TCPOPT_MPTCP_MP_PRIO:
+        proto_tree_add_item(mt, hf_tcp_option_mptcp_backup_flag, tvb, 2, 1, ENC_BIG_ENDIAN);
+        break;
+    case TCPOPT_MPTCP_MP_FAIL:
+        if (len >= 12)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_data_seq_no_raw, tvb, 4, 8, ENC_BIG_ENDIAN);
+        break;
+    case TCPOPT_MPTCP_MP_FASTCLOSE:
+        if (len >= 12)
+            proto_tree_add_item(mt, hf_tcp_option_mptcp_recv_key, tvb, 4, 8, ENC_BIG_ENDIAN);
+        break;
+    }
     return tvb_captured_length(tvb);
 }
 
@@ -6727,7 +4013,6 @@ static const value_string rvbd_probe_type_vs[] = {
     { 0, NULL }
 };
 
-#define PROBE_OPTLEN_OFFSET            1
 
 #define PROBE_VERSION_TYPE_OFFSET      2
 #define PROBE_V1_RESERVED_OFFSET       3
@@ -7229,8 +4514,6 @@ tcp_dissect_options(tvbuff_t *tvb, int offset, unsigned length,
    This has been separated into a stand alone routine to other protocol
    dissectors can call to it, e.g., SOCKS. */
 
-static bool try_heuristic_first;
-
 
 /* this function can be called with tcpd==NULL as from the msproxy dissector */
 bool
@@ -7244,7 +4527,6 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     bool try_low_port, try_high_port, try_server_port;
     uint32_t save_desegment_len;
     heur_dtbl_entry_t *hdtbl_entry;
-    exp_pdu_data_t *exp_pdu_data;
 
     /* Don't call subdissectors for keepalives.  Even though they do contain
      * payload "data", it's just garbage.  Display any data the keepalive
@@ -7258,7 +4540,7 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
         }
     }
 
-    if (tcp_no_subdissector_on_error && !(tcp_desegment && tcp_reassemble_out_of_order) &&
+    if (!(tcp_reassemble_out_of_order) &&
         tcpd && tcpd->ta && tcpd->ta->flags & (TCP_A_RETRANSMISSION | TCP_A_OUT_OF_ORDER)) {
         /* Don't try to dissect a retransmission high chance that it will mess
          * subdissectors for protocols that require in-order delivery of the
@@ -7281,7 +4563,6 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     if (try_conversation_dissector(&pinfo->src, &pinfo->dst, CONVERSATION_TCP,
                                    src_port, dst_port, next_tvb, pinfo, tree, tcpinfo, 0)) {
         pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-        handle_export_pdu_conversation(pinfo, next_tvb, src_port, dst_port, tcpinfo);
         return true;
     }
 
@@ -7294,7 +4575,6 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
         if (dissector_is_uint_changed(subdissector_table, tcpd->server_port)) {
             if (dissector_try_uint_new(subdissector_table, tcpd->server_port, next_tvb, pinfo, tree, true, tcpinfo)) {
                 pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-                handle_export_pdu_dissection_table(pinfo, next_tvb, tcpd->server_port, tcpinfo);
                 return true;
             }
         } else {
@@ -7316,7 +4596,6 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
         if (dissector_is_uint_changed(subdissector_table, low_port)) {
             if (dissector_try_uint_new(subdissector_table, low_port, next_tvb, pinfo, tree, true, tcpinfo)) {
                 pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-                handle_export_pdu_dissection_table(pinfo, next_tvb, low_port, tcpinfo);
                 return true;
             }
         } else {
@@ -7330,21 +4609,11 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
         if (dissector_is_uint_changed(subdissector_table, high_port)) {
             if (dissector_try_uint_new(subdissector_table, high_port, next_tvb, pinfo, tree, true, tcpinfo)) {
                 pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-                handle_export_pdu_dissection_table(pinfo, next_tvb, high_port, tcpinfo);
                 return true;
             }
         } else {
             /* The default; try it later */
             try_high_port = true;
-        }
-    }
-
-    if (try_heuristic_first) {
-        /* do lookup with the heuristic subdissector table */
-        if (dissector_try_heuristic(heur_subdissector_list, next_tvb, pinfo, tree, &hdtbl_entry, tcpinfo)) {
-            pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-            handle_export_pdu_heuristic(pinfo, next_tvb, hdtbl_entry, tcpinfo);
-            return true;
         }
     }
 
@@ -7368,30 +4637,24 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     if (try_server_port &&
         dissector_try_uint_new(subdissector_table, tcpd->server_port, next_tvb, pinfo, tree, true, tcpinfo)) {
         pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-        handle_export_pdu_dissection_table(pinfo, next_tvb, tcpd->server_port, tcpinfo);
         return true;
     }
 
     if (try_low_port &&
         dissector_try_uint_new(subdissector_table, low_port, next_tvb, pinfo, tree, true, tcpinfo)) {
         pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-        handle_export_pdu_dissection_table(pinfo, next_tvb, low_port, tcpinfo);
         return true;
     }
     if (try_high_port &&
         dissector_try_uint_new(subdissector_table, high_port, next_tvb, pinfo, tree, true, tcpinfo)) {
         pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-        handle_export_pdu_dissection_table(pinfo, next_tvb, high_port, tcpinfo);
         return true;
     }
 
-    if (!try_heuristic_first) {
-        /* do lookup with the heuristic subdissector table */
-        if (dissector_try_heuristic(heur_subdissector_list, next_tvb, pinfo, tree, &hdtbl_entry, tcpinfo)) {
-            pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-            handle_export_pdu_heuristic(pinfo, next_tvb, hdtbl_entry, tcpinfo);
-            return true;
-        }
+    /* do lookup with the heuristic subdissector table */
+    if (dissector_try_heuristic(heur_subdissector_list, next_tvb, pinfo, tree, &hdtbl_entry, tcpinfo)) {
+        pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
+        return true;
     }
 
     /*
@@ -7408,14 +4671,6 @@ decode_tcp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     call_dissector(data_handle,next_tvb, pinfo, tree);
 
     pinfo->want_pdu_tracking -= !!(pinfo->want_pdu_tracking);
-    if (have_tap_listener(exported_pdu_tap)) {
-        exp_pdu_data = export_pdu_create_common_tags(pinfo, "data", EXP_PDU_TAG_DISSECTOR_NAME);
-        exp_pdu_data->tvb_captured_length = tvb_captured_length(next_tvb);
-        exp_pdu_data->tvb_reported_length = tvb_reported_length(next_tvb);
-        exp_pdu_data->pdu_tvb = next_tvb;
-
-        tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-    }
     return false;
 }
 
@@ -7430,12 +4685,6 @@ process_tcp_payload(tvbuff_t *tvb, volatile int offset, packet_info *pinfo,
     TRY {
         if(is_tcp_segment) {
             /*qqq   see if it is an unaligned PDU */
-            if(tcpd && tcp_analyze_seq && (!tcp_desegment)) {
-                if(seq || nxtseq) {
-                    offset=scan_for_next_pdu(tvb, tcp_tree, pinfo, offset,
-                        seq, nxtseq, tcpd->fwd->multisegment_pdus);
-                }
-            }
         }
         /* if offset is -1 this means that this segment is known
          * to be fully inside a previously detected pdu
@@ -7530,38 +4779,6 @@ dissect_tcp_payload(tvbuff_t *tvb, packet_info *pinfo, int offset, uint32_t seq,
 //VIP    }
 }
 
-static bool
-capture_tcp(const unsigned char *pd, int offset, int len, capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header)
-{
-    uint16_t src_port, dst_port, low_port, high_port;
-
-    if (!BYTES_ARE_IN_FRAME(offset, len, 4))
-        return false;
-
-    capture_dissector_increment_count(cpinfo, proto_tcp);
-
-    src_port = pntoh16(&pd[offset]);
-    dst_port = pntoh16(&pd[offset+2]);
-
-    if (src_port > dst_port) {
-        low_port = dst_port;
-        high_port = src_port;
-    } else {
-        low_port = src_port;
-        high_port = dst_port;
-    }
-
-    if (low_port != 0 &&
-        try_capture_dissector("tcp.port", low_port, pd, offset+20, len, cpinfo, pseudo_header))
-        return true;
-
-    if (high_port != 0 &&
-        try_capture_dissector("tcp.port", high_port, pd, offset+20, len, cpinfo, pseudo_header))
-        return true;
-
-    /* We've at least identified one type of packet, so this shouldn't be "other" */
-    return true;
-}
 
 typedef struct _tcp_tap_cleanup_t {
 
@@ -7574,7 +4791,6 @@ static void tcp_tap_cleanup(void *data)
 {
     tcp_tap_cleanup_t *cleanup = (tcp_tap_cleanup_t *)data;
 
-    tap_queue_packet(tcp_tap, cleanup->pinfo, cleanup->tcph);
 }
 
 static int
@@ -7623,11 +4839,9 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
 
     if (tree) {
         ti = proto_tree_add_item(tree, proto_tcp, tvb, 0, -1, ENC_NA);
-        if (tcp_summary_in_tree) {
-            proto_item_append_text(ti, ", Src Port: %s, Dst Port: %s",
-                    port_with_resolution_to_str(pinfo->pool, PT_TCP, tcph->th_sport),
-                    port_with_resolution_to_str(pinfo->pool, PT_TCP, tcph->th_dport));
-        }
+        proto_item_append_text(ti, ", Src Port: %s, Dst Port: %s",
+                port_with_resolution_to_str(pinfo->pool, PT_TCP, tcph->th_sport),
+                port_with_resolution_to_str(pinfo->pool, PT_TCP, tcph->th_dport));
         tcp_tree = proto_item_add_subtree(ti, ett_tcp);
         p_add_proto_data(pinfo->pool, pinfo, proto_tcp, pinfo->curr_layer_num, tcp_tree);
 
@@ -7819,16 +5033,14 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
     }
 
     /* Do we need to calculate timestamps relative to the tcp-stream? */
-    if (tcp_calculate_ts) {
-        tcppd = (struct tcp_per_packet_data_t *)p_get_proto_data(wmem_file_scope(), pinfo, proto_tcp, pinfo->curr_layer_num);
+    tcppd = (struct tcp_per_packet_data_t *)p_get_proto_data(wmem_file_scope(), pinfo, proto_tcp, pinfo->curr_layer_num);
 
-        /*
-         * Calculate the timestamps relative to this conversation (but only on
-         * the first run when frames are accessed sequentially)
-         */
-        if (!(pinfo->fd->visited))
-            tcp_calculate_timestamps(pinfo, tcpd, tcppd);
-    }
+    /*
+     * Calculate the timestamps relative to this conversation (but only on
+     * the first run when frames are accessed sequentially)
+     */
+    if (!(pinfo->fd->visited))
+        tcp_calculate_timestamps(pinfo, tcpd, tcppd);
 
     if (tcpd) {
         item = proto_tree_add_uint(tcp_tree, hf_tcp_stream, tvb, offset, 0, tcpd->stream);
@@ -8015,22 +5227,12 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
 
     tcp_info_append_uint(pinfo, "Win", tcph->th_win);
 
-    if (tcp_summary_in_tree) {
-        proto_item_append_text(ti, ", Seq: %u", tcph->th_seq);
-    }
+    proto_item_append_text(ti, ", Seq: %u", tcph->th_seq);
 
     if (!icmp_ip) {
         if(tcp_relative_seq && tcp_analyze_seq) {
             proto_tree_add_uint_format_value(tcp_tree, hf_tcp_seq, tvb, offset + 4, 4, tcph->th_seq, "%u    (relative sequence number)", tcph->th_seq);
             item = proto_tree_add_uint(tcp_tree, hf_tcp_seq_abs, tvb, offset + 4, 4, tcph->th_rawseq);
-            if (read_seq_as_syn_cookie) {
-              proto_item* syncookie_ti = NULL;
-              proto_item_append_text(item, " (syn cookie)");
-              syncookie_ti = proto_item_add_subtree(item, ett_tcp_syncookie);
-              proto_tree_add_bits_item(syncookie_ti, hf_tcp_syncookie_time, tvb, (offset + 4) * 8, 5, ENC_NA);
-              proto_tree_add_bits_item(syncookie_ti, hf_tcp_syncookie_mss, tvb, (offset + 4) * 8 + 5, 3, ENC_NA);
-              proto_tree_add_item(syncookie_ti, hf_tcp_syncookie_hash, tvb, offset + 4 + 1, 3, ENC_NA);
-            }
 
         } else {
             proto_tree_add_uint(tcp_tree, hf_tcp_seq, tvb, offset + 4, 4, tcph->th_seq);
@@ -8140,13 +5342,11 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
       }
     }
 
-    if (tcp_summary_in_tree) {
-        if(tcph->th_flags&TH_ACK) {
-            proto_item_append_text(ti, ", Ack: %u", tcph->th_ack);
-        }
-        if (tcph->th_have_seglen)
-            proto_item_append_text(ti, ", Len: %u", tcph->th_seglen);
+    if(tcph->th_flags&TH_ACK) {
+        proto_item_append_text(ti, ", Ack: %u", tcph->th_ack);
     }
+    if (tcph->th_have_seglen)
+        proto_item_append_text(ti, ", Len: %u", tcph->th_seglen);
     proto_item_set_len(ti, tcph->th_hlen);
     if (tcph->th_have_seglen) {
         if(tcp_relative_seq && tcp_analyze_seq) {
@@ -8277,7 +5477,7 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
            tcpd->ts_mru_syn = pinfo->abs_ts;
         }
         /* Remember where the next segment will start. */
-        if (tcp_desegment && tcp_reassemble_out_of_order && tcpd && !PINFO_FD_VISITED(pinfo)) {
+        if (tcp_reassemble_out_of_order && tcpd && !PINFO_FD_VISITED(pinfo)) {
             if (tcpd->fwd->maxnextseq == 0) {
                 tcpd->fwd->maxnextseq = tcph->th_seq + 1;
             }
@@ -8358,96 +5558,12 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
            packet, are willing to allow subdissectors to request reassembly
            on it. */
 
-        if (tcp_check_checksum) {
-            /* We haven't turned checksum checking off; checksum it. */
+        proto_tree_add_checksum(tcp_tree, tvb, offset+16, hf_tcp_checksum, hf_tcp_checksum_status, &ei_tcp_checksum_bad, pinfo, 0,
+                                ENC_BIG_ENDIAN, PROTO_CHECKSUM_NO_FLAGS);
 
-            /* Set up the fields of the pseudo-header. */
-            SET_CKSUM_VEC_PTR(cksum_vec[0], (const uint8_t *)pinfo->src.data, pinfo->src.len);
-            SET_CKSUM_VEC_PTR(cksum_vec[1], (const uint8_t *)pinfo->dst.data, pinfo->dst.len);
-            switch (pinfo->src.type) {
-
-            case AT_IPv4:
-                phdr[0] = g_htonl((IP_PROTO_TCP<<16) + reported_len);
-                SET_CKSUM_VEC_PTR(cksum_vec[2], (const uint8_t *)phdr, 4);
-                break;
-
-            case AT_IPv6:
-                phdr[0] = g_htonl(reported_len);
-                phdr[1] = g_htonl(IP_PROTO_TCP);
-                SET_CKSUM_VEC_PTR(cksum_vec[2], (const uint8_t *)phdr, 8);
-                break;
-
-            default:
-                /* TCP runs only atop IPv4 and IPv6.... */
-                DISSECTOR_ASSERT_NOT_REACHED();
-                break;
-            }
-            /* See discussion in packet-udp.c of partial checksums used in
-             * checksum offloading in Linux and Windows (and possibly others.)
-             */
-            uint16_t partial_cksum;
-            SET_CKSUM_VEC_TVB(cksum_vec[3], tvb, offset, reported_len);
-            computed_cksum = in_cksum_ret_partial(cksum_vec, 4, &partial_cksum);
-            if (computed_cksum == 0 && th_sum == 0xffff) {
-                item = proto_tree_add_uint_format_value(tcp_tree, hf_tcp_checksum, tvb,
-                                                  offset + 16, 2, th_sum,
-                                                  "0x%04x [should be 0x0000 (see RFC 1624)]", th_sum);
-
-                checksum_tree = proto_item_add_subtree(item, ett_tcp_checksum);
-                item = proto_tree_add_uint(checksum_tree, hf_tcp_checksum_calculated, tvb,
-                                              offset + 16, 2, 0x0000);
-                proto_item_set_generated(item);
-                /* XXX - What should this special status be? */
-                item = proto_tree_add_uint(checksum_tree, hf_tcp_checksum_status, tvb,
-                                              offset + 16, 0, PROTO_CHECKSUM_E_BAD);
-                proto_item_set_generated(item);
-                expert_add_info(pinfo, item, &ei_tcp_checksum_ffff);
-
-                col_append_str(pinfo->cinfo, COL_INFO, " [TCP CHECKSUM 0xFFFF]");
-
-                /* Checksum is treated as valid on most systems, so we're willing to desegment it. */
-                desegment_ok = true;
-            } else {
-                proto_item* calc_item;
-                uint16_t shouldbe_cksum = in_cksum_shouldbe(th_sum, computed_cksum);
-                if (computed_cksum != 0 && th_sum == g_htons(partial_cksum)) {
-                    /* Don't use PROTO_CHECKSUM_IN_CKSUM because we expect the value
-                     * to match what we pass in. */
-                    item = proto_tree_add_checksum(tcp_tree, tvb, offset+16, hf_tcp_checksum, hf_tcp_checksum_status, &ei_tcp_checksum_bad, pinfo, g_htons(partial_cksum),
-                                                   ENC_BIG_ENDIAN, PROTO_CHECKSUM_VERIFY);
-                    proto_item_append_text(item, " (matches partial checksum, not 0x%04x, likely caused by \"TCP checksum offload\")", shouldbe_cksum);
-                    expert_add_info(pinfo, item, &ei_tcp_checksum_partial);
-                    computed_cksum = 0;
-                    /* XXX Add a new status, e.g. PROTO_CHECKSUM_E_PARTIAL? */
-                } else {
-                    item = proto_tree_add_checksum(tcp_tree, tvb, offset+16, hf_tcp_checksum, hf_tcp_checksum_status, &ei_tcp_checksum_bad, pinfo, computed_cksum,
-                                                   ENC_BIG_ENDIAN, PROTO_CHECKSUM_VERIFY|PROTO_CHECKSUM_IN_CKSUM);
-                }
-                checksum_tree = proto_item_add_subtree(item, ett_tcp_checksum);
-                calc_item = proto_tree_add_uint(checksum_tree, hf_tcp_checksum_calculated, tvb,
-                                              offset + 16, 2, shouldbe_cksum);
-                proto_item_set_generated(calc_item);
-
-                /* Checksum is valid, so we're willing to desegment it. */
-                if (computed_cksum == 0) {
-                    desegment_ok = true;
-                } else {
-                    proto_item_append_text(item, "(maybe caused by \"TCP checksum offload\"?)");
-
-                    /* Checksum is invalid, so we're not willing to desegment it. */
-                    desegment_ok = false;
-                    pinfo->noreassembly_reason = " [incorrect TCP checksum]";
-                    col_append_str(pinfo->cinfo, COL_INFO, " [TCP CHECKSUM INCORRECT]");
-                }
-            }
-        } else {
-            proto_tree_add_checksum(tcp_tree, tvb, offset+16, hf_tcp_checksum, hf_tcp_checksum_status, &ei_tcp_checksum_bad, pinfo, 0,
-                                    ENC_BIG_ENDIAN, PROTO_CHECKSUM_NO_FLAGS);
-
-            /* We didn't check the checksum, and don't care if it's valid,
-               so we're willing to desegment it. */
-            desegment_ok = true;
-        }
+        /* We didn't check the checksum, and don't care if it's valid,
+           so we're willing to desegment it. */
+        desegment_ok = true;
     } else {
         /* We don't have all the packet data, so we can't checksum it... */
         proto_tree_add_checksum(tcp_tree, tvb, offset+16, hf_tcp_checksum, hf_tcp_checksum_status, &ei_tcp_checksum_bad, pinfo, 0,
@@ -8459,14 +5575,12 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
 
     if (desegment_ok) {
         /* We're willing to desegment this.  Is desegmentation enabled? */
-        if (tcp_desegment) {
-            /* Yes - is this segment being returned in an error packet? */
-            if (!pinfo->flags.in_error_pkt) {
-                /* No - indicate that we will desegment.
-                   We do NOT want to desegment segments returned in error
-                   packets, as they're not part of a TCP connection. */
-                pinfo->can_desegment = 2;
-            }
+        /* Yes - is this segment being returned in an error packet? */
+        if (!pinfo->flags.in_error_pkt) {
+            /* No - indicate that we will desegment.
+               We do NOT want to desegment segments returned in error
+               packets, as they're not part of a TCP connection. */
+            pinfo->can_desegment = 2;
         }
     }
 
@@ -8512,9 +5626,7 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
     tcph->num_sack_ranges = 0;
 
     /* handle conversation timestamps */
-    if(tcp_calculate_ts) {
-        tcp_print_timestamps(pinfo, tvb, tcp_tree, tcpd, tcppd);
-    }
+    tcp_print_timestamps(pinfo, tvb, tcp_tree, tcpd, tcppd);
 
     /* Now dissect the options. */
     if (optlen) {
@@ -8573,13 +5685,6 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
         }
     }
 
-    if (tcph->th_mptcp) {
-
-        if (tcp_analyze_mptcp) {
-            mptcp_add_analysis_subtree(pinfo, tvb, tcp_tree, tcpd, tcpd->mptcp_analysis, tcph );
-        }
-    }
-
     /* Skip over header + options */
     offset += tcph->th_hlen;
 
@@ -8587,25 +5692,11 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
        (it could be an ACK-only packet) */
     captured_length_remaining = tvb_captured_length_remaining(tvb, offset);
 
-    if (tcph->th_have_seglen) {
-        if(have_tap_listener(tcp_follow_tap)) {
-            tcp_follow_tap_data_t* follow_data = wmem_new0(pinfo->pool, tcp_follow_tap_data_t);
-
-            follow_data->tvb = tvb_new_subset_remaining(tvb, offset);
-            follow_data->tcph = tcph;
-            follow_data->tcpd = tcpd;
-
-            tap_queue_packet(tcp_follow_tap, pinfo, follow_data);
-        }
-    }
 
     /* Nothing more to add to tcph, go ahead and send to the taps. */
     CLEANUP_CALL_AND_POP;
 
     /* if it is an MPTCP packet */
-    if(tcpd->mptcp_analysis) {
-        tap_queue_packet(mptcp_tap, pinfo, tcpd);
-    }
 
     /* If we're reassembling something whose length isn't known
      * beforehand, and that runs all the way to the end of
@@ -8670,24 +5761,6 @@ dissect_tcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
         }
     }
 
-    if (tcp_display_process_info && tcpd && ((tcpd->fwd && tcpd->fwd->process_info && tcpd->fwd->process_info->command) ||
-                 (tcpd->rev && tcpd->rev->process_info && tcpd->rev->process_info->command))) {
-        field_tree = proto_tree_add_subtree(tcp_tree, tvb, offset, 0, ett_tcp_process_info, &ti, "Process Information");
-        proto_item_set_generated(ti);
-        if (tcpd->fwd && tcpd->fwd->process_info && tcpd->fwd->process_info->command) {
-            proto_tree_add_uint(field_tree, hf_tcp_proc_dst_uid, tvb, 0, 0, tcpd->fwd->process_info->process_uid);
-            proto_tree_add_uint(field_tree, hf_tcp_proc_dst_pid, tvb, 0, 0, tcpd->fwd->process_info->process_pid);
-            proto_tree_add_string(field_tree, hf_tcp_proc_dst_uname, tvb, 0, 0, tcpd->fwd->process_info->username);
-            proto_tree_add_string(field_tree, hf_tcp_proc_dst_cmd, tvb, 0, 0, tcpd->fwd->process_info->command);
-        }
-        if (tcpd->rev && tcpd->rev->process_info && tcpd->rev->process_info->command) {
-            proto_tree_add_uint(field_tree, hf_tcp_proc_src_uid, tvb, 0, 0, tcpd->rev->process_info->process_uid);
-            proto_tree_add_uint(field_tree, hf_tcp_proc_src_pid, tvb, 0, 0, tcpd->rev->process_info->process_pid);
-            proto_tree_add_string(field_tree, hf_tcp_proc_src_uname, tvb, 0, 0, tcpd->rev->process_info->username);
-            proto_tree_add_string(field_tree, hf_tcp_proc_src_cmd, tvb, 0, 0, tcpd->rev->process_info->command);
-        }
-    }
-
     /*
      * XXX - what, if any, of this should we do if this is included in an
      * error packet?  It might be nice to see the details of the packet
@@ -8733,10 +5806,6 @@ static void
 tcp_init(void)
 {
     tcp_stream_count = 0;
-
-    /* MPTCP init */
-    mptcp_stream_count = 0;
-    mptcp_tokens = wmem_tree_new(wmem_file_scope());
 }
 
 void
@@ -8763,42 +5832,42 @@ proto_register_tcp(void)
         { &hf_tcp_stream_pnum,
         { "Stream Packet Number",       "tcp.stream.pnum", FT_UINT32, BASE_DEC,
             NULL, 0x0,
-            "Relative packet number in this TCP stream", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_completeness,
         { "Conversation completeness",       "tcp.completeness", FT_UINT8,
             BASE_CUSTOM, CF_FUNC(conversation_completeness_fill), 0x0,
-            "The completeness of the conversation capture", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_completeness_syn,
         { "SYN",        "tcp.completeness.syn", FT_BOOLEAN, 8,
             TFS(&tfs_present_absent), TCP_COMPLETENESS_SYNSENT,
-            "Conversation has a SYN packet", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_completeness_syn_ack,
         { "SYN-ACK",    "tcp.completeness.syn-ack", FT_BOOLEAN, 8,
             TFS(&tfs_present_absent), TCP_COMPLETENESS_SYNACK,
-            "Conversation has a SYN-ACK packet", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_completeness_ack,
         { "ACK",        "tcp.completeness.ack", FT_BOOLEAN, 8,
             TFS(&tfs_present_absent), TCP_COMPLETENESS_ACK,
-            "Conversation has an ACK packet", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_completeness_data,
         { "Data",       "tcp.completeness.data", FT_BOOLEAN, 8,
             TFS(&tfs_present_absent), TCP_COMPLETENESS_DATA,
-            "Conversation has payload DATA", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_completeness_fin,
         { "FIN",        "tcp.completeness.fin", FT_BOOLEAN, 8,
             TFS(&tfs_present_absent), TCP_COMPLETENESS_FIN,
-            "Conversation has a FIN packet", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_completeness_rst,
         { "RST",        "tcp.completeness.rst", FT_BOOLEAN, 8,
             TFS(&tfs_present_absent), TCP_COMPLETENESS_RST,
-            "Conversation has a RST packet", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_completeness_str,
         { "Completeness Flags",          "tcp.completeness.str", FT_STRING, BASE_NONE, NULL, 0x0,
@@ -8810,7 +5879,7 @@ proto_register_tcp(void)
 
         { &hf_tcp_seq_abs,
         { "Sequence Number (raw)",        "tcp.seq_raw", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "This shows the raw value of the sequence number", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_nxtseq,
         { "Next Sequence Number",   "tcp.nxtseq", FT_UINT32, BASE_DEC, NULL, 0x0,
@@ -8822,13 +5891,13 @@ proto_register_tcp(void)
 
         { &hf_tcp_ack_abs,
         { "Acknowledgment number (raw)", "tcp.ack_raw", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "This shows the raw value of the acknowledgment number", HFILL } },
+            NULL, HFILL } },
 
         // "Data Offset" in https://tools.ietf.org/html/rfc793#section-3.1 and
         // "Data offset" in https://en.wikipedia.org/wiki/Transmission_Control_Protocol#TCP_segment_structure
         { &hf_tcp_hdr_len,
         { "Header Length",    "tcp.hdr_len", FT_UINT8, BASE_DEC, NULL, 0x0,
-            "Data offset in 32-bit words", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_flags,
         { "Flags",          "tcp.flags", FT_UINT16, BASE_HEX, NULL, TH_MASK,
@@ -8836,7 +5905,7 @@ proto_register_tcp(void)
 
         { &hf_tcp_flags_res,
         { "Reserved",            "tcp.flags.res", FT_BOOLEAN, 12, TFS(&tfs_set_notset), TH_RES,
-            "Three reserved bits (must be zero)", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_flags_ae,
         { "Accurate ECN", "tcp.flags.ae", FT_BOOLEAN, 12, TFS(&tfs_set_notset), TH_AE,
@@ -8884,52 +5953,48 @@ proto_register_tcp(void)
 
         { &hf_tcp_window_size_value,
         { "Window",        "tcp.window_size_value", FT_UINT16, BASE_DEC, NULL, 0x0,
-            "The window size value from the TCP header", HFILL }},
+            NULL, HFILL }},
 
         /* 32 bits so we can present some values adjusted to window scaling */
         { &hf_tcp_window_size,
         { "Calculated window size",        "tcp.window_size", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "The scaled window size (if scaling has been used)", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_window_size_scalefactor,
         { "Window size scaling factor", "tcp.window_size_scalefactor", FT_INT32, BASE_DEC, NULL, 0x0,
-            "The window size scaling factor (-1 when unknown, -2 when no scaling is used)", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_checksum,
         { "Checksum",           "tcp.checksum", FT_UINT16, BASE_HEX, NULL, 0x0,
-            "Details at: https://www.wireshark.org/docs/wsug_html_chunked/ChAdvChecksums.html", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_checksum_status,
         { "Checksum Status",      "tcp.checksum.status", FT_UINT8, BASE_NONE, VALS(proto_checksum_vals), 0x0,
             NULL, HFILL }},
 
-        { &hf_tcp_checksum_calculated,
-        { "Calculated Checksum", "tcp.checksum_calculated", FT_UINT16, BASE_HEX, NULL, 0x0,
-            "The expected TCP checksum field as calculated from the TCP segment", HFILL }},
-
         { &hf_tcp_analysis,
         { "SEQ/ACK analysis",   "tcp.analysis", FT_NONE, BASE_NONE, NULL, 0x0,
-            "This frame has some of the TCP analysis shown", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_analysis_flags,
         { "TCP Analysis Flags",     "tcp.analysis.flags", FT_NONE, BASE_NONE, NULL, 0x0,
-            "This frame has some of the TCP analysis flags set", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_analysis_duplicate_ack,
         { "Duplicate ACK",      "tcp.analysis.duplicate_ack", FT_NONE, BASE_NONE, NULL, 0x0,
-            "This is a duplicate ACK", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_analysis_duplicate_ack_num,
         { "Duplicate ACK #",        "tcp.analysis.duplicate_ack_num", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "This is duplicate ACK number #", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_analysis_duplicate_ack_frame,
         { "Duplicate to the ACK in frame",      "tcp.analysis.duplicate_ack_frame", FT_FRAMENUM, BASE_NONE, FRAMENUM_TYPE(FT_FRAMENUM_DUP_ACK), 0x0,
-            "This is a duplicate to the ACK in frame #", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_continuation_to,
         { "This is a continuation to the PDU in frame",     "tcp.continuation_to", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-            "This is a continuation to the PDU in frame #", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_len,
           { "TCP Segment Len",            "tcp.len", FT_UINT32, BASE_DEC, NULL, 0x0,
@@ -8937,31 +6002,31 @@ proto_register_tcp(void)
 
         { &hf_tcp_analysis_acks_frame,
           { "This is an ACK to the segment in frame",            "tcp.analysis.acks_frame", FT_FRAMENUM, BASE_NONE, FRAMENUM_TYPE(FT_FRAMENUM_ACK), 0x0,
-            "Which previous segment is this an ACK for", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_analysis_bytes_in_flight,
           { "Bytes in flight",            "tcp.analysis.bytes_in_flight", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "How many bytes are now in flight for this connection", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_analysis_push_bytes_sent,
           { "Bytes sent since last PSH flag",            "tcp.analysis.push_bytes_sent", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "How many bytes have been sent since the last PSH flag", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_analysis_ack_rtt,
           { "The RTT to ACK the segment was",            "tcp.analysis.ack_rtt", FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-            "How long time it took to ACK the segment (RTT)", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_analysis_first_rtt,
           { "iRTT",            "tcp.analysis.initial_rtt", FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-            "How long it took for the SYN to ACK handshake (iRTT)", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_analysis_rto,
           { "The RTO for this segment was",            "tcp.analysis.rto", FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-            "How long transmission was delayed before this segment was retransmitted (RTO)", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_analysis_rto_frame,
           { "RTO based on delta from frame", "tcp.analysis.rto_frame", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-            "This is the frame we measure the RTO from", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_urgent_pointer,
         { "Urgent Pointer",     "tcp.urgent_pointer", FT_UINT16, BASE_DEC, NULL, 0x0,
@@ -8969,23 +6034,23 @@ proto_register_tcp(void)
 
         { &hf_tcp_segment_overlap,
         { "Segment overlap",    "tcp.segment.overlap", FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-            "Segment overlaps with other segments", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_segment_overlap_conflict,
         { "Conflicting data in segment overlap",    "tcp.segment.overlap.conflict", FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-            "Overlapping segments contained conflicting data", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_segment_multiple_tails,
         { "Multiple tail segments found",   "tcp.segment.multipletails", FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-            "Several tails were found when reassembling the pdu", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_segment_too_long_fragment,
         { "Segment too long",   "tcp.segment.toolongfragment", FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-            "Segment contained data past end of the pdu", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_segment_error,
         { "Reassembling error", "tcp.segment.error", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-            "Reassembling error due to illegal segments", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_segment_count,
         { "Segment count", "tcp.segment.count", FT_UINT32, BASE_DEC, NULL, 0x0,
@@ -9001,23 +6066,23 @@ proto_register_tcp(void)
 
         { &hf_tcp_reassembled_in,
         { "Reassembled PDU in frame", "tcp.reassembled_in", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-            "The PDU that doesn't end in this segment is reassembled in this frame", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_reassembled_length,
         { "Reassembled TCP length", "tcp.reassembled.length", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "The total length of the reassembled payload", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_reassembled_data,
         { "Reassembled TCP Data", "tcp.reassembled.data", FT_BYTES, BASE_NONE, NULL, 0x0,
-            "The reassembled payload", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_option_kind,
           { "Kind", "tcp.option_kind", FT_UINT8,
-            BASE_DEC|BASE_EXT_STRING, &tcp_option_kind_vs_ext, 0x0, "This TCP option's kind", HFILL }},
+            BASE_DEC|BASE_EXT_STRING, &tcp_option_kind_vs_ext, 0x0, NULL, HFILL }},
 
         { &hf_tcp_option_len,
           { "Length", "tcp.option_len", FT_UINT8,
-            BASE_DEC, NULL, 0x0, "Length of this TCP option in bytes (including kind and length fields)", HFILL }},
+            BASE_DEC, NULL, 0x0, NULL, HFILL }},
 
         { &hf_tcp_options,
           { "TCP Options", "tcp.options", FT_BYTES,
@@ -9029,11 +6094,11 @@ proto_register_tcp(void)
 
         { &hf_tcp_option_wscale_shift,
           { "Shift count", "tcp.options.wscale.shift", FT_UINT8,
-            BASE_DEC, NULL, 0x0, "Logarithmically encoded power of 2 scale factor", HFILL}},
+            BASE_DEC, NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_wscale_multiplier,
           { "Multiplier", "tcp.options.wscale.multiplier",  FT_UINT16,
-            BASE_DEC, NULL, 0x0, "Multiply segment window size by this for scaled window size", HFILL}},
+            BASE_DEC, NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_exp_data,
           { "Data", "tcp.options.experimental.data", FT_BYTES,
@@ -9061,83 +6126,23 @@ proto_register_tcp(void)
 
         { &hf_tcp_option_sack_dsack_le,
           {"TCP D-SACK Left Edge", "tcp.options.sack.dsack_le", FT_UINT32,
-           BASE_DEC, NULL, 0x0, "Duplicate SACK Left Edge", HFILL}},
+           BASE_DEC, NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_sack_dsack_re,
           {"TCP D-SACK Right Edge", "tcp.options.sack.dsack_re", FT_UINT32,
-           BASE_DEC, NULL, 0x0, "Duplicate SACK Right Edge", HFILL}},
+           BASE_DEC, NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_echo,
           { "TCP Echo Option", "tcp.options.echo_value", FT_UINT32,
-            BASE_DEC, NULL, 0x0, "TCP Sack Echo", HFILL}},
+            BASE_DEC, NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_timestamp_tsval,
           { "Timestamp value", "tcp.options.timestamp.tsval", FT_UINT32,
-            BASE_DEC, NULL, 0x0, "Value of sending machine's timestamp clock", HFILL}},
+            BASE_DEC, NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_timestamp_tsecr,
           { "Timestamp echo reply", "tcp.options.timestamp.tsecr", FT_UINT32,
-            BASE_DEC, NULL, 0x0, "Echoed timestamp from remote machine", HFILL}},
-
-        { &hf_tcp_option_mptcp_subtype,
-          { "Multipath TCP subtype", "tcp.options.mptcp.subtype", FT_UINT8,
-            BASE_DEC, VALS(mptcp_subtype_vs), 0xF0, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_version,
-          { "Multipath TCP version", "tcp.options.mptcp.version", FT_UINT8,
-            BASE_DEC, NULL, 0x0F, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_reserved,
-          { "Reserved", "tcp.options.mptcp.reserved", FT_UINT16,
-            BASE_HEX, NULL, 0x0FFF, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_flags,
-          { "Multipath TCP flags", "tcp.options.mptcp.flags", FT_UINT8,
-            BASE_HEX, NULL, 0x0, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_backup_flag,
-          { "Backup flag", "tcp.options.mptcp.backup.flag", FT_UINT8,
-            BASE_DEC, NULL, 0x01, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_checksum_flag,
-          { "Checksum required", "tcp.options.mptcp.checksumreq.flags", FT_UINT8,
-            BASE_DEC, NULL, MPTCP_CHECKSUM_MASK, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_B_flag,
-          { "Extensibility", "tcp.options.mptcp.extensibility.flag", FT_UINT8,
-            BASE_DEC, NULL, 0x40, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_C_flag,
-          { "Do not attempt to establish new subflows to this address and port", "tcp.options.mptcp.nomoresubflows.flag", FT_UINT8,
-            BASE_DEC, NULL, 0x20, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_H_v0_flag,
-          { "Use HMAC-SHA1", "tcp.options.mptcp.sha1.flag", FT_UINT8,
-            BASE_DEC, NULL, 0x01, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_H_v1_flag,
-          { "Use HMAC-SHA256", "tcp.options.mptcp.sha256.flag", FT_UINT8,
-            BASE_DEC, NULL, 0x01, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_F_flag,
-          { "DATA_FIN", "tcp.options.mptcp.datafin.flag", FT_UINT8,
-            BASE_DEC, NULL, MPTCP_DSS_FLAG_DATA_FIN_PRESENT, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_m_flag,
-          { "Data Sequence Number is 8 octets", "tcp.options.mptcp.dseqn8.flag", FT_UINT8,
-            BASE_DEC, NULL, MPTCP_DSS_FLAG_DSN_8BYTES, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_M_flag,
-          { "Data Sequence Number, Subflow Sequence Number, Data-level Length, Checksum present", "tcp.options.mptcp.dseqnpresent.flag", FT_UINT8,
-            BASE_DEC, NULL, MPTCP_DSS_FLAG_MAPPING_PRESENT, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_a_flag,
-          { "Data ACK is 8 octets", "tcp.options.mptcp.dataack8.flag", FT_UINT8,
-            BASE_DEC, NULL, MPTCP_DSS_FLAG_DATA_ACK_8BYTES, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_A_flag,
-          { "Data ACK is present", "tcp.options.mptcp.dataackpresent.flag", FT_UINT8,
-            BASE_DEC, NULL, MPTCP_DSS_FLAG_DATA_ACK_PRESENT, NULL, HFILL}},
+            BASE_DEC, NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_mptcp_reserved_v0_flag,
           { "Reserved", "tcp.options.mptcp.reserved.flag", FT_UINT8,
@@ -9147,25 +6152,45 @@ proto_register_tcp(void)
           { "Reserved", "tcp.options.mptcp.reserved.flag", FT_UINT8,
             BASE_HEX, NULL, 0x1E, NULL, HFILL}},
 
-        { &hf_tcp_option_mptcpflag,
-          { "Flag U", "tcp.options.mptcp.flag_U.flag", FT_BOOLEAN,
-            4, TFS(&tfs_set_notset), MPTCP_TCPRST_FLAGPRESENT, NULL, HFILL}},
+        { &hf_tcp_option_cc,
+          { "TCP CC Option", "tcp.options.cc_value", FT_UINT32, BASE_DEC,
+            NULL, 0x0, NULL, HFILL}},
 
-        { &hf_tcp_option_mptcp_V_flag,
-          { "Flag V", "tcp.options.mptcp.flag_V.flag", FT_BOOLEAN,
-            4, TFS(&tfs_set_notset), MPTCP_TCPRST_FLAG_V_PRESENT, NULL, HFILL}},
+        { &hf_tcp_option_md5_digest,
+          { "MD5 digest", "tcp.options.md5.digest", FT_BYTES, BASE_NONE,
+            NULL, 0x0, NULL, HFILL}},
 
-        { &hf_tcp_option_mptcp_W_flag,
-          { "Flag W", "tcp.options.mptcp.flag_W.flag", FT_BOOLEAN,
-            4, TFS(&tfs_set_notset), MPTCP_TCPRST_FLAG_W_PRESENT, NULL, HFILL}},
+        { &hf_tcp_option_ao_keyid,
+          { "AO KeyID", "tcp.options.ao.keyid", FT_UINT8, BASE_DEC,
+            NULL, 0x0, NULL, HFILL}},
 
-        { &hf_tcp_option_mptcp_T_flag,
-          { "Transient", "tcp.options.mptcp.flag_T.flag", FT_BOOLEAN,
-            4, TFS(&tfs_set_notset), MPTCP_TCPRST_FLAG_T_PRESENT, NULL, HFILL}},
+        { &hf_tcp_option_ao_rnextkeyid,
+          { "AO RNextKeyID", "tcp.options.ao.rnextkeyid", FT_UINT8, BASE_DEC,
+            NULL, 0x0, NULL, HFILL}},
 
-        { &hf_tcp_option_mptcp_tcprst_reason,
-          { "TCPRST Reason", "tcp.options.mptcp.rst_reason", FT_UINT8,
-            BASE_HEX, VALS(mp_tcprst_reasons), 0x0, "Multipath TCPRST Reason Code", HFILL}},
+        { &hf_tcp_option_ao_mac,
+          { "AO MAC", "tcp.options.ao.mac", FT_BYTES, BASE_NONE,
+            NULL, 0x0, NULL, HFILL}},
+
+        { &hf_tcp_option_qs_rate,
+          { "QS Rate", "tcp.options.qs.rate", FT_UINT8, BASE_DEC|BASE_EXT_STRING,
+            &qs_rate_vals_ext, 0x0F, NULL, HFILL}},
+
+        { &hf_tcp_option_qs_ttl_diff,
+          { "QS Rate", "tcp.options.qs.ttl_diff", FT_UINT8, BASE_DEC,
+            NULL, 0x0, NULL, HFILL}},
+
+        { &hf_tcp_option_mptcp_subtype,
+          { "Multipath TCP subtype", "tcp.options.mptcp.subtype", FT_UINT8,
+            BASE_DEC, VALS(mptcp_subtype_vs), 0xF0, NULL, HFILL}},
+
+        { &hf_tcp_option_mptcp_version,
+          { "Multipath TCP version", "tcp.options.mptcp.version", FT_UINT8,
+            BASE_DEC, NULL, 0x0F, NULL, HFILL}},
+
+        { &hf_tcp_option_mptcp_backup_flag,
+          { "Backup flag", "tcp.options.mptcp.backup.flag", FT_UINT8,
+            BASE_DEC, NULL, 0x01, NULL, HFILL}},
 
         { &hf_tcp_option_mptcp_address_id,
           { "Address ID", "tcp.options.mptcp.addrid", FT_UINT8,
@@ -9195,9 +6220,25 @@ proto_register_tcp(void)
           { "Sender's HMAC", "tcp.options.mptcp.sendhmac", FT_BYTES,
             BASE_NONE, NULL, 0x0, NULL, HFILL}},
 
-        { &hf_tcp_option_mptcp_addaddr_trunc_hmac,
-          { "Truncated HMAC", "tcp.options.mptcp.addaddrtrunchmac", FT_UINT64,
-            BASE_DEC, NULL, 0x0, NULL, HFILL}},
+        { &hf_tcp_option_mptcp_A_flag,
+          { "Data ACK is present", "tcp.options.mptcp.dataackpresent.flag", FT_UINT8,
+            BASE_DEC, NULL, 0x01, NULL, HFILL}},
+
+        { &hf_tcp_option_mptcp_a_flag,
+          { "Data ACK is 8 octets", "tcp.options.mptcp.dataack8.flag", FT_UINT8,
+            BASE_DEC, NULL, 0x02, NULL, HFILL}},
+
+        { &hf_tcp_option_mptcp_M_flag,
+          { "Data Sequence Number, Subflow Sequence Number, Data-level Length, Checksum present", "tcp.options.mptcp.dseqnpresent.flag", FT_UINT8,
+            BASE_DEC, NULL, 0x04, NULL, HFILL}},
+
+        { &hf_tcp_option_mptcp_m_flag,
+          { "Data Sequence Number is 8 octets", "tcp.options.mptcp.dseqn8.flag", FT_UINT8,
+            BASE_DEC, NULL, 0x08, NULL, HFILL}},
+
+        { &hf_tcp_option_mptcp_F_flag,
+          { "DATA_FIN", "tcp.options.mptcp.datafin.flag", FT_UINT8,
+            BASE_DEC, NULL, 0x10, NULL, HFILL}},
 
         { &hf_tcp_option_mptcp_data_ack_raw,
           { "Original MPTCP Data ACK", "tcp.options.mptcp.rawdataack", FT_UINT64,
@@ -9219,14 +6260,6 @@ proto_register_tcp(void)
           { "Checksum", "tcp.options.mptcp.checksum", FT_UINT16,
             BASE_HEX, NULL, 0x0, NULL, HFILL}},
 
-        { &hf_tcp_option_mptcp_ipver,
-          { "IP version", "tcp.options.mptcp.ipver", FT_UINT8,
-            BASE_DEC, NULL, 0x0F, NULL, HFILL}},
-
-        { &hf_tcp_option_mptcp_echo,
-          { "Echo", "tcp.options.mptcp.echo", FT_UINT8,
-            BASE_DEC, NULL, 0x01, NULL, HFILL}},
-
         { &hf_tcp_option_mptcp_ipv4,
           { "Advertised IPv4 Address", "tcp.options.mptcp.ipv4", FT_IPv4,
             BASE_NONE, NULL, 0x0, NULL, HFILL}},
@@ -9238,34 +6271,6 @@ proto_register_tcp(void)
         { &hf_tcp_option_mptcp_port,
           { "Advertised port", "tcp.options.mptcp.port", FT_UINT16,
             BASE_DEC, NULL, 0x0, NULL, HFILL}},
-
-        { &hf_tcp_option_cc,
-          { "TCP CC Option", "tcp.options.cc_value", FT_UINT32, BASE_DEC,
-            NULL, 0x0, NULL, HFILL}},
-
-        { &hf_tcp_option_md5_digest,
-          { "MD5 digest", "tcp.options.md5.digest", FT_BYTES, BASE_NONE,
-            NULL, 0x0, NULL, HFILL}},
-
-        { &hf_tcp_option_ao_keyid,
-          { "AO KeyID", "tcp.options.ao.keyid", FT_UINT8, BASE_DEC,
-            NULL, 0x0, NULL, HFILL}},
-
-        { &hf_tcp_option_ao_rnextkeyid,
-          { "AO RNextKeyID", "tcp.options.ao.rnextkeyid", FT_UINT8, BASE_DEC,
-            NULL, 0x0, NULL, HFILL}},
-
-        { &hf_tcp_option_ao_mac,
-          { "AO MAC", "tcp.options.ao.mac", FT_BYTES, BASE_NONE,
-            NULL, 0x0, NULL, HFILL}},
-
-        { &hf_tcp_option_qs_rate,
-          { "QS Rate", "tcp.options.qs.rate", FT_UINT8, BASE_DEC|BASE_EXT_STRING,
-            &qs_rate_vals_ext, 0x0F, NULL, HFILL}},
-
-        { &hf_tcp_option_qs_ttl_diff,
-          { "QS Rate", "tcp.options.qs.ttl_diff", FT_UINT8, BASE_DEC,
-            NULL, 0x0, NULL, HFILL}},
 
         { &hf_tcp_option_tarr_rate,
           { "TARR Rate", "tcp.options.tarr.rate", FT_UINT8, BASE_DEC,
@@ -9299,13 +6304,13 @@ proto_register_tcp(void)
           { "Binding Space (Community) ID",
             "tcp.options.scps.binding.id",
             FT_UINT8, BASE_DEC, NULL, 0x0,
-            "TCP SCPS Extended Binding Space (Community) ID", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_option_scps_binding_len,
           { "Extended Capability Length",
             "tcp.options.scps.binding.len",
             FT_UINT8, BASE_DEC, NULL, 0x0,
-            "TCP SCPS Extended Capability Length in bytes", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_option_snack_offset,
           { "TCP SNACK Offset", "tcp.options.snack.offset",
@@ -9361,15 +6366,15 @@ proto_register_tcp(void)
           { "Connection ID",
             "tcp.options.scps.binding",
             FT_UINT8, BASE_DEC, NULL, 0x0,
-            "TCP SCPS Connection ID", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_option_user_to_granularity,
           { "Granularity", "tcp.options.user_to_granularity", FT_BOOLEAN,
-            16, TFS(&tcp_option_user_to_granularity), 0x8000, "TCP User Timeout Granularity", HFILL}},
+            16, TFS(&tcp_option_user_to_granularity), 0x8000, NULL, HFILL}},
 
         { &hf_tcp_option_user_to_val,
           { "User Timeout", "tcp.options.user_to_val", FT_UINT16,
-            BASE_DEC, NULL, 0x7FFF, "TCP User Timeout Value", HFILL}},
+            BASE_DEC, NULL, 0x7FFF, NULL, HFILL}},
 
         { &hf_tcp_option_rvbd_probe_type1,
           { "Type", "tcp.options.rvbd.probe.type1",
@@ -9385,7 +6390,7 @@ proto_register_tcp(void)
 
         { &hf_tcp_option_rvbd_probe_version2,
           { "Version", "tcp.options.rvbd.probe.version_raw",
-            FT_UINT8, BASE_DEC, NULL, 0x01, "Version 2 Raw Value", HFILL }},
+            FT_UINT8, BASE_DEC, NULL, 0x01, NULL, HFILL }},
 
         { &hf_tcp_option_rvbd_probe_prober,
           { "CSH IP", "tcp.options.rvbd.probe.prober",
@@ -9448,23 +6453,21 @@ proto_register_tcp(void)
           { "Enable FW traversal feature", "tcp.options.rvbd.trpy.flags.fw_rst_probe",
             FT_BOOLEAN, 16, TFS(&tfs_set_notset),
             RVBD_FLAGS_TRPY_FW_RST_PROBE,
-            "Reset state created by probe on the nexthop firewall",
+            NULL,
             HFILL }},
 
         { &hf_tcp_option_rvbd_trpy_flag_fw_rst_inner,
           { "Enable Inner FW feature on All FWs", "tcp.options.rvbd.trpy.flags.fw_rst_inner",
             FT_BOOLEAN, 16, TFS(&tfs_set_notset),
             RVBD_FLAGS_TRPY_FW_RST_INNER,
-            "Reset state created by transparent inner on all firewalls"
-            " before passing connection through",
+            NULL,
             HFILL }},
 
         { &hf_tcp_option_rvbd_trpy_flag_fw_rst,
           { "Enable Transparency FW feature on All FWs", "tcp.options.rvbd.trpy.flags.fw_rst",
             FT_BOOLEAN, 16, TFS(&tfs_set_notset),
             RVBD_FLAGS_TRPY_FW_RST,
-            "Reset state created by probe on all firewalls before "
-            "establishing transparent inner connection", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_option_rvbd_trpy_flag_chksum,
           { "Reserved", "tcp.options.rvbd.trpy.flags.chksum",
@@ -9511,63 +6514,27 @@ proto_register_tcp(void)
 
         { &hf_tcp_pdu_time,
           { "Time until the last segment of this PDU", "tcp.pdu.time", FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-            "How long time has passed until the last frame of this PDU", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_pdu_size,
           { "PDU Size", "tcp.pdu.size", FT_UINT32, BASE_DEC, NULL, 0x0,
-            "The size of this PDU", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_pdu_last_frame,
           { "Last frame of this PDU", "tcp.pdu.last_frame", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-            "This is the last frame of the PDU starting in this segment", HFILL }},
+            NULL, HFILL }},
 
         { &hf_tcp_ts_relative,
           { "Time since first frame in this TCP stream", "tcp.time_relative", FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-            "Time relative to first frame in this TCP stream", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_ts_delta,
           { "Time since previous frame in this TCP stream", "tcp.time_delta", FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-            "Time delta from previous frame in this TCP stream", HFILL}},
-
-        { &hf_tcp_proc_src_uid,
-          { "Source process user ID", "tcp.proc.srcuid", FT_UINT32, BASE_DEC, NULL, 0x0,
             NULL, HFILL}},
-
-        { &hf_tcp_proc_src_pid,
-          { "Source process ID", "tcp.proc.srcpid", FT_UINT32, BASE_DEC, NULL, 0x0,
-            NULL, HFILL}},
-
-        { &hf_tcp_proc_src_uname,
-          { "Source process user name", "tcp.proc.srcuname", FT_STRING, BASE_NONE, NULL, 0x0,
-            NULL, HFILL}},
-
-        { &hf_tcp_proc_src_cmd,
-          { "Source process name", "tcp.proc.srccmd", FT_STRING, BASE_NONE, NULL, 0x0,
-            "Source process command name", HFILL}},
-
-        { &hf_tcp_proc_dst_uid,
-          { "Destination process user ID", "tcp.proc.dstuid", FT_UINT32, BASE_DEC, NULL, 0x0,
-            NULL, HFILL}},
-
-        { &hf_tcp_proc_dst_pid,
-          { "Destination process ID", "tcp.proc.dstpid", FT_UINT32, BASE_DEC, NULL, 0x0,
-            NULL, HFILL}},
-
-        { &hf_tcp_proc_dst_uname,
-          { "Destination process user name", "tcp.proc.dstuname", FT_STRING, BASE_NONE, NULL, 0x0,
-            NULL, HFILL}},
-
-        { &hf_tcp_proc_dst_cmd,
-          { "Destination process name", "tcp.proc.dstcmd", FT_STRING, BASE_NONE, NULL, 0x0,
-            "Destination process command name", HFILL}},
-
-        { &hf_tcp_segment_data,
-          { "TCP segment data", "tcp.segment_data", FT_BYTES, BASE_NONE, NULL, 0x0,
-            "A data segment used in reassembly of an upper-layer protocol (ULP)", HFILL}},
 
         { &hf_tcp_payload,
           { "TCP payload", "tcp.payload", FT_BYTES, BASE_NONE, NULL, 0x0,
-            "The TCP payload of this packet", HFILL}},
+            NULL, HFILL}},
 
         { &hf_tcp_option_scps_binding_data,
           { "Binding Space Data", "tcp.options.scps.binding.data", FT_BYTES, BASE_NONE, NULL, 0x0,
@@ -9585,34 +6552,6 @@ proto_register_tcp(void)
           { "Reset cause", "tcp.reset_cause", FT_STRING, BASE_NONE, NULL, 0x0,
             NULL, HFILL }},
 
-        { &hf_tcp_syncookie_time,
-          { "SYN Cookie Time", "tcp.syncookie.time", FT_UINT8, BASE_DEC, NULL, 0x0,
-            NULL, HFILL }},
-
-        { &hf_tcp_syncookie_mss,
-          { "SYN Cookie Maximum Segment Size", "tcp.syncookie.mss", FT_UINT8, BASE_DEC, NULL, 0x0,
-            NULL, HFILL }},
-
-        { &hf_tcp_syncookie_hash,
-          { "SYN Cookie hash", "tcp.syncookie.hash", FT_UINT24, BASE_HEX, NULL, 0x0,
-            NULL, HFILL }},
-
-        { &hf_tcp_syncookie_option_timestamp,
-          { "SYN Cookie Timestamp", "tcp.options.timestamp.tsval.syncookie.timestamp", FT_UINT32, BASE_DEC, NULL, 0x0,
-            NULL, HFILL }},
-
-        { &hf_tcp_syncookie_option_ecn,
-          { "SYN Cookie ECN", "tcp.options.timestamp.tsval.syncookie.ecn", FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-            NULL, HFILL }},
-
-        { &hf_tcp_syncookie_option_sack,
-          { "SYN Cookie SACK", "tcp.options.timestamp.tsval.syncookie.sack", FT_BOOLEAN, BASE_NONE, NULL, 0x0,
-            NULL, HFILL }},
-
-        { &hf_tcp_syncookie_option_wscale,
-          { "SYN Cookie WScale", "tcp.options.timestamp.tsval.syncookie.wscale", FT_UINT8, BASE_DEC, NULL, 0x0,
-            NULL, HFILL }},
-
         { &hf_tcp_ns_reset_window_error_code,
           { "NetScaler TCP Reset Window Error Code", "tcp.nstrace.rst.window_error_code", FT_STRING, BASE_NONE, NULL, 0x0,
             NULL, HFILL }},
@@ -9624,13 +6563,11 @@ proto_register_tcp(void)
         &ett_tcp_flags,
         &ett_tcp_options,
         &ett_tcp_option_timestamp,
-        &ett_tcp_option_mptcp,
         &ett_tcp_option_wscale,
         &ett_tcp_option_sack,
         &ett_tcp_option_snack,
         &ett_tcp_option_scps,
         &ett_tcp_scpsoption_flags,
-        &ett_tcp_option_scps_extended,
         &ett_tcp_option_user_to,
         &ett_tcp_option_exp,
         &ett_tcp_option_acc_ecn,
@@ -9645,54 +6582,17 @@ proto_register_tcp(void)
         &ett_tcp_opt_md5,
         &ett_tcp_opt_ao,
         &ett_tcp_opt_qs,
-        &ett_tcp_analysis_faults,
+        &ett_tcp_option_mptcp,
         &ett_tcp_analysis,
         &ett_tcp_timestamps,
         &ett_tcp_segments,
         &ett_tcp_segment,
-        &ett_tcp_checksum,
-        &ett_tcp_process_info,
         &ett_tcp_unknown_opt,
         &ett_tcp_opt_recbound,
         &ett_tcp_opt_scpscor,
         &ett_tcp_option_other,
-        &ett_tcp_syncookie,
-        &ett_tcp_syncookie_option
     };
 
-    static int *mptcp_ett[] = {
-        &ett_mptcp_analysis,
-        &ett_mptcp_analysis_subflows
-    };
-
-    static const enum_val_t window_scaling_vals[] = {
-        {"not-known",  "Not known",                  WindowScaling_NotKnown},
-        {"0",          "0 (no scaling)",             WindowScaling_0},
-        {"1",          "1 (multiply by 2)",          WindowScaling_1},
-        {"2",          "2 (multiply by 4)",          WindowScaling_2},
-        {"3",          "3 (multiply by 8)",          WindowScaling_3},
-        {"4",          "4 (multiply by 16)",         WindowScaling_4},
-        {"5",          "5 (multiply by 32)",         WindowScaling_5},
-        {"6",          "6 (multiply by 64)",         WindowScaling_6},
-        {"7",          "7 (multiply by 128)",        WindowScaling_7},
-        {"8",          "8 (multiply by 256)",        WindowScaling_8},
-        {"9",          "9 (multiply by 512)",        WindowScaling_9},
-        {"10",         "10 (multiply by 1024)",      WindowScaling_10},
-        {"11",         "11 (multiply by 2048)",      WindowScaling_11},
-        {"12",         "12 (multiply by 4096)",      WindowScaling_12},
-        {"13",         "13 (multiply by 8192)",      WindowScaling_13},
-        {"14",         "14 (multiply by 16384)",     WindowScaling_14},
-        {NULL, NULL, -1}
-    };
-
-    static const enum_val_t override_analysis_vals[] = {
-        {"0",          "0 (none)",                   OverrideAnalysis_0},
-        {"1",          "1 (Out-of-Order)",           OverrideAnalysis_1},
-        {"2",          "2 (Retransmission)",         OverrideAnalysis_2},
-        {"3",          "3 (Fast Retransmission)",    OverrideAnalysis_3},
-        {"4",          "4 (Spurious Retransmission)",OverrideAnalysis_4},
-        {NULL, NULL, -1}
-    };
 
     static ei_register_info ei[] = {
         { &ei_tcp_opt_len_invalid, { "tcp.option.len.invalid", PI_SEQUENCE, PI_NOTE, "Invalid length for option", EXPFILL }},
@@ -9734,8 +6634,6 @@ proto_register_tcp(void)
          * to terminate a connection as well, which is a misbehavior (see e.g. rfc3360)
          */
         { &ei_tcp_connection_rst, { "tcp.connection.rst", PI_SEQUENCE, PI_WARN, "Connection reset (RST)", EXPFILL }},
-        { &ei_tcp_checksum_ffff, { "tcp.checksum.ffff", PI_CHECKSUM, PI_WARN, "TCP Checksum 0xffff instead of 0x0000 (see RFC 1624)", EXPFILL }},
-        { &ei_tcp_checksum_partial, { "tcp.checksum.partial", PI_CHECKSUM, PI_NOTE, "Partial (pseudo header) checksum (likely caused by \"TCP checksum offload\")", EXPFILL }},
         { &ei_tcp_checksum_bad, { "tcp.checksum_bad.expert", PI_CHECKSUM, PI_ERROR, "Bad checksum", EXPFILL }},
         { &ei_tcp_urgent_pointer_non_zero, { "tcp.urgent_pointer.non_zero", PI_PROTOCOL, PI_NOTE, "The urgent pointer field is nonzero while the URG flag is not set", EXPFILL }},
         { &ei_tcp_suboption_malformed, { "tcp.suboption_malformed", PI_MALFORMED, PI_ERROR, "suboption would go past end of option", EXPFILL }},
@@ -9744,95 +6642,11 @@ proto_register_tcp(void)
         { &ei_tcp_bogus_header_length, { "tcp.bogus_header_length", PI_PROTOCOL, PI_ERROR, "Bogus TCP Header length", EXPFILL }},
     };
 
-    static ei_register_info mptcp_ei[] = {
-#if 0
-        { &ei_mptcp_analysis_unexpected_idsn, { "mptcp.connection.unexpected_idsn", PI_PROTOCOL, PI_NOTE, "Unexpected initial sequence number", EXPFILL }},
-#endif
-        { &ei_mptcp_analysis_echoed_key_mismatch, { "mptcp.connection.echoed_key_mismatch", PI_PROTOCOL, PI_WARN, "The echoed key in the ACK of the MPTCP handshake does not match the key of the SYN/ACK", EXPFILL }},
-        { &ei_mptcp_analysis_missing_algorithm, { "mptcp.connection.missing_algorithm", PI_PROTOCOL, PI_WARN, "No crypto algorithm specified", EXPFILL }},
-        { &ei_mptcp_analysis_unsupported_algorithm, { "mptcp.connection.unsupported_algorithm", PI_PROTOCOL, PI_WARN, "Unsupported algorithm", EXPFILL }},
-        { &ei_mptcp_infinite_mapping, { "mptcp.dss.infinite_mapping", PI_PROTOCOL, PI_WARN, "Fallback to infinite mapping", EXPFILL }},
-        { &ei_mptcp_mapping_missing, { "mptcp.dss.missing_mapping", PI_PROTOCOL, PI_WARN, "No mapping available", EXPFILL }},
-#if 0
-        { &ei_mptcp_stream_incomplete, { "mptcp.incomplete", PI_PROTOCOL, PI_WARN, "Everything was not captured", EXPFILL }},
-        { &ei_mptcp_analysis_dsn_out_of_order, { "mptcp.analysis.dsn.out_of_order", PI_PROTOCOL, PI_WARN, "Out of order dsn", EXPFILL }},
-#endif
-    };
 
-    static hf_register_info mptcp_hf[] = {
-        { &hf_mptcp_ack,
-          { "Multipath TCP Data ACK", "mptcp.ack", FT_UINT64,
-            BASE_DEC, NULL, 0x0, NULL, HFILL}},
-
-        { &hf_mptcp_dsn,
-          { "Data Sequence Number", "mptcp.dsn", FT_UINT64, BASE_DEC, NULL, 0x0,
-            "Data Sequence Number mapped to this TCP sequence number", HFILL}},
-
-        { &hf_mptcp_rawdsn64,
-          { "Raw Data Sequence Number", "mptcp.rawdsn64", FT_UINT64, BASE_DEC, NULL, 0x0,
-            "Data Sequence Number mapped to this TCP sequence number", HFILL}},
-
-        { &hf_mptcp_dss_dsn,
-          { "DSS Data Sequence Number", "mptcp.dss.dsn", FT_UINT64,
-            BASE_DEC, NULL, 0x0, NULL, HFILL}},
-
-        { &hf_mptcp_expected_idsn,
-          { "Subflow expected IDSN", "mptcp.expected_idsn", FT_UINT64,
-            BASE_DEC|BASE_UNIT_STRING, UNS(&units_64bit_version), 0x0, NULL, HFILL}},
-
-        { &hf_mptcp_analysis,
-          { "MPTCP analysis",   "mptcp.analysis", FT_NONE, BASE_NONE, NULL, 0x0,
-            "This frame has some of the MPTCP analysis shown", HFILL }},
-
-        { &hf_mptcp_related_mapping,
-          { "Related mapping", "mptcp.related_mapping", FT_FRAMENUM , BASE_NONE, NULL, 0x0,
-            "Packet in which current packet DSS mapping was sent", HFILL }},
-
-        { &hf_mptcp_reinjection_of,
-          { "Reinjection of", "mptcp.reinjection_of", FT_FRAMENUM , BASE_NONE, NULL, 0x0,
-            "This is a retransmission of data sent on another subflow", HFILL }},
-
-        { &hf_mptcp_reinjected_in,
-          { "Data reinjected in", "mptcp.reinjected_in", FT_FRAMENUM , BASE_NONE, NULL, 0x0,
-            "This was retransmitted on another subflow", HFILL }},
-
-        { &hf_mptcp_analysis_subflows,
-          { "TCP subflow stream id(s)", "mptcp.analysis.subflows", FT_STRING, BASE_NONE, NULL, 0x0,
-            "List all TCP connections mapped to this MPTCP connection", HFILL }},
-
-        { &hf_mptcp_stream,
-          { "Stream index", "mptcp.stream", FT_UINT32, BASE_DEC, NULL, 0x0,
-            NULL, HFILL }},
-
-        { &hf_mptcp_number_of_removed_addresses,
-          { "Number of removed addresses", "mptcp.rm_addr.count", FT_UINT8,
-            BASE_DEC, NULL, 0x0, NULL, HFILL}},
-
-        { &hf_mptcp_expected_token,
-          { "Subflow token generated from key", "mptcp.expected_token", FT_UINT32,
-            BASE_DEC, NULL, 0x0, NULL, HFILL}},
-
-        { &hf_mptcp_analysis_master,
-          { "Master flow", "mptcp.master", FT_BOOLEAN, BASE_NONE,
-            NULL, 0x0, NULL, HFILL}}
-
-    };
-
-    static build_valid_func tcp_da_src_values[1] = {tcp_src_value};
-    static build_valid_func tcp_da_dst_values[1] = {tcp_dst_value};
-    static build_valid_func tcp_da_both_values[2] = {tcp_src_value, tcp_dst_value};
-    static decode_as_value_t tcp_da_values[3] = {{tcp_src_prompt, 1, tcp_da_src_values}, {tcp_dst_prompt, 1, tcp_da_dst_values}, {tcp_both_prompt, 2, tcp_da_both_values}};
-    static decode_as_t tcp_da = {"tcp", "tcp.port", 3, 2, tcp_da_values, "TCP", "port(s) as",
-                                 decode_as_default_populate_list, decode_as_default_reset, decode_as_default_change, NULL};
-
-    module_t *tcp_module;
-    module_t *mptcp_module;
     expert_module_t* expert_tcp;
-    expert_module_t* expert_mptcp;
 
     proto_tcp = proto_register_protocol("Transmission Control Protocol", "TCP", "tcp");
     tcp_handle = register_dissector("tcp", dissect_tcp, proto_tcp);
-    tcp_cap_handle = register_capture_dissector("tcp", capture_tcp, proto_tcp);
     proto_register_field_array(proto_tcp, hf, array_length(hf));
     proto_register_subtree_array(ett, array_length(ett));
     expert_tcp = expert_register_protocol(proto_tcp);
@@ -9865,6 +6679,7 @@ proto_register_tcp(void)
     proto_tcp_option_scpsrec = proto_register_protocol_in_name_only("TCP Option - SCPS record boundary", "SCPS record boundary", "tcp.options.scpsrec", proto_tcp, FT_BYTES);
     proto_tcp_option_scpscor = proto_register_protocol_in_name_only("TCP Option - SCPS corruption experienced", "SCPS corruption experienced", "tcp.options.scpscor", proto_tcp, FT_BYTES);
     proto_tcp_option_qs = proto_register_protocol_in_name_only("TCP Option - Quick-Start", "Quick-Start", "tcp.options.qs", proto_tcp, FT_BYTES);
+    proto_tcp_option_mptcp = proto_register_protocol_in_name_only("TCP Option - Multipath TCP", "Multipath TCP", "tcp.options.mptcp", proto_tcp, FT_BYTES);
     proto_tcp_option_user_to = proto_register_protocol_in_name_only("TCP Option - User Timeout", "User Timeout", "tcp.options.user_to", proto_tcp, FT_BYTES);
     proto_tcp_option_tfo = proto_register_protocol_in_name_only("TCP Option - TCP Fast Open", "TCP Fast Open", "tcp.options.tfo", proto_tcp, FT_BYTES);
     proto_tcp_option_acc_ecn = proto_register_protocol_in_name_only("TCP Option - Accurate ECN", "Accurate ECN", "tcp.options.acc_ecn", proto_tcp, FT_BYTES);
@@ -9873,164 +6688,18 @@ proto_register_tcp(void)
     proto_tcp_option_exp = proto_register_protocol_in_name_only("TCP Option - Experimental", "Experimental", "tcp.options.experimental", proto_tcp, FT_BYTES);
     proto_tcp_option_unknown = proto_register_protocol_in_name_only("TCP Option - Unknown", "Unknown", "tcp.options.unknown", proto_tcp, FT_BYTES);
 
-    register_capture_dissector_table("tcp.port", "TCP");
-
-    /* Register configuration preferences */
-    tcp_module = prefs_register_protocol(proto_tcp, NULL);
-    prefs_register_bool_preference(tcp_module, "summary_in_tree",
-        "Show TCP summary in protocol tree",
-        "Whether the TCP summary line should be shown in the protocol tree",
-        &tcp_summary_in_tree);
-    prefs_register_bool_preference(tcp_module, "check_checksum",
-        "Validate the TCP checksum if possible",
-        "Whether to validate the TCP checksum or not.  "
-        "(Invalid checksums will cause reassembly, if enabled, to fail.)",
-        &tcp_check_checksum);
-    prefs_register_bool_preference(tcp_module, "desegment_tcp_streams",
-        "Allow subdissector to reassemble TCP streams",
-        "Whether subdissector can request TCP streams to be reassembled",
-        &tcp_desegment);
-    prefs_register_bool_preference(tcp_module, "reassemble_out_of_order",
-        "Reassemble out-of-order segments",
-        "Whether out-of-order segments should be buffered and reordered before passing it to a subdissector. "
-        "To use this option you must also enable \"Allow subdissector to reassemble TCP streams\".",
-        &tcp_reassemble_out_of_order);
-    prefs_register_bool_preference(tcp_module, "analyze_sequence_numbers",
-        "Analyze TCP sequence numbers",
-        "Make the TCP dissector analyze TCP sequence numbers to find and flag segment retransmissions, missing segments and RTT",
-        &tcp_analyze_seq);
-    prefs_register_bool_preference(tcp_module, "relative_sequence_numbers",
-        "Relative sequence numbers (Requires \"Analyze TCP sequence numbers\")",
-        "Make the TCP dissector use relative sequence numbers instead of absolute ones. "
-        "To use this option you must also enable \"Analyze TCP sequence numbers\". ",
-        &tcp_relative_seq);
-
-    prefs_register_custom_preference_TCP_Analysis(tcp_module, "default_override_analysis",
-        "Force interpretation to selected packet(s)",
-        "Override the default analysis with this value for the selected packet",
-        &tcp_default_override_analysis, override_analysis_vals, false);
-
-    prefs_register_enum_preference(tcp_module, "default_window_scaling",
-        "Scaling factor to use when not available from capture",
-        "Make the TCP dissector use this scaling factor for streams where the signalled scaling factor "
-        "is not visible in the capture",
-        &tcp_default_window_scaling, window_scaling_vals, false);
-
-    /* Presumably a retired, unconditional version of what has been added back with the preference above... */
-    prefs_register_obsolete_preference(tcp_module, "window_scaling");
-
-    prefs_register_bool_preference(tcp_module, "track_bytes_in_flight",
-        "Track number of bytes in flight",
-        "Make the TCP dissector track the number on un-ACKed bytes of data are in flight per packet. "
-        "To use this option you must also enable \"Analyze TCP sequence numbers\". "
-        "This takes a lot of memory but allows you to track how much data are in flight at a time and graphing it in io-graphs",
-        &tcp_track_bytes_in_flight);
-    prefs_register_bool_preference(tcp_module, "bif_seq_based",
-        "Evaluate bytes in flight based on sequence numbers",
-        "Evaluate BiF on actual sequence numbers or use the historical method based on payloads (default). "
-        "This option has no effect if not used with \"Track number of bytes in flight\". ",
-        &tcp_bif_seq_based);
-    prefs_register_bool_preference(tcp_module, "calculate_timestamps",
-        "Calculate stream packet number and timestamps",
-        "Calculate relative packet number and timestamps relative to the first frame and the previous frame in the tcp conversation",
-        &tcp_calculate_ts);
-    prefs_register_bool_preference(tcp_module, "try_heuristic_first",
-        "Try heuristic sub-dissectors first",
-        "Try to decode a packet using an heuristic sub-dissector before using a sub-dissector registered to a specific port",
-        &try_heuristic_first);
-    prefs_register_bool_preference(tcp_module, "ignore_tcp_timestamps",
-        "Ignore TCP Timestamps in summary",
-        "Do not place the TCP Timestamps in the summary line",
-        &tcp_ignore_timestamps);
-    prefs_register_bool_preference(tcp_module, "fastrt_supersedes_ooo",
-        "Fast Retransmission supersedes Out-of-Order interpretation",
-        "When interpreting ambiguous packets, give precedence to Fast Retransmission or OOO ",
-        &tcp_fastrt_precedence);
-
-    prefs_register_bool_preference(tcp_module, "no_subdissector_on_error",
-        "Do not call subdissectors for error packets",
-        "Do not call any subdissectors for Retransmitted or OutOfOrder segments",
-        &tcp_no_subdissector_on_error);
-
-    prefs_register_bool_preference(tcp_module, "dissect_experimental_options_rfc6994",
-        "TCP Experimental Options using the format of RFC 6994",
-        "Assume TCP Experimental Options (253, 254) have an Experiment Identifier and use it for dissection",
-        &tcp_exp_options_rfc6994);
-
-    prefs_register_bool_preference(tcp_module, "display_process_info_from_ipfix",
-        "Display process information via IPFIX",
-        "Collect and store process information retrieved from IPFIX dissector",
-        &tcp_display_process_info);
-
-    prefs_register_bool_preference(tcp_module, "read_seq_as_syn_cookie",
-        "Read the seq no. as syn cookie",
-        "Read the sequence number as it was a syn cookie",
-        &read_seq_as_syn_cookie);
-
     register_init_routine(tcp_init);
     reassembly_table_register(&tcp_reassembly_table,
                           &tcp_reassembly_table_functions);
 
-    register_decode_as(&tcp_da);
-
-    register_conversation_table(proto_tcp, false, tcpip_conversation_packet, tcpip_endpoint_packet);
-    register_conversation_filter("tcp", "TCP", tcp_filter_valid, tcp_build_filter_by_id, NULL);
-
-    register_seq_analysis("tcp", "TCP Flows", proto_tcp, NULL, TL_REQUIRES_NOTHING, tcp_seq_analysis_packet);
-
-    /* considers MPTCP as a distinct protocol (even if it's a TCP option) */
-    proto_mptcp = proto_register_protocol("Multipath Transmission Control Protocol", "MPTCP", "mptcp");
-
-    proto_register_field_array(proto_mptcp, mptcp_hf, array_length(mptcp_hf));
-    proto_register_subtree_array(mptcp_ett, array_length(mptcp_ett));
-
-    /* Register configuration preferences */
-    mptcp_module = prefs_register_protocol(proto_mptcp, NULL);
-    expert_mptcp = expert_register_protocol(proto_tcp);
-    expert_register_field_array(expert_mptcp, mptcp_ei, array_length(mptcp_ei));
-
-    prefs_register_bool_preference(mptcp_module, "analyze_mptcp",
-        "Map TCP subflows to their respective MPTCP connections",
-        "To use this option you must also enable \"Analyze TCP sequence numbers\". ",
-        &tcp_analyze_mptcp);
-
-    prefs_register_bool_preference(mptcp_module, "relative_sequence_numbers",
-        "Display relative MPTCP sequence numbers.",
-        "In case you don't capture the key, it will use the first DSN seen",
-        &mptcp_relative_seq);
-
-    prefs_register_bool_preference(mptcp_module, "analyze_mappings",
-        "Deeper analysis of Data Sequence Signal (DSS)",
-        "Scales logarithmically with the number of packets"
-        "You need to capture the handshake for this to work."
-        "\"Map TCP subflows to their respective MPTCP connections\"",
-        &mptcp_analyze_mappings);
-
-    prefs_register_bool_preference(mptcp_module, "intersubflows_retransmission",
-        "Check for data duplication across subflows",
-        "(Greedy algorithm: Scales linearly with number of subflows and"
-        " logarithmic scaling with number of packets)"
-        "You need to enable DSS mapping analysis for this option to work",
-        &mptcp_intersubflows_retransmission);
-
-    register_conversation_table(proto_mptcp, false, mptcpip_conversation_packet, tcpip_endpoint_packet);
-    register_follow_stream(proto_tcp, "tcp_follow", tcp_follow_conv_filter, tcp_follow_index_filter, tcp_follow_address_filter,
-                            tcp_port_to_display, follow_tcp_tap_listener, get_tcp_stream_count, NULL);
-
-    tcp_tap = register_tap("tcp");
-    tcp_follow_tap = register_tap("tcp_follow");
-    mptcp_tap = register_tap("mptcp");
 }
 
 void
 proto_reg_handoff_tcp(void)
 {
     dissector_add_uint("ip.proto", IP_PROTO_TCP, tcp_handle);
-    dissector_add_for_decode_as_with_preference("udp.port", tcp_handle);
     data_handle = find_dissector("data");
     sport_handle = find_dissector("sport");
-
-    capture_dissector_add_uint("ip.proto", IP_PROTO_TCP, tcp_cap_handle);
 
     /* Create dissection function handles for all TCP options */
     dissector_add_uint("tcp.option", TCPOPT_TIMESTAMP, create_dissector_handle( dissect_tcpopt_timestamp, proto_tcp_option_timestamp ));
@@ -10050,6 +6719,7 @@ proto_reg_handoff_tcp(void)
     dissector_add_uint("tcp.option", TCPOPT_RECBOUND, create_dissector_handle( dissect_tcpopt_recbound, proto_tcp_option_scpsrec ));
     dissector_add_uint("tcp.option", TCPOPT_CORREXP, create_dissector_handle( dissect_tcpopt_correxp, proto_tcp_option_scpscor ));
     dissector_add_uint("tcp.option", TCPOPT_QS, create_dissector_handle( dissect_tcpopt_qs, proto_tcp_option_qs ));
+    dissector_add_uint("tcp.option", TCPOPT_MPTCP, create_dissector_handle( dissect_tcpopt_mptcp, proto_tcp_option_mptcp ));
     dissector_add_uint("tcp.option", TCPOPT_USER_TO, create_dissector_handle( dissect_tcpopt_user_to, proto_tcp_option_user_to ));
     dissector_add_uint("tcp.option", TCPOPT_TFO, create_dissector_handle( dissect_tcpopt_tfo, proto_tcp_option_tfo ));
     dissector_add_uint("tcp.option", TCPOPT_RVBD_PROBE, create_dissector_handle( dissect_tcpopt_rvbd_probe, proto_tcp_option_rvbd_probe ));
@@ -10061,21 +6731,7 @@ proto_reg_handoff_tcp(void)
     /* Common handle for all the unknown/unsupported TCP options */
     tcp_opt_unknown_handle = create_dissector_handle( dissect_tcpopt_unknown, proto_tcp_option_unknown );
 
-    exported_pdu_tap = find_tap_id(EXPORT_PDU_TAP_NAME_LAYER_4);
 
     proto_ip = proto_get_id_by_filter_name("ip");
     proto_icmp = proto_get_id_by_filter_name("icmp");
 }
-
-/*
- * Editor modelines
- *
- * Local Variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * ex: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

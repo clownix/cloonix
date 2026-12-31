@@ -29,7 +29,6 @@
 #define IP_PROTO_CBT            7       /* CBT - <A.Ballardie@cs.ucl.ac.uk> */
 #define IP_PROTO_EGP            8       /* exterior gateway protocol - RFC888 */
 #define IP_PROTO_IGP            9       /* any private interior gateway protocol ... */
-#define IP_PROTO_IGRP           9       /* ... and used by Cisco for IGRP */
 #define IP_PROTO_BBN_RCC        10      /* BBN RCC Monitoring */
 #define IP_PROTO_NVPII          11      /* Network Voice Protocol - RFC741 */
 #define IP_PROTO_PUP            12      /* pup */
@@ -173,7 +172,6 @@
 extern value_string_ext ipproto_val_ext;
 const char *ipprotostr(const int proto);
 
-const char *ipv6extprotostr(int proto);
 
 #endif /* ipproto.h */
 

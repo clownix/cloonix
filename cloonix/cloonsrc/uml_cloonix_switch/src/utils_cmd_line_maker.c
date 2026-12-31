@@ -1,5 +1,6 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
@@ -7,87 +8,28 @@
 #include <sys/statvfs.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/stat.h>
 #include <fcntl.h>
-#include <sys/utsname.h>
 #include <sys/wait.h>
 
 #include "io_clownix.h"
 #include "rpc_clownix.h"
 #include "cfg_store.h"
 #include "commun_daemon.h"
-#include "system_callers.h"
-#include "event_subscriber.h"
 #include "machine_create.h"
 #include "utils_cmd_line_maker.h"
-#include "doors_rpc.h"
+#include "event_subscriber.h"
+#include "llid_trace.h"
 #include "file_read_write.h"
-#include "doorways_mngt.h"
 #include "suid_power.h"
-#include "qmp.h"
+#include "kvm_order.h"
 #include "cnt.h"
-#include "ovs_nat_main.h"
-#include "qga_dialog.h"
+#include "nat.h"
 #include "uml_clownix_switch.h"
+#include "wifi_air.h"
 
-static char *glob_ptr_uname_r;
-void timer_utils_finish_vm_init(int vm_id, int val);
+void timer_utils_finish_vm_init(int vm_id);
 void dec_creation_counter(t_wake_up_eths *wake_up_eths);
 void give_back_creation_counter(void);
-static uid_t glob_uid_user;
-static uid_t glob_gid_user;
-
-int lio_system(char *argv[])
-{
-  char *acmd = lio_linear(argv);
-  int chld_state, wstatus, result = -1;
-  int exited_pid, timeout_pid, worker_pid, pid;
-  if ((pid = fork()) < 0)
-    KOUT("ERROR");
-  if (pid == 0)
-    {
-    lio_clean_all_llid();
-    worker_pid = fork();
-    if (worker_pid == 0)
-      {
-      execv(argv[0], argv);
-      KOUT("ERROR execv");
-      }
-    timeout_pid = fork();
-    if (timeout_pid == 0)
-      {
-      sleep(5);
-      KERR("WARNING TIMEOUT SLOW CMD 1 %s", acmd);
-      exit(1);
-      }
-    exited_pid = wait(&chld_state);
-    if (exited_pid == worker_pid)
-      {
-      if (WIFEXITED(chld_state))
-        wstatus = WEXITSTATUS(chld_state);
-      if (WIFSIGNALED(chld_state))
-        KERR("WARNING Child exited via signal %d", WTERMSIG(chld_state));
-      kill(timeout_pid, SIGKILL);
-      }
-    else
-      {
-      KERR("WARNING %s", acmd);
-      kill(worker_pid, SIGKILL);
-      }
-    wait(NULL);
-    exit(wstatus);
-    }
-  else
-    {
-    if (waitpid(pid, &wstatus, 0))
-      result = 0;
-    else if (wstatus)
-      KERR("ERROR %s", acmd);
-    else
-      result = 0;
-    }
-  return result;
-}
 
 void utils_send_status_ko(int *llid, int *tid, char *err)
 {
@@ -97,12 +39,89 @@ void utils_send_status_ko(int *llid, int *tid, char *err)
   *tid = 0;
 }
 
+void utils_say_ko(t_kerr_gate *g, const char *file, const char *func, int line,
+                  const char *said, int *llid, int *tid, const char *fmt, ...)
+{
+  char why[2*MAX_PATH_LEN];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(why, sizeof(why), fmt, ap);
+  va_end(ap);
+  kerr_say(g, file, func, line, said, why);
+  utils_send_status_ko(llid, tid, why);
+}
+
 void utils_send_status_ok(int *llid, int *tid)
 {
   if (msg_exist_channel(*llid))
     send_status_ok(*llid, *tid, "");
   *llid = 0;
   *tid = 0;
+}
+
+/* calloc: of its 20 MB only the lines written take memory; to free() */
+t_list_commands *utils_lines_alloc(void)
+{
+  t_list_commands *list = calloc(MAX_LIST_COMMANDS_QTY,
+                                 sizeof(t_list_commands));
+  if (!list)
+    KOUT("ERROR no memory for a list of lines");
+  return list;
+}
+
+/* one line more in a list of qty lines, the new qty */
+int utils_line_store(t_list_commands *list, int qty, const char *fmt, ...)
+{
+  va_list ap;
+  if (qty >= MAX_LIST_COMMANDS_QTY)
+    return qty;
+  va_start(ap, fmt);
+  vsnprintf(list[qty].cmd, MAX_LIST_COMMANDS_LEN, fmt, ap);
+  va_end(ap);
+  return (qty + 1);
+}
+
+/* txt single quoted for a shell, a ' as '\''; its length, -1 when it does
+   not fit in size */
+int utils_shell_quote(char *out, int size, const char *txt)
+{
+  int len = 0;
+  if (size < 3)
+    return -1;
+  out[len++] = '\'';
+  for (; *txt; txt++)
+    {
+    if (len + 6 > size)
+      return -1;
+    if (*txt == '\'')
+      len += sprintf(out + len, "'\\''");
+    else
+      out[len++] = *txt;
+    }
+  if (len + 2 > size)
+    return -1;
+  out[len++] = '\'';
+  out[len] = 0;
+  return len;
+}
+
+/* An unplug from lan of name num, which is on lan on: answered here, 1,
+   ok when on no lan, refused when on another; 0 when it can go. */
+int utils_unplug_answered(int llid, int tid, char *name, int num, char *on,
+                          char *lan)
+{
+  if (!strlen(on))
+    {
+    KTRC("unplug %s%s %s: on no lan, nothing to do", name,
+         wifi_air_iface(name, num), lan);
+    send_status_ok(llid, tid, "ok");
+    }
+  else if (strcmp(on, lan))
+    KERR_WARN_KO(&llid, &tid, "unplug %s%s %s refused: it is on lan %s",
+                 name, wifi_air_iface(name, num), lan, on);
+  else
+    return 0;
+  return 1;
 }
 
 int utils_get_next_tid(void)
@@ -135,15 +154,6 @@ int utils_get_eth_numbers(int nb_tot_eth, t_eth_table *eth_tab, int *eth_nb)
   return result;
 }
 
-void utils_get_snf_tap_name(char *tap, char *vhost)
-{
-  if (strlen(vhost) >= MAX_NAME_LEN - 1)
-    KOUT("ERROR vhost name too long for an snf tap: %s", vhost);
-  memset(tap, 0, MAX_NAME_LEN);
-  tap[0] = 's';
-  strncpy(tap + 1, vhost, MAX_NAME_LEN - 2);
-}
-
 char *utils_get_snf_pcap_dir(void)
 {
   static char path[MAX_PATH_LEN];
@@ -153,48 +163,12 @@ char *utils_get_snf_pcap_dir(void)
   return path;
 }
 
-char *utils_get_crun_dir(void)
-{
-  static char path[MAX_PATH_LEN];
-  char *root = cfg_get_root_work();
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1,"%s/%s", root, CRUN_DIR);
-  return path;
-}
-
-char *utils_get_log_dir(void)
-{
-  static char path[MAX_PATH_LEN];
-  char *root = cfg_get_root_work();
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1,"%s/%s", root, LOG_DIR);
-  return path;
-}
-
 char *utils_get_cnt_dir(void)
 {
   static char path[MAX_PATH_LEN];
   char *root = cfg_get_root_work();
   memset(path, 0, MAX_PATH_LEN);
   snprintf(path, MAX_PATH_LEN-1,"%s/%s", root, CNT_DIR);
-  return path;
-}
-
-char *utils_get_mnt_dir(void)
-{
-  static char path[MAX_PATH_LEN];
-  char *root = cfg_get_root_work();
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1,"%s/%s", root, MNT_DIR);
-  return path;
-}
-
-char *utils_get_c2c_dir(void)
-{
-  static char path[MAX_PATH_LEN];
-  char *root = cfg_get_root_work();
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1,"%s/%s", root, C2C_DIR);
   return path;
 }
 
@@ -216,45 +190,35 @@ char *utils_get_nat_proxy_dir(void)
   return path;
 }
 
-char *utils_get_a2b_dir(void)
+/* a socket of a kvm, in memory: sock/vm<id>_<name>, its disks stay in its
+   work dir */
+static char *vm_sock(int vm_id, const char *name, char *path, int len)
 {
-  static char path[MAX_PATH_LEN];
-  char *root = cfg_get_root_work();
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1,"%s/%s", root, A2B_DIR);
+  snprintf(path, len, "%s/%s/vm%d_%s", cfg_get_root_work(), SOCK_DIR, vm_id,
+           name);
   return path;
 }
 
-char *utils_get_run_dir(void)
+/* the socket of the agent of a cnt, in memory: box_utils_mountsock of
+   suid-power, bound to /cloonixmnt/mountbear of the container */
+char *utils_get_cnt_backdoor(char *name)
 {
   static char path[MAX_PATH_LEN];
-  char *root = cfg_get_root_work();
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1,"%s/%s", root, RUN_DIR);
+  snprintf(path, sizeof(path), "%s/%s/cnt_%s/sock", cfg_get_root_work(),
+           SOCK_DIR, name);
   return path;
 }
 
-char *utils_get_run_config_dir(void)
+char *utils_get_order_path(int vm_id)
 {
   static char path[MAX_PATH_LEN];
-  char *root = cfg_get_root_work();
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1,"%s/%s/.config", root, RUN_DIR);
-  return path;
-}
-
-char *utils_get_qmp_path(int vm_id)
-{
-  static char path[MAX_PATH_LEN];
-  snprintf(path, sizeof(path), "%s/%s", cfg_get_work_vm(vm_id), QMP_UNIX);
-  return path;
+  return vm_sock(vm_id, ORDER_UNIX, path, sizeof(path));
 }
 
 char *utils_get_qga_path(int vm_id)
 {
   static char path[MAX_PATH_LEN];
-  snprintf(path, sizeof(path), "%s/%s", cfg_get_work_vm(vm_id), QGA_UNIX);
-  return path;
+  return vm_sock(vm_id, QGA_UNIX, path, sizeof(path));
 }
 
 char *utils_get_cloonix_switch_path(void)
@@ -267,99 +231,15 @@ char *utils_get_cloonix_switch_path(void)
 char *utils_get_qbackdoor_path(int vm_id)
 {
   static char path[MAX_PATH_LEN];
-  snprintf(path, sizeof(path), "%s/%s", cfg_get_work_vm(vm_id), QBACKDOOR_UNIX);
-  return path;
+  return vm_sock(vm_id, QBACKDOOR_UNIX, path, sizeof(path));
 }
 
-char *utils_get_dtach_bin_path(void)
-{
-  static char dtach[MAX_PATH_LEN];
-  snprintf(dtach, sizeof(dtach), "%s/cloonfs/bin/cloonix-dtach", cfg_get_bin_dir());
-  return dtach;
-}
-
-char *utils_get_dtach_sock_dir(void)
-{
-  static char dtach_sock[MAX_PATH_LEN];
-  snprintf(dtach_sock, sizeof(dtach_sock), "%s/%s", cfg_get_root_work(), DTACH_SOCK);
-  return dtach_sock;
-}
-
-char *utils_get_ovs_dir(void)
-{
-  static char ovs[MAX_PATH_LEN];
-  snprintf(ovs, sizeof(ovs), "%s", cfg_get_root_work());
-  return ovs;
-}
-
-char *utils_get_ovs_bin_dir(void)
-{
-  static char ovs[MAX_PATH_LEN];
-  snprintf(ovs, MAX_PATH_LEN-1, "%s/cloonfs/bin", cfg_get_bin_dir());
-  return ovs;
-}
-
-char *utils_get_ovs_drv_bin_dir(void)
-{
-  static char ovs_drv[MAX_PATH_LEN];
-  snprintf(ovs_drv, MAX_PATH_LEN-1, 
-           "%s/cloonfs/bin/cloonix-ovs-drv", cfg_get_bin_dir());
-  return ovs_drv;
-}
-
-char *utils_get_ovs_snf_bin_dir(void)
-{
-  static char ovs_snf[MAX_PATH_LEN];
-  snprintf(ovs_snf, MAX_PATH_LEN-1, 
-           "%s/cloonfs/bin/cloonix-ovs-snf", cfg_get_bin_dir());
-  return ovs_snf;
-}
-
-char *utils_get_dumpcap_bin_dir(void)
-{
-  static char dumpcap[MAX_PATH_LEN];
-  snprintf(dumpcap, MAX_PATH_LEN-1,
-           "%s/cloonfs/bin/jscloonix/cloonix-dumpcap", cfg_get_bin_dir());
-  return dumpcap;
-}
-
-char *utils_get_ovs_nat_main_bin_dir(void)
-{
-  static char ovs_nat_main[MAX_PATH_LEN];
-  snprintf(ovs_nat_main, MAX_PATH_LEN-1,
-           "%s/cloonfs/bin/cloonix-ovs-nat", cfg_get_bin_dir());
-  return ovs_nat_main;
-}
-
-char *utils_get_proxymous_bin(void)
-{
-  static char proxymous[MAX_PATH_LEN];
-  snprintf(proxymous, MAX_PATH_LEN-1,
-           "%s/cloonfs/bin/cloonix-proxymous", cfg_get_bin_dir());
-  return proxymous;
-}
-
-char *utils_get_ovs_a2b_bin_dir(void)
-{
-  static char ovs_a2b[MAX_PATH_LEN];
-  snprintf(ovs_a2b, MAX_PATH_LEN-1,
-           "%s/cloonfs/bin/cloonix-ovs-a2b", cfg_get_bin_dir());
-  return ovs_a2b;
-}
-
-char *utils_get_ovs_c2c_bin_dir(void)
-{
-  static char ovs_c2c[MAX_PATH_LEN];
-  snprintf(ovs_c2c, MAX_PATH_LEN-1,
-           "%s/cloonfs/bin/cloonix-ovs-c2c", cfg_get_bin_dir());
-  return ovs_c2c;
-}
-
-char *utils_get_ovs_path(char *name)
+/* a program of cloonix: its name after cloonix- */
+char *utils_bin(char *name)
 {
   static char path[MAX_PATH_LEN];
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1, "%s/%s", utils_get_ovs_dir(), name);
+  snprintf(path, sizeof(path), "%s/cloonfs/bin/cloonix-%s", cfg_get_bin_dir(),
+           name);
   return path;
 }
 
@@ -370,28 +250,18 @@ char *utils_get_dtach_sock_path(char *name)
   return dtach_sock;
 }
 
-/* Per-VM qemu stderr logfile. */
-char *utils_get_qemu_stderr_log_path(char *name)
+/* what the cloonix-kvm of a vm says */
+char *utils_get_kvm_log_path(char *name)
 {
   static char log_path[MAX_PATH_LEN];
   snprintf(log_path, sizeof(log_path), "%s/%s/%s.stderr", cfg_get_root_work(), DTACH_SOCK, name);
   return log_path;
 }
 
-/* Per-vm launch script: the netns and qemu command, stderr redirected. */
-char *utils_get_qemu_launch_script_path(char *name)
-{
-  static char script_path[MAX_PATH_LEN];
-  snprintf(script_path, sizeof(script_path), "%s/%s/%s.sh", cfg_get_root_work(), DTACH_SOCK, name);
-  return script_path;
-}
-
 char *utils_get_vnc_path(int vm_id)
 {
   static char path[MAX_PATH_LEN];
-  memset(path, 0, MAX_PATH_LEN);
-  snprintf(path, MAX_PATH_LEN-1, "%s/%s", cfg_get_work_vm(vm_id), VNC_SOCK);
-  return path;
+  return vm_sock(vm_id, VNC_SOCK, path, sizeof(path));
 }
 
 char *utils_dir_conf_tmp(int vm_id)
@@ -411,7 +281,7 @@ char *utils_get_root_fs(char *rootfs)
   else
     {
     snprintf(root_fs, sizeof(root_fs), "%s/%s", cfg_get_bulk(), rootfs);
-    if (get_running_in_crun())
+    if (get_running_in_toy())
       {
       snprintf(host_root_fs, sizeof(host_root_fs), "%s/%s", cfg_get_bulk_host(), rootfs);
       if ((!file_exists(root_fs, R_OK)) &&
@@ -430,31 +300,21 @@ void utils_chk_my_dirs(t_vm *vm)
   int vm_id;
   char path[MAX_PATH_LEN];
   if (!vm)
-    KOUT(" ");
+    KOUT("ERROR dir check of no machine");
   vm_id = vm->kvm.vm_id;
   snprintf(path, sizeof(path), "%s", cfg_get_work_vm(vm_id)); 
   if (!file_exists(path, R_OK))
-    KOUT(" ");
+    KOUT("ERROR guest %s: dir %s missing", vm->kvm.name, path);
   if (!file_exists(utils_dir_conf_tmp(vm_id), R_OK))
-    KOUT(" ");
+    KOUT("ERROR guest %s: dir %s missing", vm->kvm.name,
+         utils_dir_conf_tmp(vm_id));
   snprintf(path, sizeof(path),"%s/%s", cfg_get_work_vm(vm_id),  DIR_UMID);
   if (!file_exists(path, R_OK))
-    KOUT(" ");
+    KOUT("ERROR guest %s: dir %s missing", vm->kvm.name, path);
 }
 
 void free_wake_up_eths(t_vm *vm)
 {
-  if (vm->wake_up_eths->automate_abs_beat)
-    {
-    void *nm = clownix_timeout_del(vm->wake_up_eths->automate_abs_beat,
-                                   vm->wake_up_eths->automate_ref,
-                                   __FILE__, __LINE__);
-    if (nm)
-      clownix_free(nm, __FUNCTION__);
-    }
-  vm->wake_up_eths->automate_abs_beat = 0;
-  vm->wake_up_eths->automate_ref = 0;
-
   clownix_timeout_del(vm->wake_up_eths->abs_beat, vm->wake_up_eths->ref,
                       __FILE__, __LINE__);
   vm->wake_up_eths->abs_beat = 0;
@@ -481,15 +341,21 @@ void free_wake_up_eths_and_delete_vm(t_vm *vm, int error_death, char *why)
   free_wake_up_eths(vm);
   if (!cfg_is_a_zombie(vm->kvm.name))
     poweroff_vm(0, 0, vm);
-  if (llid)
+  if (llid && ((error_death == error_death_abort) ||
+               (error_death == error_death_wakeup)))
+    {
+    KERR("WARNING %s: deleted, its create refused", vm->kvm.name);
+    send_status_ko(llid, tid, "deleted");
+    }
+  else if (llid)
     {
     if (why == NULL)
       {
       memset(err, 0, MAX_PATH_LEN);
       snprintf(err, MAX_PATH_LEN-1,
-               "stopped while being created (step %d), its qemu stderr is "
+               "stopped while being created (step %d), its stderr is "
                "\"%s\"", error_death,
-               utils_get_qemu_stderr_log_path(vm->kvm.name));
+               utils_get_kvm_log_path(vm->kvm.name));
       why = err;
       }
     KERR("ERROR %s: %s", vm->kvm.name, why);
@@ -502,23 +368,38 @@ static void free_wake_up_eths_and_vm_ok(t_vm *vm)
 {
   int llid, tid;
   if ((!vm) || (!vm->wake_up_eths))
-    KOUT(" ");
+    KOUT("ERROR guest end of eths with no machine or no eths");
   llid = vm->wake_up_eths->llid;
   tid = vm->wake_up_eths->tid;
   free_wake_up_eths(vm);
   if (llid)
     send_status_ok(llid, tid, "addvm");
-  ovs_nat_main_vm_event();
+  nat_vm_event();
 }
 
-/* The launch script appends "qemu exit N" when qemu ends: the line before it
-   is what qemu said. */
-static int qemu_ended(char *name, char *why, int len)
+static void strip_newlines(char *buf)
+{
+  size_t rd = strlen(buf);
+  while (rd && ((buf[rd-1] == '\n') || (buf[rd-1] == '\r')))
+    buf[--rd] = 0;
+}
+
+/* A KERR line without its stamp, "KERR: <net> ", in its own line */
+static char *unstamped(char *line)
+{
+  if ((!strncmp(line, "KERR: ", 6)) && (strchr(line + 6, ' ')))
+    return strchr(line + 6, ' ') + 1;
+  return line;
+}
+
+/* The last line it wrote on its stderr; once it ended by "kvm exit N",
+   "<that line> (kvm exit N)" and 1. */
+int utils_kvm_said(char *name, char *said, int len)
 {
   char buf[4096], *last, *prev;
   size_t rd;
-  FILE *lf = fopen(utils_get_qemu_stderr_log_path(name), "r");
-  memset(why, 0, len);
+  FILE *lf = fopen(utils_get_kvm_log_path(name), "r");
+  memset(said, 0, len);
   if (!lf)
     return 0;
   if (fseek(lf, -((long) sizeof(buf) - 1), SEEK_END))
@@ -526,21 +407,34 @@ static int qemu_ended(char *name, char *why, int len)
   rd = fread(buf, 1, sizeof(buf) - 1, lf);
   fclose(lf);
   buf[rd] = 0;
-  while (rd && ((buf[rd-1] == '\n') || (buf[rd-1] == '\r')))
-    buf[--rd] = 0;
+  strip_newlines(buf);
   last = strrchr(buf, '\n');
   last = last ? last + 1 : buf;
-  if (strncmp(last, "qemu exit ", 10))
+  if (strncmp(last, "kvm exit ", 9))
+    {
+    snprintf(said, len, "%s", unstamped(last));
     return 0;
+    }
   prev = NULL;
   if (last > buf)
     {
     last[-1] = 0;
+    strip_newlines(buf);
     prev = strrchr(buf, '\n');
     prev = prev ? prev + 1 : buf;
     }
-  snprintf(why, len-1, "qemu ended at its start: %s (%s)",
-           (prev && prev[0]) ? prev : "it said nothing", last);
+  snprintf(said, len, "%s (%s)", (prev && prev[0]) ? unstamped(prev) :
+           "it said nothing", last);
+  return 1;
+}
+
+static int kvm_ended(char *name, char *why, int len)
+{
+  char said[MAX_PRINT_LEN];
+  memset(why, 0, len);
+  if (!utils_kvm_said(name, said, sizeof(said)))
+    return 0;
+  snprintf(why, len-1, "cloonix-kvm ended at its start: %s", said);
   return 1;
 }
 
@@ -555,24 +449,22 @@ void utils_finish_vm_init(void *ul_vm_id)
       free_wake_up_eths_and_delete_vm(vm, error_death_wakeup, NULL);
     else
       {
-      /* A pid is not a running qemu: the ok waits for the monitor to answer. */
+      /* A pid is not a machine that runs: the ok waits for its answer. */
       vm->pid = suid_power_get_pid(vm->kvm.vm_id);
-      if (((!vm->pid) || (!qmp_greeting_seen(vm->kvm.name))) &&
-          (qemu_ended(vm->kvm.name, why, MAX_PATH_LEN)))
+      if (((!vm->pid) || (!kvm_order_ready(vm->kvm.name))) &&
+          (kvm_ended(vm->kvm.name, why, MAX_PATH_LEN)))
         {
         KERR("ERROR %s refused: %s", vm->kvm.name, why);
         free_wake_up_eths_and_delete_vm(vm, error_death_timeout_no_pid, why);
         }
-      else if ((!vm->pid) || (!qmp_greeting_seen(vm->kvm.name)))
+      else if ((!vm->pid) || (!kvm_order_ready(vm->kvm.name)))
         {
         vm->wake_up_eths->pid_count += 1;
-        if (vm->wake_up_eths->pid_count < 100)
-          {
-          timer_utils_finish_vm_init(vm->kvm.vm_id, 20);
-          }
+        if (vm->wake_up_eths->pid_count < 2000)
+          timer_utils_finish_vm_init(vm->kvm.vm_id);
         else
           {
-          KERR("ERROR %s: no pid or no monitor answer in 20 s (pid %d)",
+          KERR("ERROR %s: no pid or no answer of its cloonix-kvm in 20 s (pid %d)",
                vm->kvm.name, vm->pid);
           free_wake_up_eths_and_delete_vm(vm, error_death_timeout_no_pid, NULL);
           }
@@ -595,66 +487,37 @@ char *utils_get_disks_path_name(int vm_id)
   return rootfs;
 }
 
-char *utils_get_cdrom_path_name(t_vm *vm)
+/* trace kvm: its command line, to paste in a shell */
+void utils_trace_argv(char *name, char **argv)
 {
-  if (vm->kvm.vm_config_flags & VM_CONFIG_FLAG_WINDOWS)
-    return(pthexec_agent_iso_win());
-  if (vm->kvm.vm_config_flags & VM_CONFIG_FLAG_FREEBSD)
-    return(pthexec_agent_iso_bsd());
-  return(pthexec_agent_iso_amd64());
-}
-
-void utils_format_gene(char *start, char *err, char *name, char **argv)
-{
-  int argc = 0;
-  int len = 0;
-  int cut = 0;
-  int i, ln;
-  ln = sprintf(err, "%s %s ", start, name);
-  while (argv[argc])
-    {
-    len += strlen(argv[argc]) + 2;
-    if (len + ln + 10 > MAX_PRINT_LEN)
-      {
-      cut = 1;
-      break;
-      }
-    argc++;
-    }
-  for (i=0; i<argc; i++)
-    {
-    if (strchr(argv[i], ' '))
-      ln += sprintf(err+ln, "\"%s\" ", argv[i]);
-    else
-      ln += sprintf(err+ln, "%s ", argv[i]);
-    }
-  if (cut)
-    ln += sprintf(err+ln, "...");
-}
-
-void utils_send_creation_info(char *name, char **argv)
-{
-  char info[MAX_PRINT_LEN];
-  utils_format_gene("CREATION", info, name, argv);
+  char txt[MAX_PRINT_LEN];
+  int i, ln = 0;
+  if (!event_trace_wanted(trace_kind_kvm))
+    return;
+  txt[0] = 0;
+  for (i = 0; argv[i] && (ln < MAX_PRINT_LEN); i++)
+    ln += snprintf(txt + ln, MAX_PRINT_LEN - ln,
+                   strchr(argv[i], ' ') ? "\"%s\" " : "%s ", argv[i]);
+  event_trace(trace_kind_kvm, name, txt);
 }
 
 int utils_execv(void *ptr)
 {
   char **argv = (char **) ptr;
   execv(argv[0], argv);
-  KOUT("ERROR execv");
+  KOUT("ERROR execv %s: %s", argv[0], strerror(errno));
   return -1;
 }
 
-static void utils_init_uname_r(void)
+/* The password in CLOONIX_PASSWD: ps shows argv to every user, the
+   environment to its owner only. */
+int utils_execv_passwd(void *ptr)
 {
-  static struct utsname buf;
-  if (!uname(&buf))
-    {
-    glob_ptr_uname_r = buf.release;
-    }
-  else
-    glob_ptr_uname_r = NULL;
+  t_execv_passwd *e = (t_execv_passwd *) ptr;
+  if (setenv("CLOONIX_PASSWD", e->passwd, 1))
+    KOUT("ERROR setenv CLOONIX_PASSWD for %s: %s", e->argv[0],
+         strerror(errno));
+  return utils_execv(e->argv);
 }
 
 int util_get_max_tempo_fail(void)
@@ -668,21 +531,33 @@ int util_get_max_tempo_fail(void)
   return (nb*250 + 10000); 
 }
 
-void utils_init(void)
+int helper_connect(char *sock, int type, char *name, char *suidroot)
 {
-  utils_init_uname_r();
-  glob_uid_user = getuid();
-  glob_gid_user = getgid();
+  char label[2 * MAX_NAME_LEN];
+  int llid;
+  /* a2b:nr1, counted as a2b */
+  snprintf(label, sizeof(label), "%.*s:%s", (int) strcspn(suidroot, "_"),
+           suidroot, name);
+  llid = string_client_unix(sock, uml_clownix_switch_error_cb,
+                            uml_clownix_switch_rx_cb, label);
+  if (llid)
+    {
+    llid_trace_alloc(llid);
+    rpct_send_pid_req(llid, type, name, 0);
+    rpct_send_sigdiag_msg(llid, type, suidroot);
+    }
+  return llid;
 }
 
-void kil_req_and_check(int llid, int type, char *name)
+void utils_random_mac(unsigned char *mac, int id, char *txt)
 {
-  if (llid == 0)
-    KERR("ERROR %s: no rpc link to its helper process, the "
-         "kill request cannot be delivered and the process "
-         "will be left running", name);
-  else
-    rpct_send_kil_req(llid, type);
+  int i;
+  for (i = 0; i < 6; i++)
+    mac[i] = 0xFF & rand();
+  mac[0] = 0x2;
+  mac[4] = id % 100;
+  snprintf(txt, MAX_NAME_LEN, "%02hhx:%02hhx:%02hhx:%02hhx:%02hhx:%02hhx",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
 /* fnv-1a of one string, carried on from h */

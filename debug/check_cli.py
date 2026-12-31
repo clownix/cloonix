@@ -5,22 +5,22 @@ import re
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-CLIENT = os.path.join(ROOT, "cloonix", "cloonix")
-SKIP_DIR = (".git", "__pycache__", "build", "build_user", "build_dev", "rootfs_targz_store")
+SKIP_DIR = (".git", "__pycache__", "build", "build-user", "build-toy", "build-dev", "rootfs_targz_store")
 # binaries, then editor and patch leftovers, which are no part of the tree
 SKIP_EXT = (".png", ".jpg", ".jpeg", ".ico", ".gz", ".qcow2", ".pyc", ".o",
             "~", ".orig", ".rej", ".bak", ".swp", ".swo")
 
-src = open(CLIENT).read().replace('if __name__ == "__main__":', "if False:")
-G = {"__file__": CLIENT, "__name__": "cloonix_grammar"}
-exec(compile(src, CLIENT, "exec"), G)
 sys.path.insert(0, os.path.join(ROOT, "cloonix"))
+os.environ.setdefault("CLOONIX_DEMO_DIR", os.path.join(ROOT, "demos"))
+import cloonix_client
 import cloonix_completion as COMP
+G = vars(cloonix_client)
 
 TOP = set(G["VERBS"])
 CLI = set(G["CLI_VERBS"])
 VERB = TOP | CLI
-KIND = {"dump": set(COMP.COMPLETE_DUMP), "add": set(G["ADD_KINDS"])}
+KIND = {"dump": set(COMP.COMPLETE_DUMP),
+        "add": set(G["ADD_KINDS"])}
 # the client in a list, the options before the verb
 LISTED = re.compile(r"CLOONIX \+ \[([^\]]*)")
 VALUED = ("--wait", "-s", "--server", "--cfg", "--via-unix")
@@ -120,6 +120,43 @@ for dirpath, dirnames, filenames in os.walk(ROOT):
                                      "'%s %s' is no kind of %s: %s"
                                      % (w, nxt, w, " ".join(sorted(KIND[w]))))
                             bad += 1
+
+# the example of each syntax, typed in a terminal, runs: nothing more is asked
+for place, syntax, example in COMP.COMPLETE_USAGE:
+    line = [w if w != "*" else "nemo" for w in place] + example
+    if example and example != [""] and place[-1] != "c2c" and \
+       not COMP.line_is_command(cloonix_client, line):
+        print("cloonix_completion.py: cloonix %s is asked for more, by its "
+              "syntax %s" % (" ".join(line), syntax))
+        bad += 1
+
+# help, at the place of a verb or after it, --help and -h at the end of a line
+for line, want in (("get --help", "get"), ("cli nemo help why", "why"),
+                   ("cli nemo why -h", "why"), ("cli nemo plug --help", "plug"),
+                   ("cli nemo add cnt --help", "add"), ("cli nemo help", ""),
+                   ("cli nemo --help", ""), ("cli --help", ""), ("cli help", ""),
+                   ("start help", "start"), ("cli nemo ssh -h", "ssh"),
+                   ("cli nemo ssh pc1 df -h", None), ("get trixie", None),
+                   ("cli nemo ssh all ip --help", None), ("cli nemo", None),
+                   ("cli nemo plug pc1 eth0 help", None)):
+    got = cloonix_client.help_asked(line.split())
+    if got != want:
+        print("cloonix %s: the help of %r wanted, got %r" % (line, want, got))
+        bad += 1
+for word in VERB - {"cli"}:
+    said = cloonix_client.help_text(word, True)
+    if "cloonix" not in said or "\ncloonix " not in said:
+        print("no usage is given of %s: %s" % (word, said))
+        bad += 1
+
+# the manual page of the packages names every verb
+with open(os.path.join(ROOT, "build_tools/packages/cloonix.1"),
+          encoding="utf-8") as f:
+    page = set(re.findall(r"[a-z]+", " ".join(
+        ln for ln in f if ln.startswith((".B ", ".BI ", ".BR ")))))
+for word in sorted(VERB - page):
+    print("build_tools/packages/cloonix.1 does not name the verb %s" % word)
+    bad += 1
 
 if bad:
     print("\n%d line(s) disagree with the client" % bad)

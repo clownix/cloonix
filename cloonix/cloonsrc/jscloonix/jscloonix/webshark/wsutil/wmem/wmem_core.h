@@ -16,18 +16,14 @@
 #include <stdbool.h>
 #include <string.h>
 #include <glib.h>
-#include <ws_posix_compat.h>
+#include <limits.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 struct _wmem_allocator_t;
 typedef struct _wmem_allocator_t wmem_allocator_t;
 typedef enum _wmem_allocator_type_t {
     WMEM_ALLOCATOR_SIMPLE,
     WMEM_ALLOCATOR_BLOCK,
-    WMEM_ALLOCATOR_STRICT,
     WMEM_ALLOCATOR_BLOCK_FAST
 } wmem_allocator_type_t;
 
@@ -58,18 +54,13 @@ void wmem_free(wmem_allocator_t *allocator, void *ptr);
 void * wmem_realloc(wmem_allocator_t *allocator, void *ptr, const size_t size)
 G_GNUC_ALLOC_SIZE(3);
 void wmem_free_all(wmem_allocator_t *allocator);
-void wmem_gc(wmem_allocator_t *allocator);
 void wmem_destroy_allocator(wmem_allocator_t *allocator);
 wmem_allocator_t * wmem_allocator_new(const wmem_allocator_type_t type);
 void wmem_init(void);
-void wmem_cleanup(void);
 void wmem_enter_scope(wmem_allocator_t *allocator);
 void wmem_leave_scope(wmem_allocator_t *allocator);
 bool wmem_in_scope(wmem_allocator_t *allocator);
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_CORE_H__ */
 

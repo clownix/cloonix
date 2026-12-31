@@ -70,6 +70,7 @@ same routers, in carriers and data centres.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("vrf",)
 
 H1, R1, R2, H2 = "h1", "r1", "r2", "h2"
 ALL = (R1, R2, H1, H2)
@@ -127,7 +128,7 @@ def configure(node):
     frr_setup(node, ["isisd"], frr_conf(node))
 
 def main():
-    opening("vrf")
+    opening(*HOST_MODULES)
 
     step("act 1: IS-IS comes up inside RED, h1 reaches h2 through it")
     in_parallel(configure, list(ROUTERS), "frr start")
@@ -162,10 +163,10 @@ def main():
 the network is left up. Things to try:
 
   the link state database of RED:
-    cloonix cli %s ssh r2 "vtysh -c 'show isis vrf RED database'"
+cloonix cli %s ssh r2 "vtysh -c 'show isis vrf RED database'"
 
   the vrf seen by the kernel:
-    cloonix cli %s ssh r1 "ip route show vrf RED"
+cloonix cli %s ssh r1 "ip route show vrf RED"
 """ % (NET, NET))
 
 main()

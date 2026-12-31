@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -16,45 +16,30 @@
 #include "rpc_clownix.h"
 #include "cfg_store.h"
 #include "commun_daemon.h"
-#include "heartbeat.h"
 #include "machine_create.h"
-#include "event_subscriber.h"
 #include "pid_clone.h"
 #include "system_callers.h"
-#include "lan_to_name.h"
 #include "doors_rpc.h"
 #include "utils_cmd_line_maker.h"
 #include "automates.h"
-#include "llid_trace.h"
-#include "qmp.h"
 #include "doorways_mngt.h"
-#include "ovs.h"
 #include "kvm.h"
 #include "suid_power.h"
-#include "ovs_nat_main.h"
 #include "wifi_air.h"
+#include "ack_pending.h"
 
-void uml_vm_automaton(void *unused_data, int status, char *name);
-void qemu_vm_automaton(void *unused_data, int status, char *name);
+void kvm_vm_automaton(void *unused_data, int status, char *name);
+void kvm_said_end(t_vm *vm);
+
+/* a kvm still there is killed again each */
+#define KILL_AGAIN_S 30
 
 typedef struct t_action_rm_dir
 {
-  int llid;
-  int tid;
   int vm_id;
-  int wait_count;
+  int waited_s;
   char name[MAX_NAME_LEN];
 } t_action_rm_dir;
-typedef struct t_vm_building
-{
-  int llid;
-  int tid;
-  t_topo_kvm kvm;
-  int vm_id;
-  int ref_jfs;
-  void *jfs;
-} t_vm_building;
-
 static void death_of_rmdir_clone(void *data, int status, char *name)
 {
   t_action_rm_dir *act = (t_action_rm_dir *) data;
@@ -64,17 +49,17 @@ static void death_of_rmdir_clone(void *data, int status, char *name)
     {
     pid = suid_power_get_pid(vm->kvm.vm_id);
     if (pid)
-      KERR("ERROR %s: its directory is erased while qemu pid %d is still "
+      KERR("ERROR %s: its directory is erased while its pid %d is still "
            "reported", name, pid);
     if (cfg_unset_vm(vm) != act->vm_id)
-      KOUT(" ");
+      KOUT("ERROR guest %s: vm id %d unset as another one", name, act->vm_id);
     cfg_free_obj_id(act->vm_id);
     cfg_hysteresis_send_topo_info();
     }
   if (cfg_is_a_zombie(act->name))
     cfg_del_zombie(act->name);
   else
-    KOUT(" ");
+    KOUT("ERROR guest %s: its directory erased, not a zombie", act->name);
   cfg_hysteresis_send_topo_info();
   dec_lock_self_destruction_dir();
   clownix_free(act, __FUNCTION__);
@@ -99,46 +84,58 @@ static int rmdir_clone(void *data)
         }
       }
     }
-  sleep(1);
   return result;
 }
 
-static void action_rm_dir_timed(void *data)
+static int kvm_pid_gone(void *ctx)
 {
-  t_action_rm_dir *act = (t_action_rm_dir *) data;
-  if(!suid_power_get_pid(act->vm_id))
-    pid_clone_launch(rmdir_clone, death_of_rmdir_clone, NULL,
-                     (void *) act, (void *) act, NULL, act->name, -1, 1);
+  t_action_rm_dir *act = *((t_action_rm_dir **) ctx);
+  t_vm *vm = find_vm_with_id(act->vm_id);
+  return (suid_power_vm_gone(act->vm_id) && ((!vm) || (!vm->disk_made)));
+}
+
+static void erase_dir_go(int llid, int tid, void *ctx);
+
+static void erase_dir_when_dead(t_action_rm_dir *act)
+{
+  go_when(0, 0, KILL_AGAIN_S * 1000, "erase", kvm_pid_gone, erase_dir_go,
+          &act, sizeof(act));
+}
+
+static void erase_dir_go(int llid, int tid, void *ctx)
+{
+  t_action_rm_dir *act = *((t_action_rm_dir **) ctx);
+  (void) llid;
+  (void) tid;
+  if (kvm_pid_gone(ctx))
+    pid_clone_launch(rmdir_clone, death_of_rmdir_clone, act, act, act->name);
   else
     {
-    act->wait_count += 1;
-    if ((act->wait_count % 30) == 0)
-      {
-      KERR("WARNING %s: qemu pid %d still alive %d s after its kill, its "
-           "directory cannot be erased yet", act->name,
-           suid_power_get_pid(act->vm_id), act->wait_count);
-      suid_power_kill_vm(act->vm_id);
-      }
-    clownix_timeout_add(100, action_rm_dir_timed, (void *) act, NULL, NULL);
+    act->waited_s += KILL_AGAIN_S;
+    KERR("WARNING %s: pid %d still alive %d s after its kill, its "
+         "directory cannot be erased yet", act->name,
+         suid_power_get_pid(act->vm_id), act->waited_s);
+    suid_power_kill_vm(act->vm_id);
+    erase_dir_when_dead(act);
     }
 }
 
-static void timeout_erase_dir_zombie(int vm_id, char *name)
+static void erase_dir_zombie(int vm_id, char *name)
 {
   t_action_rm_dir *act;
   act = (t_action_rm_dir *) clownix_malloc(sizeof(t_action_rm_dir),12);
   memset(act, 0, sizeof(t_action_rm_dir));
-  act->vm_id = vm_id; 
+  act->vm_id = vm_id;
   strcpy(act->name, name);
-  clownix_timeout_add(100, action_rm_dir_timed, (void *) act, NULL, NULL);
   inc_lock_self_destruction_dir();
+  erase_dir_when_dead(act);
 }
 
 static void run_linux_virtual_machine(int llid, int tid, t_vm *vm)
 {
   t_wake_up_eths *data;
   if (!vm)
-    KOUT(" ");
+    KOUT("ERROR start of no machine");
   utils_chk_my_dirs(vm);
   data = (t_wake_up_eths *) clownix_malloc(sizeof(t_wake_up_eths), 22);
   memset(data, 0, sizeof(t_wake_up_eths));
@@ -148,114 +145,39 @@ static void run_linux_virtual_machine(int llid, int tid, t_vm *vm)
   strcpy(data->name, vm->kvm.name);
   vm->wake_up_eths = data;
   cfg_set_vm_locked(vm);
-  qemu_vm_automaton(NULL, 0, vm->kvm.name);
+  kvm_vm_automaton(NULL, 0, vm->kvm.name);
 }
 
-static int kerr_upon_missing_dir(char *name, char *dir)
+/* refused: its id and the lock of its creation given back */
+static void add_vm_refused(int vm_id)
 {
-  int result = 0;
-  struct stat stat_file;
-  if (stat(dir, &stat_file))
-    {
-    KERR("%s %s %d", name, dir, errno);
-    result = -1;
-    }
-  else if (!S_ISDIR(stat_file.st_mode))
-    {
-    KERR("%s %s", name, dir);
-    result = -1;
-    }
-  else if ((stat_file.st_mode & S_IRWXU) != S_IRWXU)
-    {
-    KERR("%s %s %X", name, dir, stat_file.st_mode);
-    result = -1;
-    }
-  return result;
-}
-
-static int missing_dir(char *name, int vm_id)
-{
-  int result = 0;
-  char path[MAX_PATH_LEN];
-  snprintf(path, MAX_PATH_LEN-1, "%s", cfg_get_work_vm(vm_id));
-  if (kerr_upon_missing_dir(name, path))
-    result = 1;
-  snprintf(path, MAX_PATH_LEN-1, "%s/%s", cfg_get_work_vm(vm_id), DIR_CONF);
-  if (kerr_upon_missing_dir(name, path))
-    result = 1;
-  snprintf(path, MAX_PATH_LEN-1, "%s", utils_dir_conf_tmp(vm_id));
-  if (kerr_upon_missing_dir(name, path))
-    result = 1;
-  snprintf(path, MAX_PATH_LEN-1, "%s", utils_get_disks_path_name(vm_id));
-  if (kerr_upon_missing_dir(name, path))
-    result = 1;
-  snprintf(path, MAX_PATH_LEN-1, "%s/%s", cfg_get_work_vm(vm_id),  DIR_UMID);
-  if (kerr_upon_missing_dir(name, path))
-    result = 1;
-  return result;
-}
-
-static void death_of_mkdir_clone(void *data, int status, char *name)
-{
-  char err[MAX_PATH_LEN];
-  t_vm *vm;
-  t_vm_building *vm_building = (t_vm_building *) data;
-  cfg_del_newborn(name);
-  if (status)
-    {
-    snprintf(err, sizeof(err),"Path: \"%s\" pb creating directory", 
-                cfg_get_work_vm(vm_building->vm_id));
-    send_status_ko(vm_building->llid, vm_building->tid, err);
-    KERR("ERROR %s", err);
-    cfg_free_obj_id(vm_building->vm_id);
-    clownix_free(vm_building,  __FUNCTION__);
-    recv_coherency_unlock();
-    }
-  else if (missing_dir(vm_building->kvm.name, vm_building->vm_id))
-    {
-    snprintf(err, sizeof(err),"Bad vm %s dir creation", vm_building->kvm.name);
-    send_status_ko(vm_building->llid, vm_building->tid, err);
-    KERR("ERROR %s", err);
-    cfg_free_obj_id(vm_building->vm_id);
-    clownix_free(vm_building,  __FUNCTION__);
-    recv_coherency_unlock();
-    }
-  else
-    {
-    cfg_set_vm(&(vm_building->kvm),
-                vm_building->vm_id, vm_building->llid);
-    vm = cfg_get_vm(vm_building->kvm.name);
-    if (!vm)
-      KOUT(" ");
-    run_linux_virtual_machine(vm_building->llid, vm_building->tid, vm);
-    kvm_add_whole_vm(vm->kvm.name, vm->kvm.nb_tot_eth, vm->kvm.eth_table);
-    cfg_hysteresis_send_topo_info();
-    /* The success path frees vm_building too: cfg_set_vm copied the kvm
-       struct into the config. */
-    clownix_free(vm_building, __FUNCTION__);
-    }
-}
-
-static int mkdir_clone(void *data)
-{
-  int result;
-  t_vm_building *vm_building = (t_vm_building *) data;
-  result = mk_machine_dirs(vm_building->kvm.name, vm_building->vm_id);
-  return result;
+  cfg_free_obj_id(vm_id);
+  recv_coherency_unlock();
 }
 
 void machine_recv_add_vm(int llid, int tid, t_topo_kvm *kvm, int vm_id)
 {
-  t_vm_building *vm_building;
-  vm_building = (t_vm_building *) clownix_malloc(sizeof(t_vm_building), 31);
-  memset(vm_building, 0, sizeof(t_vm_building));
-  vm_building->llid = llid;
-  vm_building->tid  = tid;
-  memcpy(&(vm_building->kvm), kvm, sizeof(t_topo_kvm));
-  vm_building->vm_id  = vm_id;
-  pid_clone_launch(mkdir_clone, death_of_mkdir_clone, NULL,
-                   (void *) vm_building, (void *) vm_building, NULL, 
-                   vm_building->kvm.name, -1, 1);
+  t_vm *vm;
+  cfg_del_newborn(kvm->name);
+  /* a del all or a stop came while its image was looked at */
+  if (get_inhib_new_clients())
+    {
+    KERR_WARN_KO(&llid, &tid, "%s refused: %s", kvm->name, inhib_reason());
+    add_vm_refused(vm_id);
+    }
+  else if (mk_machine_dirs(kvm->name, vm_id))
+    {
+    KERR_KO(&llid, &tid, "%s refused: its directory %s cannot be made",
+            kvm->name, cfg_get_work_vm(vm_id));
+    add_vm_refused(vm_id);
+    }
+  else
+    {
+    vm = cfg_set_vm(kvm, vm_id);
+    kvm_add_whole_vm(vm->kvm.name, vm->kvm.nb_tot_eth, vm->kvm.eth_table);
+    run_linux_virtual_machine(llid, tid, vm);
+    cfg_hysteresis_send_topo_info();
+    }
 }
 
 void machine_death( char *name, int error_death)
@@ -263,32 +185,36 @@ void machine_death( char *name, int error_death)
   t_vm *vm = cfg_get_vm(name);
   if ((!vm) || (vm->vm_to_be_killed == 1))
     {
-    KERR("%s %d", name, error_death);
+    KERR("WARNING guest %s: death %d reported, no machine or dying already",
+         name, error_death);
     }
   else
     {
     vm->vm_to_be_killed = 1;
+    kvm_said_end(vm);
     if ((error_death) && 
-        (error_death != error_death_qmp) &&
+        (error_death != error_death_order) &&
         (error_death != error_death_nopid) &&
         (error_death != error_death_pid_diseapeared))
-      KERR("%s %s %d ", __FUNCTION__, vm->kvm.name, error_death);
+      KERR("ERROR guest %s: death %d", vm->kvm.name, error_death);
     suid_power_kill_vm(vm->kvm.vm_id);
     wifi_air_kvm_gone(vm);
     doors_send_del_vm(get_doorways_llid(), 0, vm->kvm.name);
     if (!cfg_is_a_zombie(vm->kvm.name))
       {
       cfg_add_zombie(vm->kvm.vm_id, vm->kvm.name);
-      timeout_erase_dir_zombie(vm->kvm.vm_id, vm->kvm.name);
+      erase_dir_zombie(vm->kvm.vm_id, vm->kvm.name);
       if (!cfg_get_vm_locked(vm))
         {
         if (vm->wake_up_eths != NULL)
-          KOUT(" ");
+          KOUT("ERROR guest %s: unlocked but its eths wait to wake",
+               vm->kvm.name);
         }
       else
         {
         if (vm->wake_up_eths == NULL)
-          KOUT(" ");
+          KOUT("ERROR guest %s: locked but no eths wait to wake",
+               vm->kvm.name);
         vm->wake_up_eths->destroy_requested = 1;
         clownix_timeout_del(vm->wake_up_eths->abs_beat,
                             vm->wake_up_eths->ref, __FILE__, __LINE__);

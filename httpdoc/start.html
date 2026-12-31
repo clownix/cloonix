@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloonix &mdash; get started</title>
 <meta name="description" content="Install cloonix as a plain user with the toy tarball, or system-wide with the bundle, and start a first network.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://clownix.net/start.html">
+<meta property="og:title" content="Cloonix &mdash; get started">
+<meta property="og:description" content="Install cloonix as a plain user with the toy tarball, or system-wide with the bundle, and start a first network.">
+<meta property="og:image" content="https://clownix.net/img/first-network.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="fr" href="https://clownix.net/commencer.html">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/png" href="img/cloonix32.png">
 </head>
@@ -16,163 +23,189 @@
     <a href="index.html">Overview</a>
     <a href="learn.html">Learn</a>
     <a href="demos.html">Demos</a>
+    <a href="build-toy/toy.html">Toy demos</a>
     <a href="start.html" class="on">Get started</a>
     <a href="downloads.html">Downloads</a>
-    <a href="build_user/user.html">Documentation</a>
-    <a href="build_dev/dev.html">Developers</a>
-    <a href="https://github.com/clownix/cloonix">Source</a>
+    <a href="build-user/user.html">Documentation</a>
+    <a href="build-dev/dev.html">Developers</a>
   </nav>
 </header>
 
 <section class="wrap top">
-<h1>Get started</h1>
-<p class="lead">Ten minutes, no root, nothing left behind if you delete the
-directory afterwards.</p>
+<p class="kicker acc-purple">Get started</p>
+<h1>From a tarball to a network, in three steps</h1>
+<p class="lead">Five minutes on any x86-64 linux, with the toy: one directory to extract, and cloonix runs with no root.
+On a computer with Windows, <a href="build-user/doc/cloonix-toy.html#on-a-computer-with-windows">WSL2</a> has what the toy asks; the tests of cloonix do not play it.
+A word you do not know: <a href="build-user/doc/glossary.html">the words</a>.
+<a href="commencer.html" hreflang="fr" lang="fr">En français</a>.</p>
+</section>
 
-<h2>1. Check the host</h2>
-<p>Linux, x86-64. For containers that is all. For virtual machines your
-account must read and write three devices:</p>
-<pre><code>getfacl /dev/kvm /dev/vhost-net /dev/net/tun
-sudo setfacl -m u:${USER}:rw /dev/kvm /dev/vhost-net /dev/net/tun</code></pre>
-<p>A container runs no init unless you ask for one, so the usual topology needs
-nothing here. If you do ask &mdash;
-<code>startup_env=CLOONIX_WITH_SYSTEMD=1</code> &mdash; each systemd wants about five
-inotify instances, counted per user, and the default of 128 runs out near the
-twenty-fourth container. There is no error anywhere: the container starts and
-dies. Raise the limit first:</p>
-<pre><code>sudo sysctl -w fs.inotify.max_user_instances=8192</code></pre>
+<section class="wrap">
+<ol class="steps">
 
-<h2>2. Take the toy</h2>
-<p>The toy is a tarball that carries cloonix inside its own container. First
-put the images it will use in <code>/var/lib/cloonix/bulk</code> of the host:
-<code>setup.sh</code> gives the toy that directory only if it exists when
-<code>setup.sh</code> runs, and a bulk made afterwards is not seen by the toy:</p>
-<pre><code>sudo mkdir -p /var/lib/cloonix/bulk
-sudo chown ${USER}: /var/lib/cloonix/bulk
-cd /var/lib/cloonix/bulk
-wget https://clownix.net/downloads/cnt_bulk/trixie.tar.gz
-cd</code></pre>
-<p>Then take and extract the toy as your normal user; <code>tar</code> reads
-the <code>.tar.xz</code> with <code>xz</code>, from the package
-<code>xz-utils</code> (debian, ubuntu) or <code>xz</code> (the others) on a
-minimal host:</p>
-<pre><code>wget https://clownix.net/downloads/cloonix-toy.tar.xz
+<li class="step acc-blue">
+<h2>Take the toy</h2>
+<div class="callout key">
+<p>First, on debian and ubuntu (<a href="build-user/doc/system.html#what-a-toy-uses">the other distributions</a>):</p>
+<pre><code>sudo apt install python3 wget xz-utils uidmap</code></pre>
+<p>and on Ubuntu 24.04 and later, whose kernel closes the containers of a user, until the next boot
+(<a href="build-user/doc/system.html#unprivileged-user-namespaces">for good</a>):</p>
+<pre><code>sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0</code></pre>
+</div>
+<pre class="term"><code>wget https://clownix.net/downloads/cloonix-toy.tar.xz
 tar xf cloonix-toy.tar.xz
-cd cloonix-toy
-./setup.sh nemo</code></pre>
-<p><code>setup.sh</code> writes a command script named after the network you
-chose &mdash; <code>./nemocmd</code> &mdash; and reports what the machine can and
-cannot do. A line saying wifi emulation is unavailable is not fatal; it tells you
-in advance which demos will not run.</p>
+cd cloonix-toy</code></pre>
+</li>
 
-<h2>3. Start it</h2>
-<pre><code>./nemocmd start</code></pre>
-<p>Then open the canvas:</p>
-<pre><code>https://127.0.0.1:4444</code></pre>
-<p>From another machine, <code>https://&lt;ip&gt;:4444</code>. The certificate is
-self-signed: accept the warning once. The page then asks for a user and a
-password:</p>
-<table>
-  <tr><th>page</th><th>user</th><th>password</th></tr>
-  <tr><td><code>https://127.0.0.1:4444</code></td><td><code>nemo</code></td><td><code>nemoclown</code></td></tr>
-</table>
-<p>They are not secret: the user is the name of the network, the password its
-<code>cloonix_passwd</code>, the name of the network followed by
-<code>clown</code>; for the network <code>nemo</code>: user <code>nemo</code>,
-password <code>nemoclown</code>. Both are in the configuration, where they
-can be changed:</p>
-<pre><code>/usr/libexec/cloonix/cloonfs/etc/cloonix.cfg                   the bundle
-&lt;toy directory&gt;/rootfs/cloonix/cloonfs/etc/cloonix.cfg         the toy</code></pre>
+<li class="step acc-green">
+<h2>Try</h2>
+<pre class="term"><code>./bin/cloonix try</code></pre>
+<p>It starts the net <i>nemo</i>, makes a first network, tests it, and opens the canvas in your browser, logged in. By ssh,
+or with no desktop, open the address that its line <i>The canvas:</i> gives, with the user and the password beside;
+<a href="build-user/doc/configure.html#reach-a-net-from-another-machine">the firewall</a> must let 4444 in. As shipped:</p>
+<div class="callout login">
+<div class="login-box">
+  <span>address</span><span>user</span><span>password</span>
+  <code>https://127.0.0.1:4444</code><code>nemo</code><code>nemoclown</code>
+</div>
+<p>The browser warns once about the certificate, made on your machine: <i>Advanced</i>, then <i>Proceed</i> or <i>Accept the
+Risk and Continue</i>. The canvas answers other machines too, and this password is public: on a
+network you share, <a href="build-user/doc/configure.html#change-a-password">change it</a> before the start.</p>
+</div>
+<img class="fig" src="img/first-network.png" width="1440" height="900" loading="lazy" alt="the canvas after the first network, taken from its page: two offices, a router in each, the slow line between them; the lines typed on the left, the two tests that hold on the right">
+</li>
 
-<h2>4. Make something</h2>
-<p>Right-click the empty canvas to create a machine, a container or a lan, or
-play one of the demos from the <b>Demo</b> button of the header: it lists the
-demos by package, plays the one picked, shows each cloonix command in its log
-and tells the steps in its Comments panel. <a href="learn.html">What each one
-shows</a>.</p>
-<p>Then double-click a node for a root shell, or a green interface dot for a
-packet capture.</p>
+<li class="step acc-purple">
+<h2>Play</h2>
+<p>Double-click a machine for its shell, a dot for its packets. A right-click on the empty canvas makes your own
+machines, a drag from a dot to another a cable. The page then offers <i>Give addresses</i>, and <b>Reach</b>, which shows who
+answers whom. The <b>Demo</b> button, <b>Play</b>, lists the labs, the exercises and the demos;
+they fetch the image they want, <code>trixie</code> for most.</p>
+<p>To learn by repairing: twelve networks with a fault inside, a hint when you ask, the same line at each step:</p>
+<pre class="term"><code>./bin/cloonix learn</code></pre>
+<div class="callout try">
+<p>The same from a terminal, in the directory of the toy; the first <code>add</code> fetches the image
+<code>trixie</code>:</p>
+<pre><code>export PATH=${PWD}/bin:${PATH}
+cloonix cli nemo add cnt c1 eth=1 trixie
+cloonix cli nemo ssh c1</code></pre>
+<p>That is a shell in c1; <code>exit</code> leaves it. Then its way to the internet, no privilege asked:</p>
+<pre><code>cloonix cli nemo add nat nat1
+cloonix cli nemo plug nat1 lan1
+cloonix cli nemo plug c1 eth0 lan1
+cloonix cli nemo cnf c1 eth0 ip=dhcp</code></pre>
+</div>
+<p><b>Delete all</b>, in the header, erases the network. This one stops cloonix, the network erased too:</p>
+<pre class="term"><code>./bin/cloonix stop</code></pre>
+<p>To keep a network, before the stop, a right-click on the empty canvas, <b>Save the lab</b>: its file, dropped on the canvas, then <b>Apply</b>, brings it back.
+The next day, <code>./bin/cloonix start</code>. Three lines <a href="build-user/doc/cloonix-toy.html#removing-the-toy">erase the toy</a>.</p>
+</li>
 
-<h2>5. Stop it</h2>
-<p><b>Delete all</b>, in the header of the canvas, destroys every object and
-keeps the server; then:</p>
-<pre><code>./nemocmd stop                   # stop the server and the container</code></pre>
+</ol>
+<p><a class="btn" href="learn.html">What to play next</a>
+<a class="btn ghost" href="build-user/doc/first-demo.html">The first network, line by line</a></p>
+</section>
 
-<hr>
-
-<h2>The bundle instead</h2>
-<p>Use the bundle when the machine is a shared server and several people run
-their own networks on it. It installs once, as root:</p>
-<pre><code>tar xf cloonix-bundle.tar.gz
-cd cloonix-bundle
-sudo ./install_cloonfs</code></pre>
-<p>That puts the run-time under <code>/usr/libexec/cloonix</code>, one command
-<code>cloonix</code> in <code>/usr/bin</code>, the demos in
-<code>/usr/share/cloonix</code>, and copies the certificate of the tarball into
-<code>/usr/share/cloonix/cert</code> for the secure web port. Then:</p>
-<pre><code>cloonix start nemo                        # start a network, in a terminal of its own
-cloonix cli nemo add cnt c1 eth=1 trixie  # a container with one port
-cloonix cli nemo ssh c1                   # a root shell inside it</code></pre>
-
-<h2>Guest images</h2>
-<p>A machine needs a root file-system in <code>/var/lib/cloonix/bulk</code>,
-which the toy reads on the host too, when the directory was there before its
-<code>./setup.sh</code>; every demo asks for one, <code>trixie</code>
-for the plain containers. <a href="downloads.html">Download it</a>, or build it:</p>
-<pre><code>cd vm_create/cnt_kvm
-./doitall.sh --cnt trixie      # a container image
-./doitall.sh --kvm trixie      # a qemu image</code></pre>
-<p>The demos of <code>demos/</code> ask for one image per subject &mdash; frr,
-asterisk, wireguard and the rest. Those are built next door, and that driver
-takes the demo name:</p>
-<pre><code>cd vm_create/cnt_kvm_demo
-./doitall.sh frr               # the image the frr demos need
-./doitall.sh --all             # every image every demo needs</code></pre>
-
-<h2>From another machine</h2>
-<div class="cols2">
-  <div class="card">
-    <h3>Browser</h3>
-    <p><code>https://&lt;ip&gt;:4444</code>, user <code>nemo</code>, password
-    <code>nemoclown</code>: the name of the network and its
-    <code>cloonix_passwd</code> in
-    <code>/usr/libexec/cloonix/cloonfs/etc/cloonix.cfg</code>.</p>
+<section class="band">
+<div class="wrap">
+<p class="kicker acc-amber">Then</p>
+<h2>More images, virtual machines, wifi</h2>
+<p class="sub">With the toy, <code>cloonix</code> is <code>./bin/cloonix</code>, or the <code>export</code> above, typed in each new
+terminal.</p>
+<div class="cols">
+  <div class="card acc-amber">
+    <h3><span class="ico i-disk"></span>Images</h3>
+<pre><code>cloonix get
+cloonix get frr_trixie wg_trixie</code></pre>
+    <p class="note">The list, then two of them. A lab or a demo fetches the image it lacks.
+    All of them: <a href="downloads.html">Downloads</a>.</p>
   </div>
-  <div class="card">
-    <h3>Command line</h3>
-    <p>The <code>cloonix</code> command is python using only the standard
-    library: the file <code>cloonix</code>, the <code>cloonix_*.py</code> files
-    beside it and <code>cloonix_config.py</code>. Copy them to any linux, macos
-    or windows machine and they run.</p>
-    <p class="note">It authenticates with the same password, and the connection is
-    tls, ended by cloonix on the server side.</p>
+  <div class="card acc-blue">
+    <h3><span class="ico i-vm"></span>Virtual machines</h3>
+<pre><code>sudo setfacl -m u:${USER}:rw \
+  /dev/kvm \
+  /dev/vhost-net \
+  /dev/net/tun
+cloonix get trixie.qcow2</code></pre>
+    <p class="note">Your account must read and write three devices: until the next boot by this line, or
+    <a href="build-user/doc/system.html#access-to-the-devices">for good</a>. When <code>/dev/kvm</code> does not exist:
+    <a href="build-user/doc/system.html#kvm">the bios</a>. Then <i>cloonix/kvm.py</i> in the <b>Demo</b> button.</p>
   </div>
-  <div class="card">
-    <h3>Phone or tablet</h3>
-    <p>The browser of an Android phone or tablet on the network of the host
-    opens the same page: <code>https://&lt;ip&gt;:4444</code>, the warning of
-    the self-signed certificate accepted once, then user <code>nemo</code>,
-    password <code>nemoclown</code>. On the host, <code>ip -4 addr</code>
-    gives the address.</p>
-    <p class="note">The canvas is driven by mouse events: with a USB or
-    Bluetooth mouse on the phone or tablet it works as on a desktop; by touch
-    alone a tap clicks, and items cannot be dragged.</p>
+  <div class="card acc-green">
+    <h3><span class="ico i-wifi"></span>Wifi of containers</h3>
+<pre><code>sudo modprobe \
+  mac80211_hwsim radios=0</code></pre>
+    <p class="note">Once per boot. The wifi of virtual machines needs nothing.</p>
   </div>
 </div>
+<p style="margin-top:22px"><code>cloonix check</code> looks at all that your machine gives, and prints the repair under each line that is
+not <code>ok</code>.</p>
+</div>
+</section>
 
-<h2>When something does not work</h2>
+<section class="wrap">
+<p class="kicker acc-blue">For a shared machine</p>
+<h2>The bundle, or a package</h2>
+<p class="sub">With the toy, each user of a shared machine has his own: the same lines, and <code>try</code> takes the
+first net that nobody runs. The bundle is installed once as root, used by every account. For debian, ubuntu, fedora, rocky, opensuse, arch
+and alpine, <a href="downloads.html#packages">one package, one line</a>. For any other linux:</p>
+<pre class="term"><code>wget https://clownix.net/downloads/cloonix-bundle.tar.gz
+tar xf cloonix-bundle.tar.gz
+cd cloonix-bundle
+sudo ./install_cloonfs</code></pre>
+<p>Then each user, with no root:</p>
+<pre class="term"><code>cloonix try</code></pre>
+<p>It asks before it fetches the image of the machines. The canvas is at the same address, with the same user and password.</p>
+</section>
+
+<section class="band">
+<div class="wrap">
+<p class="kicker acc-cyan">From another machine</p>
+<h2>A browser, a terminal, a phone</h2>
+<div class="cols">
+  <div class="card acc-cyan">
+    <h3><span class="ico i-globe"></span>Browser</h3>
+    <p><code>https://&lt;ip&gt;:4444</code>, the same user and password. <code>ip -4 addr</code>, on the host, gives its
+    address. A firewall of the host must let 4444 in, and 45211 for the command line:
+    <a href="build-user/doc/configure.html#reach-a-net-from-another-machine">the lines</a>.</p>
+  </div>
+  <div class="card acc-cyan">
+    <h3><span class="ico i-shell"></span>Command line</h3>
+    <p>Python alone, on linux or macos: copy <code>cloonix</code> and the <code>cloonix_*.py</code> of the
+    directory <code>bin</code> of a toy, and name the server:</p>
+    <p><code>./cloonix -s &lt;ip&gt;:45211:nemoclown cli dump topo</code></p>
+  </div>
+  <div class="card acc-cyan">
+    <h3><span class="ico i-phone"></span>Phone or tablet</h3>
+    <p>The same page: a tap clicks, two open, a finger held is the right button, one that moves drags.</p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="wrap">
+<p class="kicker acc-red">When something does not work</p>
+<h2>The messages of a first run</h2>
 <table>
-  <tr><td><code>unshare: Operation not permitted</code></td><td>unprivileged user namespaces are locked down &mdash; see the documentation</td></tr>
-  <tr><td>Container starts then dies, no error</td><td>inotify limit &mdash; step 1</td></tr>
-  <tr><td>The browser refuses the certificate</td><td>an older certificate of that address is remembered; delete it in the browser, reload, accept once</td></tr>
-  <tr><td>Demo list is empty</td><td>the demos were not installed; reinstall the bundle</td></tr>
-  <tr><td>A demo says an image is not in bulk</td><td>build it, or <a href="downloads.html">download it</a>, into <code>/var/lib/cloonix/bulk</code></td></tr>
-  <tr><td>The toy sees no image of <code>/var/lib/cloonix/bulk</code></td><td>the bulk was made after <code>./setup.sh</code>, which gives the toy the bulk only when it exists: extract the tarball again and run <code>./setup.sh</code> in the new directory</td></tr>
+  <tr><th>what you see</th><th>its cause, its fix</th></tr>
+  <tr><td><code>does this host let a user have a user namespace ?</code></td><td>the lock of step 1: <a href="build-user/doc/system.html#unprivileged-user-namespaces">two lines</a></td></tr>
+  <tr><td><code>cannot reach the cloonix server</code></td><td>the net is not started: <code>cloonix start nemo</code></td></tr>
+  <tr><td>On Fedora or Rocky, SELinux refuses something</td><td>cloonix is tested without it: <code>sudo setenforce 0</code> until the next boot, or <a href="build-user/doc/system.html#unprivileged-user-namespaces">for good</a></td></tr>
+  <tr><td>The browser refuses the certificate and gives no choice</td><td>it remembers an older one: delete it in its settings, reload, accept once</td></tr>
+  <tr><td>A demo says an image is not in bulk</td><td>it could not fetch it: once the network is there, <code>cloonix get &lt;image&gt;</code></td></tr>
+  <tr><td>The toy shows no image of <code>/var/lib/cloonix/bulk</code></td><td>this directory was made after the first start of the toy, whose images are in <code>~/cloonix_bulk</code>: move them there</td></tr>
 </table>
+<p>All the others: <a href="build-user/doc/troubleshooting.html">When something goes wrong</a>. Still stuck: <code>cloonix report</code> writes
+a file to join to <a href="build-user/doc/troubleshooting.html#telling-about-a-problem">a question or a bug report</a>.</p>
 </section>
 
 <footer>
   <div class="wrap">
+    <div class="cols">
+      <div><b>Discover</b><a href="index.html">Overview</a><a href="learn.html">Learn</a><a href="demos.html">Demos</a><a href="build-toy/toy.html">Toy demos</a></div>
+      <div><b>Use</b><a href="start.html">Get started</a><a href="downloads.html">Downloads</a><a href="build-user/user.html">Documentation</a><a href="build-user/doc/glossary.html">The words</a><a href="build-user/doc/troubleshooting.html">When something goes wrong</a><a href="build-user/doc/troubleshooting.html#telling-about-a-problem">Report a problem</a></div>
+      <div><b>Inside</b><a href="build-dev/dev.html">Developers</a><a href="https://github.com/clownix/cloonix">Source on GitHub</a></div>
+    </div>
     <p>Cloonix is free software under the AGPLv3.
     <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a></p>
   </div>

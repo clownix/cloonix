@@ -1,3 +1,4 @@
 #!/bin/bash
 HERE=$(cd "$(dirname "$0")" && pwd)
-rm -rf "${HERE}/build_user" "${HERE}/build_dev"
+rm -rf "${HERE}"/build-{user,toy,dev} "${HERE}"/stage_{user,toy,dev}
+rm -rf "${HERE}/xdoc_user/doc/gen" "${HERE}/xdoc_toy/doc/gen"

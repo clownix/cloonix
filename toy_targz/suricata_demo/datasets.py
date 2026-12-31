@@ -158,10 +158,10 @@ def main():
 the network is left up, Suricata stopped on sen. Things to try:
 
   the dns events, one per query:
-    cloonix cli %s ssh sen "grep dns /var/log/suricata/eve.json"
+cloonix cli %s ssh sen "grep dns /var/log/suricata/eve.json"
 
   the hash of a name, as Suricata computes it:
-    cloonix cli %s ssh sen "printf evil.example | sha256sum"
+cloonix cli %s ssh sen "printf evil.example | sha256sum"
 """ % (NET, NET))
 
 main()

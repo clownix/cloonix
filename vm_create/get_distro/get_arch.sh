@@ -1,100 +1,100 @@
 #!/bin/bash
-# Mirror Arch Linux core and extra x86_64 and the bootstrap tarball into the
-# arch tree, updated in place.
+# Mirror core and extra x86_64 of one dated Arch Linux Archive snapshot, and
+# the bootstrap tarball of its month, into the arch tree. A package already
+# in the tree is kept, one the snapshot does not name is deleted: a new date
+# costs only what changed.
 . "$(dirname "$0")/distro_common.sh"
-UP=rsync://frankfurt.mirror.pkgbuild.com/packages
-# exFAT refuses ':': an epoch package is fetched over http under a name with
-# .epoch. for its ':', and the .db made to name it so.
-HTTP_BASES="https://frankfurt.mirror.pkgbuild.com https://geo.mirror.pkgbuild.com"
+ARCH_DATE=2026/11/14
+BASES="https://archive.archlinux.org https://europe.archive.pkgbuild.com"
+BOOT_V=${ARCH_DATE%/*}.01
+BOOT_V=${BOOT_V//\//.}
+# exFAT refuses ':': an epoch package is stored with .epoch. for its ':',
+# and the .db rewritten to name it so.
 TOKEN=.epoch.
-EPOCH_JOBS=${EPOCH_JOBS:-8}
+JOBS=${JOBS:-8}
 
-# fix_epoch <repo> <dir holding its .db>
-fix_epoch() {
-  local repo=$1 dst=$2 db=$2/$1.db work inv todo total want desc fn safe
-  local count=0 nleft=0 kept f b
+# fetch <path under a base> <file>
+fetch() {
+  local base
+  for base in ${BASES}; do
+    if wget -q --timeout=60 --tries=2 -O "$2.part" "${base}/$1"; then
+      mv -f "$2.part" "$2"
+      return 0
+    fi
+  done
+  rm -f "$2.part"
+  echo "ERROR: $1 not fetched from ${BASES}"
+  return 1
+}
+export -f fetch
+export BASES
+
+# snap_repo <repo>
+snap_repo() {
+  local repo=$1 dst=${STORE}/arch/$1/os/x86_64 src=repos/${ARCH_DATE}/$1/os/x86_64
+  local work want todo n f b
+  echo "=== ${src} -> ${dst}"
+  mkdir -p "${dst}" || return 1
   work=$(mktemp -d)
+  fetch "${src}/${repo}.db" "${work}/${repo}.db" || { rm -rf "${work}"; return 1; }
+  mkdir "${work}/db"
   # A .db is a compressed tar whatever its name.
-  if ! tar -xf "${db}" -C "${work}"; then
-    echo "ERROR: ${db} cannot be read"
+  if ! tar -xf "${work}/${repo}.db" -C "${work}/db"; then
+    echo "ERROR: ${src}/${repo}.db cannot be read"
     rm -rf "${work}"
     return 1
   fi
-  inv=$(mktemp)
-  find "${work}" -name desc -exec awk '
-      /^%FILENAME%$/ { getline; if (index($0, ":")) print FILENAME "\t" $0 }
-    ' {} + > "${inv}"
-  total=$(wc -l < "${inv}")
-  if [ "${total}" = 0 ]; then
-    rm -rf "${inv}" "${work}"
-    return 0
+  want=${work}/want
+  find "${work}/db" -name desc -exec awk '/^%FILENAME%$/ { getline; print }' {} + > "${want}"
+  todo=${work}/todo
+  : > "${todo}"
+  while read -r f; do
+    [ -s "${dst}/${f//:/${TOKEN}}" ] || echo "${f}" >> "${todo}"
+  done < "${want}"
+  echo "${repo}: $(wc -l < "${want}") packages, $(wc -l < "${todo}") to fetch with ${JOBS} jobs"
+  if [ -s "${todo}" ]; then
+    SRC=${src} DST=${dst} TOK=${TOKEN} xargs -a "${todo}" -r -n1 -P "${JOBS}" bash -c \
+      'fetch "${SRC}/$1" "${DST}/${1//:/${TOK}}"' _
   fi
-  todo=$(mktemp)
-  while IFS=$'\t' read -r desc fn; do
-    [ -s "${dst}/${fn//:/${TOKEN}}" ] || echo "${fn}" >> "${todo}"
-  done < "${inv}"
-  want=$(wc -l < "${todo}")
-  if [ "${want}" != 0 ]; then
-    echo "epoch: ${repo} has ${total} epoch packages, ${want} to fetch with ${EPOCH_JOBS} jobs"
-    EPOCH_DST=${dst} EPOCH_REPO=${repo} EPOCH_TOK=${TOKEN} EPOCH_BASES=${HTTP_BASES} \
-    xargs -a "${todo}" -r -n1 -P "${EPOCH_JOBS}" sh -c '
-      out="${EPOCH_DST}/$(printf "%s" "$1" | sed "s|:|${EPOCH_TOK}|g")"
-      for base in ${EPOCH_BASES}; do
-        url="${base}/${EPOCH_REPO}/os/x86_64/$1"
-        # .part then rename: a killed wget leaves no truncated package under
-        # the name a later run takes as complete.
-        if wget -q -O "${out}.part" "${url}"; then
-          mv -f "${out}.part" "${out}"
-          wget -q -O "${out}.sig.part" "${url}.sig" && mv -f "${out}.sig.part" "${out}.sig"
-          rm -f "${out}.sig.part"
-          exit 0
-        fi
-        rm -f "${out}.part"
-      done
-      echo "ERROR: epoch package $1 not fetched from ${EPOCH_BASES}"
-      exit 1
-    ' _
+  n=0
+  while read -r f; do
+    [ -s "${dst}/${f//:/${TOKEN}}" ] || n=$((n + 1))
+  done < "${want}"
+  if [ "${n}" != 0 ]; then
+    echo "ERROR: ${n} packages of ${repo} missing, its .db left as it was"
+    rm -rf "${work}"
+    return 1
   fi
-  while IFS=$'\t' read -r desc fn; do
-    safe=${fn//:/${TOKEN}}
-    if [ -s "${dst}/${safe}" ]; then
-      sed -i "/^%FILENAME%\$/{n;s|${fn}|${safe}|}" "${desc}"
-      count=$((count + 1))
-    else
-      nleft=$((nleft + 1))
-    fi
-  done < "${inv}"
-  rm -f "${inv}" "${todo}"
-  if [ "${count}" -gt 0 ]; then
-    (cd "${work}" && tar -czf "${db}.tmp" -- */) && mv -f "${db}.tmp" "${db}"
-    echo "epoch: ${repo}.db names ${count} of ${total} epoch packages without ':'"
+  if grep -q : "${want}"; then
+    find "${work}/db" -name desc -exec sed -i \
+      "/^%FILENAME%\$/{n;s|:|${TOKEN}|g}" {} +
+    (cd "${work}/db" && tar -czf "${work}/${repo}.db" -- */) || \
+      { echo "ERROR: ${repo}.db not rewritten"; rm -rf "${work}"; return 1; }
   fi
-  [ "${nleft}" = 0 ] || echo "ERROR: ${nleft} epoch packages of ${repo} missing, a build needing one fails on a 404"
-  # An epoch package the .db no longer names is an old version.
-  kept=$(mktemp)
-  find "${work}" -name desc -exec awk '/^%FILENAME%$/ { getline; print }' {} + > "${kept}"
-  for f in "${dst}"/*"${TOKEN}"*.pkg.tar.zst; do
-    [ -e "${f}" ] || continue
+  # The .db last: it names only packages already in place.
+  cp -f "${work}/${repo}.db" "${dst}/${repo}.db.tmp" && mv -f "${dst}/${repo}.db.tmp" "${dst}/${repo}.db" || \
+    { echo "ERROR: ${dst}/${repo}.db not written"; rm -rf "${work}"; return 1; }
+  sed "s|:|${TOKEN}|g" "${want}" > "${work}/keep"
+  echo "${repo}.db" >> "${work}/keep"
+  n=0
+  for f in "${dst}"/*; do
     b=${f##*/}
-    grep -qxF "${b}" "${kept}" || { echo "epoch: prune ${b}"; rm -f "${f}" "${f}.sig"; }
+    grep -qxF "${b}" "${work}/keep" || { rm -f "${f}"; n=$((n + 1)); }
   done
-  rm -rf "${kept}" "${work}"
-  [ "${nleft}" = 0 ]
+  echo "${repo}: ${n} files pruned"
+  rm -rf "${work}"
 }
 
 for repo in core extra; do
-  # Neither fetched nor deleted by rsync: what has a ':' and its renamed copy.
-  mirror_rsync "${UP}/${repo}/os/x86_64/" "arch/${repo}/os/x86_64" \
-               --exclude='*:*' --exclude="*${TOKEN}*"
-  if need "arch/${repo}/os/x86_64/${repo}.db"; then
-    fix_epoch "${repo}" "${STORE}/arch/${repo}/os/x86_64" || RC=1
-  fi
+  snap_repo "${repo}" || RC=1
+  need "arch/${repo}/os/x86_64/${repo}.db"
 done
 ISO=${STORE}/arch/iso/latest
-if ! { mkdir -p "${ISO}" && wget -nv -N -P "${ISO}" \
-       https://geo.mirror.pkgbuild.com/iso/latest/archlinux-bootstrap-x86_64.tar.zst; }; then
-  echo "ERROR: the bootstrap tarball is not fetched"
-  RC=1
+BOOT=archlinux-bootstrap-x86_64.tar.zst
+if [ "$(cat "${ISO}/version" 2>/dev/null)" != "${BOOT_V}" ] || [ ! -s "${ISO}/${BOOT}" ]; then
+  mkdir -p "${ISO}" && \
+  fetch "iso/${BOOT_V}/archlinux-bootstrap-${BOOT_V}-x86_64.tar.zst" "${ISO}/${BOOT}" && \
+  echo "${BOOT_V}" > "${ISO}/version" || { echo "ERROR: the bootstrap ${BOOT_V} is not fetched"; RC=1; }
 fi
-need arch/iso/latest/archlinux-bootstrap-x86_64.tar.zst
-finish arch
+need "arch/iso/latest/${BOOT}"
+finish "arch ${ARCH_DATE}"

@@ -13,9 +13,6 @@
 #include <wireshark.h>
 #include <time.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /* Struct to pass the "tm_gmtoff" and "tm_zone" fields, for systems whose
  * libc struct tm type lacks these non-standard extensions. */
@@ -36,11 +33,5 @@ ws_strptime(const char *buf, const char *format, struct tm *tm,
  * Portability wrapper around the system's strptime().
  */
 
-char *
-ws_strptime_p(const char *buf, const char *format, struct tm *tm);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WS_STRPTIME_H__ */

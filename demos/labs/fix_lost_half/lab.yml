@@ -1,0 +1,33 @@
+name: fix_lost_half
+about: |
+    exercise, find the fault: half of a network is reached, the other is not
+
+    pc1 -- r1 -- r2 --+-- www1  10.0.2.10
+                      +-- www2  10.0.2.200
+
+    www1 and www2 are on the same lan, behind the same router. pc1 pings www1,
+    and never www2. r1 has a route to their network, 10.0.2.0/24.
+
+nodes:
+    pc1:
+    r1: {run: sh /etc/routes.sh}
+    r2: {run: sh /etc/routes.sh}
+    www1:
+    www2:
+
+links:
+    lan1: [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    wan:  [r1 10.0.12.1/30, r2 10.0.12.2/30]
+    lan2: [r2 10.0.2.1/24, www1 10.0.2.10/24 gw 10.0.2.1, www2 10.0.2.200/24 gw 10.0.2.1]
+
+tests:
+    - pc1  ping -c 1 -W 1 10.0.2.10    within 5
+    - www1 ping -c 1 -W 1 10.0.2.200   within 5
+    - pc1  ping -c 1 -W 1 10.0.2.200   within 5
+
+try:
+    "how far the ping goes": sniff r1 eth1 --dump icmp
+    "the routes of r1, and the one it takes to each":
+        - ssh r1 ip route
+        - ssh r1 "ip route get 10.0.2.10; ip route get 10.0.2.200"
+    "the answer, when you have searched": ssh pc1 cat /answer

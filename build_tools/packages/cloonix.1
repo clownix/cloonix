@@ -1,0 +1,88 @@
+.TH CLOONIX 1 "December 2026" "cloonix 102" "User commands"
+.SH NAME
+cloonix \- virtual networks of containers and machines on one linux host
+.SH SYNOPSIS
+.B cloonix try
+.br
+.B cloonix start
+.I net
+.br
+.B cloonix cli
+.I net verb
+.RI [ arguments ]
+.br
+.B cloonix stop
+.I net
+.SH DESCRIPTION
+A net is a set of containers and kvm guests joined by lans, shaped cables,
+nats, wifi and bluetooth airs, satellites, LTE and 5G cells. Each net has a
+name, a port and a password in the configuration file, and is served by
+programs started by
+.BR "cloonix start" .
+.TP
+.B try
+a first network, from nothing: the image of the machines fetched after a
+question, the net started, a lab made and tested, the canvas opened
+.TP
+.B learn
+exercises, a network with a fault each: the same line checks the repair and
+gives the next
+.TP
+.BI start " net"
+start the server of a net on this machine
+.TP
+.BI stop " net"
+destroy everything of a net and stop its server
+.TP
+.BI cli " net verb"
+do something to one net:
+.BR add ", " del ", " plug ", " unplug ", " cnf ", " ssh ", " scp ,
+.BR files ", " open ", " sniff ", " save ", " demo ", " dump ", " why ,
+.BR apply ", " wait ", " test ", " outage ", " trace ", " rpc .
+A line that lacks a word asks for it, with the words it takes.
+.TP
+.B list
+every net of the configuration, up or not
+.TP
+.B check
+what this machine gives a net, and the command that repairs
+.TP
+.BI get " image"
+fetch the image of a guest
+.TP
+.BI report " net"
+write a text file to join when you tell of a fault: the machine, the net, its
+last messages, without the passwords; issues are taken at
+.I https://github.com/clownix/cloonix/issues
+.PP
+The canvas of a net that runs is at
+.IR https://127.0.0.1:<port>/ ,
+the user the name of the net, the port and the password those of the
+configuration file: for nemo, 4444 and nemoclown.
+.SH FILES
+.TP
+.I /etc/cloonix/cloonix.cfg
+the nets: address, ports, password. Change the passwords before opening a
+port to others, the net stopped.
+.TP
+.I /var/lib/cloonix/bulk
+the images of the guests
+.TP
+.I /usr/share/cloonix/demos
+the demos, played by
+.B cloonix cli
+.I net
+.B demo
+.SH EXAMPLE
+.nf
+cloonix get trixie
+cloonix start nemo
+cloonix cli nemo add cnt a eth=1 trixie
+cloonix cli nemo add cnt b eth=1 trixie
+cloonix cli nemo plug a eth0 lan1
+cloonix cli nemo plug b eth0 lan1
+cloonix cli nemo ssh a
+cloonix stop nemo
+.fi
+.SH AUTHORS
+Vincent Perrier and Claude.ai, https://clownix.net

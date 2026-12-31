@@ -213,10 +213,10 @@ def main():
 the network is left up. Things to try:
 
   the summary LSAs abr originates:
-    cloonix cli %s ssh abr "vtysh -c 'show ip ospf database summary self-originate'"
+cloonix cli %s ssh abr "vtysh -c 'show ip ospf database summary self-originate'"
 
   the authentication of an interface:
-    cloonix cli %s ssh abr "vtysh -c 'show ip ospf interface eth1'"
+cloonix cli %s ssh abr "vtysh -c 'show ip ospf interface eth1'"
 """ % (NET, NET))
 
 main()

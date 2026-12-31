@@ -3,23 +3,24 @@
 set -e
 HERE=$(cd $(dirname $0) && pwd)
 ROOT=${HERE}/..
-PACK=${ROOT}/build_tools/pack_cloonfs
-DOCS="${ROOT}/httpdoc/xdoc_dev ${ROOT}/httpdoc/xdoc_user"
+PACK=${ROOT}/build_tools/layout_cloonfs
+DOCS="${ROOT}/httpdoc/xdoc_dev ${ROOT}/httpdoc/xdoc_user ${ROOT}/httpdoc/xdoc_toy"
 
 # what ends up in the delivery, from the packing list itself
 known=$(grep -oE 'cloonix-[a-z0-9-]+' ${PACK} | sort -u)
-# plus the ones built or delivered under names pack_cloonfs does not spell out.
+# plus the ones built or delivered under names layout_cloonfs does not spell out.
 known="${known}
 $(cat ${HERE}/check_docs_known.txt 2>/dev/null)"
 
 bad=0
 for d in ${DOCS}; do
   [ -d "${d}" ] || continue
-  # A trailing dash, number or __LAST__ is a versioned tarball name, not a binary.
+  # A trailing dash, number or __LAST__ is a versioned tarball name, not a binary;
+  # a trailing -py the anchor of a demo, cloonix/<demo>.py.
   # The books are rst and svg: an editor swap or a patch leftover is not read.
   for n in $(grep -rhoE 'cloonix-[a-z0-9_-]+(-__LAST__)?' ${d} \
              --include='*.rst' --include='*.svg' 2>/dev/null \
-             | grep -v -- '-$' | grep -vE -- '-([0-9]+|__LAST__)$' \
+             | grep -v -- '-$' | grep -vE -- '-([0-9]+|__LAST__|py)$' \
              | sort -u); do
     if ! echo "${known}" | grep -qx "${n}"; then
       echo "STALE DOC: ${n} is named in ${d} but is not in the delivery"
@@ -33,7 +34,7 @@ if [ ${bad} -eq 0 ]; then
   echo "docs name no binary that does not exist"
 else
   echo
-  echo "either the doc is out of date, or pack_cloonfs forgot something"
+  echo "either the doc is out of date, or layout_cloonfs forgot something"
 fi
 
 # Does a book write a version by hand instead of __LAST__?
@@ -41,9 +42,7 @@ SHAPES='cloonix-(toy-|bundle-)?[0-9]+|build-[0-9]+|v[0-9]+-[0-9]+|cloonix [0-9]{
 
 for d in ${DOCS}; do
   [ -d "${d}" ] || continue
-  hits=$(grep -rnE "${SHAPES}" ${d} --include='*.rst' \
-         2>/dev/null \
-         | grep -v '/release.rst:' || true)
+  hits=$(grep -rnE "${SHAPES}" ${d} --include='*.rst' 2>/dev/null || true)
   if [ -n "${hits}" ]; then
     echo "VERSION BY HAND: a book substitutes __LAST__, so this will rot"
     echo "${hits}" | sed 's/^/    /'
@@ -59,7 +58,7 @@ fi
 hits=$(grep -rnE 'sniff +[^ ]+ +([^ -][^ ]* +)?--dump' ${DOCS} --include='*.rst' \
        --include='*.html' 2>/dev/null | python3 -c '
 import re, sys
-ok = set("ip ip6 arp tcp udp icmp icmp6 igmp mpls proto src dst host net "
+ok = set("ip ip6 arp tcp udp icmp icmp6 igmp vlan mpls proto src dst host net "
          "port portrange less greater and or not".split())
 for line in sys.stdin:
     flt = re.split(r" {3,}|<", line.split("--dump", 1)[1].rstrip())[0]

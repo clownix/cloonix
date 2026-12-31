@@ -18,9 +18,6 @@
 /* Passed back to user */
 typedef struct epan_dfilter dfilter_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 struct epan_dissect;
 
@@ -54,14 +51,9 @@ df_error_free(df_error_t **ep);
 void
 dfilter_init(void);
 
-/* Module-level cleanup */
-void
-dfilter_cleanup(void);
 
 /* Perform macro expansion. */
 
-char *
-dfilter_expand(const char *expr, df_error_t **err_ret);
 
 /* Save textual representation of syntax tree (for debugging purposes). */
 #define DF_SAVE_TREE		(1U << 0)
@@ -72,7 +64,6 @@ dfilter_expand(const char *expr, df_error_t **err_ret);
 /* Enable debug trace for flex. */
 #define DF_DEBUG_FLEX		(1U << 3)
 /* Enable debug trace for lemon. */
-#define DF_DEBUG_LEMON		(1U << 4)
 /* If the root of the syntax tree is a field, load and return the field values.
  * By default the field is only checked for existence. */
 #define DF_RETURN_VALUES        (1U << 5)
@@ -109,7 +100,6 @@ struct stnode;
  * @return The root node of a syntax tree on success or NULL on failure.
  */
 
-struct stnode *dfilter_get_syntax_tree(const char *text);
 
 /* Frees all memory used by dfilter, and frees
  * the dfilter itself. */
@@ -122,14 +112,6 @@ dfilter_free(dfilter_t *df);
 bool
 dfilter_apply_edt(dfilter_t *df, struct epan_dissect *edt);
 
-/* Apply compiled dfilter */
-bool
-dfilter_apply(dfilter_t *df, proto_tree *tree);
-
-/* Apply compiled dfilter and return final set of fvalues (if they
- * exist) in addition to true/false determination. */
-bool
-dfilter_apply_full(dfilter_t *df, proto_tree *tree, GPtrArray **fvals);
 
 /* Prime a proto_tree using the fields/protocols used in a dfilter. */
 void
@@ -137,73 +119,20 @@ dfilter_prime_proto_tree(const dfilter_t *df, proto_tree *tree);
 
 /* Refresh references in a compiled display filter. */
 
-void
-dfilter_load_field_references(const dfilter_t *df, proto_tree *tree);
 
 /* Refresh references in a compiled display filter. */
 
-void
-dfilter_load_field_references_edt(const dfilter_t *df, struct epan_dissect *edt);
-
-/* Check if dfilter has interesting fields */
-bool
-dfilter_has_interesting_fields(const dfilter_t *df);
-
-/* Check if dfilter is interested in a given field
- *
- * @param df The dfilter
- * @param hfid The header field info ID to check
- * @return true if the field is interesting to the dfilter
- */
-bool
-dfilter_interested_in_field(const dfilter_t *df, int hfid);
-
-/* Check if dfilter is interested in a given protocol
- *
- * @param df The dfilter
- * @param proto_id The protocol ID to check
- * @return true if the dfilter is interested in a field whose
- * parent is proto_id
- */
-bool
-dfilter_interested_in_proto(const dfilter_t *df, int proto_id);
-
-
-bool
-dfilter_requires_columns(const dfilter_t *df);
-
-
-GPtrArray *
-dfilter_deprecated_tokens(dfilter_t *df);
-
-
-GSList *
-dfilter_get_warnings(dfilter_t *df);
-
-#define DF_DUMP_REFERENCES	(1U << 0)
-#define DF_DUMP_SHOW_FTYPE	(1U << 1)
 
 /* Print bytecode of dfilter to fp */
 
-void
-dfilter_dump(FILE *fp, dfilter_t *df, uint16_t flags);
 
 /* Text after macro expansion. */
 
-const char *
-dfilter_text(dfilter_t *df);
 
 /* Text representation of syntax tree (if it was saved, NULL otherwise). */
 
-const char *
-dfilter_syntax_tree(dfilter_t *df);
 
 /* Print bytecode of dfilter to log */
 
-#define dfilter_log(dfcode, msg) (void)0
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* DFILTER_H */

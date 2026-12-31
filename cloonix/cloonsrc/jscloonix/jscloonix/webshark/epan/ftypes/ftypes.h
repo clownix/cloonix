@@ -17,9 +17,6 @@
 #include <wsutil/regex.h>
 #include <epan/wmem_scopes.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 #define ASSERT_FTYPE_NOT_REACHED(ft) \
 	ws_error("Invalid field type '%s'.", ftype_name(ft))
@@ -29,7 +26,6 @@ enum ftenum {
 	FT_NONE,	/* used for text labels with no value */
 	FT_PROTOCOL,
 	FT_BOOLEAN,	/* true and false come from <glib.h> */
-	FT_CHAR,	/* 1-octet character as 0-255 */
 	FT_UINT8,
 	FT_UINT16,
 	FT_UINT24,	/* really a UINT32, but displayed as 6 hex-digits if FD_HEX*/
@@ -42,22 +38,16 @@ enum ftenum {
 	FT_INT16,
 	FT_INT24,	/* same as for UINT24 */
 	FT_INT32,
-	FT_INT40, /* same as for UINT40 */
 	FT_INT48, /* same as for UINT48 */
-	FT_INT56, /* same as for UINT56 */
 	FT_INT64,
-	FT_IEEE_11073_SFLOAT,
-	FT_IEEE_11073_FLOAT,
 	FT_FLOAT,
 	FT_DOUBLE,
 	FT_ABSOLUTE_TIME,
 	FT_RELATIVE_TIME,
 	FT_STRING,	/* counted string, with no null terminator */
 	FT_STRINGZ,	/* null-terminated string */
-	FT_UINT_STRING,	/* counted string, with count being the first part of the value */
 	FT_ETHER,
 	FT_BYTES,
-	FT_UINT_BYTES,
 	FT_IPv4,
 	FT_IPv6,
 	FT_IPXNET,
@@ -66,12 +56,8 @@ enum ftenum {
 	FT_OID,		/* OBJECT IDENTIFIER */
 	FT_EUI64,
 	FT_AX25,
-	FT_VINES,
-	FT_REL_OID,	/* RELATIVE-OID */
 	FT_SYSTEM_ID,
 	FT_STRINGZPAD,	/* null-padded string */
-	FT_FCWWN,
-	FT_STRINGZTRUNC,	/* null-truncated string */
 	FT_NUM_TYPES, /* last item number plus one */
 	FT_SCALAR,		/* Pseudo-type used only internally for certain
 				 * arithmetic operations. */
@@ -84,16 +70,13 @@ enum ftenum {
 	 (ft) == FT_INT32)
 
 #define FT_IS_INT64(ft) \
-	((ft) == FT_INT40 || \
-	 (ft) == FT_INT48 || \
-	 (ft) == FT_INT56 || \
+	((ft) == FT_INT48 || \
 	 (ft) == FT_INT64)
 
 #define FT_IS_INT(ft) (FT_IS_INT32(ft) || FT_IS_INT64(ft))
 
 #define FT_IS_UINT32(ft) \
-	((ft) == FT_CHAR ||   \
-	 (ft) == FT_UINT8 ||  \
+	((ft) == FT_UINT8 ||  \
 	 (ft) == FT_UINT16 || \
 	 (ft) == FT_UINT24 || \
 	 (ft) == FT_UINT32 || \
@@ -109,14 +92,13 @@ enum ftenum {
 
 #define FT_IS_INTEGER(ft) (FT_IS_INT(ft) || FT_IS_UINT(ft))
 
-#define FT_IS_FLOATING(ft) ((ft) == FT_FLOAT || (ft) == FT_DOUBLE)
 
 #define FT_IS_TIME(ft) \
 	((ft) == FT_ABSOLUTE_TIME || (ft) == FT_RELATIVE_TIME)
 
 #define FT_IS_STRING(ft) \
 	((ft) == FT_STRING || (ft) == FT_STRINGZ || (ft) == FT_STRINGZPAD || \
-	 (ft) == FT_STRINGZTRUNC || (ft) == FT_UINT_STRING || (ft) == FT_AX25)
+	 (ft) == FT_AX25)
 
 #define FT_IS_SCALAR(ft) ((ft) == FT_INT64 || (ft) == FT_DOUBLE)
 
@@ -128,8 +110,6 @@ enum ftenum {
 #define FT_IPXNET_LEN		4
 #define FT_EUI64_LEN		8
 #define FT_AX25_ADDR_LEN	7
-#define FT_VINES_ADDR_LEN	6
-#define FT_FCWWN_LEN		8
 #define FT_VARINT_MAX_LEN	10	/* Because 64 / 7 = 9 and 64 % 7 = 1, get an uint64 varint need reads up to 10 bytes. */
 
 typedef enum ftenum ftenum_t;
@@ -145,7 +125,6 @@ enum ft_framenum_type {
 	FT_FRAMENUM_NUM_TYPES /* last item number plus one */
 };
 
-typedef enum ft_framenum_type ft_framenum_type_t;
 
 struct _ftype_t;
 typedef struct _ftype_t ftype_t;
@@ -183,15 +162,9 @@ typedef enum ftrepr ftrepr_t;
 void
 ftypes_initialize(void);
 
-void
-ftypes_register_pseudofields(void);
 
 /* ---------------- FTYPE ----------------- */
 
-/* given two types, are they similar - for example can two
- * duplicate fields be registered of these two types. */
-bool
-ftype_similar_types(const enum ftenum ftype_a, const enum ftenum ftype_b);
 
 /* Return a string representing the name of the type */
 
@@ -314,10 +287,6 @@ fvalue_dup(const fvalue_t *fv);
 
 
 void
-fvalue_init(fvalue_t *fv, ftenum_t ftype);
-
-
-void
 fvalue_cleanup(fvalue_t *fv);
 
 
@@ -358,11 +327,6 @@ fvalue_to_string_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtyp
 #define fvalue_to_debug_repr(scope, fv) \
 	fvalue_to_string_repr(scope, fv, FTREPR_DFILTER, 0)
 
- enum ft_result
-fvalue_to_uinteger(const fvalue_t *fv, uint32_t *repr);
-
- enum ft_result
-fvalue_to_sinteger(const fvalue_t *fv, int32_t *repr);
 
  enum ft_result
 fvalue_to_uinteger64(const fvalue_t *fv, uint64_t *repr);
@@ -370,8 +334,6 @@ fvalue_to_uinteger64(const fvalue_t *fv, uint64_t *repr);
  enum ft_result
 fvalue_to_sinteger64(const fvalue_t *fv, int64_t *repr);
 
- enum ft_result
-fvalue_to_double(const fvalue_t *fv, double *repr);
 
  ftenum_t
 fvalue_type_ftenum(const fvalue_t *fv);
@@ -395,15 +357,7 @@ fvalue_set_bytes_data(fvalue_t *fv, const void *data, size_t size);
 
 
 void
-fvalue_set_fcwwn(fvalue_t *fv, const uint8_t *value);
-
-
-void
 fvalue_set_ax25(fvalue_t *fv, const uint8_t *value);
-
-
-void
-fvalue_set_vines(fvalue_t *fv, const uint8_t *value);
 
 
 void
@@ -463,9 +417,6 @@ GBytes *
 fvalue_get_bytes(fvalue_t *fv);
 
 
-size_t
-fvalue_get_bytes_size(fvalue_t *fv);
-
 /* Same as fvalue_length() */
 
 const void *
@@ -486,10 +437,6 @@ fvalue_get_string(fvalue_t *fv);
 
 const wmem_strbuf_t *
 fvalue_get_strbuf(fvalue_t *fv);
-
-
-tvbuff_t *
-fvalue_get_protocol(fvalue_t *fv);
 
 
 uint32_t
@@ -596,28 +543,4 @@ fvalue_t*
 fvalue_modulo(const fvalue_t *a, const fvalue_t *b, char **err_msg);
 
 
-unsigned
-fvalue_hash(const fvalue_t *fv);
-
-
-bool
-fvalue_equal(const fvalue_t *a, const fvalue_t *b);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
-
 #endif /* __FTYPES_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -12,15 +12,11 @@
 #include "rpc_clownix.h"
 #include "cfg_store.h"
 #include "pid_clone.h"
-#include "lan_to_name.h"
 #include "doors_rpc.h"
-#include "event_subscriber.h"
 #include "llid_trace.h"
 #include "utils_cmd_line_maker.h"
-#include "system_callers.h"
 #include "automates.h"
 #include "doorways_mngt.h"
-#include "qmp.h"
 #include "hop_event.h"
 #include "uml_clownix_switch.h"
 #include "suid_power.h"
@@ -28,10 +24,7 @@
 #include "commun_daemon.h"
 #include "cnt.h"
 #include "wifi_air.h"
-
-void timer_utils_finish_vm_init(int vm_id, int val);
-
-int get_killing_cloonix(void);
+#include "map.h"
 
 static void doorways_start(void);
 static int g_killed;
@@ -81,10 +74,7 @@ void doors_recv_event(int llid, int tid, char *name, char *line)
       if (vm == NULL)
         cnt_doorways_ping_ok(name);
       else
-        {
-        timer_utils_finish_vm_init(vm->kvm.vm_id, 1);
         qga_event_backdoor(name, backdoor_evt_ping_ok);
-        }
       }
     else if (!strcmp(line, PING_KO))
       {
@@ -95,14 +85,12 @@ void doors_recv_event(int llid, int tid, char *name, char *line)
       }
     /* gated per guest by doorways: every line is written */
     else if (!strncmp(line, AGENT_KERR, strlen(AGENT_KERR)))
-      cloonix_log(0, "KERR: %s guest %s: %s\n", cfg_get_cloonix_name(), name,
-                  line + strlen(AGENT_KERR));
-    else if (!strncmp(line, CLIPBOARD_TXT, strlen(CLIPBOARD_TXT)))
-      {
-      KERR("WARNING %s sent a clipboard reply nothing asked for", name);
-      }
+      cloonix_log(LOG_WAIT_MS, "KERR: %s guest %s: %s\n",
+                  cfg_get_cloonix_name(), name, line + strlen(AGENT_KERR));
+    else if (!strncmp(line, GPS_FROM, strlen(GPS_FROM)))
+      map_gps_from(name, line + strlen(GPS_FROM));
     else
-      KOUT("ERROR %s", line);
+      KERR("ERROR guest %s: doors event unknown: %.100s", name, line);
     } 
 }
 
@@ -133,11 +121,15 @@ static void monitoring_doorways(void *data)
     g_nb_pid_resp_warning++;
   else
     g_nb_pid_resp_warning = 0;
-  if (g_nb_pid_resp_warning > 4) 
+  if (g_nb_pid_resp_warning > 4)
     {
-    KERR("ERROR TRY KILLING DOORWAYS");
-    if (!kill(old_nb_pid_resp, SIGKILL))
-      KERR("ERROR NO SUCCESS KILLING DOORWAYS");
+    if (g_doorways_pid <= 0)
+      KERR("ERROR doorways silent for 25 s, no pid known to kill");
+    else if (kill(g_doorways_pid, SIGKILL))
+      KERR("ERROR doorways pid %d silent for 25 s, its kill failed: %s",
+           g_doorways_pid, strerror(errno));
+    else
+      KERR("ERROR doorways pid %d silent for 25 s, killed", g_doorways_pid);
     }
   g_abs_beat_timer = 0;
   g_ref_timer = 0;
@@ -151,23 +143,25 @@ static void monitoring_doorways(void *data)
 static void doors_readd_all_guests(int llid)
 {
   int nb;
-  char sock[MAX_PATH_LEN];
   t_cnt *cnt = cnt_get_first_cnt(&nb);
   t_vm *vm = cfg_get_first_vm(&nb);
   while (cnt)
     {
-    memset(sock, 0, MAX_PATH_LEN);
-    snprintf(sock, MAX_PATH_LEN-1, "%s/mountbear/sock", cnt->mountbear);
-    doors_send_add_vm(llid, 0, cnt->cnt.name, sock);
+    if (cnt->cnt.ping_ok)
+      cnt_doorways_ping_ko(cnt->cnt.name);
+    doors_send_add_vm(llid, 0, cnt->cnt.name,
+                      utils_get_cnt_backdoor(cnt->cnt.name));
     cnt = cnt->next;
     }
   while (vm)
     {
     if (!(vm->kvm.vm_config_flags & VM_CONFIG_FLAG_NO_QEMU_GA))
       {
+      qga_agent_not_heard(vm->kvm.name);
       doors_send_add_vm(llid, 0, vm->kvm.name,
                         utils_get_qbackdoor_path(vm->kvm.vm_id));
       wifi_air_kvm_radio(vm);
+      map_bt_kvm_up(vm->kvm.name);
       }
     vm = vm->next;
     }
@@ -176,7 +170,7 @@ static void doors_readd_all_guests(int llid)
 void doors_pid_resp(int llid, char *name, int pid)
 {
   if (strcmp(name, "doors"))
-    KERR("ERROR %s", name); 
+    KERR("ERROR doors pid answered for %s, not doors", name); 
   if (g_doorways_pid != pid)
     {
     if (g_this_is_not_first_start)
@@ -191,14 +185,13 @@ void doors_pid_resp(int llid, char *name, int pid)
   if (g_this_is_not_first_start == 0)
     {
     g_this_is_not_first_start = 1;
-    suid_power_first_start();
     }
 }
 
 static void timer_doorways_protect(void *data)
 {
   if (!g_killed)
-    KERR("ERROR ");
+    KERR("ERROR doorways not daemonized 5 s after its launch");
 }
 
 static void timer_doorways_connect(void *data)
@@ -210,8 +203,9 @@ static void timer_doorways_connect(void *data)
                                   uml_clownix_switch_rx_cb, "doorways");
   if (llid)
     {
+    count = 0;
     g_doorways_llid = llid;
-    llid_trace_alloc(llid, "DOORWAYS", 0,0,type_llid_trace_doorways);
+    llid_trace_alloc(llid);
     rpct_send_pid_req(llid, type_hop_doors, "doors", 0);
     if (g_abs_beat_timer)
       clownix_timeout_del(g_abs_beat_timer, g_ref_timer, __FILE__, __LINE__);
@@ -223,11 +217,12 @@ static void timer_doorways_connect(void *data)
   else
     {
     count++;
-    if (count < 100)
-      clownix_timeout_add(50, timer_doorways_connect, data, NULL, NULL);
+    if (count < 5000)
+      clownix_timeout_add(1, timer_doorways_connect, data, NULL, NULL);
     else
       {
-      KERR("ERROR doorswaitgivingup");
+      KERR("ERROR doorways control socket %s: no connect after 50 s",
+           ctrl);
       last_action_self_destruction(NULL);
       }
     }
@@ -239,24 +234,25 @@ static void doorways_start()
                        g_bin_doorways,
                        g_net_name,
                        g_root_work,
-                       g_password,
                        NULL
                        };
+  static t_execv_passwd exe = { argv, g_password };
   char *ctrl_doors_sock = cfg_get_ctrl_doors_sock();
   if ((!strlen(g_bin_doorways)) ||
       (!strlen(g_net_name))     ||
       (!strlen(g_root_work))    ||
       (!strlen(g_password)))
-    KOUT("ERROR");
+    KOUT("ERROR doorways start with its binary, net, work dir or password "
+         "empty");
   if (get_glob_req_self_destruction())
       return;
   if (get_killing_cloonix())
       return;
   g_killed = 0;
-  pid_clone_launch(utils_execv, killed, NULL, (void *) argv,
-                   NULL, NULL, "doorways", -1, 1);
+  pid_clone_launch(utils_execv_passwd, killed, (void *) &exe, NULL,
+                   "doorways");
   clownix_timeout_add(500, timer_doorways_protect, NULL, NULL, NULL); 
-  clownix_timeout_add(50, timer_doorways_connect, 
+  clownix_timeout_add(1, timer_doorways_connect,
                       (void *) ctrl_doors_sock, NULL, NULL);
 }
 

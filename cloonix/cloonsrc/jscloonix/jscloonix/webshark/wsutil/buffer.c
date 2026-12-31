@@ -100,24 +100,6 @@ ws_buffer_append(Buffer* buffer, uint8_t *from, size_t bytes)
 	buffer->first_free += bytes;
 }
 
-void
-ws_buffer_remove_start(Buffer* buffer, size_t bytes)
-{
-	ws_assert(buffer);
-	if (buffer->start + bytes > buffer->first_free) {
-		ws_error("ws_buffer_remove_start trying to remove %" PRIu64 " bytes. s=%" PRIu64 " ff=%" PRIu64 "!\n",
-			(uint64_t)bytes, (uint64_t)buffer->start,
-			(uint64_t)buffer->first_free);
-		/** ws_error() does an abort() and thus never returns **/
-	}
-	buffer->start += bytes;
-
-	if (buffer->start == buffer->first_free) {
-		buffer->start = 0;
-		buffer->first_free = 0;
-	}
-}
-
 
 #ifndef SOME_FUNCTIONS_ARE_DEFINES
 void
@@ -173,25 +155,3 @@ ws_buffer_append_buffer(Buffer* buffer, Buffer* src_buffer)
 }
 #endif
 
-void
-ws_buffer_cleanup(void)
-{
-	if (small_buffers) {
-		g_ptr_array_set_free_func(small_buffers, g_free);
-		g_ptr_array_free(small_buffers, true);
-		small_buffers = NULL;
-	}
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

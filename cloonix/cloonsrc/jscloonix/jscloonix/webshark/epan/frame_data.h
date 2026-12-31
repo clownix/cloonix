@@ -14,9 +14,6 @@
 #include <ws_diag_control.h>
 #include <wsutil/nstime.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 typedef struct wtap_rec wtap_rec;
 struct _packet_info;
@@ -93,12 +90,6 @@ typedef struct _frame_data {
 } frame_data;
 DIAG_ON_PEDANTIC
 
-/** compare two frame_datas */
- int frame_data_compare(const struct epan_session *epan, const frame_data *fdata1, const frame_data *fdata2, int field);
-
- void frame_data_reset(frame_data *fdata);
-
- void frame_data_destroy(frame_data *fdata);
 
  void frame_data_init(frame_data *fdata, uint32_t num,
                 const wtap_rec *rec, int64_t offset,
@@ -119,21 +110,5 @@ extern void frame_delta_abs_time(const struct epan_session *epan, const frame_da
 
 /** @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif  /* __FRAME_DATA__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 2
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=2 tabstop=8 expandtab:
- * :indentSize=2:tabSize=8:noTabs=true:
- */

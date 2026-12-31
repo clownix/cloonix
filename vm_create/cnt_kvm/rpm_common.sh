@@ -65,7 +65,7 @@ zypp_local_repo_only() {
   local root="$1" f base
   mkdir -p "${root}/etc/zypp/repos.d"
   cp -f "${root}/etc/yum.repos.d/cloonix-local.repo" \
-        "${root}/etc/zypp/repos.d/cloonix-local.repo" 2>/dev/null || return 0
+        "${root}/etc/zypp/repos.d/cloonix-local.repo" || return 1
   for f in "${root}"/etc/zypp/repos.d/*.repo; do
     [ -f "${f}" ] || continue
     base="${f##*/}"
@@ -83,6 +83,54 @@ zypp_local_repo_only() {
     done
   fi
   return 0
+}
+
+# zypp_run <root> <zypper argument>...: zypper in the root, through CHROOT of
+# the caller. Its 107, a scriptlet failed but the package is installed, is a
+# warning: a user namespace is not real root.
+zypp_run() {
+  local root="$1" rc=0
+  shift
+  "${CHROOT}" "${root}" zypper --non-interactive --no-gpg-checks "$@" || rc=$?
+  if [ "${rc}" = 107 ]; then
+    echo "WARNING: zypper $*: a scriptlet failed"
+    rc=0
+  fi
+  return "${rc}"
+}
+
+# rpm_dev_mount <root>: the /dev of root a plain directory, the nodes a chroot
+# needs bound on files in it. The filesystem package owns /dev, and its rpm
+# chowns it: a host mount there fails, EBUSY.
+RPM_DEV_NODES="null zero full random urandom tty"
+rpm_dev_mount() {
+  local n
+  mkdir -p "$1/dev"
+  for n in ${RPM_DEV_NODES}; do
+    [ -e "$1/dev/${n}" ] || touch "$1/dev/${n}"
+    mountpoint -q "$1/dev/${n}" || mount --bind "/dev/${n}" "$1/dev/${n}" || return 1
+  done
+}
+
+# rpm_dev_umount <root>: the nodes of rpm_dev_mount gone.
+rpm_dev_umount() {
+  local n
+  for n in ${RPM_DEV_NODES}; do
+    umount "$1/dev/${n}" 2>/dev/null
+    rm -f "$1/dev/${n}"
+  done
+}
+
+# rpm_one_db <root>: one database of the packages. The rpm of this host began
+# it in /var/lib/rpm, where zypper then goes on, while the rpm of leap reads
+# /usr/lib/sysimage/rpm: it knew of two packages.
+rpm_one_db() {
+  local old="$1/var/lib/rpm" new="$1/usr/lib/sysimage/rpm"
+  [ -d "${old}" ] && [ ! -L "${old}" ] || return 0
+  rm -rf "${new}"
+  mkdir -p "${new%/*}"
+  mv "${old}" "${new}"
+  ln -s ../../usr/lib/sysimage/rpm "${old}"
 }
 
 # rpm_check_repos_local <root> Say so if anything still enabled points off the

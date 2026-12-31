@@ -55,25 +55,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, create_cnt, erase_net,
-    in_parallel, net_answers, parse_bytes_line, show, step, story, trace,
-    trace_ssh, wait_ready, unavailable,
-    needs_subuid)
+    ACK_FAST, CLOONIX, NET, capturable, cli, create_cnt, erase_net, failed,
+    guarded, in_parallel, needs_subuid, net_answers, parse_bytes_line, put,
+    ssh, step, story, tools_present, trace, unavailable, wait_ready)
 
 ROOTFS_CHOICES = ("mqtt_trixie",)
 
 HISTORY = """\
-MQTT was written in 1999 by Andy Stanford-Clark of IBM and Arlen Nipper
-of Arcom to carry readings from oil pipeline sensors over satellite
-links that were paid by the byte: a two-byte fixed header, a broker in
-the middle, topics, and a quality of service per message. IBM released
-the specification royalty free in 2010, OASIS standardised version
-3.1.1 in 2014 and version 5 in 2019. Mosquitto was written by Roger
-Light in 2009 and has been an Eclipse Foundation project since 2014.
+Andy Stanford-Clark of IBM and Arlen Nipper of Arcom wrote MQTT in 1999 for
+the sensors of oil pipelines, over satellite links paid by the byte: a header
+of two bytes, topics, a broker in the middle. Roger Light wrote Mosquitto in
+2009.
 
-Today: MQTT is the transport of most connected sensors, home automation (Home
-Assistant, Zigbee2MQTT), car telemetry and the device gateways of AWS, Azure
-and Google clouds; it has been an ISO standard since 2016.
+Today: it carries most connected sensors, home automation, and the device
+gateways of the large clouds.
 """
 
 SEN, BRK, D1, D2 = "sensor", "broker", "display1", "display2"
@@ -98,51 +93,6 @@ TOPIC_TEMP = "house/kitchen/temperature"
 TOPIC_HUM = "house/kitchen/humidity"
 WILDCARD = "house/kitchen/#"
 
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
-
 def choose_rootfs():
     up, why = net_answers()
     if not up:
@@ -163,29 +113,10 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "mqtt_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get mqtt_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_mqtt_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_mqtt_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing"))
-
-def tools_present(node, *tools):
-    for t in tools:
-        r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node,
-                            "command -v %s >/dev/null 2>&1" % t],
-                           capture_output=True, stdin=subprocess.DEVNULL)
-        if r.returncode:
-            unavailable("%s has no %s: this is not the mqtt image.\n"
-                     "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "mqtt_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
-                     "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_mqtt_trixie.sh"
-                     % (node, t))
 
 def address(node):
     for num, lan, addr in WIRING[node]:
@@ -261,14 +192,14 @@ def subscribe(node, topic, tag):
     a message arrived on.
     """
     log = "/tmp/%s.log" % tag
-    ssh(node, "pkill -f mosquitto_sub 2>/dev/null; rm -f %s; true" % log,
+    ssh(node, "pkill -f '[m]osquitto_sub' 2>/dev/null; rm -f %s; true" % log,
         check=False)
     # V mqttv311 on purpose.
     ssh(node, "mosquitto_sub -V mqttv311 -h %s -p %d -t '%s' -v -i %s "
               "</dev/null >%s 2>&1 &"
               % (BROKER_B, MQTT_PORT, topic, node, log), check=False)
     for _ in range(20):
-        if ssh(node, "pgrep -f mosquitto_sub >/dev/null && echo up",
+        if ssh(node, "pgrep -f '[m]osquitto_sub' >/dev/null && echo up",
                check=False).strip():
             trace("%s subscribed to %s", node, topic)
             return
@@ -287,7 +218,7 @@ def heard(node, tag):
 
 def stop_subscribers():
     for n in DISPLAYS:
-        ssh(n, "pkill -f mosquitto_sub 2>/dev/null; true", check=False)
+        ssh(n, "pkill -f '[m]osquitto_sub' 2>/dev/null; true", check=False)
 
 # The wire An mqtt packet starts with one byte: the top four bits are the
 # message type and the bottom four are flags.
@@ -588,8 +519,9 @@ def main():
                        subscribe(D2, WILDCARD, "d2")],
               "two clients arriving:", settle=3.0)
     if a is None:
-        sys.exit("could not sniff the path")
-    story("    Four packets each, and the interesting one is SUBSCRIBE.")
+        failed("could not sniff the path")
+    else:
+        story("    Four packets each, and the interesting one is SUBSCRIBE.")
     story("    display1 asked for one topic. display2 asked for %s --" % WILDCARD)
     story("    a whole branch of the tree, which act 3 turns on. Neither")
     story("    of them named a publisher, because there is no such thing")
@@ -665,7 +597,7 @@ def main():
     d = watch(lambda: subscribe(D1, TOPIC_TEMP, "d1b"),
               "a display connecting to a silent network:", settle=3.0)
     if d is None:
-        sys.exit("could not sniff the path")
+        failed("could not sniff the path")
     late = heard(D1, "d1b").strip()
     story("      display1 connected and immediately heard: %s"
           % (late or "nothing"))
@@ -679,24 +611,24 @@ def main():
     ok_retained = "22.0" in late
 
     if not (ok_fanout and ok_wildcard and ok_retained):
-        sys.exit("\nsomething did not work,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+        failed("\nsomething did not work,"
+               " see the history"
+               "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
 
     story("""
 the network is left up. Things to try:
 
   watch the broker's side live while you publish by hand from the sensor:
-    cloonix cli %s sniff broker eth1 --dump
-    cloonix cli %s ssh sensor "mosquitto_pub -h %s -t %s -m 30.0"
+cloonix cli %s sniff broker eth1 --dump
+cloonix cli %s ssh sensor "mosquitto_pub -h %s -t %s -m 30.0"
 
   subscribe to everything and see how much a broker carries. The
   # filter matches every topic there is:
-    cloonix cli %s ssh display1 "mosquitto_sub -h %s -t '#' -v"
+cloonix cli %s ssh display1 "mosquitto_sub -h %s -t '#' -v"
 
   and watch what happens with no subscribers at all -- publish to a topic
   nobody asked for, and see one packet arrive at the broker and none leave:
-    cloonix cli %s ssh sensor "mosquitto_pub -h %s -t nobody/wants/this -m x"
+cloonix cli %s ssh sensor "mosquitto_pub -h %s -t nobody/wants/this -m x"
 """ % (NET, NET, BROKER_A, TOPIC_TEMP, NET, BROKER_B, NET, BROKER_A))
 
-main()
+guarded(main, ALL)

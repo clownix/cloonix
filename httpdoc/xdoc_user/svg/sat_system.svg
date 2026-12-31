@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 460" width="900" height="460" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.sat{fill:#f2f3f5;stroke:#0f3460;stroke-width:1.5}
+.pan{fill:#dce8f7;stroke:#0f3460;stroke-width:1.2}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.up{stroke:#0f3460;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#a)}
+.dn{stroke:#e94560;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#ar)}
+.isl{stroke:#8e44ad;stroke-width:2;fill:none;stroke-dasharray:4 3}
+.box{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+.lan{fill:#ffffff;stroke:#3498db;stroke-width:2}
+</style>
+<rect width="900" height="460" fill="#ffffff"/>
+<text x="20" y="22" class="t">add sat sat1 gateways=2 terminals=3: one item, its attachments gw1 gw2 st1 st2 st3, each on a lan</text>
+<rect class="pan" x="398" y="61" width="34" height="18"/>
+<rect class="pan" x="468" y="61" width="34" height="18"/>
+<rect class="sat" x="432" y="56" width="36" height="28" rx="3"/>
+<text x="450" y="48" text-anchor="middle" class="s">satellite 1: the beams of the terminals</text>
+<rect class="pan" x="108" y="61" width="34" height="18"/>
+<rect class="pan" x="178" y="61" width="34" height="18"/>
+<rect class="sat" x="142" y="56" width="36" height="28" rx="3"/>
+<text x="160" y="48" text-anchor="middle" class="s">satellite 2</text>
+<path class="isl" d="M214,70 L396,70"/>
+<text x="305" y="62" text-anchor="middle" class="s">isl_delay=</text>
+<rect class="sat" x="40" y="186" width="820" height="86" rx="8"/>
+<text x="52" y="262" class="m">cloonix-sat sat1: a hop is a queue of its delay, a frame is decoded at the c/n of its receiver</text>
+<rect class="box" x="52" y="196" width="116" height="46" rx="4"/>
+<text x="110" y="215" text-anchor="middle" class="m">gw1</text>
+<text x="110" y="232" text-anchor="middle" class="s">spot 1</text>
+<rect class="box" x="192" y="196" width="116" height="46" rx="4"/>
+<text x="250" y="215" text-anchor="middle" class="m">gw2</text>
+<text x="250" y="232" text-anchor="middle" class="s">spot 2, isl=on</text>
+<rect class="box" x="442" y="196" width="116" height="46" rx="4"/>
+<text x="500" y="215" text-anchor="middle" class="m">st1</text>
+<text x="500" y="232" text-anchor="middle" class="s">spot 1</text>
+<rect class="box" x="582" y="196" width="116" height="46" rx="4"/>
+<text x="640" y="215" text-anchor="middle" class="m">st2</text>
+<text x="640" y="232" text-anchor="middle" class="s">spot 1</text>
+<rect class="box" x="722" y="196" width="116" height="46" rx="4"/>
+<text x="780" y="215" text-anchor="middle" class="m">st3</text>
+<text x="780" y="232" text-anchor="middle" class="s">spot 2</text>
+<path class="up" d="M110,194 Q300,170 420,88"/>
+<path class="up" d="M250,194 Q220,150 170,90"/>
+<path class="dn" d="M470,86 Q495,140 500,196"/>
+<path class="dn" d="M482,84 Q600,120 636,196"/>
+<path class="dn" d="M490,80 Q720,100 776,196"/>
+<text x="640" y="48" class="s" style="fill:#e94560">every terminal of the spot gets the frame,</text>
+<text x="640" y="61" class="s" style="fill:#e94560">decodes it if its c/n is over its modcod</text>
+<text x="20" y="130" class="s" style="fill:#0f3460">forward: BBFrames of GSE,</text>
+<text x="20" y="143" class="s" style="fill:#0f3460">gateway to satellite</text>
+<line class="cab" x1="110" y1="242" x2="110" y2="250"/>
+<line class="cab" x1="110" y1="272" x2="110" y2="350"/>
+<circle class="lan" cx="110" cy="300" r="9"/>
+<text x="124" y="304" class="s">lan_gw1</text>
+<line class="cab" x1="250" y1="242" x2="250" y2="250"/>
+<line class="cab" x1="250" y1="272" x2="250" y2="350"/>
+<circle class="lan" cx="250" cy="300" r="9"/>
+<text x="264" y="304" class="s">lan_gw2</text>
+<line class="cab" x1="500" y1="242" x2="500" y2="250"/>
+<line class="cab" x1="500" y1="272" x2="500" y2="350"/>
+<circle class="lan" cx="500" cy="300" r="9"/>
+<text x="514" y="304" class="s">lan_st1</text>
+<line class="cab" x1="640" y1="242" x2="640" y2="250"/>
+<line class="cab" x1="640" y1="272" x2="640" y2="350"/>
+<circle class="lan" cx="640" cy="300" r="9"/>
+<text x="654" y="304" class="s">lan_st2</text>
+<line class="cab" x1="780" y1="242" x2="780" y2="250"/>
+<line class="cab" x1="780" y1="272" x2="780" y2="350"/>
+<circle class="lan" cx="780" cy="300" r="9"/>
+<text x="794" y="304" class="s">lan_st3</text>
+<circle cx="110" cy="368" r="17" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="110" y="372" text-anchor="middle" class="w">srv1</text>
+<circle cx="250" cy="368" r="17" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="250" y="372" text-anchor="middle" class="w">srv2</text>
+<circle cx="500" cy="368" r="17" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="500" y="372" text-anchor="middle" class="w">pc1</text>
+<circle cx="640" cy="368" r="17" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="640" y="372" text-anchor="middle" class="w">pc2</text>
+<circle cx="780" cy="368" r="17" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="780" y="372" text-anchor="middle" class="w">pc3</text>
+<text x="180" y="404" text-anchor="middle" class="s">behind a gateway: the terminals of its spot</text>
+<text x="640" y="404" text-anchor="middle" class="s">behind a terminal: its own lan; another terminal through the gateway (star)</text>
+<text x="20" y="432" class="s">return: a terminal sends rle bursts in the slots of its TTP (dama), in Slotted Aloha slots (aloha), or BBFrames on a carrier of its own (scpc).</text>
+<text x="20" y="448" class="s">each hop has the delay= of its ground station, gateway or terminal; a spot of isl=on crosses the inter satellite link, both ways.</text>
+</svg>

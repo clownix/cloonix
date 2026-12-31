@@ -1,0 +1,69 @@
+#!/bin/bash
+# layout_cloonfs <root> <out>: what build_cloonfs compiled in root, put in
+# its place in out/cloonfs and out/insider_agents. Of cloonix only: the
+# libraries under it are the business of the caller.
+set -e
+ROOT=$1
+OUT=$2
+ROOTFS=${OUT}/cloonfs
+CLOONSRC=${ROOT}/cloonix/cloonsrc
+mkdir -p ${ROOTFS}/bin ${ROOTFS}/etc
+cp_built()
+{
+  local bin="$1"
+  local dst="$2"
+  local dir newest
+  if [ ! -e "${bin}" ]; then
+    echo "MISSING BINARY: ${bin}"
+    echo "the build of its directory did not produce it"
+    exit 1
+  fi
+  dir=$(dirname "${bin}")
+  newest=$(find "${dir}" -name '*.c' -o -name '*.h' 2>/dev/null \
+           | xargs -r ls -t 2>/dev/null | head -1)
+  if [ -n "${newest}" ] && [ "${newest}" -nt "${bin}" ]; then
+    echo "STALE BINARY: ${bin}"
+    echo "it is older than ${newest}"
+    echo "the last build of that directory did not succeed; fix it and rebuild"
+    exit 1
+  fi
+  cp -rf "${bin}" "${dst}"
+}
+cp -f ${ROOT}/cloonix/cloonix ${ROOTFS}/bin
+chmod 755 ${ROOTFS}/bin/cloonix
+for i in ${ROOT}/cloonix/cloonix_*.py; do
+  cp -f ${i} ${ROOTFS}/bin
+  chmod 644 ${ROOTFS}/bin/$(basename ${i})
+done
+cp -f ${ROOT}/cloonix/cloonix_config.py ${ROOTFS}/etc/cloonix.cfg
+# One configuration: the client's cloonix_config.py is the server's cloonix.cfg.
+ln -sf ../etc/cloonix.cfg ${ROOTFS}/bin/cloonix_config.py
+for i in cxp_cli/cloonix-cxp-cli dtach/cloonix-dtach \
+         uml_cloonix_switch/cloonix-main-server suid_power/cloonix-suid-power \
+         doorways/cloonix-doorways proxymous/cloonix-proxymous \
+         box/cloonix-box kvm/cloonix-kvm lan/cloonix-lan snf/cloonix-snf \
+         nat/cloonix-nat c2c/cloonix-c2c a2b/cloonix-a2b sat/cloonix-sat \
+         lte/cloonix-lte bt_air/cloonix-bt-air; do
+  cp_built ${CLOONSRC}/${i} ${ROOTFS}/bin
+done
+cp -fr ${CLOONSRC}/jscloonix/bin ${ROOTFS}/bin/jscloonix
+# a phrase that two demos say: one file, two names
+find ${ROOTFS}/bin/jscloonix/audio -name "*.ogg" -exec sha256sum {} + | \
+  sort | while read sum clip; do
+    [ "${sum}" != "${was}" ] || ln -f ${first} ${clip}
+    [ "${sum}" = "${was}" ] || first=${clip}
+    was=${sum}
+  done
+# The disc and the cnt directory, not the directory they are built in: it
+# holds the agent sources as well.
+mkdir -p ${OUT}/insider_agents
+rm -rf ${OUT}/insider_agents/insider_agent_cnt
+for i in insider_agent_x86_64.iso insider_agent_cnt; do
+  cp_built ${CLOONSRC}/insider_agents/${i} ${OUT}/insider_agents
+done
+mkdir -p ${ROOTFS}/share/cloonix
+cp -fr ${ROOT}/demos ${ROOTFS}/share/cloonix/demos
+# run as programs, whatever mode a copy of the tree left them
+find ${ROOTFS}/share/cloonix/demos -name "*.py" ! -path "*/lib/*" -exec chmod 755 {} +
+cp -f ${ROOT}/build_tools/make_cloonix_cert ${ROOTFS}/bin
+chmod 755 ${ROOTFS}/bin/make_cloonix_cert

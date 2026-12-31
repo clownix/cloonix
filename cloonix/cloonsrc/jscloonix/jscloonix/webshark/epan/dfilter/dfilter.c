@@ -26,8 +26,6 @@
 #include "grammar.h"
 
 
-#define DFILTER_TOKEN_ID_OFFSET	1
-
 static void*	ParserObj;
 
 df_loc_t loc_empty = {-1, 0};
@@ -112,19 +110,6 @@ dfilter_init(void)
 	df_func_init();
 }
 
-/* Clean-up the dfilter module */
-void
-dfilter_cleanup(void)
-{
-	df_func_cleanup();
-
-	if (ParserObj) {
-		DfilterFree(ParserObj, g_free);
-	}
-
-	/* Clean up the syntax-tree sub-sub-system */
-	sttype_cleanup();
-}
 
 static dfilter_t*
 dfilter_new(GPtrArray *deprecated)
@@ -227,7 +212,6 @@ dfsyntax_free(dfsyntax_t *dfs)
 		g_string_free(dfs->quoted_string, TRUE);
 
 
-
 	g_free(dfs);
 }
 
@@ -302,53 +286,6 @@ dfwork_free(dfwork_t *dfw)
 	g_free(dfw);
 }
 
-const char *tokenstr(int token)
-{
-	switch (token) {
-		case TOKEN_TEST_AND:	return "TEST_AND";
-		case TOKEN_TEST_OR: 	return "TEST_OR";
-		case TOKEN_TEST_XOR: 	return "TEST_XOR";
-		case TOKEN_TEST_ALL_EQ:	return "TEST_ALL_EQ";
-		case TOKEN_TEST_ANY_EQ:	return "TEST_ANY_EQ";
-		case TOKEN_TEST_ALL_NE:	return "TEST_ALL_NE";
-		case TOKEN_TEST_ANY_NE:	return "TEST_ANY_NE";
-		case TOKEN_TEST_LT:	return "TEST_LT";
-		case TOKEN_TEST_LE:	return "TEST_LE";
-		case TOKEN_TEST_GT:	return "TEST_GT";
-		case TOKEN_TEST_GE:	return "TEST_GE";
-		case TOKEN_TEST_CONTAINS: return "TEST_CONTAINS";
-		case TOKEN_TEST_MATCHES: return "TEST_MATCHES";
-		case TOKEN_BITWISE_AND: return "BITWISE_AND";
-		case TOKEN_PLUS:	return "PLUS";
-		case TOKEN_MINUS:	return "MINUS";
-		case TOKEN_STAR:	return "STAR";
-		case TOKEN_RSLASH:	return "RSLASH";
-		case TOKEN_PERCENT:	return "PERCENT";
-		case TOKEN_TEST_NOT:	return "TEST_NOT";
-		case TOKEN_STRING:	return "STRING";
-		case TOKEN_CHARCONST:	return "CHARCONST";
-		case TOKEN_IDENTIFIER:	return "IDENTIFIER";
-		case TOKEN_UNPARSED:	return "UNPARSED";
-		case TOKEN_LITERAL:	return "LITERAL";
-		case TOKEN_NUMBER:	return "NUMBER";
-		case TOKEN_FIELD:	return "FIELD";
-		case TOKEN_LBRACKET:	return "LBRACKET";
-		case TOKEN_RBRACKET:	return "RBRACKET";
-		case TOKEN_COMMA:	return "COMMA";
-		case TOKEN_RANGE_NODE:	return "RANGE_NODE";
-		case TOKEN_TEST_IN:	return "TEST_IN";
-		case TOKEN_LBRACE:	return "LBRACE";
-		case TOKEN_RBRACE:	return "RBRACE";
-		case TOKEN_DOTDOT:	return "DOTDOT";
-		case TOKEN_LPAREN:	return "LPAREN";
-		case TOKEN_RPAREN:	return "RPAREN";
-		case TOKEN_DOLLAR:	return "DOLLAR";
-		case TOKEN_ATSIGN:	return "ATSIGN";
-		case TOKEN_HASH:	return "HASH";
-		case TOKEN_INDEX:	return "INDEX";
-	}
-	return "<unknown>";
-}
 
 void
 add_deprecated_token(GPtrArray *deprecated, const char *token)
@@ -373,12 +310,6 @@ add_compile_warning(dfwork_t *dfw, const char *format, ...)
 	dfw->warnings = g_slist_prepend(dfw->warnings, msg);
 }
 
-char *
-dfilter_expand(const char *expr, df_error_t **err_ret)
-{
-    (void)expr; (void)err_ret;
-    return NULL;
-}
 
 static bool
 dfwork_parse(const char *expanded_text, dfsyntax_t *dfs)
@@ -587,16 +518,6 @@ dfilter_compile_full(const char *text, dfilter_t **dfp,
 	return true;
 }
 
-struct stnode *dfilter_get_syntax_tree(const char *text)
-{
-	return NULL;
-}
-
-bool
-dfilter_apply(dfilter_t *df, proto_tree *tree)
-{
-	return dfvm_apply(df, tree);
-}
 
 bool
 dfilter_apply_edt(dfilter_t *df, epan_dissect_t* edt)
@@ -604,11 +525,6 @@ dfilter_apply_edt(dfilter_t *df, epan_dissect_t* edt)
 	return dfvm_apply(df, edt->tree);
 }
 
-bool
-dfilter_apply_full(dfilter_t *df, proto_tree *tree, GPtrArray **fvals)
-{
-	return dfvm_apply_full(df, tree, fvals);
-}
 
 void
 dfilter_prime_proto_tree(const dfilter_t *df, proto_tree *tree)
@@ -620,171 +536,6 @@ dfilter_prime_proto_tree(const dfilter_t *df, proto_tree *tree)
 	}
 }
 
-bool
-dfilter_has_interesting_fields(const dfilter_t *df)
-{
-	return (df->num_interesting_fields > 0);
-}
-
-bool
-dfilter_interested_in_field(const dfilter_t *df, int hfid)
-{
-	int i;
-
-	for (i = 0; i < df->num_interesting_fields; i++) {
-		if (df->interesting_fields[i] == hfid) {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool
-dfilter_interested_in_proto(const dfilter_t *df, int proto_id)
-{
-	int i;
-
-	for (i = 0; i < df->num_interesting_fields; i++) {
-		int df_hfid = df->interesting_fields[i];
-		if (proto_registrar_is_protocol(df_hfid)) {
-			/* XXX: Should we go up to the parent of a pino?
-			 * We can tell if df_hfid is a PINO, but there's
-			 * no function to return the parent proto ID yet.
-			 */
-			if (df_hfid == proto_id) {
-				return true;
-			}
-		} else {
-			if (proto_registrar_get_parent(df_hfid) == proto_id) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
-bool
-dfilter_requires_columns(const dfilter_t *df)
-{
-	if (df == NULL) {
-		return false;
-	}
-
-	/* XXX: Could cache this like packet_cache_proto_handles */
-	static int proto_cols;
-	if (proto_cols <= 0) {
-		proto_cols = proto_get_id_by_filter_name("_ws.col");
-	}
-	ws_assert(proto_cols > 0);
-
-	return dfilter_interested_in_proto(df, proto_cols);
-}
-
-GPtrArray *
-dfilter_deprecated_tokens(dfilter_t *df) {
-	if (df->deprecated && df->deprecated->len > 0) {
-		return df->deprecated;
-	}
-	return NULL;
-}
-
-GSList *
-dfilter_get_warnings(dfilter_t *df)
-{
-	return df->warnings;
-}
-
-void
-dfilter_dump(FILE *fp, dfilter_t *df, uint16_t flags)
-{
-	dfvm_dump(fp, df, flags);
-}
-
-const char *
-dfilter_text(dfilter_t *df)
-{
-	return df->expanded_text;
-}
-
-const char *
-dfilter_syntax_tree(dfilter_t *df)
-{
-	return df->syntax_tree_str;
-}
-
-
-static int
-compare_ref_layer(const void *_a, const void *_b)
-{
-	const df_reference_t *a = *(const df_reference_t **)_a;
-	const df_reference_t *b = *(const df_reference_t **)_b;
-	return a->proto_layer_num - b->proto_layer_num;
-}
-
-static void
-load_references(GHashTable *table, proto_tree *tree, bool raw)
-{
-	GHashTableIter iter;
-	GPtrArray *finfos;
-	field_info *finfo;
-	header_field_info *hfinfo;
-	GPtrArray *refs;
-
-	if (g_hash_table_size(table) == 0) {
-		/* Nothing to do. */
-		return;
-	}
-
-	g_hash_table_iter_init(&iter, table);
-	while (g_hash_table_iter_next(&iter, (void **)&hfinfo, (void **)&refs)) {
-		/* If we have a previous array free the data */
-		g_ptr_array_set_size(refs, 0);
-
-		while (hfinfo) {
-			finfos = proto_find_finfo(tree, hfinfo->id);
-			if (finfos == NULL) {
-				hfinfo = hfinfo->same_name_next;
-				continue;
-			}
-			for (unsigned i = 0; i < finfos->len; i++) {
-				finfo = g_ptr_array_index(finfos, i);
-				g_ptr_array_add(refs, reference_new(finfo, raw));
-			}
-			g_ptr_array_free(finfos, true);
-			hfinfo = hfinfo->same_name_next;
-		}
-
-		g_ptr_array_sort(refs, compare_ref_layer);
-	}
-}
-
-void
-dfilter_load_field_references(const dfilter_t *df, proto_tree *tree)
-{
-	load_references(df->references, tree, false);
-	load_references(df->raw_references, tree, true);
-}
-
-void
-dfilter_load_field_references_edt(const dfilter_t *df, epan_dissect_t *edt)
-{
-	dfilter_load_field_references(df, edt->tree);
-}
-
-df_reference_t *
-reference_new(const field_info *finfo, bool raw)
-{
-	df_reference_t *ref = g_new(df_reference_t, 1);
-	ref->hfinfo = finfo->hfinfo;
-	if (raw) {
-		ref->value = dfvm_get_raw_fvalue(finfo);
-	}
-	else {
-		ref->value = fvalue_dup(finfo->value);
-	}
-	ref->proto_layer_num = finfo->proto_layer_num;
-	return ref;
-}
 
 void
 reference_free(df_reference_t *ref)
@@ -926,16 +677,3 @@ df_cell_iter_next(df_cell_iter_t *iter)
 	}
 	return NULL;
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

@@ -1,6 +1,5 @@
 #!/bin/bash
 # Build an Ubuntu resolute GNOME desktop VM from resolute.qcow2.
-NET="nemo"
 VMNAME="pod"
 DISTRO="resolute"
 SRC="${DISTRO}.qcow2"

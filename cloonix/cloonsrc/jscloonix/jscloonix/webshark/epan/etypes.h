@@ -13,9 +13,6 @@
 
 #include <epan/value_string.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 #define IEEE_802_3_MAX_LEN		1500
 #define ETHERNET_II_MIN_LEN		1536
@@ -656,8 +653,5 @@ extern "C" {
 
 extern const value_string etype_vals[];
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __ETYPES_H__ */

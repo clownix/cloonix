@@ -4,10 +4,10 @@
 releasever="$1"
 case "${releasever}" in
   [1-9][0-9]) : ;;
-  *) echo "usage: $0 <fedora release number>, as cnt_fedora44.sh calls it"; exit 1 ;;
+  *) echo "usage: $0 <fedora release number>, as cnt_fedora45.sh calls it"; exit 1 ;;
 esac
-FEDORA0="/var/lib/cloonix/bulk/fedora${releasever}"
-WK="${FEDORA0}"
+. "$(dirname "$0")/cnt_common.sh"
+WK=$(cnt_common_tree fedora${releasever})
 # Local mirror.
 MIRROR="http://127.0.0.1/fedora"
 CNT_MIRROR="http://10.117.0.1/fedora"
@@ -16,28 +16,7 @@ FEDORA_UPDATES="${MIRROR}/updates/${releasever}/Everything/x86_64"
 CNT_MAIN="${CNT_MIRROR}/releases/${releasever}/Everything/x86_64/os"
 CNT_UPDATES="${CNT_MIRROR}/updates/${releasever}/Everything/x86_64"
 PKGCACHE=/tmp/fedora-cnt-pkgs
-# chroot lives in /usr/sbin, which is not on a normal user's PATH.
-CHROOT=/usr/sbin/chroot
-[ -x ${CHROOT} ] || CHROOT=/sbin/chroot
-[ -x ${CHROOT} ] || CHROOT=$(command -v chroot 2>/dev/null)
-[ -n "${CHROOT}" ] && [ -x "${CHROOT}" ] || { echo "ERROR: chroot not found"; exit 1; }
-CPATH="PATH=/usr/sbin:/usr/bin:/sbin:/bin"
-# NOTE: --map-auto needs /etc/subuid and /etc/subgid entries for you, e.g.
-if [ -z "${CLOONIX_IN_USERNS}" ]; then
-  for t in dnf rpm wget unshare openssl; do
-    command -v $t >/dev/null 2>&1 || { echo "ERROR: $t required"; exit 1; }
-  done
-  [ -e ${FEDORA0} ] || [ -e ${FEDORA0}.tar.gz ] && { echo "ERROR ${FEDORA0} or ${FEDORA0}.tar.gz exists, please erase"; exit 1; }
-  for i in ${FEDORA_MAIN} ${FEDORA_UPDATES}; do
-    wget -q --spider ${i}/ || \
-      { echo "${i} not reachable"; exit 1; }
-    echo "REPO OK ${i}"
-  done
-  mkdir -p $(dirname ${FEDORA0}) 2>/dev/null || true
-  export CLOONIX_IN_USERNS=1
-  exec unshare --map-root-user --user --map-auto --mount -- "$0" "$@"
-fi
-set -e
+cnt_common_begin "${FEDORA_MAIN}/ ${FEDORA_UPDATES}/" dnf rpm
 fct_mount_pseudo_fs(){
   for d in dev sys proc; do
     mountpoint -q ${WK}/${d} || mount --rbind /${d} ${WK}/${d}
@@ -56,7 +35,7 @@ REPO_LOCAL=("fedora|Fedora ${releasever} Everything|${FEDORA_MAIN}"
 DNF_CHROOT="${DNF_COMMON} $(rpm_dnf_repo_args fedora updates)"
 mkdir -p ${WK}/{dev,proc,sys}
 fct_mount_pseudo_fs
-rm -rf "${PKGCACHE}" && mkdir -p "${PKGCACHE}"
+rm -rf "${PKGCACHE}"; mkdir "${PKGCACHE}" || exit 1
 # --refresh: the host keeps this repo's metadata cached for 48h; a stale list
 # names packages the mirror has since deleted.
 dnf ${DNF_COMMON} --installroot=${WK} ${REPO_ARGS} --refresh \
@@ -155,7 +134,6 @@ chmod -R u+w ${WK}
 set -e
 # rsyslog, locale, hosts and the accounts: written into the image here, not by
 # cloonixsbininit at every boot.
-. "$(dirname "$0")/cnt_common.sh"
 cnt_common_config "${WK}" || exit 1
 echo "rootfs ready in ${WK}"
 cnt_common_pack "${WK}" || exit 1

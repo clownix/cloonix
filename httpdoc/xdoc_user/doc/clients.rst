@@ -2,214 +2,164 @@
 The cloonix client
 ==================
 
-The chapter *The command line, one page* has every verb with an example;
-this chapter has every option, and how the client behaves.
+.. container:: inshort l2
 
-One command, **cloonix**, one python file using the standard library only.
-The same file runs on linux, macos and windows; only *cloonix start* is
-local to the machine hosting cloonix. Helpers sit beside it and are
-imported by the verb that needs them::
-
-    cloonix_files.py         the two-pane screen
-    cloonix_demo.py          the demo player
-    cloonix_atop.py          dump drawing
-    cloonix_completion.py    the words a tab offers, the guided prompt
-    cloonix_config.py        the nets, their ports and passwords
-
-Copied alone, the client keeps every verb but *files*, *demo* and *dump
-drawing*, offers no completion, and names its server with *-s* in place of
-the config; a verb whose file is absent says so in one line.
+   **Level 2, use.** How the *cloonix* command answers, waits and fails; ssh, the
+   copies, the checks of a lab; the command on another machine. Every
+   verb with an example is in :doc:`interface`, the captures in :doc:`capture`. **Read before:**
+   :doc:`interface`.
 
 
-The verbs
-=========
+The answers
+===========
 
-::
+.. image:: /svg/cli_answer.svg
+   :align: center
+   :width: 100%
 
-    ~$ cloonix
+A command that changes the net prints nothing when it has worked: the prompt comes back once
+what you asked is true. The exit codes, for a script::
 
-    usage: cloonix <verb> ...
+    0    it worked
+    1    the request reached the server and did not succeed
+    2    it never got that far: a wrong line, the config, the connection
+    3    the client itself broke; --raw shows the traceback
 
-    Verb can be:
-      list   every net of the config: up or not, its version, its time
-      start  start the server of a net on this machine
-      stop   destroy everything of a net and stop its server
-      cli    do something to one net: cloonix cli <net> <verb> ...
+A failure says what was asked, where, why, and what to try::
 
-::
+    cloonix: cannot reach the cloonix server
+      asked : add cnt c1 eth=1 trixie
+      where : net mito -- the server at 127.0.0.1:45212
+      reason: nothing listens there, mito is not started
+      try   : cloonix start mito
+      try   : cloonix list      to see which nets answer
 
-    ~$ cloonix cli nemo
+*REFUSED* is an answer of the server, with its reason. *NO ANSWER* is a wait that ran out:
+the message gives the lines that read the syslog, and *--wait* before the verb allows more
+seconds::
 
-    usage: cloonix cli <net> <verb> ...
+    cloonix --wait 240 cli nemo add cnt trix1 eth=1 trixie
 
-    Verb can be:
-      demo      list the demos, or play one
-      ssh       open a shell on a guest
-      scp       copy files to or from a guest
-      files     two panes: a guest and this machine, or two guests
-      dump      read: config, topo, json, drawing, commands, pid, images, ip, namespaces, ovs-vsctl
-      trace     debug: watch qemu, json_cli, crun, nspace -- or probe a guest
-      add       add one object to the net
-      del       delete one object, or all of them
-      plug      put an interface on a lan, or a wlan on an air
-      unplug    take an interface off its lan, or a wlan off its air
-      cnf       configure an object: cnf <name> [<interface>] key=value
-      sniff     receive the packets of an interface or of an air
-      save      save a machine in qcow2
-      rpc       send one json_interface.c message verbatim
-
-The branches::
-
-    add   kvm | win | freebsd | cisco | cnt | tap | nat | a2b | c2c | phy
-    del   <name> | all
-    dump  config | topo | json | drawing | commands | pid | images | ip | namespaces | ovs-vsctl
-    trace qemu | json_cli | crun | nspace | probe <guest>
-    add phy <n> | macvlan
-
-A value is always *key=value* and a *--flag* is always a yes: *ram=2000*,
-*publish=8080:80*, *startup_env=VAR=1*, but *--persistent*.
-
-Options, all hidden from the help::
-
-    --wait <s>         the wait for an answer, set by the verb otherwise
-    -s, --server host:port:passwd   a server not in the config; then no net on the line
-    -h, --help, help   the usage of the verb the line has reached
-    --cfg <file>       another cloonix_config.py
-    --raw              the python traceback instead of the report
-    --completion       print the tab hook
-    --version          the same as *list*
-
-*--via-unix <path>*, *--complete* and *--complete-usage* exist for the
-completion hook and for testing; the developer book has them.
+*add* comes back when the guest runs: a kvm still boots. *ssh* waits 12 s for it, a script
+waits 240 s with *cloonix cli nemo wait vm1*, or *wait all*.
 
 
-A verb written short
-====================
+A line cut short
+================
 
-A word of **three letters at least** that starts one word of its menu only
-is that word::
+.. image:: /svg/cli_short.svg
+   :align: center
+   :width: 100%
 
-    cloonix sta nemo                      start nemo
-    cloonix cli nemo unp cnt1 eth0 lan1   unplug cnt1 eth0 lan1
-    cloonix cli nemo dum top              dump topo
-    cloonix cli nemo tra qem              trace qemu
-    cloonix cli nemo add fre bsd1 ram=2000 eth=1 freebsd.qcow2
+A word of three letters or more that fits one word of its menu is that word::
 
-The rule applies at every place that has a menu of the client's own. A net,
-a guest, a lan, a path, an image and a number are typed whole. A short word
-fitting two verbs, or shorter than three letters, is not expanded. From a
-terminal the guide asks that place again; from a pipe or a script the line
-is refused where it stands::
+    cloonix sta nemo                      # start nemo
+    cloonix cli nemo dum top              # dump topo
+    cloonix cli nemo tra jso              # trace json_cli
 
-    ~$ cloonix cli nemo sn
-    cloonix: no verb called 'sn'
-      asked : sn
-      where : net nemo
-      reason: a verb may be written short, three letters at least, where
-              they fit one verb only: 'sn' fits sniff
-      try   : cloonix cli nemo sniff ...
+The names of nets, guests, lans and images are typed whole. In a terminal, a line short of
+a word asks for it, with the choices and an example; in a script, it fails. *cloonix cli nemo help plug*, or *--help* at
+the end of a line, gives the forms of a verb and an example of each. A slip that means one thing only is put right, and
+the line shown: *cnf pc1 eth0 10.0.0.1/24*, for *ip=10.0.0.1/24*.
 
 
-A line short of a word
-======================
-
-From a terminal, an incomplete line asks for the rest at a prompt of its
-own, with the choices and an example, runs, and the prompt is gone::
-
-    ~$ cloonix cli nemo add cnt
-    cloonix cli nemo add cnt <name> [eth=N] [--persistent]
-    [startup_env=VAR=val] [vmount=spec] [wlan=N]
-    [mac_addr=ethN:xx:xx:xx:xx:xx:xx] <directory>
-      for example:  cnt1
-
-A wrong word is answered at the place that refused it, the tail dropped::
-
-    ~$ cloonix cli nemo titi
-    'titi' is not one of these, so the line stops here:
-      demo    list the demos, or play one
-      ...
-    cloonix cli nemo
-
-From a pipe or a script nothing asks: the line fails as it always did.
-
-
-list
-====
-
-::
-
-    ~$ cloonix list
-
-    +------------------------------------------------------------------------+
-    | net   ip               cli_port  https  resp_time  status               |
-    | ---------------------------------------------------------------------- |
-    | cucu  172.16.5.1       45217     4474   > 5s       timeout              |
-    | fido  127.0.0.1        45213     4464   0.000s     error Connection refused |
-    | mito  127.0.0.1        45212     4454   0.017s     version __LAST__     |
-    | nemo  127.0.0.1        45211     4444   0.014s     version __LAST__     |
-    +------------------------------------------------------------------------+
-      client     __LAST__
-      installed  __LAST__   /usr/libexec/cloonix
-
-*resp_time* is the connect, the tls handshake and the reply of the server.
-*list* waits five seconds by default, *list 0* prints the config only. The
-last lines are this client and what is installed on this machine, with a
-word when the config there and the one beside the client disagree.
-
-A net that closes the socket on the tls client hello, a cloonix before this
-one or one without a certificate, is spoken to again in clear and the client
-says so on stderr::
-
-    cloonix: 127.0.0.1:45212 does not speak tls (closed the socket on the client hello), the connection is not encrypted
-
-Any other failure of the handshake is not a missing tls: a timeout stays a
-timeout, and a handshake that fails otherwise is tried once more before the
-fallback, the reason in the message.
-
-
-start and stop
+Tab completion
 ==============
 
-::
+For a bash or a zsh, one line in *~/.bashrc*::
 
-    cloonix start nemo
-    cloonix stop nemo
+    eval "$(cloonix --completion)"
 
-The net name is one of *cloonix.cfg*. *start* stays in the foreground.
-It creates */var/lib/cloonix/nemo*, the namespace *cloonix_nemo*, the ovs
-instance, doorways, proxymous and, when the net has a *cloonix_web* port,
-the gui server. *stop* destroys every object of the net and the server;
-*cloonix cli nemo del all* destroys the objects and the server stays.
+The command of a toy is found by each new terminal with, before it, the whole path of its *bin*,
+*export PATH=~/cloonix-toy/bin:${PATH}* when it was extracted in your home.
+
+Tab then offers the verbs, the nets that answer, the guests of the net, the settings that
+fit the object, the demos. Where a name is yours to invent it shows the syntax and fills an
+example. To see the syntax at the first tab, in *~/.inputrc*::
+
+    set show-all-if-ambiguous on
+
+A line with a wrong verb is answered by the one that was meant, on the net that runs; in a terminal, enter plays it. *ssh pc1*
+typed right after *cloonix* gives::
+
+    cloonix cli nemo ssh pc1
+    this line? [Y/n]
+
+The client writes nothing on the machine, but the list of what *learn* has seen done, in *~/.local/state/cloonix*.
 
 
-dump
-====
+The machine: try, learn, check, get, list, start, stop
+======================================================
 
-::
+**try** goes from the installation to a first network, with nothing before it: the image fetched after a question, the
+net started, the lab *two_sites* made, its tests played, the canvas opened in the browser of the desktop. Typed
+through an ssh, it prints the address for the browser of your own machine. A net that holds something else is left as
+it is. *cloonix try mito* takes another net. A toy with no image downloads none, its first machines are made of its
+own files; a toy of one subject plays its first demo, and names the next ones::
 
-    cloonix cli nemo dump config        the work directory and the version
-    cloonix cli nemo dump topo          what exists, what kind, which lans join what
-    cloonix cli nemo dump json          the whole json of the topology
-    cloonix cli nemo dump drawing       the topology drawn in the terminal
-    cloonix cli nemo dump commands      the command lines that rebuild the net
-    cloonix cli nemo dump pid           every process of the net, cpu and rss
-    cloonix cli nemo dump images        what bulk holds, and whose it is
-    cloonix cli nemo dump ip nat1 vm1   the address the nat gave vm1
-    cloonix cli nemo dump namespaces    every namespace of those processes, how to enter each
-    cloonix cli nemo dump ovs-vsctl show   the openvswitch database, read only
+    ~$ cloonix try
 
-*dump images* lists what *add* can take, the cnt directories, the tar.gz
-archives, the *_targz* directories extracted from them and the qcow2 files
-of bulk, each with its owner; a container is persistent only on an
-image owned by the user who runs the net, and the column says so.
-*dump commands* is how a session becomes a script: the adds, the cables,
-the captures, every setting (nat ports, a2b, caps, rstp, mac_mangle) and the
-places on the canvas, each line valid for a shell. *dump pid* names every
-process the server runs or watches: the guests, the ovs daemons, one snf
-and one dumpcap per capture, nat, a2b, c2c, doors, suid_power, proxymous,
-the gui server and the server itself.
+**learn** goes on from there: twelve networks with a fault inside, the simple ones first. The same line, typed again, plays the
+tests: they hold and the next one comes, or a hint does. *learn list* gives them all, *learn 5* or *learn fix_no_answer* takes
+one, *learn again* makes it anew, *learn answer* tells it: :doc:`exercises`::
 
-::
+    ~$ cloonix learn
+
+**check** looks at the devices, the namespaces, the modules, the limits, the images, the
+room and the ports. *ko* is something a guest needs, *--* something for some uses only; the
+repair is under the line. It changes nothing, and exits with 1 when something is *ko*::
+
+    ~$ cloonix check
+    ok   user namespaces
+    ok   /dev/kvm
+    ko   /dev/vhost-net           not readable and writable by joe: the first command for now, ...
+    sudo setfacl -m u:joe:rw /dev/vhost-net
+    sudo usermod -a -G kvm joe
+    ...
+    --   module mac80211_hwsim    not loaded: no wlan for the containers, those of the kvm need nothing here
+    sudo modprobe mac80211_hwsim radios=0
+    ...
+    1 to repair, 1 wanted by some uses only
+
+**report** writes in one text file what goes with the telling of a fault, the passwords taken out: :doc:`troubleshooting`::
+
+    cloonix report nemo
+
+**get** fetches the images: :doc:`installation`::
+
+    cloonix get                          # every image of the site, * those bulk has
+    cloonix get trixie frr_trixie        # for add cnt
+    cloonix get trixie.qcow2             # for add kvm
+    cloonix get docker:nginx             # for add cnt, from Docker Hub
+    cloonix get ./image.tar              # for add cnt, from docker save or podman save
+    cloonix get --again trixie           # anew, though bulk has it
+
+It uses the certificates and the proxy of the machine (*https_proxy*). *add cnt*, *add kvm*, *apply* and the demos fetch by
+themselves the image of the site that bulk has not.
+
+**list** asks every net of the configuration, five seconds each at most; *list 0* prints the
+configuration only::
+
+    ~$ cloonix list
+    +----------------------------------------------------------------+
+    | net   ip               cli_port  https  resp_time  status      |
+    | -------------------------------------------------------------- |
+    | mito  127.0.0.1        45212     4454   -          not started |
+    | nemo  127.0.0.1        45211     4444   0.014s     version __LAST__ |
+    +----------------------------------------------------------------+
+      client     __LAST__
+
+**start** gives the prompt back when the server is ready, with the address of the canvas, its
+user, its password. **stop** erases every object and
+ends the server, or says that the net is not running; *cloonix cli nemo del all* erases the objects and keeps it. What is asked
+during a *del all* waits for its end; during a *stop* it is refused, *the net is stopping*.
+
+
+Read a net: dump
+================
+
+**dump topo** lists the objects, then the lans. *(eth-s)* is an interface that can be
+captured, *(eth-v)* one that is not; *ONLY ONE END* flags a lan with one member::
 
     ~$ cloonix cli nemo dump topo
     net nemo
@@ -220,12 +170,8 @@ the gui server and the server itself.
         lanA           hostA eth0 (eth-s), cable A (eth-s)
         lanB           cable B (eth-s), hostB eth0 (eth-s)
 
-*eth-s* is an interface made capturable, *eth-v* one that is not; a lan
-listed with one member is flagged *ONLY ONE END*.
+**dump drawing** draws it, up to 24 objects and 24 lans::
 
-::
-
-    ~$ cloonix cli nemo dump drawing
     net nemo -- 3 objects, 2 lans
 
           +-------+
@@ -240,313 +186,143 @@ listed with one member is flagged *ONLY ONE END*.
      | lanA |   | lanB |
      +--+---+   +---+--+
         |           |
+        |           |
     +---+---+   +---+---+
     | hostA |   | hostB |
     |  cnt  |   |  cnt  |
     |   0   |   |   0   |
     +-------+   +-------+
 
-Each connected piece is drawn on its own; objects on no lan are named on one
-line. Past 24 objects or 24 lans, a drawing wider than the terminal, or more
-than ten cable crossings, the answer is one line naming the limit and
-*dump topo* for the rest.
+**dump commands** writes the lines that rebuild the net as it is, settings and places
+included: a session becomes a script (:doc:`recipes`). A c2c is written by the net that made
+it, and is a comment in the other. *dump commands --ip* adds the addresses and the default
+routes that the guests have. *dump last* gives the lines of the net as it was before its last
+*del all* or its last *stop*: ``cloonix cli nemo dump last | cloonix -`` brings back a net erased too
+soon, without what was typed in the guests. *dump lab* gives the net as a file, for *apply*
+(:doc:`labfile`).
 
-*dump namespaces* reads */proc/<pid>/ns* of every process of *dump pid*
-and groups them: one line per namespace of each kind, net, mnt, pid, uts,
-ipc, user, cgroup, with its members, then the *nsenter* that runs a command
-inside it. The namespaces cloonix was started in are marked; all the others
-are cloonix's own, the ovs one and one set per container::
+**dump reach** makes every guest ping every address of the others, ipv4 and ipv6. *ok*:
+every address answered; *1/2*: one of two; *--*: none; *noip*: the guest has no address. Here
+*rt1* joins two lans, and *cnt1* and *cnt2* have no route to the other one::
 
-    ~$ cloonix cli nemo dump namespaces
-    kind    id           members  (from /proc/<pid>/ns, one line per namespace)
-    net     4026531840   doors suid_power proxymous gui_server cloonix_server   <- where cloonix was started (the host)
-    net     4026532648   nemo_ovs cloonix-ovsdb-server cloonix-ovs-vswitchd Cloon1 Cloon2 cnt1 nat1
-            enter:  sudo nsenter -t 21310 -n ip addr
+    reach of nemo: a ping from each guest of a row to every address of each column
+            cnt1    cnt2    rt1
+    cnt1    .       --      1/2
+    cnt2    --      .       1/2
+    rt1     ok      ok      .
+
+**dump lans** gives the ports of each lan and what crossed them: section *lan* of
+:doc:`items`.
+
+**dump images** lists what *add* can take, and whether *--persistent* is possible.
+
+**dump pid** gives the processes of the net: *cpu%* over the last half second, *avg%* over
+their life, in percent of one core. **dump namespaces** groups them by namespace and writes
+the *nsenter* that enters each::
+
     net     4026532791   cnt1
             enter:  sudo nsenter -t 21455 -n ip addr
     pid     4026532793   cnt1
             enter:  sudo nsenter -t 21455 -p -m ps aux
-    ...
-    nsenter (util-linux) runs a command inside the namespaces of a target process -t <pid>:
-      -n network   ip addr, ip route, ss -tunap, tcpdump
-      -p -m pid    ps needs the pid AND the mount namespace, its /proc is there: nsenter -t <pid> -p -m ps aux
-      -m mount     ls /, cat /etc/hostname
-      -u uts       hostname;  -i ipc;  -U user;  -C cgroup
-      -a           all of them, then a shell: sudo nsenter -t <pid> -a bash
-
-*sudo nsenter -t <pid of the ovs> -n ip link* is the way to see the lans
-and the vhost ports from the host; a kvm guest is not a namespace, it is
-reached with *cloonix cli <net> ssh*.
-
-The ovs tool runs on the server, read only, and its output comes back::
-
-    cloonix cli nemo dump ovs-vsctl show
-    cloonix cli nemo dump ovs-vsctl list Mirror
-    cloonix cli nemo dump ovs-vsctl list-br
-
-The sockets are filled in by cloonix. The first word must be one of the
-read commands, and no option is taken: a word starting with *-* is refused.
-A *set* is refused at the server::
-
-    refused: this passthrough is read only
-      ovs-vsctl takes: list show find get list-br list-ports list-ifaces
-
-An empty capture is the case it exists for: an empty Mirror table means the
-snf port receives floods only.
 
 
-trace
-=====
+Where does a ping die: why
+==========================
 
-*dump* asks what the server has now; *trace* subscribes and prints what the
-server does from now on, until ctrl-c. Start the trace, then make the thing
-happen::
+**why** *<machine> <machine or address>* sends one ping and listens on every cable: the way of the question, the way of the
+answer, and the time at each place. The two offices of the lab *two_sites*, the slow line between them::
 
-    cloonix cli nemo trace qemu        the command line every kvm is created with
-    cloonix cli nemo trace json_cli    every json message received and sent
-    cloonix cli nemo trace crun        the two crun commands of every container
-    cloonix cli nemo trace nspace      the namespaces containers are given and give up
+    ~$ cloonix cli nemo why pc1 srv
+    the question
+        0.000 ms  pc1        -> eth0   10.0.1.10 > 10.0.2.10 ttl 64
+        0.014 ms  r1    eth0 -> eth1   10.0.1.10 > 10.0.2.10 ttl 63
+        0.026 ms  wan      A -> B      10.0.1.10 > 10.0.2.10 ttl 63
+       20.668 ms  r2    eth0 -> eth1   10.0.1.10 > 10.0.2.10 ttl 62
+       20.681 ms  srv   eth0 ->        10.0.1.10 > 10.0.2.10 ttl 62
+    the answer
+       20.694 ms  srv        -> eth0   10.0.2.10 > 10.0.1.10 ttl 64
+       ...
+    ok    pc1 reaches srv, 10.0.2.10, in 41.151 ms by r1 wan r2
 
-::
+When it is lost, the machine where it stops is asked what it knows: its routes, its neighbours, its firewall, the size its
+interfaces take. The exercise *fix_no_answer*::
 
-    json_cli rx llid 12
-    {"fctident":"add_lan_endp","tid":0,"name":"cnt1","num":0,"lan":"lan1"}
+    STOP  the question reached srv, its answer came into r2 by eth1 and never left it
+    cause r2: it has no route to 10.0.1.10
+    try   cloonix cli nemo ssh r2 ip route add 10.0.1.0/24 via 10.0.12.1
 
-::
+*cause* is certain. *look* is seen where it stops and may explain it, as a rule of a firewall that has no counter. Type the line
+of *try*, then ask again: a net with two faults shows them one after the other. The faults of everyday, and what it says of them::
 
-    crun cnt1
-    /usr/libexec/cloonix/cloonfs/bin/cloonix-crun --cgroup-manager=systemd --debug
-    --log=/var/lib/cloonix/nemo/log/crun.log --root=/var/lib/cloonix/nemo/crun
-    create --config=/var/lib/cloonix/nemo/cnt/cnt1/config.json cnt1
+    a lan misspelled          srv: its eth0 is on lna2, and its network, 10.0.2.0/24, on lan2
+    two cables exchanged      the two lines that exchange them back
+    an address of elsewhere   srv: its address 10.0.20.10/24 is not of the network of its lan, 10.0.2.0/24
+    a mask                    r1: its mask is wrong: 10.0.1.1/30 leaves out 10.0.1.10, which is on its lan
+    a gateway                 pc1: its gateway is 10.0.1.20, pc2, no router, and the way is by 10.0.1.1
+    an address twice          pc2: 10.0.1.1 is the address of pc2 and of r1
+    a route                   r1: it sends what is for 10.0.2.10 to 10.0.13.2, and the way is by 10.0.12.2
+    a firewall                r2: its firewall drops it, chain forward: icmp type echo-request counter drop
 
-::
+* **a port**: *cloonix cli nemo why pc1 srv 80* opens a connection of tcp, and says who refuses it;
+* **big packets**: a ping that passes is sent again with 1500 bytes: a filtered *icmp* that hangs the large pages is found;
+* it changes nothing, and what it reads is in the net alone: past a nat or an interface of the host, it stops there;
+* it exits with 0 when the answer comes back, 1 when it does not. *--lines* gives a form for a program, that of the canvas:
+  *Follow a ping* in the menu of a machine (:doc:`webgui`).
 
-    nspace cnt1
-    created cloonix_nemo_cnt1_0_3 crun_pid=4711 net:[4026532208]
-    mnt:[4026532210] uts:[4026532211] ipc:[4026532212] pid:[4026532213]
-    cgroup:[4026531835]=host user:[4026532207]
 
-*=host* marks a namespace shared with the host; a container of the toy
-has no *user* line. The fifth kind subscribes to nothing::
+A guest that does not answer: why, trace probe
+==============================================
+
+**why** with one name tells what the server knows of a guest: its process, its agent, the step where its
+start stands, the end of its console, its last warnings, those of its agent among them::
+
+    ~$ cloonix cli nemo why vm1
+    kvm vm1: pid 5120, running
+    its agent: does not answer its pings
+    its startup dialog: ping=1 sync=0(0) open=0(0) write=0 close=0 exec=0(0), unchanged for 75 s
+    no answer to the guest-ping: From the guest console: ls /dev/virtio-ports/, then ps auxww | grep qemu-ga
+    its console ends: "Debian GNU/Linux 13 vm1 ttyS0 / vm1 login:"
+    its stderr ends: nothing
+    its last warnings, newest first:
+      15s ago: WARNING agent startup for vm1 has not moved for 60s, stuck at: ...
+
+**trace probe** crosses the path into the guest, layer after layer::
 
     ~$ cloonix cli nemo trace probe cnt1
     probe 'cnt1' through the cloonix at 127.0.0.1:45211
-      tcp to proxymous     ok             something is listening
+      socket of doorways   ok             something is listening
       hmac on the frame    ok             the cloonix_passwd of this net matches
       leg to 'cnt1'        ok             the server knows the guest and routed it
       agent + virtio       ok             the leg stayed up for 5.0s
       far end              silent         which is what cloonix-cxp-srv does
 
-Exit codes: 0 the pipe is whole, 1 reached and wrong (*CLOSED*, *WRONG*,
-*spoke first*), 2 never reached.
+The account that started the net goes by a socket, on its machine; for any other the first line is
+*tcp to proxymous*. It exits with 0 when the path is whole, 1 when a layer is wrong, 2 when the server
+was not reached.
 
 
-rpc
-===
+What the server does, live: trace
+=================================
 
-One json message of *json_interface.c*, sent as written. Every other verb
-builds its message from the words of the line; *rpc* skips that step, so it
-reaches a message no verb spells and it sends a wrong one on purpose::
+*dump* reads what is there; *trace* prints what happens from now on, until ctrl-c. Start it,
+then make the thing happen::
+
+    cloonix cli nemo trace kvm         # the command line of each kvm
+    cloonix cli nemo trace json_cli    # every json message received and sent
+    cloonix cli nemo trace box         # the command that makes each container
+    cloonix cli nemo trace nspace      # the namespaces a container is given
+    cloonix cli nemo trace c2c         # the steps of each c2c
+    cloonix cli nemo trace snf         # the steps of each capture
+    cloonix cli nemo trace lan         # every plug and unplug
+
+::
+
+    21:57:10.250 lan lan1: plug of cnt1 0 asked
+    21:57:10.262 lan lan1: plug of cnt1 0 made after 12 ms
+
+**rpc** sends one json message as you wrote it; *trace json_cli* shows the form of each::
 
     cloonix cli nemo rpc '{"fctident":"tap_add","tid":0,"name":"tap1"}'
-    cloonix cli nemo rpc '{"fctident":"del_name","tid":0,"name":"tap1"}'
-    cloonix cli nemo rpc '{"fctident":"no_such_message","tid":0}'
-
-The argument is one string and must parse as json; the client refuses it
-otherwise. The answer is waited for as for any other mutation, so the third
-line fails: the server names the message in its syslog and acknowledges
-nothing. *debug/sub_rpc.py* is these four cases. *trace json_cli* prints the
-messages the verbs build, which is where to read the shape of one.
-
-
-add kvm
-=======
-
-::
-
-    cloonix cli <net> add kvm <n> ram=<mega> cpu=<nb> eth=<n> <rootfs.qcow2> [options]
-
-*eth=<n>* gives the machine n interfaces, *eth0* to *eth<n-1>*, born not
-capturable, the lighter way. *cnf <n> eth<i> sniff=on* makes one capturable,
-a mirror port then made for it, and *cnf <n> eth<i> sniff=off* undoes it. No
-*eth=* gives a machine with no interface. *wlan=<n>* gives it n radios, on
-an air not captured either: *cnf <air> sniff=on* captures it. Options::
-
-    ram=<n>                    megabytes, or 2G, 512M, the host's ram and swap at most
-    cpu=<n>                    1 to the cpus of the host
-    --persistent               the writes go into the bulk file, no overlay
-    --no_qemu_ga               the guest has no qemu-guest-agent
-    --fullvirt                 rootfs on the ide bus
-    --uefi                     boot through OVMF, for a gpt disk
-    --no_reboot                no reboot at the end of an install
-    install_cdrom=<file>       boot on an installation iso
-    added_cdrom=<file>         a second cdrom, resolved against bulk
-    added_disk=<file>          a second disk
-    mac_addr=eth<n>:<6 bytes>  force the mac of one interface, repeatable
-    wlan=<n>                   n emulated wlan interfaces, on the air kvmwifi
-
-An option outside the list is refused with the list. *dump commands* prints
-every one back, so a listed topology replays::
-
-    cloonix cli nemo add kvm vm1 ram=2000 cpu=4 eth=3 trixie.qcow2
-    cloonix cli nemo add kvm vm2 ram=2000 cpu=4 eth=3 trixie.qcow2 --persistent
-    cloonix cli nemo add kvm vm3 ram=2000 cpu=2 eth=1 trixie.qcow2 mac_addr=eth0:02:11:22:33:44:55
-
-
-add win, add freebsd, add cisco
-===============================
-
-Three words for what a kind of disk always needs. *dump commands* prints a
-windows and a freebsd back with their word, a cisco as the kvm with
-*--no_qemu_ga* it is::
-
-    cloonix cli nemo add win Win1 ram=4000 cpu=2 eth=1 win.qcow2
-    cloonix cli nemo add freebsd bsd1 ram=2000 cpu=2 eth=1 freebsd.qcow2
-    cloonix cli nemo add cisco cisco1 ram=6000 cpu=4 eth=3 c8000v.qcow2
-
-::
-
-    add win       ide rootfs, OVMF, added_cdrom=virtio-win.iso by default
-    add freebsd   the agent on a disc of its own
-    add cisco     add kvm --no_qemu_ga
-
-A cisco has no agent and stays red on the canvas; the demos chapter has the
-serial console driver. The windows chapter has the preparation of the image.
-
-
-add cnt
-=======
-
-::
-
-    cloonix cli <net> add cnt <n> eth=<n> <directory> [options]
-
-The directory is a root file-system in bulk, or a *<directory>.tar.gz*
-there when the directory is absent, extracted by cloonix at the first use
-into *<directory>_targz*, a tree that is never modified and never persistent.
-Options::
-
-    --persistent                          the writes survive the stop
-    wlan=<n>                              n emulated wlan interfaces, on the air cntwifi
-    startup_env="VAR=value [VAR=value]"   environment of pid 1
-    vmount="<host dir>:<guest path> [...]"  the host directory mounted there
-    mac_addr=eth<n>:<6 bytes>             force the mac of one interface
-
-::
-
-    cloonix cli nemo add cnt cnt1 eth=1 trixie
-    cloonix cli nemo add cnt cnt1 eth=1 self_rootfs startup_env="NODE_ID=cnt1"
-    cloonix cli nemo add cnt cnt1 eth=1 trixie_systemd startup_env="CLOONIX_WITH_SYSTEMD=1"
-    cloonix cli nemo add cnt cnt1 trixie wlan=1
-
-*CLOONIX_WITH_SYSTEMD=1* is the one value read by cloonix: the init of the
-image runs. Without it a container runs no init; nothing is passed for that
-case. Any other variable is for the image: the same one started twice with
-a different value plays two roles. A mount is the host directory itself,
-read and write, and outlives the container; several go in one *vmount=*
-separated by a space, and a source that is not a directory the server sees
-is refused before anything is created; the server of a toy sees of the
-host its bulk only, as */root/bulk_host*. The demo *cloonix/mount.py* plays
-both. *wlan=* needs *mac80211_hwsim* loaded on the host, and *hostapd* and
-*wpa_supplicant* in the image.
-
-Container uid 0 is the user who started the net. The image is mounted for
-each container with its owner's ids translated into his, so any directory
-of the bulk serves any user, several at once, and nothing in bulk is ever
-changed by cloonix; a missing */etc/subuid* or */etc/subgid* range is added
-for him. A net started by root has no container::
-
-    this net runs as root and a container needs a user: start it as a
-    user, cloonix start <net> without sudo
-
-
-The other objects
-=================
-
-::
-
-    cloonix cli nemo plug kvm1 eth0 lan1               a cable: item, interface, lan
-    cloonix cli nemo add tap tap1                      a veth pair, tap1 on the host
-    cloonix cli nemo add nat nat1                      egress only
-    cloonix cli nemo add nat nat1 publish=8080:80      host 8080 -> guest 80, tcp
-    cloonix cli nemo add nat nat1 publish=5353:53/udp
-    cloonix cli nemo add a2b cable
-    cloonix cli nemo add c2c nemo2fido fido            both ends, from the master
-    cloonix cli nemo add phy enp6s0
-    cloonix cli nemo add phy enp6s0 --macvlan
-
-A lan appears with its first cable and disappears with its last. A *plug*
-of an interface cabled to another lan unplugs it from there first, and says
-so; a *plug* onto the lan it is on is done already. *unplug* finds the lan
-by itself, a lan given is checked. A lan or an air is never named like an
-interface, *eth<i>*, *wlan<i>*, *A* or *B*, so the word after the name is
-read one way only::
-
-    cloonix cli nemo plug kvm1 eth0 lan2
-    cloonix: kvm1 eth0 was on lan1, unplugged from it
-
-::
-
-    cloonix cli nemo unplug kvm1 eth0                  take one interface off its lan
-    cloonix cli nemo del cnt1                          delete any object
-    cloonix cli nemo del all                           delete every object
-
-::
-
-    cloonix cli nemo cnf pbx eth0 sniff=on             make the interface sniffable
-    cloonix cli nemo cnf pbx eth0 sniff=off            and not
-    cloonix cli nemo cnf cable A2B delay=100
-    cloonix cli nemo cnf cable B2A loss=100
-    cloonix cli nemo cnf cable A2B rate=100
-    cloonix cli nemo cnf cable A2B silentms=200
-    cloonix cli nemo cnf cable A2B jitter=20
-    cloonix cli nemo cnf lan1 rstp=on                  the bridge runs rapid spanning tree
-    cloonix cli nemo cnf nat1 publish=9090:80
-    cloonix cli nemo cnf nat1 publish=none
-    cloonix cli nemo cnf nemo2fido "mac_mangle=02:11:22:33:44:55"
-    cloonix cli nemo cnf cnt1 cpu=25 ram=100           cap a running container
-    cloonix cli nemo cnf cnt1 cpu=0                    lift the cpu cap, ram kept
-
-*cnf* takes the name, the interface or the direction where there is one,
-and the settings: the kind of the object is known from the keys, no two
-kinds sharing one. *sniff=* means "make sure it is on" or "off": asking for
-the state an interface is in is not an error.
-
-*cpu= ram=* caps a running container: *cpu* in percent of one core, *ram* in
-megabytes, 0 for no cap, a cap not named kept. The answer is ok once the
-server has read the cap back from the cgroup of the container, so an ok is a
-cap in force. A container with no cgroup of its own is refused: a privileged
-one, which is every container of the toy, and every container of a host with
-no systemd bus, crun then having no cgroup to hand to a user. Inside the
-container */sys/fs/cgroup/cpu.max* and *memory.max* show the cap; the demo
-*cloonix/limit.py* measures it.
-
-::
-
-    cloonix cli nemo cnf cnt1 x=300 y=200              centre of the item on the canvas, pinned
-    cloonix cli nemo cnf cnt1 eth0 angle=90            eth0 at 90 degrees, clockwise from the top
-    cloonix cli nemo cnf tap1 angle=270                the one interface of a tap
-
-The server keeps both, so they survive a reload and reach a browser opened
-later.
-
-::
-
-    cloonix cli nemo cnf cnt1 note="gateway, eth0 1.1.1.1/24"   a comment under cnt1 on the canvas
-    cloonix cli nemo cnf lan1 note="the backbone"               any item or lan takes one
-    cloonix cli nemo cnf cnt1 note=                             the note removed
-
-A note is one line of text, 100 bytes at most, everything after *note=*:
-the quotes only keep the shell from splitting it, so *note=* comes alone,
-right after the name. The server keeps it like a place: every browser draws
-it whole under the item, in lines of 28 characters, and *dump commands*
-gives it back as a *cnf ... note='...'* line. A note longer than *dump
-commands* can write is refused, as is a note on an item that does not exist;
-deleting the item forgets its note.
-
-::
-
-    cloonix cli nemo save kvm1 /tmp/kvm1_saved.qcow2   the disk of a kvm
 
 
 ssh and scp
@@ -554,111 +330,97 @@ ssh and scp
 
 ::
 
-    cloonix cli nemo ssh kvm1                          interactive root shell, no password
-    cloonix cli nemo ssh kvm1 "ip addr"                one command, its exit status returned
-    cloonix cli nemo ssh r1 vtysh -c "show bgp summary"   several words keep their grouping
+    cloonix cli nemo ssh kvm1                             # a root shell, no password
+    cloonix cli nemo ssh kvm1 "ip addr"                   # one command, its exit code returned
+    cloonix cli nemo ssh r1 vtysh -c "show bgp summary"   # several words keep their quotes
+    cloonix cli nemo ssh all "ip -br addr"                # in every guest, its name before each line
     cloonix cli nemo scp kvm1:/root/file $HOME
     cloonix cli nemo scp -r dir kvm1:/root
-    cloonix cli nemo scp report.txt Win1:C:/Users/Public/
+    cloonix cli nemo scp notes.txt kvm1:                  # in the home of the guest
+    cloonix cli nemo scp ./12:30.log kvm1:/root           # a name with a colon
 
-The access uses no interface of the guest. A kvm needs
-*qemu-guest-agent.service* running inside; blue on the canvas means ssh
-works. A guest created with *--no_qemu_ga* is reached through the Console
-entry of its menu.
-
-Several words after *ssh* are joined with their quoting kept, so *vtysh -c
-"show bgp summary"* arrives as three arguments. On windows quote the whole
-command as one argument, since cmd.exe reads no posix quoting.
+*exit* or ctrl-d leaves a shell; the guest goes on. They use no interface of the guest: they work with every cable
+unplugged. A blue circle on the canvas means that they work. *scp -r* says what it cannot read, copies the rest and
+ends with 1. A kvm needs *qemu-guest-agent* in its image; without it, use the *Console* of its menu. A command of *ssh
+all* has 20 s in each guest. The refusals: :doc:`troubleshooting`.
 
 
-Sniffing an interface
-=====================
-
-.. image:: /svg/snf_chain.svg
-   :align: center
-   :width: 100%
-
-An interface, or an air, is sniffed::
-
-    cloonix cli nemo sniff pbx eth0
-    cloonix cli nemo sniff pbx eth0 udp port 5060
-    cloonix cli nemo sniff pbx eth0 --bytes icmp or arp
-    cloonix cli nemo sniff pbx eth0 --line "tcp and not port 22"
-
-A wlan is captured with its air, and a sniff of a wlan sniffs its air. One
-not capturable yet is made so first, and the client says it on
-stderr, the same as a *cloonix cli nemo cnf pbx eth0 sniff=on* before::
-
-    cloonix: pbx eth0 was not sniffed, done now: cnf pbx eth0 sniff=on
-
-*sniff* subscribes and blocks, one line per packet, until ctrl-c. With a
-filter, what does not match is dropped inside the switch and never crosses
-the wire. Four shapes::
-
-    --dump    the raw pane of webshark, the default
-    --bytes   one line per packet, bytes separated by spaces
-    --line    one line per packet, hex end to end
-    --count   nothing decoded: every second, packets and Mbit/s received and
-              packets dropped, a total at ctrl-c
-
-The packet numbers are given by the server to every packet that passed the
-filter; a gap in them is packets the server dropped for this client because
-its connection was behind, 8 MB queued.
+The address of a guest: ip=, gw=
+================================
 
 ::
 
-    No. 23     Time 1785794120.183937 (+0.000000)   Length 522 of 522
-    0000   02 62 e7 bd 02 00 02 5e b6 4f 03 00 08 00 45 00   .b.....^.O....E.
+    cloonix cli nemo cnf cnt1 eth0 ip=10.0.1.2/24 gw=10.0.1.1
+    cloonix cli nemo cnf cnt1 eth0 ip=fd00:1::2/64
+    cloonix cli nemo cnf cnt2 eth0 ip=dhcp
 
-Anything containing brackets, *!*, *&&* or *||* must be quoted.
+*eth0* may be written *0*. The first line does in the guest what *ip link*, *ip addr* and *ip route* do. The address takes
+the place of the one of the same family. *off* takes it away.
 
-.. _capture_filters:
+*ip=dhcp* asks a nat of its lan, or any dhcp server there, with no client in the image: the address, the gateway and the
+name servers are set, and the line that sets the same by hand is shown. It asks once: an address given for an hour is not renewed.
 
-Capture filters
----------------
 
-A subset of the tcpdump capture grammar, applied to bytes as they arrive::
-
-    ip  ip6  arp                  ethertype
-    tcp  udp                      over ipv4 or ipv6
-    icmp  icmp6                   ipv4 only, ipv6 only
-    igmp                          ipv4
-    ip proto 89   ip6 proto 89    the protocol number, the next header in ipv6
-    mpls  mpls 16400              ethertype 0x8847 or 0x8848; with a label, the
-                                  label of that depth: each mpls word of a filter
-                                  reads one label deeper, the first the outer one
-    host 10.0.0.1                 either end; also the arp for that address
-    src host   dst host           one end
-    net 10.1.0.0/16               either end inside; src net, dst net
-    host 2001:db8::1   net 2001:db8:3:3::/64   the same in ipv6, prefixes up to 128
-    port 5060                     either port, tcp or udp; src port, dst port
-    portrange 5060-5070           src portrange, dst portrange
-    less 100   greater 300        frame length, headers included
-    and  or  not  ( )             && || ! accepted
-
-Two terms side by side mean *and*; *and* binds tighter than *or*; a
-protocol word qualifies the term after it, so ``not udp portrange
-10000-10100`` is *not (udp and portrange ...)*. Addresses are ipv4 only. A
-fragment other than the first matches no port term. Not there: byte
-offsets, *vlan*, *ether host*, ipv6 extension headers, anything stateful.
-On an air the filter reads ethernet only and passes every 802.11 frame;
-the display filters of webshark select the frames of an air.
+A port of a guest: open
+=======================
 
 ::
 
-    udp port 5060                        sip signalling, no rtp
-    icmp or arp                          an idle lan
-    tcp and not port 22                  everything but your ssh
-    host 10.0.0.1 and not icmp           one machine, without the pings
-    (tcp or udp) and dst host 10.0.0.2   anything addressed to one machine
-    not udp portrange 10000-10100        everything except an rtp flood
-    ip and not udp and not tcp           ospf, esp, vrrp: protocols without a port
+    ~$ cloonix cli nemo open web 80
+    http://127.0.0.1:8080 is port 80 of web, ctrl-c ends it
 
-A wrong filter is refused with the reason::
+The browser of your machine reads the server of *web*, by the path of *ssh*: no nat, no address.
+*8888:80* chooses the port here. 20 connections at once; the guest needs *bash*.
 
-    refused by the cloonix server: bad filter: 'http' is not a port number
-    refused: bad filter: '33' is not a prefix length between 0 and 32
-    refused: bad filter: ')' does not belong there, an 'and' or 'or' may be missing
+
+Is the lab right: test
+======================
+
+A file of checks, one per line: a guest, a command, what is wanted::
+
+    # the lab of monday
+    pc    ping -c 1 -W 1 10.0.2.2            within 60
+    r1    vtysh -c "show ip ospf neighbor"   says Full  within 30
+    fw    nft list ruleset                   never "policy accept"
+    pc    ping -c 1 -W 1 10.0.9.9            fails
+    cloonix cli nemo cnf r1 eth1 link=down
+
+*within* tries again for that many seconds, *says* and *never* are regular expressions, *fails*
+wants an exit code that is not 0. Every line is played, *ok 1* or *not ok 1* and why; the exit
+code is 1 when one line fails::
+
+    cloonix cli nemo test lab.txt
+
+The same lines can be the *tests:* of a net kept as a file (:doc:`labfile`).
+
+
+How long a path is down: outage
+===============================
+
+::
+
+    ~$ cloonix cli nemo outage pc 10.0.4.2 cut r1 eth1
+    pc reaches 10.0.4.2
+    the cable of r1 eth1 cut
+      no answer for 1.07 s
+    the cable mended
+      no ping lost
+
+A ping leaves *pc* every 20 ms; the cable is mended in every case. A path that does not come back
+is given up after 120 s, or *--wait*. With no cable named, *outage* watches until ctrl-c.
+
+
+Two panes: files
+================
+
+::
+
+    cloonix cli nemo files cnt1           # this machine left, a guest right
+    cloonix cli nemo files cnt1 cnt2      # a guest on each side
+
+A copy goes from the active pane to the other, a directory with all it holds. *Tab* changes the pane, *Enter*
+opens a directory, *Backspace* goes up; *F5* or *c* copies, *F7* or *m* makes a directory, *F8* or *d* deletes after a
+yes, *F10* or *q* leaves. *F1* or *?* gives all the keys.
 
 
 Playing a demo
@@ -666,132 +428,42 @@ Playing a demo
 
 ::
 
-    cloonix cli nemo demo                              every demo, as area/name.py
-    cloonix cli nemo demo routing                      the demos of the area
-    cloonix cli nemo demo routing/frrmix.py        play it
-    cloonix cli nemo demo frrmix                       the short name resolves too
-    /usr/share/cloonix/demos/cloonix/c2c.py nemo fido mito   three nets: run the file itself
-
-The demo runs on the machine you typed on and drives the server over the
-net. *demo* passes the net name and nothing else, so a demo that takes
-several, *cloonix/c2c.py* with its three nets, is run as a file. The demos
-chapter has each one.
+    cloonix cli nemo demo                              # every demo, as area/name.py
+    cloonix cli nemo demo routing                      # the demos of one area
+    cloonix cli nemo demo bgp                          # the demos that speak of bgp
+    cloonix cli nemo demo routing/frrmix.py            # play it; frrmix is enough
+    /usr/share/cloonix/demos/cloonix/c2c.py nemo fido mito   # three nets: run the file itself
 
 
-When anything fails
-===================
+Another machine
+===============
 
-One shape, whichever verb and whichever layer::
+.. image:: /svg/client_anywhere.svg
+   :align: center
+   :width: 100%
 
-    cloonix: cannot reach the cloonix server
-      asked : add cnt c1 eth=1 trixie
-      where : net mito -- the server at 127.0.0.1:45212
-      reason: [Errno 111] Connection refused
-      try   : cloonix start mito
-      try   : cloonix list      to see which nets answer
+The client is python with its standard library, for linux and macos. Copy *cloonix* and the
+*cloonix_\*.py* files beside it, and name the server on the line, address, port, password, with no
+net after *cli*::
 
-Exit codes::
+    cloonix -s 192.168.1.9:45211:nemoclown cli dump topo
+    cloonix -s 192.168.1.9:45211:nemoclown cli ssh cnt1
 
-    0    it worked
-    1    the request reached the server and did not succeed
-    2    it never got that far: usage, config, connection
-    3    the client itself broke; --raw shows the traceback
+With the address of the server in *cloonix_ip* of the *cloonix_config.py* copied, the name of the net is
+enough: *cloonix cli nemo ssh cnt1*. What the firewall of the server lets in: :doc:`configure`.
 
-*add*, *del*, *plug*, *unplug*, *cnf* and *save* are answered by the
-server when done or when refused, and the client waits for that answer, the
-wait sized by the verb::
-
-    REFUSED by the cloonix server at 127.0.0.1:45211
-      asked : add cnt trix1 eth=1 trixie
-      reason: CNT ERROR trix1: no_vswitchd_for_net_nemo
-      the container was refused by suid_power; the lines before its refusal are in the server log:
-        bundle: sudo journalctl -b | grep -i "suid\|crun"
-        toy:    ./<net>cmd shell, then grep -i "suid\|crun" /var/log/syslog
-
-    NO ANSWER from the cloonix server at 127.0.0.1:45211 after 59.6s (waited up to 60s)
-      asked : add cnt trix1 eth=1 trixie
-      This verb is answered when it has worked and when it has failed,
-      so neither happened in that time.
-      What the server has now:
-        cloonix cli <net> dump commands
-      The server side:
-        bundle: sudo journalctl -b | grep -i "cloonix\|suid\|crun"
-        toy:    ./<net>cmd shell, then grep -i "cloonix\|suid\|crun" /var/log/syslog
-      ...
-        cloonix --wait 240 cli ...
-
-Silence is never read as success. *--wait <s>* overrides the wait and
-means the caller has chosen: a wait that expires then reports nothing and
-does not fail.
-
-The ok of *add kvm* and *add cnt* says the machine runs; the agent inside
-it answers *ssh* a few seconds later, and a script waits for that with
-a first *ssh* that is allowed to fail, as every demo does.
+*start* works on the machine of the server only.
 
 
-Tab completion
-==============
+The options
+===========
 
-Nothing is installed in any shell and no directory of the machine is
-touched. The hook is printed by the client and evalled by whoever wants it,
-in a bash or a zsh::
+They come before the verb::
 
-    eval "$(cloonix --completion)"
-
-Put that line in *~/.bashrc*. Then::
-
-    cloonix <TAB>                       list start stop cli
-    cloonix cli <TAB>                   the nets of cloonix.cfg that answer
-    cloonix start <TAB>                 the nets that do not
-    cloonix stop <TAB>                  the nets that answer
-    cloonix cli nemo <TAB>              the fourteen verbs of cli
-    cloonix cli nemo add <TAB>          kvm win freebsd cisco cnt tap nat a2b c2c phy
-    cloonix cli nemo cnf cnt1 <TAB>     eth0 cpu=50 ram=200 x=300, what fits a cnt
-    cloonix cli nemo dump <TAB>         config topo json drawing commands pid images ip namespaces ovs-vsctl
-    cloonix cli nemo ssh <TAB>          the guests of the running net
-    cloonix cli nemo demo <TAB>         the areas, then the demos of one
-
-Where nothing can be completed, a name to invent, a number, an image, tab
-prints the syntax of the place and fills a typical example::
-
-    ~$ cloonix cli nemo add cnt <TAB>
-    cloonix cli nemo add cnt <name> [eth=N] [--persistent] [startup_env=VAR=val] [vmount=spec] [wlan=N] [mac_addr=ethN:xx:xx:xx:xx:xx:xx] <directory>   e.g. cnt1
-
-so *cli nemo add cnt* and three tabs give *cli nemo add cnt cnt1 eth=1
-trixie*. The example is not a fact: nothing on the client side knows which
-images the server has, and a wrong one is refused at execution.
-
-The completion reads nothing from the machine it runs on: the words come
-from its own tables or from the server, so a client on a laptop offers what
-a client on the server does. The one exception is the demo list, read from
-the disk the client plays from. The nets and the guests are asked under
-0.70 s; a net that never answers is not offered by *cli* and *stop*, and
-is offered by *start*.
-
-The client writes nothing on the machine: no history file, no config file
-of its own, nothing handed to the shell history. A command ends on its own
-report. For the syntax line on a single tab, in *~/.inputrc*::
-
-    set show-all-if-ambiguous on
-
-
-Any operating system
-====================
-
-The client and its helpers copied to a windows or a macos machine reach a
-cloonix running elsewhere over 45211, with *cloonix_config.py* beside them
-or *-s host:port:passwd*. On windows, raw keystrokes come through the
-console api: use the windows console or windows terminal, not the mintty of
-git bash, which gives line mode. *scp -r* pulling a tree with symlinks needs
-developer mode.
-
-*win_client/* makes an installer for one user, no administrator::
-
-    ./win_client/make_win_zip.sh          writes /tmp/cloonix-client-win-__LAST__.zip
-
-Extract the zip on windows and run *install.bat*: it finds the newest python
-3.7 or later, writes *cloonix.cmd*, sets the PATH and *CLOONIX_CLIENT*,
-which lets a demo start the client as *<interpreter> <file>* since
-CreateProcess finds no *.cmd* by bare name. *uninstall.cmd*, or Settings,
-Apps, Cloonix client, takes it back. Every demo runs there except *cisco*,
-which drives serial consoles through a pty.
+    --wait <s>                       seconds to wait for an answer
+    -s, --server host:port:passwd    a server not in the config; then no net on the line
+    --cfg <file>                     another cloonix_config.py
+    --raw                            the python traceback instead of the report
+    --completion                     print the line for the tab key
+    --version                        cloonix __LAST__
+    -h, --help                       the list of the verbs

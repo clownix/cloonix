@@ -1,6 +1,5 @@
 #!/bin/bash
 # Build a Fedora 45 GNOME desktop VM from fedora45.qcow2.
-NET="nemo"
 VMNAME="pod"
 SRC="fedora45.qcow2"
 QCOW2="fedora45_gnome.qcow2"

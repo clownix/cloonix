@@ -15,9 +15,6 @@
 
 #include "wmem_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @addtogroup wmem
  *  @{
@@ -62,18 +59,12 @@ G_GNUC_MALLOC;
 
 /** Cleanup memory used by tree.  Intended for NULL scope allocated trees */
 
-void
-wmem_tree_destroy(wmem_tree_t *tree, bool free_keys, bool free_values);
 
 /** Returns true if the tree is empty (has no nodes). */
 
-bool
-wmem_tree_is_empty(wmem_tree_t *tree);
 
 /** Returns number of nodes in tree */
 
-unsigned
-wmem_tree_count(wmem_tree_t* tree);
 
 /** Insert a node indexed by a uint32_t key value.
  *
@@ -94,8 +85,6 @@ wmem_tree_insert32(wmem_tree_t *tree, uint32_t key, void *data);
  * if present.
  */
 
-bool
-wmem_tree_contains32(wmem_tree_t *tree, uint32_t key);
 
 /** Look up a node in the tree indexed by a uint32_t integer value. If no node is
  * found the function will return NULL.
@@ -117,11 +106,8 @@ wmem_tree_lookup32_le(wmem_tree_t *tree, uint32_t key);
  * not will find it.
  */
 
-void *
-wmem_tree_remove32(wmem_tree_t *tree, uint32_t key);
 
 /** case insensitive strings as keys */
-#define WMEM_TREE_STRING_NOCASE                 0x00000001
 /** Insert a new value under a string key. Like wmem_tree_insert32 but where the
  * key is a null-terminated string instead of a uint32_t. You may pass
  * WMEM_TREE_STRING_NOCASE to the flags argument in order to make it store the
@@ -130,23 +116,16 @@ wmem_tree_remove32(wmem_tree_t *tree, uint32_t key);
  * Do not expect it to honor the rules of your language; for example, "I"
  * will always be mapped to "i". */
 
-void
-wmem_tree_insert_string(wmem_tree_t *tree, const char* key, void *data,
-        uint32_t flags);
 
 /** Lookup the value under a string key, like wmem_tree_lookup32 but where the
  * keye is a null-terminated string instead of a uint32_t. See
  * wmem_tree_insert_string for an explanation of flags. */
 
-void *
-wmem_tree_lookup_string(wmem_tree_t* tree, const char* key, uint32_t flags);
 
 /** Remove the value under a string key.  This is not really a remove, but the
  * value is set to NULL so that wmem_tree_lookup_string not will find it.
  * See wmem_tree_insert_string for an explanation of flags. */
 
-void *
-wmem_tree_remove_string(wmem_tree_t* tree, const char* key, uint32_t flags);
 
 typedef struct _wmem_tree_key_t {
     uint32_t length;    /**< length in uint32_t words */
@@ -213,16 +192,6 @@ wmem_tree_lookup32_array(wmem_tree_t *tree, wmem_tree_key_t *key);
 void *
 wmem_tree_lookup32_array_le(wmem_tree_t *tree, wmem_tree_key_t *key);
 
-/** Function type for processing one node of a tree during a traversal. Value is
- * the value of the node, userdata is whatever was passed to the traversal
- * function. If the function returns true the traversal will end prematurely.
- */
-typedef bool (*wmem_foreach_func)(const void *key, void *value, void *userdata);
-
-
-/** Function type to print key/data of nodes in wmem_print_tree_verbose */
-typedef void (*wmem_printer_func)(const void *data);
-
 
 /** Inorder traversal (left/parent/right) of the tree and call
  * callback(value, userdata) for each value found.
@@ -230,34 +199,12 @@ typedef void (*wmem_printer_func)(const void *data);
  * Returns true if the traversal was ended prematurely by the callback.
  */
 
-bool
-wmem_tree_foreach(wmem_tree_t* tree, wmem_foreach_func callback,
-        void *user_data);
-
 
 /* Accepts callbacks to print the key and/or data (both printers can be null) */
 
-void
-wmem_print_tree(wmem_tree_t *tree, wmem_printer_func key_printer, wmem_printer_func data_printer);
 
 /**   @}
  *  @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_TREE_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

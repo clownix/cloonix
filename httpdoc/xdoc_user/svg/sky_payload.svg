@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.r{font-size:11px;fill:#e94560}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+.pan{fill:#dce8f7;stroke:#0f3460;stroke-width:1.2}
+.up{stroke:#0f3460;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#a)}
+.dn{stroke:#e94560;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#ar)}
+.isl{stroke:#8e44ad;stroke-width:2;fill:none;stroke-dasharray:4 3}
+.soft{fill:#f7f8fa;stroke:#c9ced6;stroke-width:1}
+.beam{fill:#fff4c8;fill-opacity:0.55;stroke:#c8a24a;stroke-width:1;stroke-dasharray:4 3}
+</style>
+<rect width="900" height="520" fill="#ffffff"/>
+<text x="20" y="22" class="t">Inside the satellite: what it does with a frame, fwd_mode= and rtn_mode= of each gateway</text>
+<rect x="15" y="40" width="280" height="250" rx="6" class="soft"/>
+<text x="155" y="60" class="b" text-anchor="middle">transparent, a bent pipe</text>
+<rect class="pan" x="113.4" y="100.8" width="27.2" height="14.4"/>
+<rect class="pan" x="169.4" y="100.8" width="27.2" height="14.4"/>
+<rect class="sat" x="140.6" y="96.8" width="28.8" height="22.4" rx="3"/>
+<text x="155" y="80" class="s" text-anchor="middle">amplifies, changes frequency</text>
+<text x="155" y="262" class="m" text-anchor="middle">fwd_mode=transparent</text>
+<text x="155" y="316" class="s" text-anchor="middle">the noise of the uplink goes down too:</text>
+<text x="155" y="330" class="s" text-anchor="middle">the c/n of a frame is that of its two</text>
+<text x="155" y="344" class="s" text-anchor="middle">links together; most satellites</text>
+<rect x="310" y="40" width="280" height="250" rx="6" class="soft"/>
+<text x="450" y="60" class="b" text-anchor="middle">regenerative</text>
+<rect class="pan" x="408.4" y="100.8" width="27.2" height="14.4"/>
+<rect class="pan" x="464.4" y="100.8" width="27.2" height="14.4"/>
+<rect class="sat" x="435.6" y="96.8" width="28.8" height="22.4" rx="3"/>
+<text x="450" y="80" class="s" text-anchor="middle">decodes, codes again</text>
+<text x="450" y="262" class="m" text-anchor="middle">fwd_mode=bbframe</text>
+<text x="450" y="316" class="s" text-anchor="middle">each link judged on its own c/n: a frame</text>
+<text x="450" y="330" class="s" text-anchor="middle">under its threshold is lost at the satellite,</text>
+<text x="450" y="344" class="s" text-anchor="middle">counted in uplink_lost or rtn_lost</text>
+<rect x="605" y="40" width="280" height="250" rx="6" class="soft"/>
+<text x="745" y="60" class="b" text-anchor="middle">switching on board</text>
+<rect class="pan" x="703.4" y="100.8" width="27.2" height="14.4"/>
+<rect class="pan" x="759.4" y="100.8" width="27.2" height="14.4"/>
+<rect class="sat" x="730.6" y="96.8" width="28.8" height="22.4" rx="3"/>
+<text x="745" y="80" class="s" text-anchor="middle">decodes, reads the mac, switches</text>
+<text x="745" y="262" class="m" text-anchor="middle">fwd_mode=ip rtn_mode=ip</text>
+<text x="745" y="316" class="s" text-anchor="middle">a terminal to a terminal of any beam,</text>
+<text x="745" y="330" class="s" text-anchor="middle">two crossings, no gateway; the gateway</text>
+<text x="745" y="344" class="s" text-anchor="middle">still gives the slots and the modcods</text>
+<path d="M80,230 L80,223" stroke="#5a6472" stroke-width="2"/>
+<path d="M70.2,217.12 A9.8,7.84 0 0 0 89.8,217.12 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M220,230 L220,223" stroke="#5a6472" stroke-width="2"/>
+<path d="M210.2,217.12 A9.8,7.84 0 0 0 229.8,217.12 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path class="up" d="M84,210 L140,124"/>
+<path class="dn" d="M170,124 L216,210"/>
+<text x="98" y="170" class="s" text-anchor="end">c/n up</text>
+<text x="202" y="170" class="s">c/n down</text>
+<path d="M375,230 L375,223" stroke="#5a6472" stroke-width="2"/>
+<path d="M365.2,217.12 A9.8,7.84 0 0 0 384.8,217.12 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M515,230 L515,223" stroke="#5a6472" stroke-width="2"/>
+<path d="M505.2,217.12 A9.8,7.84 0 0 0 524.8,217.12 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path class="up" d="M379,210 L435,124"/>
+<path class="dn" d="M465,124 L511,210"/>
+<path d="M395,160 l12,12 m0,-12 l-12,12" stroke="#e94560" stroke-width="2.5"/>
+<text x="392" y="186" class="r" text-anchor="end">lost up</text>
+<path class="beam" d="M735,120 L640,234 L720,234 Z"/>
+<path class="beam" d="M755,120 L790,234 L870,234 Z"/>
+<path d="M670,230 L670,223" stroke="#5a6472" stroke-width="2"/>
+<path d="M660.2,217.12 A9.8,7.84 0 0 0 679.8,217.12 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M840,230 L840,223" stroke="#5a6472" stroke-width="2"/>
+<path d="M830.2,217.12 A9.8,7.84 0 0 0 849.8,217.12 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path class="up" d="M674,210 L728,124"/>
+<path class="dn" d="M762,124 L836,210"/>
+<text x="680" y="200" class="s" text-anchor="middle">beam 1</text>
+<text x="830" y="200" class="s" text-anchor="middle">beam 2</text>
+<rect class="pan" x="208.4" y="412.8" width="27.2" height="14.4"/>
+<rect class="pan" x="264.4" y="412.8" width="27.2" height="14.4"/>
+<rect class="sat" x="235.6" y="408.8" width="28.8" height="22.4" rx="3"/>
+<rect class="pan" x="518.4" y="412.8" width="27.2" height="14.4"/>
+<rect class="pan" x="574.4" y="412.8" width="27.2" height="14.4"/>
+<rect class="sat" x="545.6" y="408.8" width="28.8" height="22.4" rx="3"/>
+<path class="isl" d="M300,420 L510,420"/>
+<text x="405" y="412" class="ms" text-anchor="middle">isl_delay=, ms each way</text>
+<text x="250" y="400" class="s" text-anchor="middle">the satellite of the terminals</text>
+<text x="560" y="400" class="s" text-anchor="middle">a second satellite</text>
+<path d="M690,506 L690,499" stroke="#5a6472" stroke-width="2"/>
+<path d="M680.2,493.12 A9.8,7.84 0 0 0 699.8,493.12 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path class="dn" d="M590,430 L684,488"/>
+<text x="820" y="416" class="m" text-anchor="middle">gw2 isl=on: a gateway</text>
+<text x="820" y="430" class="s" text-anchor="middle">the first satellite</text>
+<text x="820" y="442" class="s" text-anchor="middle">does not see</text>
+<text x="20" y="384" class="b">an inter satellite link</text>
+<text x="20" y="460" class="s">every frame between the gateway and the</text>
+<text x="20" y="474" class="s">terminals of its spot takes it, both ways</text>
+</svg>

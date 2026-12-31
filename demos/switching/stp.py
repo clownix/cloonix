@@ -19,8 +19,9 @@ round the far bridge, and is flooded again.
          counting what comes back, then a port taken down by hand.
   ACT 3  spanning tree on: a root is elected and one port goes to blocking,
          read out of the kernel; the same arp arrives a handful of times.
-  ACT 4  the forwarding wire cut under a ping, the seconds counted until the
-         blocked port takes over: the delay RSTP was written to shorten.
+  ACT 4  the cable of the forwarding port cut under a ping, cnf br1 eth<i>
+         link=down, the seconds counted until the blocked port takes over:
+         the delay RSTP was written to shorten.
 
 Image: trixie            (the plain one: iproute2 and ping)
 Size:  2 containers, 2 lans
@@ -42,7 +43,8 @@ THE PACKET TO CATCH
     cloonix cli nemo sniff br1 eth1 --dump arp
 
   During ACT 4 the icmp goes quiet when the other wire is cut and resumes
-  about thirty seconds later, the blocked port having listened and learned:
+  about fifty seconds later, the last BPDU of that wire having expired, twenty
+  seconds, then the blocked port having listened and learned, thirty:
   that gap is 802.1D, measured.
 
     cloonix cli nemo sniff br1 eth1 --dump icmp
@@ -68,25 +70,22 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, CLOONIX, answers, capturable, check_net, erase_net, in_lst,
-    parse_bytes_line, place, run, show, ssh, step, story, wait_exists,
-    unavailable,
-    EXIT_UNAVAILABLE)
+    CLOONIX, EXIT_UNAVAILABLE, NET, answers, capturable, check_net,
+    erase_net, failed, in_lst, need_host_modules, parse_bytes_line, place,
+    run, show, ssh, step, story, unavailable, wait_exists)
 
 ROOTFS_CHOICES = ("trixie", "trixie_systemd")
+HOST_MODULES = ("bridge",)
 
 HISTORY = """\
-Spanning tree was written by Radia Perlman at Digital Equipment Corporation
-in 1985, in one afternoon by her own account, with a poem in the paper that
-states the algorithm in verse. Bridges elect a root, each keeps its cheapest
-path to it and blocks every other port, so a loop of wires becomes a tree
-without anybody drawing one. IEEE 802.1D adopted it in 1990; the rapid
-version, 802.1w, came in 2001 and is what the kernel runs today. The bridge
-under study is the one of the linux kernel, written by Lennert Buytenhek for
-the 2.4 series, driven here with the bridge command of iproute2.
+Radia Perlman wrote the spanning tree at Digital Equipment Corporation in
+1985, with a poem that states the algorithm. The bridges elect a root, keep
+their cheapest path to it and block the rest: a loop of wires becomes a tree.
+IEEE 802.1D took it in 1990. The bridge of linux, by Lennert Buytenhek, runs
+it here.
 
-Today: every managed switch ships with spanning tree enabled; a second cable
-plugged between two office switches is the loop it removes.
+Today: every managed switch has it on; a second cable between two office
+switches is the loop it removes.
 """
 
 B1, B2 = "br1", "br2"
@@ -105,27 +104,24 @@ PORT_STATE = {"0": "disabled", "1": "listening", "2": "learning",
 def choose_rootfs():
     said = ""
     for cand in ROOTFS_CHOICES:
-        r = run("cloonix cli %s add cnt probe_stp eth=1 %s" % (NET, cand))
+        r = run("cloonix cli %s add cnt probe_stp eth=1 %s" % (NET, cand), check=False)
         ok = (r.returncode == 0) and wait_exists("probe_stp", 20)
-        run("cloonix --wait 0.3 cli %s del probe_stp" % NET)
+        run("cloonix --wait 0.3 cli %s del probe_stp" % NET, check=False)
         if ok:
             return cand
         said = (r.stdout + r.stderr).strip() or "nothing"
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_bulk/"
-             "trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm && ./cnt_trixie.sh"
+             "cd vm_create/cnt_kvm && ./cnt_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said))
 
 def create(name, rootfs):
     last = ""
     for _ in range(6):
-        r = run("cloonix cli %s add cnt %s eth=2 %s" % (NET, name, rootfs))
+        r = run("cloonix cli %s add cnt %s eth=2 %s" % (NET, name, rootfs), check=False)
         last = (r.stdout + r.stderr).strip()
         if r.returncode == 0 and wait_exists(name):
             return
@@ -305,11 +301,11 @@ def arp_once(node):
     Nobody answers, so what is on the wire is the broadcast and nothing
     else -- which is what makes the count afterwards mean something.
     """
-    run('cloonix cli %s ssh %s "ping -c 1 -W 1 %s"' % (NET, node, NOBODY))
+    run('cloonix cli %s ssh %s "ping -c 1 -W 1 %s"' % (NET, node, NOBODY), check=False)
 
 def ping(node, target, count=5, wait=2):
     return run('cloonix cli %s ssh %s "ping -c %s -W %s %s"'
-               % (NET, node, count, wait, target)).returncode == 0
+               % (NET, node, count, wait, target), check=False).returncode == 0
 
 LAYOUT = {
     B1: (-300, 0),
@@ -340,7 +336,7 @@ def emergency():
     """Break the loop, whatever else has gone wrong."""
     for node in ALL:
         run('cloonix cli %s ssh %s "ip link set dev eth1 down"'
-            % (NET, node))
+            % (NET, node), check=False)
 
 def main():
     story(HISTORY)
@@ -357,16 +353,17 @@ def main():
     step("ACT 1: two bridges, ONE wire between them")
     for name in ALL:
         create(name, rootfs)
-    run("cloonix cli %s plug %s eth0 %s" % (NET, B1, LAN_X))
-    run("cloonix cli %s plug %s eth0 %s" % (NET, B2, LAN_X))
-    run("cloonix cli %s plug %s eth1 %s" % (NET, B1, LAN_Y))
-    run("cloonix cli %s plug %s eth1 %s" % (NET, B2, LAN_Y))
+    run("cloonix cli %s plug %s eth0 %s" % (NET, B1, LAN_X), check=False)
+    run("cloonix cli %s plug %s eth0 %s" % (NET, B2, LAN_X), check=False)
+    run("cloonix cli %s plug %s eth1 %s" % (NET, B1, LAN_Y), check=False)
+    run("cloonix cli %s plug %s eth1 %s" % (NET, B2, LAN_Y), check=False)
     for name in ALL:
         end = time.time() + 90
         while time.time() < end and not answers(name):
             time.sleep(2)
         if not answers(name):
             raise RuntimeError("%s never answered ssh" % name)
+    need_host_modules(B1, HOST_MODULES)
     for name in ALL:
         bridge_up(name)
         stp(name, False)
@@ -381,7 +378,7 @@ def main():
     tap = Tap(B1, 1, "arp")
     if not tap.ready():
         emergency()
-        sys.exit("could not subscribe to %s" % LAN_Y)
+        failed("could not subscribe to %s" % LAN_Y)
     time.sleep(1.0)
     tap.clear()
     story("      bringing eth1 up on both bridges. There is now a loop and")
@@ -435,7 +432,7 @@ def main():
     tap = Tap(B1, 1, "arp")
     if not tap.ready():
         emergency()
-        sys.exit("could not subscribe to %s" % LAN_Y)
+        failed("could not subscribe to %s" % LAN_Y)
     time.sleep(1.0)
     tap.clear()
     arp_once(B1)
@@ -459,7 +456,7 @@ def main():
     tap = Tap(B1, 0)
     if not tap.ready():
         emergency()
-        sys.exit("could not subscribe to %s" % LAN_X)
+        failed("could not subscribe to %s" % LAN_X)
     time.sleep(5.0)
     with tap.lock:
         frames = list(tap.frames)
@@ -492,7 +489,7 @@ def main():
         outage = None
     else:
         cut = forwarding_on_b1[0]
-        ssh(B1, "ip link set dev %s down" % cut)
+        run("cloonix cli %s cnf %s %s link=down" % (NET, B1, cut))
         started = time.time()
         outage = None
         while time.time() - started < 90:
@@ -500,14 +497,17 @@ def main():
                 outage = time.time() - started
                 break
             time.sleep(1)
-        ssh(B1, "ip link set dev %s up" % cut)
+        run("cloonix cli %s cnf %s %s link=up" % (NET, B1, cut))
     story()
     if outage is None:
         story("      it had not come back after 90 s.")
     else:
-        story("        %s was taken down. The far side came back after"
-              % forwarding_on_b1[0])
-        story("        %.0f seconds." % outage)
+        story("        the cable of %s %s was cut on the side of the switch,"
+              % (B1, forwarding_on_b1[0]))
+        story("        the port losing its carrier as when a plug is pulled")
+        story("        out. The far side came back after %.0f seconds, the"
+              % outage)
+        story("        time to converge.")
         story()
         story("      Listening then learning, fifteen seconds each, before a")
         story("      blocked port is allowed to forward. That is 802.1D as")
@@ -528,26 +528,31 @@ def main():
         bad.append("spanning tree changed nothing: %d frames before, %d"
                    " after" % (storm, quiet))
     if bad:
-        sys.exit("\n" + "\n".join("  " + b for b in bad))
+        failed("\n" + "\n".join("  " + b for b in bad))
 
     story("""
 the network is left up, with spanning tree on. Things to try:
 
   the BPDUs, live -- unfiltered, because nothing names them:
-    cloonix cli %s sniff br1 eth0 --dump
+cloonix cli %s sniff br1 eth0 --dump
 
   which port is blocking, from the kernel rather than from a protocol:
-    cloonix cli %s ssh br1 "bridge link"
+cloonix cli %s ssh br1 "bridge link"
 
   make the other bridge the root by giving it a better priority, and watch
   the blocked port move:
-    cloonix cli %s ssh br2 "ip link set dev br0 type bridge priority 4096"
+cloonix cli %s ssh br2 "ip link set dev br0 type bridge priority 4096"
+
+  cut the cable of the forwarding port yourself, the one bridge link above
+  names, and count the seconds of silence again, then mend it:
+cloonix cli %s cnf br1 eth0 link=down
+cloonix cli %s cnf br1 eth0 link=up
 
   and turn spanning tree off again with both wires up, to see the storm
   come back -- then break it the only way there is:
-    cloonix cli %s ssh br1 "ip link set dev br0 type bridge stp_state 0"
-    cloonix cli %s ssh br2 "ip link set dev eth1 down"
-""" % (NET, NET, NET, NET, NET))
+cloonix cli %s ssh br1 "ip link set dev br0 type bridge stp_state 0"
+cloonix cli %s ssh br2 "ip link set dev eth1 down"
+""" % (NET, NET, NET, NET, NET, NET, NET))
 
 if __name__ == "__main__":
     try:

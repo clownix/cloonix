@@ -14,9 +14,6 @@
 #include "packet.h"			/* for conversation dissector type */
 #include <epan/wmem_scopes.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /**
  * @file
@@ -39,7 +36,6 @@ extern "C" {
 #define NO_ADDR2 0x01
 #define NO_PORT2 0x02
 #define NO_PORT2_FORCE 0x04
-#define CONVERSATION_TEMPLATE 0x08
 #define NO_PORTS 0x010
 
 /**
@@ -50,10 +46,8 @@ extern "C" {
 #define NO_ADDR_B 0x00010000
 #define NO_PORT_B 0x00020000
 #define NO_PORT_X 0x00040000
-#define NO_ANC    0x00080000
 
 /** Flags to handle endpoints */
-#define USE_LAST_ENDPOINT 0x08		/**< Use last endpoint created, regardless of type */
 
 /* Types of conversations Wireshark knows about. */
 /* XXX: There should be a way to register conversation types used only
@@ -121,43 +115,7 @@ typedef enum {
  * not have known endpoints removed.
  */
 /* Types of conversation endpoints Wireshark knows about. */
-#define ENDPOINT_NONE		CONVERSATION_NONE
-#define ENDPOINT_SCTP		CONVERSATION_SCTP
-#define ENDPOINT_TCP		CONVERSATION_TCP
-#define ENDPOINT_UDP		CONVERSATION_UDP
-#define ENDPOINT_DCCP		CONVERSATION_DCCP
-#define ENDPOINT_IPX		CONVERSATION_IPX
-#define ENDPOINT_NCP		CONVERSATION_NCP
-#define ENDPOINT_EXCHG		CONVERSATION_EXCHG
-#define ENDPOINT_DDP		CONVERSATION_DDP
-#define ENDPOINT_SBCCS		CONVERSATION_SBCCS
-#define ENDPOINT_IDP		CONVERSATION_IDP
-#define ENDPOINT_TIPC		CONVERSATION_TIPC
-#define ENDPOINT_USB		CONVERSATION_USB
-#define ENDPOINT_I2C		CONVERSATION_I2C
-#define ENDPOINT_IBQP		CONVERSATION_IBQP
-#define ENDPOINT_BLUETOOTH	CONVERSATION_BLUETOOTH
-#define ENDPOINT_TDMOP		CONVERSATION_TDMOP
-#define ENDPOINT_DVBCI		CONVERSATION_DVBCI
-#define ENDPOINT_ISO14443	CONVERSATION_ISO14443
-#define ENDPOINT_ISDN		CONVERSATION_ISDN
-#define ENDPOINT_H223		CONVERSATION_H223
-#define ENDPOINT_X25		CONVERSATION_X25
-#define ENDPOINT_IAX2		CONVERSATION_IAX2
-#define ENDPOINT_DLCI		CONVERSATION_DLCI
-#define ENDPOINT_ISUP		CONVERSATION_ISUP
-#define ENDPOINT_BICC		CONVERSATION_BICC
-#define ENDPOINT_GSMTAP		CONVERSATION_GSMTAP
-#define ENDPOINT_IUUP		CONVERSATION_IUUP
-#define ENDPOINT_DVBBBF		CONVERSATION_DVBBBF
-#define ENDPOINT_IWARP_MPA	CONVERSATION_IWARP_MPA
-#define ENDPOINT_BT_UTP		CONVERSATION_BT_UTP
-#define ENDPOINT_LOG		CONVERSATION_LOG
-#define ENDPOINT_MCTP		CONVERSATION_MCTP
-#define ENDPOINT_NVME_MI	CONVERSATION_NVME_MI
-#define ENDPOINT_SNMP		CONVERSATION_SNMP
 
-typedef conversation_type endpoint_type;
 
 /**
  * Conversation element type.
@@ -265,12 +223,7 @@ typedef struct conversation {
  * find_or_create_conversation().
  */
 struct conversation_addr_port_endpoints;
-typedef struct conversation_addr_port_endpoints* conversation_addr_port_endpoints_t;
 
- const address* conversation_key_addr1(const conversation_element_t *key);
- uint32_t conversation_key_port1(const conversation_element_t *key);
- const address* conversation_key_addr2(const conversation_element_t *key);
- uint32_t conversation_key_port2(const conversation_element_t *key);
 
 /**
  * Create a new hash tables for conversations.
@@ -314,27 +267,6 @@ extern void conversation_epan_reset(void);
 
   conversation_t *conversation_new_by_id(const uint32_t setup_frame, const conversation_type ctype, const uint32_t id);
 
-/**
- *
- */
-  conversation_t *conversation_new_deinterlaced(const uint32_t setup_frame, const address *addr1, const address *addr2,
-    const conversation_type ctype, const uint32_t port1, const uint32_t port2, const uint32_t anchor, const unsigned options);
-
-/**
- * Create a deinterlacer conversation, based on two addresses,
- * a type, and several keys (VLAN, Mac, Interface).
- *
- * @param setup_frame The first frame in the conversation.
- * @param addr1 The first address in the identifying tuple.
- * @param addr2 The second address in the identifying tuple.
- * @param ctype The conversation type.
- * @param key1  The first key in the identifying tuple.
- * @param key2  The second key in the identifying tuple.
- * @param key3  The third key in the identifying tuple.
- * @return The new conversation.
- */
-  conversation_t *conversation_new_deinterlacer(const uint32_t setup_frame, const address *addr1, const address *addr2,
-    const conversation_type ctype, const uint32_t key1, const uint32_t key2, const uint32_t key3);
 
 /**
  * A helper function for creating conversations according to the runtime deinterlacing strategy,
@@ -406,18 +338,6 @@ extern void conversation_epan_reset(void);
  conversation_t *find_conversation(const uint32_t frame_num, const address *addr_a, const address *addr_b,
     const conversation_type ctype, const uint32_t port_a, const uint32_t port_b, const unsigned options);
 
- conversation_t *find_conversation_deinterlaced(const uint32_t frame_num, const address *addr_a, const address *addr_b,
-    const conversation_type ctype, const uint32_t port_a, const uint32_t port_b, const uint32_t anchor, const unsigned options);
-
- conversation_t *find_conversation_deinterlacer(const uint32_t frame_num, const address *addr_a, const address *addr_b,
-    const conversation_type ctype, const uint32_t key_a, const uint32_t key_b, const uint32_t key_c);
-
-/**  A wrapper function of find_conversation_deinterlacer() using data from pinfo,
- *  which evaluates the execution context first (user preference, VLAN, interface,..),
- *  and then calls find_conversation_deinterlacer().
- *  The frame number and addresses are taken from pinfo.
- */
- conversation_t *find_conversation_deinterlacer_pinfo(const packet_info *pinfo);
 
  conversation_t *find_conversation_by_id(const uint32_t frame, const conversation_type ctype, const uint32_t id);
 
@@ -432,13 +352,6 @@ extern void conversation_epan_reset(void);
  */
  conversation_t *find_conversation_pinfo(const packet_info *pinfo, const unsigned options);
 
-/**  A helper function that calls find_conversation() using data from pinfo.
- *  It's a simplified version of find_conversation_pinfo() to avoid
- *  unnecessary checks and be limited to read-only, which is the minimal
- *  need for displaying packets in packet_list.
- *  The frame number and addresses are taken from pinfo.
- */
- conversation_t *find_conversation_pinfo_ro(const packet_info *pinfo, const unsigned options);
 
 /**
  * A helper function that calls find_conversation() and, if a conversation is
@@ -452,11 +365,6 @@ extern void conversation_epan_reset(void);
  */
   conversation_t *find_or_create_conversation(packet_info *pinfo);
 
-/**  A helper function that calls find_conversation_by_id() and, if a
- *  conversation is not found, calls conversation_new_by_id().
- *  The frame number is taken from pinfo.
- */
-  conversation_t *find_or_create_conversation_by_id(packet_info *pinfo, const conversation_type ctype, const uint32_t id);
 
 /** Associate data with a conversation.
  * @param conv Conversation. Must not be NULL.
@@ -472,11 +380,6 @@ extern void conversation_epan_reset(void);
  */
  void *conversation_get_proto_data(const conversation_t *conv, const int proto);
 
-/** Remove data associated with a conversation.
- * @param conv Conversation. Must not be NULL.
- * @param proto Protocol ID.
- */
- void conversation_delete_proto_data(conversation_t *conv, const int proto);
 
  void conversation_set_dissector(conversation_t *conversation, const dissector_handle_t handle);
 
@@ -485,41 +388,6 @@ extern void conversation_epan_reset(void);
 
  dissector_handle_t conversation_get_dissector(conversation_t *conversation, const uint32_t frame_num);
 
-/**
- * Save address+port information in the current packet info; it can be matched
- * by find_conversation_pinfo or find_conversation.
- * Supports wildcarding.
- * @param pinfo Packet info.
- * @param addr1 The first address in the identifying tuple.
- * @param addr2 The second address in the identifying tuple.
- * @param ctype The conversation type.
- * @param port1 The first port in the identifying tuple.
- * @param port2 The second port in the identifying tuple.
- */
- void conversation_set_conv_addr_port_endpoints(struct _packet_info *pinfo, address* addr1, address* addr2,
-    conversation_type ctype, uint32_t port1, uint32_t port2);
-
-/**
- * Save conversation elements including ID information in the current
- * packet info which can be matched by conversation_get_id_from_elements.
- * Does not support wildcarding.
- * @param pinfo Packet info.
- * @param ctype The conversation type.
- * @param id A unique ID.
- */
- void conversation_set_elements_by_id(struct _packet_info *pinfo,
-    conversation_type ctype, uint32_t id);
-
-/**
- * @brief Get the ID value from the conversation elements in the packet info.
- * @param pinfo Packet info.
- * @param ctype The conversation type.
- * @param options USE_LAST_ENDPOINT or 0.
- * @return The ID value from the elements if successful, or 0
- *   on failure.
- */
- uint32_t conversation_get_id_from_elements(struct _packet_info *pinfo,
-    conversation_type ctype, const unsigned options);
 
 /**
  * Given two address/port pairs for a packet, search for a matching
@@ -535,8 +403,6 @@ extern void conversation_epan_reset(void);
     const uint32_t port_a, const uint32_t port_b, tvbuff_t *tvb, packet_info *pinfo,
     proto_tree *tree, void* data, const unsigned options);
 
- bool try_conversation_dissector_by_id(const conversation_type ctype, const uint32_t id, tvbuff_t *tvb,
-    packet_info *pinfo, proto_tree *tree, void* data);
 
 /* These routines are used to set undefined values for a conversation */
 
@@ -554,13 +420,6 @@ extern void conversation_epan_reset(void);
  */
  void conversation_set_addr2(conversation_t *conv, const address *addr);
 
-/**
- * @brief Get a hash table of conversation hash table.
- *
- * @return A wmem_map_t * of (const char *: wmem_map_t *).
- * Each value is a wmem_map_t * of (const conversation_element_t *: void *).
- */
- wmem_map_t *get_conversation_hashtables(void);
 
 /* Temporary function to handle port_type to conversation_type conversion
    For now it's a 1-1 mapping, but the intention is to remove
@@ -568,14 +427,5 @@ extern void conversation_epan_reset(void);
  */
  conversation_type conversation_pt_to_conversation_type(port_type pt);
 
-/* Temporary function to handle port_type to endpoint_type conversion
-   For now it's a 1-1 mapping, but the intention is to remove
-   many of the port_type instances in favor of endpoint_type
- */
- endpoint_type conversation_pt_to_endpoint_type(port_type pt);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* conversation.h */

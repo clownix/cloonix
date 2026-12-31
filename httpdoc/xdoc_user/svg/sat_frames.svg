@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.mb{font-family:monospace;font-size:11px;fill:#ffffff;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="20" y="22" class="t">A BBFrame of the forward link: BBHEADER then GSE packets, Kbch/8 bytes</text>
+<rect x="20" y="34" width="90" height="24" fill="#0f3460" stroke="#ffffff"/>
+<text x="65" y="50" text-anchor="middle" class="mb">BBHEADER 10</text>
+<rect x="110" y="34" width="250" height="24" fill="#3498db" stroke="#ffffff"/>
+<text x="235" y="50" text-anchor="middle" class="mb">GSE full: S=1 E=1</text>
+<rect x="360" y="34" width="230" height="24" fill="#27ae60" stroke="#ffffff"/>
+<text x="475" y="50" text-anchor="middle" class="mb">GSE start: S=1 E=0</text>
+<rect x="590" y="34" width="290" height="24" fill="#c8d2dc" stroke="#ffffff"/>
+<text x="735" y="50" text-anchor="middle" class="m">data field to DFL, Kbch less 80 bits</text>
+<text x="20" y="72" class="s">MATYPE-1 0x60|ro: generic continuous, single stream, ACM; DFL the bits used; CRC-8 of polynomial 0xD5. The frame costs Kbch / efficiency symbols, used or not.</text>
+<text x="20" y="96" class="m">full   S E LT=00 len(12) | protocol 0x6558 (2) | label 6: src dst qos 0 0 0 | ethernet frame</text>
+<text x="20" y="113" class="m">start  S E LT=00 len(12) | frag id (1) | total length (2) | protocol (2) | label (6) | data</text>
+<text x="20" y="130" class="m">cont   S E LT=11 len(12) | frag id (1) | data</text>
+<text x="20" y="147" class="m">end    S E LT=11 len(12) | frag id (1) | data | CRC-32 of total length, protocol, label, pdu</text>
+<text x="20" y="164" class="s">first 4 bits at 0 is padding. A terminal keeps the packets whose label dst is its own, or 31, all.</text>
+<text x="20" y="196" class="t">A burst of the return link: a slot of 536 or 1616 symbols, its payload at the waveform of the TTP</text>
+<rect x="20" y="208" width="70" height="24" fill="#8a6d00" stroke="#ffffff"/>
+<text x="55" y="224" text-anchor="middle" class="mb">label 6</text>
+<rect x="90" y="208" width="220" height="24" fill="#3498db" stroke="#ffffff"/>
+<text x="200" y="224" text-anchor="middle" class="mb">RLE full: S=1 E=1</text>
+<rect x="310" y="208" width="230" height="24" fill="#27ae60" stroke="#ffffff"/>
+<text x="425" y="224" text-anchor="middle" class="mb">RLE start: S=1 E=0</text>
+<rect x="540" y="208" width="340" height="24" fill="#c8d2dc" stroke="#ffffff"/>
+<text x="710" y="224" text-anchor="middle" class="m">padding to the payload of the waveform</text>
+<text x="20" y="254" class="m">full   S E len(11) LT(2) T(1)            | protocol 0x6558 | ethernet frame</text>
+<text x="20" y="271" class="m">start  S E len(11) frag(3) | C total length(12) LT T | protocol | data</text>
+<text x="20" y="288" class="m">cont   S E len(11) frag(3) | data;  end: the same, the last byte the sequence number</text>
+<text x="20" y="305" class="s">the frag id is the qos of the fifo, 0 to 4; a ppdu header of len 0 is padding. An aloha slot carries 15 bytes ahead: label, sequence (2), replicas (1), their slots (2 each, 3).</text>
+</svg>

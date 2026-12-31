@@ -1,0 +1,49 @@
+# voice - the narration of transport_demo, as demos/voice: one line per demo,
+# a general summary of its goal, then "<demo> act <n> <phrase>" for a main
+# act. Appended to demos/voice by create_transport_toy_targz.sh; the clips are
+# transport_demo/audio/<demo>.ogg and <demo>.act<n>.ogg, made by
+# debug/demo_voice.py ../toy_targz/transport_demo/voice
+
+transport_demo/http3.py              H T T P three. The same page over TCP, then over QUIC, one round trip sooner.
+transport_demo/http3.py              act 1  First HTTP 2, over TCP and TLS, across a cable of one hundred milliseconds of round trip. The first byte comes after three round trips: one for TCP, one for TLS, one for the request.
+transport_demo/http3.py              act 2  Told nothing but the alt service header the server sent, curl moves to HTTP 3 by itself.
+transport_demo/http3.py              act 3  Now HTTP 3 over QUIC: the transport and the encryption are set up in the same packets, so the first byte comes one round trip sooner. That saving is the first advantage of QUIC.
+transport_demo/quic_initial.py       QUIC initial packets. Encrypted, yet opened by anyone with the connection I D.
+transport_demo/quic_initial.py       act 1  A page fetched over HTTP 3, every datagram of it captured.
+transport_demo/quic_initial.py       act 2  The first QUIC packets are encrypted, but with keys anyone can derive from the connection I D sent in clear. A small program opens them, as any box on the path could, and reads the server name.
+transport_demo/quic_initial.py       act 3  Everything after is keyed by the handshake of the two ends, and stays closed: the page is in none of the captured bytes.
+transport_demo/hol.py                Head of line blocking. One lost packet stalls every stream of TCP, one stream of QUIC.
+transport_demo/hol.py                act 1  Ten streams in one TCP connection, two percent of the packets lost. TCP delivers a single ordered byte stream, so one lost packet holds back all ten streams: the late messages come in bursts.
+transport_demo/hol.py                act 2  The same over QUIC. Each stream is ordered on its own, so a loss delays only its own stream: about one late message per lost packet.
+transport_demo/hol.py                act 3  Side by side. This is head of line blocking, and QUIC removes it.
+transport_demo/migration.py          Connection migration. A NAT changes the address, TCP dies, QUIC follows.
+transport_demo/migration.py          act 1  A download over TCP, and the NAT changes its address in the middle. A TCP connection is its two addresses and two ports: the server no longer knows it, and the download dies.
+transport_demo/migration.py          act 2  The same over HTTP 3. A QUIC connection is known by its connection I D, not by its addresses: the server checks the new path, moves there, and the file arrives whole.
+transport_demo/migration.py          act 3  The log of the server: one connection, two addresses.
+transport_demo/zero_rtt.py           Zero R T T. With a session ticket, the request leaves in the first packet.
+transport_demo/zero_rtt.py           act 1  A first visit: the handshake, then the request, the first byte after two round trips. The server hands out a session ticket.
+transport_demo/zero_rtt.py           act 2  A second visit, with the ticket: the request leaves in the very first packet, one round trip saved. The price: those packets can be replayed, so only a request safe to repeat goes this way.
+transport_demo/zero_rtt.py           act 3  The ticket thrown away: two round trips again.
+transport_demo/mptcp_aggregate.py    Multipath TCP. One connection on two paths, twice the rate.
+transport_demo/mptcp_aggregate.py    act 1  Plain TCP: one connection uses one path, about three hundred kilobytes a second.
+transport_demo/mptcp_aggregate.py    act 2  Multipath TCP: the same connection opens a second subflow on the other path, and the rate doubles. The application only asked for another protocol in its socket.
+transport_demo/mptcp_aggregate.py    act 3  A multipath client and a plain TCP server: the connection falls back to plain TCP, and still works.
+transport_demo/mptcp_failover.py     Multipath TCP failover. A cable is pulled, and the transfer goes on by the other path.
+transport_demo/mptcp_failover.py     act 1  Plain TCP, and the cable of its only path pulled: the transfer stops.
+transport_demo/mptcp_failover.py     act 2  Multipath TCP, the same pull. The data in flight is sent again on the other path, and the transfer goes on. The application saw nothing.
+transport_demo/sctp_multihoming.py   S C T P multihoming. One association on two networks survives a pulled cable.
+transport_demo/sctp_multihoming.py   act 1  TCP, and the cable pulled: nothing more arrives.
+transport_demo/sctp_multihoming.py   act 2  S C T P knows both addresses of each end. The same pull: after a short gap the messages flow on through the second network, none lost. This is why telephone signalling runs over S C T P.
+transport_demo/sctp_multihoming.py   act 3  The paths as the client sees them: the first one inactive, the second one active.
+transport_demo/sctp_streams.py       S C T P streams. A lost packet holds back its own stream only.
+transport_demo/sctp_streams.py       act 1  Ten streams in one TCP connection, two percent of the packets lost: one loss holds back every stream.
+transport_demo/sctp_streams.py       act 2  The same over S C T P, whose streams are each ordered on their own: a loss holds back only its own stream.
+transport_demo/sctp_streams.py       act 3  Side by side. S C T P did this in the year two thousand, fifteen years before QUIC.
+transport_demo/cc_loss.py            Congestion control. On a long path losing one percent, BBR goes far faster than CUBIC.
+transport_demo/cc_loss.py            act 1  CUBIC, the default of Linux, on a long path losing one percent. It reads every loss as congestion and halves its window: the rate stays low.
+transport_demo/cc_loss.py            act 2  BBR on the same cable. It measures the bottleneck rate and the round trip, and paces at that rate: random losses barely slow it.
+transport_demo/cc_loss.py            act 3  Side by side: on a long path with random loss, BBR goes far faster.
+transport_demo/cc_bufferbloat.py     Bufferbloat. CUBIC fills the queue of a slow link, BBR keeps it short.
+transport_demo/cc_bufferbloat.py     act 1  A ping alone: the round trip of the empty link.
+transport_demo/cc_bufferbloat.py     act 2  CUBIC fills the big queue in front of the slow link. Every packet behind it, this ping too, waits the whole length of the queue.
+transport_demo/cc_bufferbloat.py     act 3  BBR, at the same rate, keeps the queue short, and the ping stays fast. The same throughput, far less delay.

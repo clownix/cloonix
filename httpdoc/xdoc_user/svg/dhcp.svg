@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
+.arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#ag)}
+.thin{stroke:#0f3460;stroke-width:1;fill:none}
+</style>
+<rect width="900" height="300" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">DHCP: an address asked for and handed out</text>
+<rect class="box" x="130" y="44" width="140" height="28" rx="6"/>
+<text x="200" y="62" text-anchor="middle" class="b">a new machine</text>
+<path class="thin" d="M200,72 L200,228"/>
+<rect class="box" x="530" y="44" width="140" height="28" rx="6"/>
+<text x="600" y="62" text-anchor="middle" class="b">dhcp server</text>
+<path class="thin" d="M600,72 L600,228"/>
+<path class="arrr" d="M204,96 L596,96"/>
+<text x="400" y="91" text-anchor="middle" class="ms">DISCOVER  from 0.0.0.0 to 255.255.255.255</text>
+<path class="arrg" d="M596,132 L204,132"/>
+<text x="400" y="127" text-anchor="middle" class="ms">OFFER  10.0.0.50/24, gateway 10.0.0.1, dns</text>
+<path class="arr" d="M204,168 L596,168"/>
+<text x="400" y="163" text-anchor="middle" class="ms">REQUEST  10.0.0.50, please</text>
+<path class="arrg" d="M596,204 L204,204"/>
+<text x="400" y="199" text-anchor="middle" class="ms">ACK  yours for a lease of one hour</text>
+<rect class="box" x="680" y="90" width="200" height="120" rx="6"/>
+<text x="690" y="108" class="s">udp 67 the server,</text>
+<text x="690" y="123" class="s">udp 68 the client</text>
+<text x="690" y="138" class="s"></text>
+<text x="690" y="153" class="s">a machine with no address</text>
+<text x="690" y="168" class="s">speaks to the broadcast of</text>
+<text x="690" y="183" class="s">its lan</text>
+<text x="450" y="280" text-anchor="middle" class="s">a relay forwards the broadcast to a server on another lan: address/dhcp.py</text>
+</svg>

@@ -363,7 +363,6 @@ dissect_igmp_unknown(tvbuff_t *tvb, packet_info *pinfo, proto_tree *parent_tree)
 }
 
 
-
 /*************************************************************
  * IGMP Protocol dissectors
  *************************************************************/
@@ -907,11 +906,11 @@ proto_register_igmp(void)
 	static hf_register_info hf[] = {
 		{ &hf_type,
 			{ "Type", "igmp.type", FT_UINT8, BASE_HEX,
-			  VALS(commands), 0, "IGMP Packet Type", HFILL }},
+			  VALS(commands), 0, NULL, HFILL }},
 
 		{ &hf_reserved,
 			{ "Reserved", "igmp.reserved", FT_BYTES, BASE_NONE,
-			  NULL, 0, "IGMP Reserved", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_version,
 			{ "IGMP Version", "igmp.version", FT_UINT8, BASE_DEC,
@@ -919,19 +918,19 @@ proto_register_igmp(void)
 
 		{ &hf_group_type,
 			{ "Type Of Group", "igmp.group_type", FT_UINT8, BASE_DEC,
-			  VALS(vs_group_type), 0, "IGMP V0 Type Of Group", HFILL }},
+			  VALS(vs_group_type), 0, NULL, HFILL }},
 
 		{ &hf_reply_code,
 			{ "Reply", "igmp.reply", FT_UINT8, BASE_DEC,
-			  VALS(vs_reply_code), 0, "IGMP V0 Reply", HFILL }},
+			  VALS(vs_reply_code), 0, NULL, HFILL }},
 
 		{ &hf_reply_pending,
 			{ "Reply Pending", "igmp.reply.pending", FT_UINT8, BASE_DEC,
-			  NULL, 0, "IGMP V0 Reply Pending, Retry in this many seconds", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_checksum,
 			{ "Checksum", "igmp.checksum", FT_UINT16, BASE_HEX,
-			  NULL, 0, "IGMP Checksum", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_checksum_status,
 			{ "Checksum Status", "igmp.checksum.status", FT_UINT8, BASE_NONE,
@@ -939,31 +938,31 @@ proto_register_igmp(void)
 
 		{ &hf_identifier,
 			{ "Identifier", "igmp.identifier", FT_UINT32, BASE_DEC,
-			  NULL, 0, "IGMP V0 Identifier", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_access_key,
 			{ "Access Key", "igmp.access_key", FT_BYTES, BASE_NONE,
-			  NULL, 0, "IGMP V0 Access Key", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_max_resp,
 			{ "Max Resp Time", "igmp.max_resp", FT_UINT8, BASE_DEC,
-			  NULL, 0, "Max Response Time", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_suppress,
 			{ "S", "igmp.s", FT_BOOLEAN, 8,
-			  TFS(&tfs_s), IGMP_V3_S, "Suppress Router Side Processing", HFILL }},
+			  TFS(&tfs_s), IGMP_V3_S, NULL, HFILL }},
 
 		{ &hf_qrv,
 			{ "QRV", "igmp.qrv", FT_UINT8, BASE_DEC,
-			NULL, IGMP_V3_QRV_MASK, "Querier's Robustness Value", HFILL }},
+			NULL, IGMP_V3_QRV_MASK, NULL, HFILL }},
 
 		{ &hf_qqic,
 			{ "QQIC", "igmp.qqic", FT_UINT8, BASE_DEC,
-			  NULL, 0, "Querier's Query Interval Code", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_num_src,
 			{ "Num Src", "igmp.num_src", FT_UINT16, BASE_DEC,
-			  NULL, 0, "Number Of Sources", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_saddr,
 			{ "Source Address", "igmp.saddr", FT_IPv4, BASE_NONE,
@@ -971,7 +970,7 @@ proto_register_igmp(void)
 
 		{ &hf_num_grp_recs,
 			{ "Num Group Records", "igmp.num_grp_recs", FT_UINT16, BASE_DEC,
-			  NULL, 0, "Number Of Group Records", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_record_type,
 			{ "Record Type", "igmp.record_type", FT_UINT8, BASE_DEC,
@@ -979,7 +978,7 @@ proto_register_igmp(void)
 
 		{ &hf_aux_data_len,
 			{ "Aux Data Len", "igmp.aux_data_len", FT_UINT8, BASE_DEC,
-			NULL, 0, "Aux Data Len, In units of 32bit words", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_maddr,
 			{ "Multicast Address", "igmp.maddr", FT_IPv4, BASE_NONE,
@@ -987,7 +986,7 @@ proto_register_igmp(void)
 
 		{ &hf_aux_data,
 			{ "Aux Data", "igmp.aux_data", FT_BYTES, BASE_NONE,
-			  NULL, 0, "IGMP V3 Auxiliary Data", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_data,
 			{ "Data", "igmp.data", FT_BYTES, BASE_NONE,
@@ -995,87 +994,87 @@ proto_register_igmp(void)
 
 		{ &hf_max_resp_exp,
 			{ "Exponent", "igmp.max_resp.exp", FT_UINT8, BASE_HEX,
-			NULL, IGMP_MAX_RESP_EXP, "Maximum Response Time, Exponent", HFILL }},
+			NULL, IGMP_MAX_RESP_EXP, NULL, HFILL }},
 
 		{ &hf_max_resp_mant,
 			{ "Mantissa", "igmp.max_resp.mant", FT_UINT8, BASE_HEX,
-			NULL, IGMP_MAX_RESP_MANT, "Maximum Response Time, Mantissa", HFILL }},
+			NULL, IGMP_MAX_RESP_MANT, NULL, HFILL }},
 
 		{ &hf_mtrace_max_hops,
 			{ "# hops", "igmp.mtrace.max_hops", FT_UINT8, BASE_DEC,
-			NULL, 0, "Maximum Number of Hops to Trace", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_saddr,
 			{ "Source Address", "igmp.mtrace.saddr", FT_IPv4, BASE_NONE,
-			  NULL, 0, "Multicast Source for the Path Being Traced", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_raddr,
 			{ "Receiver Address", "igmp.mtrace.raddr", FT_IPv4, BASE_NONE,
-			  NULL, 0, "Multicast Receiver for the Path Being Traced", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_rspaddr,
 			{ "Response Address", "igmp.mtrace.rspaddr", FT_IPv4, BASE_NONE,
-			  NULL, 0, "Destination of Completed Traceroute Response", HFILL }},
+			  NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_resp_ttl,
 			{ "Response TTL", "igmp.mtrace.resp_ttl", FT_UINT8, BASE_DEC,
-			NULL, 0, "TTL for Multicasted Responses", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_id,
 			{ "Query ID", "igmp.mtrace.q_id", FT_UINT24, BASE_DEC,
-			NULL, 0, "Identifier for this Traceroute Request", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_arrival,
 			{ "Query Arrival", "igmp.mtrace.q_arrival", FT_UINT32, BASE_DEC,
-			NULL, 0, "Query Arrival Time", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_inaddr,
 			{ "In itf addr", "igmp.mtrace.q_inaddr", FT_IPv4, BASE_NONE,
-			NULL, 0, "Incoming Interface Address", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_outaddr,
 			{ "Out itf addr", "igmp.mtrace.q_outaddr", FT_IPv4, BASE_NONE,
-			NULL, 0, "Outgoing Interface Address", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_prevrtr,
 			{ "Previous rtr addr", "igmp.mtrace.q_prevrtr", FT_IPv4, BASE_NONE,
-			NULL, 0, "Previous-Hop Router Address", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_inpkt,
 			{ "In pkts", "igmp.mtrace.q_inpkt", FT_UINT32, BASE_DEC,
-			NULL, 0, "Input packet count on incoming interface", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_outpkt,
 			{ "Out pkts", "igmp.mtrace.q_outpkt", FT_UINT32, BASE_DEC,
-			NULL, 0, "Output packet count on outgoing interface", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_total,
 			{ "S,G pkt count", "igmp.mtrace.q_total", FT_UINT32, BASE_DEC,
-			NULL, 0, "Total number of packets for this source-group pair", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_rtg_proto,
 			{ "Rtg Protocol", "igmp.mtrace.q_rtg_proto", FT_UINT8, BASE_DEC,
-			VALS(mtrace_rtg_vals), 0, "Routing protocol between this and previous hop rtr", HFILL }},
+			VALS(mtrace_rtg_vals), 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_fwd_ttl,
 			{ "FwdTTL", "igmp.mtrace.q_fwd_ttl", FT_UINT8, BASE_DEC,
-			NULL, 0, "TTL required for forwarding", HFILL }},
+			NULL, 0, NULL, HFILL }},
 
 		{ &hf_mtrace_q_mbz,
 			{ "MBZ", "igmp.mtrace.q_mbz", FT_UINT8, BASE_HEX,
-			NULL, 0x80, "Must be zeroed on transmission and ignored on reception", HFILL }},
+			NULL, 0x80, NULL, HFILL }},
 
 		{ &hf_mtrace_q_s,
 			{ "S", "igmp.mtrace.q_s", FT_UINT8, BASE_HEX,
-			NULL, 0x40, "Set if S,G packet count is for source network", HFILL }},
+			NULL, 0x40, NULL, HFILL }},
 
 		{ &hf_mtrace_q_src_mask,
 			{ "Src Mask", "igmp.mtrace.q_src_mask", FT_UINT8, BASE_HEX,
-			NULL, 0x3F, "Source mask length. 63 when forwarding on group state", HFILL }},
+			NULL, 0x3F, NULL, HFILL }},
 
 		{ &hf_mtrace_q_fwd_code,
 			{ "Forwarding Code", "igmp.mtrace.q_fwd_code", FT_UINT8, BASE_HEX,
-			VALS(mtrace_fwd_code_vals), 0, "Forwarding information/error code", HFILL }},
+			VALS(mtrace_fwd_code_vals), 0, NULL, HFILL }},
 
 	};
 	static int *ett[] = {
@@ -1136,17 +1135,3 @@ proto_reg_handoff_igmp(void)
 	dissector_add_uint("igmp.type", IGMP_TRACEROUTE_RESPONSE, igmp_mtrace_handle);
 	dissector_add_uint("igmp.type", IGMP_TRACEROUTE_QUERY_REQ, igmp_mtrace_handle);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */
-

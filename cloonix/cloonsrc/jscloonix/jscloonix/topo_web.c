@@ -4,20 +4,16 @@
 /* Defined further down. Included into cloonix_gui_server.c: no includes. */
 static void topo_seed_vmstate(const char *name, int ping_ok);
 static void prune_vm_state(t_topo_info *topo);
+static void layout_keep_prune(t_topo_info *was);
+static int g_nb_vm_state;
 static int g_topo_was_lost;
 static int g_said_not_ready;
 
-void ws_broadcast_topo_json(const char *json, int len);
-void ws_send_text(int fd, const char *msg, int len);
-void ws_broadcast_images_json(const char *json, int len);
-void topo_web_send_images_snapshot(int cfd);
 void topo_web_layout_forget_all(void);
-void ws_broadcast_activity_json(const char *json, int len);
 
 static t_topo_info *g_topo_current      = NULL;
 static int          g_topo_llid         = 0;
 static int          g_topo_connect_llid = 0;
-static int          g_topo_cb_registered = 0;
 static char         g_topo_passwd[MSG_DIGEST_LEN];
 static char         g_topo_doors_path[MAX_PATH_LEN];
 static void timer_topo_connect(void *data);
@@ -63,168 +59,128 @@ static char *topo_to_json(t_topo_info *topo, int *out_len)
     used += _n; \
   } while (0)
 
-  TW_APPEND("{\"type\":\"topo\",\"net\":\"%s\"", topo->clc.network);
+/* one more of an array: a comma but after its [ */
+#define TW_ITEM(fmt, ...) \
+  TW_APPEND("%s" fmt, (buf[used - 1] == '[') ? "" : ",", ##__VA_ARGS__)
 
-  prune_vm_state(topo);
+/* the eths of a kvm or of a cnt, then its wlans, etype "wlan", each on its
+   air; down: the cables cut, link=down, a wlan never */
+#define TW_ETHS(x) \
+  do { \
+    int _e, _nb = (x)->nb_tot_eth + (x)->nb_tot_nb_vwif; \
+    TW_APPEND(",\"etype\":["); \
+    for (_e = 0; _e < _nb; _e++) \
+      TW_ITEM("\"%s\"", _e < (x)->nb_tot_eth ? \
+              etype_word((x)->eth_table[_e].endp_type) : "wlan"); \
+    TW_APPEND("],\"down\":["); \
+    for (_e = 0; _e < _nb; _e++) \
+      TW_ITEM("%d", _e < (x)->nb_tot_eth ? (x)->eth_table[_e].link_down : 0); \
+    TW_APPEND("]}"); \
+  } while (0)
+
+#define TW_WLANS(x) \
+  for (j = 0; (j < (x)->nb_tot_nb_vwif) && (j < MAX_VWIF); j++) \
+    if ((x)->vwif_air[j][0]) \
+      TW_ITEM("{\"name\":\"%s\",\"num\":%d,\"lan\":\"%s\"}", (x)->name, \
+              (x)->nb_tot_eth + j, (x)->vwif_air[j])
+
+  TW_APPEND("{\"type\":\"topo\",\"net\":\"%s\"", topo->clc.network);
 
   TW_APPEND(",\"kvm\":[");
   for (i = 0; i < topo->nb_kvm; i++)
     {
-    topo_seed_vmstate(topo->kvm[i].name, topo->kvm[i].ping_ok);
-    int e;
     t_topo_kvm *k = &topo->kvm[i];
-    /* the wlans follow the eths, etype "wlan", each on its air */
-    TW_APPEND("%s{\"name\":\"%s\",\"nb_eth\":%d,\"vm_id\":%d,"
-              "\"cpu\":%d,\"mem\":%d,\"rootfs\":\"%s\","
-              "\"rootfs_used\":\"%s\",\"rootfs_backing\":\"%s\","
-              "\"vm_config_flags\":%d,\"vhost\":[",
-              i ? "," : "", k->name, k->nb_tot_eth + k->nb_tot_nb_vwif,
-              k->vm_id, k->cpu, k->mem, k->rootfs_input,
-              k->rootfs_used, k->rootfs_backing, k->vm_config_flags);
-    for (e = 0; e < k->nb_tot_eth + k->nb_tot_nb_vwif; e++)
-      TW_APPEND("%s\"%s\"", e ? "," : "",
-                e < k->nb_tot_eth ? k->eth_table[e].vhost_ifname : "");
-    TW_APPEND("],\"etype\":[");
-    for (e = 0; e < k->nb_tot_eth + k->nb_tot_nb_vwif; e++)
-      TW_APPEND("%s\"%s\"", e ? "," : "",
-        e >= k->nb_tot_eth ? "wlan" :
-        k->eth_table[e].endp_type == endp_type_eths ? "eths" :
-        k->eth_table[e].endp_type == endp_type_ethv ? "ethv" : "none");
-    TW_APPEND("]}");
+    TW_ITEM("{\"name\":\"%s\",\"nb_eth\":%d,\"vm_id\":%d,"
+            "\"cpu\":%d,\"mem\":%d,\"rootfs\":\"%s\","
+            "\"rootfs_used\":\"%s\",\"rootfs_backing\":\"%s\","
+            "\"vm_config_flags\":%d",
+            k->name, k->nb_tot_eth + k->nb_tot_nb_vwif,
+            k->vm_id, k->cpu, k->mem, k->rootfs_input,
+            k->rootfs_used, k->rootfs_backing, k->vm_config_flags);
+    TW_ETHS(k);
     }
-  TW_APPEND("]");
 
-  TW_APPEND(",\"cnt\":[");
+  TW_APPEND("],\"cnt\":[");
   for (i = 0; i < topo->nb_cnt; i++)
     {
-    int e;
     t_topo_cnt *c = &topo->cnt[i];
-    /* Seed the colour from the topology, not only from events. */
-    topo_seed_vmstate(c->name, c->ping_ok);
-    /* the wlans follow the eths, etype "wlan", each on its air */
-    TW_APPEND("%s{\"name\":\"%s\",\"nb_eth\":%d,\"vm_id\":%d,"
-              "\"brandtype\":\"%s\",\"image\":\"%s\",\"persistent\":%d,\"vhost\":[",
-              i ? "," : "", c->name, c->nb_tot_eth + c->nb_tot_nb_vwif,
-              c->vm_id, c->brandtype, c->image, c->is_persistent);
-    for (e = 0; e < c->nb_tot_eth + c->nb_tot_nb_vwif; e++)
-      TW_APPEND("%s\"%s\"", e ? "," : "",
-                e < c->nb_tot_eth ? c->eth_table[e].vhost_ifname : "");
-    TW_APPEND("],\"etype\":[");
-    for (e = 0; e < c->nb_tot_eth + c->nb_tot_nb_vwif; e++)
-      TW_APPEND("%s\"%s\"", e ? "," : "",
-        e >= c->nb_tot_eth ? "wlan" :
-        c->eth_table[e].endp_type == endp_type_eths ? "eths" :
-        c->eth_table[e].endp_type == endp_type_ethv ? "ethv" : "none");
-    TW_APPEND("]}");
+    TW_ITEM("{\"name\":\"%s\",\"nb_eth\":%d,\"vm_id\":%d,"
+            "\"image\":\"%s\",\"persistent\":%d",
+            c->name, c->nb_tot_eth + c->nb_tot_nb_vwif,
+            c->vm_id, c->image, c->is_persistent);
+    TW_ETHS(c);
     }
-  TW_APPEND("]");
 
-  TW_APPEND(",\"info_phy\":[");
+  TW_APPEND("],\"info_phy\":[");
   for (i = 0; i < topo->nb_info_phy; i++)
-    TW_APPEND("%s\"%s\"", i ? "," : "", topo->info_phy[i].name);
-  TW_APPEND("]");
+    TW_ITEM("\"%s\"", topo->info_phy[i].name);
 
-  TW_APPEND(",\"lan\":[");
-  for (i = 0; i < topo->nb_bridges; i++)
-    {
-    TW_APPEND("%s\"%s\"", i ? "," : "", topo->bridges[i].br);
-    }
-  TW_APPEND("]");
-
-  /* tap, nat, a2b, c2c, phy: one array each in t_topo_info; topo->endp
-     carries only the lan attachments. */
-  TW_APPEND(",\"endp\":[");
-  {
-  int first_endp = 1;
+  /* tap, nat, a2b, sat, lte, c2c, phy: one array each in t_topo_info;
+     topo->endp carries only the lan attachments. */
+  TW_APPEND("],\"endp\":[");
   for (i = 0; i < topo->nb_tap; i++)
-    {
-    TW_APPEND("%s{\"name\":\"%s\",\"kind\":\"tap\",\"num\":0,"
-              "\"etype\":[\"%s\"]}",
-              first_endp ? "" : ",", topo->tap[i].name,
-              etype_word(topo->tap[i].endp_type));
-    first_endp = 0;
-    }
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"tap\",\"num\":0,\"etype\":[\"%s\"]}",
+            topo->tap[i].name, etype_word(topo->tap[i].endp_type));
   for (i = 0; i < topo->nb_nat; i++)
-    {
-    TW_APPEND("%s{\"name\":\"%s\",\"kind\":\"nat\",\"num\":0,"
-              "\"etype\":[\"%s\"]}",
-              first_endp ? "" : ",", topo->nat[i].name,
-              etype_word(topo->nat[i].endp_type));
-    first_endp = 0;
-    }
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"nat\",\"num\":0,\"etype\":[\"%s\"]}",
+            topo->nat[i].name, etype_word(topo->nat[i].endp_type));
   for (i = 0; i < topo->nb_a2b; i++)
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"a2b\",\"num\":0,"
+            "\"etype\":[\"%s\",\"%s\"]}", topo->a2b[i].name,
+            etype_word(topo->a2b[i].endp_type0),
+            etype_word(topo->a2b[i].endp_type1));
+  /* a sat: gateway k on attachment k-1, terminal k on SAT_MAX_GW+k-1 */
+  for (i = 0; i < topo->nb_sat; i++)
     {
-    TW_APPEND("%s{\"name\":\"%s\",\"kind\":\"a2b\",\"num\":0,"
-              "\"etype\":[\"%s\",\"%s\"]}",
-              first_endp ? "" : ",", topo->a2b[i].name,
-              etype_word(topo->a2b[i].endp_type0),
-              etype_word(topo->a2b[i].endp_type1));
-    first_endp = 0;
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"sat\",\"num\":0,"
+            "\"gw\":%d,\"st\":%d,\"sky\":%d,\"etype\":[", topo->sat[i].name,
+            topo->sat[i].gw, topo->sat[i].st, topo->sat[i].sky);
+    for (j = 0; (j < SAT_MAX_GW + topo->sat[i].st) && (j < SAT_MAX_SIDE); j++)
+      TW_ITEM("\"%s\"", etype_word(topo->sat[i].endp_type[j]));
+    TW_APPEND("]}");
     }
+  /* an lte or an nr: pdn k on attachment k-1, ue k on LTE_MAX_PDN+k-1 */
+  for (i = 0; i < topo->nb_lte; i++)
+    {
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"lte\",\"num\":0,"
+            "\"enb\":%d,\"pdn\":%d,\"ue\":%d,\"sky\":%d,\"nr\":%d,"
+            "\"gnb\":%d,\"etype\":[", topo->lte[i].name, topo->lte[i].enb,
+            topo->lte[i].pdn, topo->lte[i].ue, topo->lte[i].sky,
+            topo->lte[i].nr, topo->lte[i].gnb);
+    for (j = 0; (j < LTE_MAX_PDN + topo->lte[i].ue) && (j < LTE_MAX_SIDE); j++)
+      TW_ITEM("\"%s\"", etype_word(topo->lte[i].endp_type[j]));
+    TW_APPEND("]}");
+    }
+  /* a bt: no attachment, the kvm of its controllers in kvms */
+  for (i = 0; i < topo->nb_bt; i++)
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"bt\",\"num\":0,"
+            "\"sky\":%d,\"kvms\":\"%s\",\"etype\":[]}",
+            topo->bt[i].name, topo->bt[i].sky, topo->bt[i].kvms);
   for (i = 0; i < topo->nb_c2c; i++)
-    {
-    TW_APPEND("%s{\"name\":\"%s\",\"kind\":\"c2c\",\"num\":0,"
-              "\"tcp_peered\":%d,\"udp_peered\":%d,\"etype\":[\"%s\"]}",
-              first_endp ? "" : ",", topo->c2c[i].name,
-              topo->c2c[i].tcp_connection_peered,
-              topo->c2c[i].udp_connection_peered,
-              etype_word(topo->c2c[i].endp_type));
-    first_endp = 0;
-    }
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"c2c\",\"num\":0,"
+            "\"tcp_peered\":%d,\"udp_peered\":%d,\"etype\":[\"%s\"]}",
+            topo->c2c[i].name, topo->c2c[i].tcp_connection_peered,
+            topo->c2c[i].udp_connection_peered,
+            etype_word(topo->c2c[i].endp_type));
   for (i = 0; i < topo->nb_phy; i++)
-    {
-    TW_APPEND("%s{\"name\":\"%s\",\"kind\":\"phy\",\"num\":0,"
-              "\"etype\":[\"%s\"],\"phykind\":\"%s\"}",
-              first_endp ? "" : ",", topo->phy[i].name,
-              etype_word(topo->phy[i].endp_type),
-              ((topo->phy[i].endp_type == endp_type_phyms) ||
-               (topo->phy[i].endp_type == endp_type_phymv)) ? "macvlan"
-                                                              : "absorb");
-    first_endp = 0;
-    }
-  }
-  TW_APPEND("]");
+    TW_ITEM("{\"name\":\"%s\",\"kind\":\"phy\",\"num\":0,"
+            "\"etype\":[\"%s\"],\"phykind\":\"%s\"}", topo->phy[i].name,
+            etype_word(topo->phy[i].endp_type),
+            ((topo->phy[i].endp_type == endp_type_phyms) ||
+             (topo->phy[i].endp_type == endp_type_phymv)) ? "macvlan"
+                                                          : "absorb");
 
-  /* Edges: endp = { name, num, lan[] } — one entry per attached interface */
-  TW_APPEND(",\"edge\":[");
-  int first_edge = 1;
+  /* one edge for each attached interface */
+  TW_APPEND("],\"edge\":[");
   for (i = 0; i < topo->nb_endp; i++)
-    {
-    t_topo_endp *ep = &topo->endp[i];
-    for (j = 0; j < ep->lan.nb_lan; j++)
-      {
-      TW_APPEND("%s{\"name\":\"%s\",\"num\":%d,\"lan\":\"%s\"}",
-                first_edge ? "" : ",",
-                ep->name, ep->num, ep->lan.lan[j].lan);
-      first_edge = 0;
-      }
-    }
+    for (j = 0; j < topo->endp[i].lan.nb_lan; j++)
+      TW_ITEM("{\"name\":\"%s\",\"num\":%d,\"lan\":\"%s\"}",
+              topo->endp[i].name, topo->endp[i].num,
+              topo->endp[i].lan.lan[j].lan);
   for (i = 0; i < topo->nb_kvm; i++)
-    {
-    t_topo_kvm *k = &topo->kvm[i];
-    for (j = 0; (j < k->nb_tot_nb_vwif) && (j < MAX_VWIF); j++)
-      {
-      if (!k->vwif_air[j][0])
-        continue;
-      TW_APPEND("%s{\"name\":\"%s\",\"num\":%d,\"lan\":\"%s\"}",
-                first_edge ? "" : ",", k->name, k->nb_tot_eth + j,
-                k->vwif_air[j]);
-      first_edge = 0;
-      }
-    }
+    TW_WLANS(&topo->kvm[i]);
   for (i = 0; i < topo->nb_cnt; i++)
-    {
-    t_topo_cnt *c = &topo->cnt[i];
-    for (j = 0; (j < c->nb_tot_nb_vwif) && (j < MAX_VWIF); j++)
-      {
-      if (!c->vwif_air[j][0])
-        continue;
-      TW_APPEND("%s{\"name\":\"%s\",\"num\":%d,\"lan\":\"%s\"}",
-                first_edge ? "" : ",", c->name, c->nb_tot_eth + j,
-                c->vwif_air[j]);
-      first_edge = 0;
-      }
-    }
+    TW_WLANS(&topo->cnt[i]);
   TW_APPEND("]");
 
   /* each air once, its capture as an eth's: the radios on it carry it */
@@ -266,6 +222,9 @@ static char *topo_to_json(t_topo_info *topo, int *out_len)
   TW_APPEND("}");
   *out_len = used;
   return buf;
+#undef TW_WLANS
+#undef TW_ETHS
+#undef TW_ITEM
 #undef TW_APPEND
 }
 
@@ -273,24 +232,25 @@ static char *topo_to_json(t_topo_info *topo, int *out_len)
 static char g_pending_lans[MAX_PENDING_LANS][MAX_NAME_LEN];
 static int  g_nb_pending_lans = 0;
 
-static void broadcast_pending_lans(void)
+#define PENDING_JSON_LEN (MAX_PENDING_LANS * (MAX_NAME_LEN + 3) + 64)
+static int pending_lans_json(char *buf)
 {
-  int i, used = 0, cap = 4096;
-  char *buf = (char *) clownix_malloc(cap, 1);
-  if (!buf) return;
-  used = snprintf(buf, cap, "{\"type\":\"pending_lans\",\"lans\":[");
+  int i, used;
+  used = sprintf(buf, "{\"type\":\"pending_lans\",\"lans\":[");
   for (i = 0; i < g_nb_pending_lans; i++)
-    {
-    int n = snprintf(buf+used, cap-used, "%s\"%s\"",
-                     i ? "," : "", g_pending_lans[i]);
-    if (n > 0) used += n;
-    }
-  used += snprintf(buf+used, cap-used, "]}");
-  ws_broadcast_topo_json(buf, used);
-  clownix_free(buf, __FUNCTION__);
+    used += sprintf(buf + used, "%s\"%s\"", i ? "," : "",
+                    g_pending_lans[i]);
+  used += sprintf(buf + used, "]}");
+  return used;
 }
 
-static void pending_lan_promote(const char *name)
+static void broadcast_pending_lans(void)
+{
+  char buf[PENDING_JSON_LEN];
+  ws_broadcast_topo_json(buf, pending_lans_json(buf));
+}
+
+static int pending_lan_del(char *name)
 {
   int i;
   for (i = 0; i < g_nb_pending_lans; i++)
@@ -301,26 +261,40 @@ static void pending_lan_promote(const char *name)
               (g_nb_pending_lans - i - 1) * MAX_NAME_LEN);
       g_nb_pending_lans--;
       broadcast_pending_lans();
-      return;
+      return 1;
       }
     }
+  return 0;
 }
 
-static void timer_apply_topo(void *data)
+/* at once: an event that follows a topology is newer than it */
+static void topo_web_recv_topo(int tid, t_topo_info *topo)
 {
-  t_topo_info *topo = (t_topo_info *) data;
+  uint64_t t0 = point_now();
   int len = 0;
   char *json;
+  (void) tid;
+  pthread_mutex_lock(&g_canvas_mtx);
   if ((!g_topo_current) || topo_compare(topo, g_topo_current))
     {
-    int i;
-    topo_free_topo(g_topo_current);
+    int i, j;
+    t_topo_info *was = g_topo_current;
     g_topo_current = topo_duplicate(topo);
+    if (was)
+      layout_keep_prune(was);
+    topo_free_topo(was);
+    prune_vm_state(topo);
+    for (i = 0; i < topo->nb_kvm; i++)
+      topo_seed_vmstate(topo->kvm[i].name, topo->kvm[i].ping_ok);
+    for (i = 0; i < topo->nb_cnt; i++)
+      topo_seed_vmstate(topo->cnt[i].name, topo->cnt[i].ping_ok);
+    if (g_nb_vm_state != topo->nb_kvm + topo->nb_cnt)
+      KERR("ERROR %d states of guests for %d kvm and %d cnt", g_nb_vm_state,
+           topo->nb_kvm, topo->nb_cnt);
     if ((topo->nb_kvm + topo->nb_cnt + topo->nb_c2c + topo->nb_nat +
-         topo->nb_tap + topo->nb_a2b + topo->nb_phy + topo->nb_bridges) == 0)
+         topo->nb_tap + topo->nb_a2b + topo->nb_phy +
+         topo->nb_sat + topo->nb_lte + topo->nb_bt) == 0)
       topo_web_layout_forget_all();
-    for (i = 0; i < topo->nb_bridges; i++)
-      pending_lan_promote(topo->bridges[i].br);
     json = topo_to_json(topo, &len);
     if (json)
       {
@@ -329,28 +303,67 @@ static void timer_apply_topo(void *data)
       }
     else
       KERR("ERROR topo_to_json returned NULL");
+    /* after it: a lan in neither list would leave the canvas and its place */
+    for (i = 0; i < topo->nb_endp; i++)
+      for (j = 0; j < topo->endp[i].lan.nb_lan; j++)
+        pending_lan_del(topo->endp[i].lan.lan[j].lan);
+    point_note("canvas", "topology", point_now() - t0);
     }
-  topo_free_topo(topo);
+  pthread_mutex_unlock(&g_canvas_mtx);
 }
 
-static void topo_cb(int tid, t_topo_info *topo)
+/* From an http thread: the vm_id of the kvm of that name, -1 when the
+   topology has none. */
+static int topo_web_kvm_id(const char *name)
 {
-  t_topo_info *ntopo = topo_duplicate(topo);
-  clownix_timeout_add(1, timer_apply_topo, (void *) ntopo, NULL, NULL);
-}
-
-static void topo_web_recv_topo(int tid, t_topo_info *topo)
-{
-  if (g_topo_cb_registered)
-    topo_cb(tid, topo);
-  else
-    KERR("WARNING a topo came before its callback was registered, dropped");
+  int i, id = -1;
+  pthread_mutex_lock(&g_canvas_mtx);
+  for (i = 0; g_topo_current && (i < g_topo_current->nb_kvm); i++)
+    {
+    if (!strcmp(g_topo_current->kvm[i].name, name))
+      {
+      id = g_topo_current->kvm[i].vm_id;
+      break;
+      }
+    }
+  pthread_mutex_unlock(&g_canvas_mtx);
+  return id;
 }
 
 void topo_doorways_tx(int llid, int len, char *buf)
 {
   if (doorways_tx_bufraw(llid, 0, doors_type_switch, doors_val_none, len, buf))
     KERR("ERROR topo send failed on llid %d", llid);
+}
+
+/* A message over one frame comes in several, all full but the last. */
+static int g_msg_len;
+
+static void topo_msg_rx(int llid, int len, char *buf)
+{
+  static char msg[MAX_SIZE_BIGGEST_MSG + 1];
+  int full = (len == MAX_DOORWAYS_BUF_LEN - doorways_header_size());
+  if (g_msg_len || full)
+    {
+    if (g_msg_len + len > MAX_SIZE_BIGGEST_MSG)
+      {
+      KERR("ERROR topo client: a message over %d bytes on llid %d, dropped",
+           MAX_SIZE_BIGGEST_MSG, llid);
+      g_msg_len = 0;
+      return;
+      }
+    memcpy(msg + g_msg_len, buf, len);
+    g_msg_len += len;
+    if (full)
+      return;
+    len = g_msg_len;
+    g_msg_len = 0;
+    msg[len] = 0;
+    buf = msg;
+    }
+  if ((doors_io_basic_decoder(llid, len, buf) == -1) &&
+      rpct_decoder(llid, len, buf))
+    KERR("ERROR topo client: unknown message on llid %d, %d bytes", llid, len);
 }
 
 static void topo_doors_rx(int llid, int tid,
@@ -367,15 +380,7 @@ static void topo_doors_rx(int llid, int tid,
       KERR("WARNING topo client: link lost on llid %d", llid);
       }
     else
-      {
-      int r1 = doors_io_basic_decoder(llid, len, buf);
-      if (r1)
-        {
-        int r3 = rpct_decoder(llid, len, buf);
-        if (r3)
-          KERR("ERROR topo client: unknown message on llid %d, %d bytes", llid, len);
-        }
-      }
+      topo_msg_rx(llid, len, buf);
     }
   else
     KERR("ERROR topo client: unexpected doors type %d", type);
@@ -394,7 +399,7 @@ static void timer_topo_beat(void *data)
                  g_topo_llid ? 1 : 0, __DATE__, __TIME__);
   {
   static int said;
-  int nb = topo_ws_broadcast(beat, len);
+  int nb = ws_broadcast_topo_json(beat, len);
   if ((nb > 0) && (!said))
     {
     said = 1;
@@ -402,7 +407,7 @@ static void timer_topo_beat(void *data)
          nb, TOPO_BEAT_MS);
     }
   }
-  clownix_timeout_add(TOPO_BEAT_MS / 10, timer_topo_beat, NULL, NULL, NULL);
+  clownix_timeout_every(TOPO_BEAT_MS / 10, timer_topo_beat, NULL);
 }
 
 static void topo_err_cb(int llid)
@@ -433,7 +438,7 @@ int topo_callback_connect(int llid, int fd)
                            doors_val_init_link, "OK"))
     KERR("ERROR topo client: doorways_sig_bufraw failed");
 
-  g_topo_cb_registered = 1;
+  g_msg_len = 0;
   send_event_topo_sub(g_topo_llid, 0);
   send_slowperiodic_sub(g_topo_llid, 0);
   send_eventfull_sub(g_topo_llid, 0);
@@ -446,7 +451,8 @@ int topo_callback_connect(int llid, int fd)
   return 0;
 }
 
-static char g_images_json[65536];
+/* every name of the two lists, quoted, with a comma */
+static char g_images_json[2 * MAX_BULK_FILES * (MAX_NAME_LEN + 3) + 128];
 static int  g_images_json_len = 0;
 
 static void build_images_json(int nb_kvm, t_slowperiodic *kvm,
@@ -454,46 +460,57 @@ static void build_images_json(int nb_kvm, t_slowperiodic *kvm,
 {
   int i, used = 0;
   int cap = (int)sizeof(g_images_json);
+  char esc[2 * MAX_NAME_LEN];
 #define IJ_APPEND(fmt, ...) \
   do { int _n = snprintf(g_images_json+used, cap-used, fmt, ##__VA_ARGS__); \
        if (_n > 0 && used+_n < cap) used += _n; } while(0)
 
   IJ_APPEND("{\"type\":\"images\"");
-  if (!pthexec_qemu_bin())
+  if (!pthexec_kvm_bin())
     IJ_APPEND(",\"kvm_absent\":1");
   IJ_APPEND(",\"kvm\":[");
   for (i = 0; i < nb_kvm; i++)
-    IJ_APPEND("%s\"%s\"", i ? "," : "", kvm[i].name);
+    {
+    json_escape(esc, kvm[i].name, sizeof(esc));
+    IJ_APPEND("%s\"%s\"", i ? "," : "", esc);
+    }
   IJ_APPEND("]");
   IJ_APPEND(",\"cnt\":[");
   for (i = 0; i < nb_cnt; i++)
-    IJ_APPEND("%s\"%s\"", i ? "," : "", cnt[i].name);
+    {
+    json_escape(esc, cnt[i].name, sizeof(esc));
+    IJ_APPEND("%s\"%s\"", i ? "," : "", esc);
+    }
   IJ_APPEND("]}");
   g_images_json_len = used;
 #undef IJ_APPEND
 }
 
-#define MAX_SLOWP 128
+#define MAX_SLOWP MAX_BULK_FILES
 static t_slowperiodic g_sp_kvm[MAX_SLOWP];
 static t_slowperiodic g_sp_cnt[MAX_SLOWP];
 static int g_nb_kvm = 0, g_nb_cnt = 0;
 
 static void slowperiodic_qcow2_cb(int nb, t_slowperiodic *spic)
 {
+  pthread_mutex_lock(&g_canvas_mtx);
   g_nb_kvm = (nb < MAX_SLOWP) ? nb : MAX_SLOWP;
   memcpy(g_sp_kvm, spic, g_nb_kvm * sizeof(t_slowperiodic));
   build_images_json(g_nb_kvm, g_sp_kvm, g_nb_cnt, g_sp_cnt);
   if (g_images_json_len > 0)
     ws_broadcast_images_json(g_images_json, g_images_json_len);
+  pthread_mutex_unlock(&g_canvas_mtx);
 }
 
 static void slowperiodic_cnt_cb(int nb, t_slowperiodic *spic)
 {
+  pthread_mutex_lock(&g_canvas_mtx);
   g_nb_cnt = (nb < MAX_SLOWP) ? nb : MAX_SLOWP;
   memcpy(g_sp_cnt, spic, g_nb_cnt * sizeof(t_slowperiodic));
   build_images_json(g_nb_kvm, g_sp_kvm, g_nb_cnt, g_sp_cnt);
   if (g_images_json_len > 0)
     ws_broadcast_images_json(g_images_json, g_images_json_len);
+  pthread_mutex_unlock(&g_canvas_mtx);
 }
 
 void topo_web_send_images_snapshot(int cfd)
@@ -502,7 +519,7 @@ void topo_web_send_images_snapshot(int cfd)
     ws_send_text(cfd, g_images_json, g_images_json_len);
 }
 
-void topo_web_add_lan(char *name)
+static void pending_lan_add(char *name)
 {
   int i;
   for (i = 0; i < g_nb_pending_lans; i++)
@@ -512,17 +529,28 @@ void topo_web_add_lan(char *name)
     strncpy(g_pending_lans[g_nb_pending_lans], name, MAX_NAME_LEN-1);
     g_nb_pending_lans++;
     }
+  else
+    KERR("WARNING gui lan %s not kept: %d lans wait for a plug already",
+         name, MAX_PENDING_LANS);
   broadcast_pending_lans();
 }
 
-/* GET /ctl/commands: the dump commands of the switch, one a line,
-   waited for here by the http thread, answered by the main loop. */
+/* GET /ctl/commands: the dump commands of the switch, one a line. Each
+   request waits in its http thread for the answer to its own tid, which
+   the main loop files in its t_cmds_wait. */
 #define COMMANDS_WAIT_S 5
+#define MAX_CMDS_WAIT  64
+typedef struct t_cmds_wait
+{
+  int tid;
+  char *text;
+  struct t_cmds_wait *next;
+} t_cmds_wait;
 static pthread_mutex_t g_cmds_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  g_cmds_cond  = PTHREAD_COND_INITIALIZER;
-static int   g_cmds_tid;
-static int   g_cmds_done;
-static char *g_cmds_text;
+static pthread_cond_t  g_cmds_cond;
+static pthread_once_t  g_cmds_once = PTHREAD_ONCE_INIT;
+static t_cmds_wait    *g_cmds_head;
+static int             g_cmds_nb;
 
 /* http threads never touch doorways (owned by the main loop): queued here,
    sent from the loop. */
@@ -531,7 +559,8 @@ typedef struct t_job
   void (*fn)(struct t_job *);
   char what[MAX_NAME_LEN];
   char s1[MAX_PATH_LEN];
-  char s2[MAX_PATH_LEN];
+  char s2[NAT_PORTS_LEN + 16];   /* publish=, the longest */
+  char *big;
   int i1;
   int i2;
   t_topo_kvm kvm;
@@ -539,26 +568,51 @@ typedef struct t_job
   struct t_job *next;
 } t_job;
 
+/* the requests of the browsers waiting for the main loop, at most */
+#define JOB_MAX 1000
+
 static pthread_mutex_t g_job_mutex = PTHREAD_MUTEX_INITIALIZER;
 static t_job *g_job_head;
 static t_job *g_job_tail;
+static int g_job_nb;
 static int g_job_pipe[2] = { -1, -1 };
 
 static t_job *job_new(void (*fn)(t_job *), const char *what)
 {
   t_job *j = (t_job *) malloc(sizeof(t_job));
   if (!j)
-    KOUT("ERROR malloc");
+    KOUT("ERROR web job %s: out of memory", what);
   memset(j, 0, sizeof(t_job));
   j->fn = fn;
   strncpy(j->what, what, MAX_NAME_LEN-1);
   return j;
 }
 
+static void job_free(t_job *j)
+{
+  free(j->big);
+  free(j);
+}
+
 static void job_post(t_job *j)
 {
+  static unsigned long dropped;
+  static t_say say;
   char c = 0;
   pthread_mutex_lock(&g_job_mutex);
+  if (g_job_nb >= JOB_MAX)
+    {
+    dropped += 1;
+    if (say_due(&say))
+      {
+      KERR("WARNING web request %s dropped: %d wait already, %lu dropped "
+           "so far", j->what, JOB_MAX, dropped);
+      }
+    pthread_mutex_unlock(&g_job_mutex);
+    job_free(j);
+    return;
+    }
+  g_job_nb += 1;
   if (g_job_tail)
     g_job_tail->next = j;
   else
@@ -575,7 +629,7 @@ static void job_post(t_job *j)
 static int job_rx(int llid, int fd)
 {
   char buf[256];
-  int len, nb = 0;
+  int len, waiting, nb = 0;
   t_job *j, *next;
   (void) llid;
   while ((len = read(fd, buf, sizeof(buf))) > 0)
@@ -584,6 +638,8 @@ static int job_rx(int llid, int fd)
   j = g_job_head;
   g_job_head = NULL;
   g_job_tail = NULL;
+  waiting = g_job_nb;
+  g_job_nb = 0;
   pthread_mutex_unlock(&g_job_mutex);
   for (; j; j = next)
     {
@@ -592,8 +648,11 @@ static int job_rx(int llid, int fd)
       KERR("WARNING %s: no connection to the server of the net", j->what);
     else
       j->fn(j);
-    free(j);
+    job_free(j);
+    waiting -= 1;
     }
+  if (waiting)
+    KERR("ERROR web requests: %d counted that were not queued", waiting);
   return nb;
 }
 
@@ -612,45 +671,86 @@ static void job_init(void)
     KOUT("ERROR web request pipe not watched");
 }
 
+/* the requests of the menu of the canvas go with TOPO_WEB_TID_SETTING: the
+   page shows a refusal */
 static void do_add_vm(t_job *j)
 {
-  send_add_vm(g_topo_llid, 0, &(j->kvm));
+  send_add_vm(g_topo_llid, TOPO_WEB_TID_SETTING, &(j->kvm));
 }
 
 static void do_add_cnt(t_job *j)
 {
-  send_cnt_add(g_topo_llid, 0, &(j->cnt));
+  send_cnt_add(g_topo_llid, TOPO_WEB_TID_SETTING, &(j->cnt));
 }
 
 static void do_commands(t_job *j)
 {
-  int tid;
-  (void) j;
-  pthread_mutex_lock(&g_cmds_mutex);
-  tid = g_cmds_tid;
-  pthread_mutex_unlock(&g_cmds_mutex);
-  send_list_commands_req(g_topo_llid, tid, 0);
+  send_list_commands_req(g_topo_llid, j->i1);
 }
 
 static void do_add_tap(t_job *j)
 {
-  send_tap_add(g_topo_llid, 0, j->s1);
+  send_tap_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1);
 }
 
 static void do_add_nat(t_job *j)
 {
-  send_nat_add(g_topo_llid, 0, j->s1, "none");
+  send_nat_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, "none");
+}
+
+static void do_add_lan(t_job *j)
+{
+  pthread_mutex_lock(&g_canvas_mtx);
+  pending_lan_add(j->s1);
+  pthread_mutex_unlock(&g_canvas_mtx);
+}
+
+static void do_del_lan(t_job *j)
+{
+  int done;
+  pthread_mutex_lock(&g_canvas_mtx);
+  done = pending_lan_del(j->s1);
+  pthread_mutex_unlock(&g_canvas_mtx);
+  if (!done)
+    KERR("WARNING gui del lan %s: no lan of this name waits for a plug",
+         j->s1);
 }
 
 static void do_add_phy(t_job *j)
 {
-  send_phy_add(g_topo_llid, 0, j->s1,
+  send_phy_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1,
                j->i1 ? endp_type_phymv : endp_type_phyav);
 }
 
 static void do_add_a2b(t_job *j)
 {
-  send_a2b_add(g_topo_llid, 0, j->s1);
+  send_a2b_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1);
+}
+
+static void do_add_bt(t_job *j)
+{
+  send_bt_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1);
+}
+
+static void do_add_sat(t_job *j)
+{
+  send_sat_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->i1, j->i2);
+}
+
+/* i1 the cells, i2 the pdns, the ues then the en-gnbs in s2 */
+static void do_add_lte(t_job *j)
+{
+  int ue = 0, gnb = 0;
+  sscanf(j->s2, "%d %d", &ue, &gnb);
+  send_lte_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->i1, j->i2, ue, 0,
+               gnb);
+}
+
+/* i1 the gnbs, i2 the dns, the ues in s2 */
+static void do_add_nr(t_job *j)
+{
+  send_lte_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->i1, j->i2,
+               atoi(j->s2), 1, 0);
 }
 
 static void do_position(t_job *j)
@@ -665,12 +765,47 @@ static void do_poseth(t_job *j)
 
 static void do_note(t_job *j)
 {
-  send_item_note(g_topo_llid, 0, j->s1, j->s2);
+  send_item_note(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->s2);
 }
 
+/* the answer comes back with TOPO_WEB_TID_A2B, for the a2b panels */
 static void do_cnf_a2b(t_job *j)
 {
-  send_a2b_cnf(g_topo_llid, 0, j->s1, j->s2);
+  send_a2b_cnf(g_topo_llid, TOPO_WEB_TID_A2B, j->s1, j->big ? j->big : j->s2);
+}
+
+/* the answer comes back with TOPO_WEB_TID_SAT, for the sat panels */
+static void do_cnf_sat(t_job *j)
+{
+  send_sat_cnf(g_topo_llid, TOPO_WEB_TID_SAT, j->s1, j->big);
+}
+
+/* the answer comes back with TOPO_WEB_TID_LTE, for the lte panels */
+static void do_cnf_lte(t_job *j)
+{
+  send_lte_cnf(g_topo_llid, TOPO_WEB_TID_LTE, j->s1, j->big);
+}
+
+/* the answer comes back with TOPO_WEB_TID_MAP, for the map panel; the
+   name "-" is the map itself */
+static void do_cnf_map(t_job *j)
+{
+  send_map_cnf(g_topo_llid, TOPO_WEB_TID_MAP, strcmp(j->s1, "-") ? j->s1 : "",
+               j->big);
+}
+
+/* the cnf of a cnt, a nat, a lan or a c2c, i1 its kind; the answer comes
+   back with TOPO_WEB_TID_SETTING, for the canvas */
+static void do_cnf_setting(t_job *j)
+{
+  if (j->i1 == 0)
+    send_cnt_cnf(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->s2);
+  else if (j->i1 == 1)
+    send_nat_cnf(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->s2);
+  else if (j->i1 == 2)
+    send_lan_cnf(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->s2);
+  else
+    send_c2c_cnf(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->s2);
 }
 
 static void do_add_c2c(t_job *j)
@@ -690,8 +825,11 @@ static void do_add_c2c(t_job *j)
   cnf = cloonix_cnf_info_get(dest, &rank);
   if (!cnf)
     {
-    KERR("WARNING topo_web_add_c2c: unknown dest cluster '%s' (valid: %s)",
-         dest, cloonix_conf_info_get_names());
+    char why[MAX_PATH_LEN];
+    snprintf(why, MAX_PATH_LEN, "c2c %s refused: no net %s in cloonix.cfg, "
+             "its nets: %s", c2c_name, dest, cloonix_conf_info_get_names());
+    KERR("WARNING web %s", why);
+    topo_web_cnf_answer("setting_answer", 0, why);
     return;
     }
   local_cnf = get_own_cloonix_conf_info();
@@ -702,8 +840,8 @@ static void do_add_c2c(t_job *j)
     }
   saved_tx = rpct_get_string_tx();
   rpct_redirect_string_tx(doors_tx_switch_val_c2c);
-  send_c2c_add(g_topo_llid, 0, c2c_name, local_cnf->c2c_udp_ip,
-               dest, cnf->ip, (cnf->port & 0xFFFF),
+  send_c2c_add(g_topo_llid, TOPO_WEB_TID_SETTING, c2c_name,
+               local_cnf->c2c_udp_ip, dest, cnf->ip, (cnf->port & 0xFFFF),
                cnf->passwd, cnf->c2c_udp_ip,
                local_cnf->c2c_udp_port_low);
   rpct_redirect_string_tx(saved_tx);
@@ -711,38 +849,48 @@ static void do_add_c2c(t_job *j)
 
 static void do_del_node(t_job *j)
 {
-  send_del_name(g_topo_llid, 0, j->s1);
+  send_del_name(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1);
 }
 
 static void do_rma(t_job *j)
 {
   (void) j;
-  send_del_all(g_topo_llid, 0);
+  /* the lans with no cable yet too: the server knows none of them */
+  pthread_mutex_lock(&g_canvas_mtx);
+  g_nb_pending_lans = 0;
+  broadcast_pending_lans();
+  pthread_mutex_unlock(&g_canvas_mtx);
+  send_del_all(g_topo_llid, TOPO_WEB_TID_SETTING);
 }
 
 static void do_reboot_vm(t_job *j)
 {
-  send_vmcmd(g_topo_llid, 0, j->s1, vmcmd_reboot_with_qemu, 0);
+  send_vmcmd(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, vmcmd_reboot, 0);
 }
 
 static void do_save_vm(t_job *j)
 {
-  send_sav_vm(g_topo_llid, 0, j->s1, j->s2);
+  send_sav_vm(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->s2);
 }
 
 static void do_add_edge(t_job *j)
 {
-  send_add_lan_endp(g_topo_llid, 0, j->s1, j->i1, j->s2);
+  send_add_lan_endp(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->i1, j->s2);
 }
 
 static void do_del_edge(t_job *j)
 {
-  send_del_lan_endp(g_topo_llid, 0, j->s1, j->i1, j->s2);
+  send_del_lan_endp(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->i1, j->s2);
 }
 
 static void do_snf_set(t_job *j)
 {
-  send_snf_add(g_topo_llid, 0, j->s1, j->i1, j->i2);
+  send_snf_add(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->i1, j->i2);
+}
+
+static void do_link_set(t_job *j)
+{
+  send_link_cnf(g_topo_llid, TOPO_WEB_TID_SETTING, j->s1, j->i1, j->i2);
 }
 
 static void do_wireshark_start(t_job *j)
@@ -757,7 +905,7 @@ static void job_named(void (*fn)(t_job *), const char *what, char *s1,
   t_job *j = job_new(fn, what);
   strncpy(j->s1, s1, MAX_PATH_LEN-1);
   if (s2)
-    strncpy(j->s2, s2, MAX_PATH_LEN-1);
+    strncpy(j->s2, s2, sizeof(j->s2)-1);
   j->i1 = i1;
   j->i2 = i2;
   job_post(j);
@@ -779,6 +927,7 @@ void topo_web_add_cnt(t_topo_cnt *cnt)
 
 void recv_list_commands_resp(int llid, int tid, int qty, t_list_commands *list)
 {
+  t_cmds_wait *w;
   int i, len = 0;
   char *txt = (char *) malloc(qty * (MAX_LIST_COMMANDS_LEN + 1) + 1);
   (void) llid;
@@ -791,13 +940,15 @@ void recv_list_commands_resp(int llid, int tid, int qty, t_list_commands *list)
   for (i = 0; i < qty; i++)
     len += sprintf(txt + len, "%s\n", list[i].cmd);
   pthread_mutex_lock(&g_cmds_mutex);
-  if ((tid == g_cmds_tid) && (!g_cmds_done))
+  for (w = g_cmds_head; w; w = w->next)
     {
-    free(g_cmds_text);
-    g_cmds_text = txt;
-    txt = NULL;
-    g_cmds_done = 1;
-    pthread_cond_signal(&g_cmds_cond);
+    if ((w->tid == tid) && (!w->text))
+      {
+      w->text = txt;
+      txt = NULL;
+      pthread_cond_broadcast(&g_cmds_cond);
+      break;
+      }
     }
   pthread_mutex_unlock(&g_cmds_mutex);
   if (txt)
@@ -807,46 +958,65 @@ void recv_list_commands_resp(int llid, int tid, int qty, t_list_commands *list)
     }
 }
 
+/* Its timeout on the monotonic clock. */
+static void cmds_cond_init(void)
+{
+  pthread_condattr_t ca;
+  pthread_condattr_init(&ca);
+  pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+  pthread_cond_init(&g_cmds_cond, &ca);
+  pthread_condattr_destroy(&ca);
+}
+
 void topo_web_commands(int fd)
 {
   static int tid = 1000;
+  t_cmds_wait w, **p;
   struct timespec end;
-  char hdr[160];
-  char *txt = NULL;
+  char *txt;
+  t_job *j;
   int err = 0;
   if (!g_topo_llid)
     {
     http_fail(fd, 503, "commands", "no connection to the server of the net");
     return;
     }
-  clock_gettime(CLOCK_REALTIME, &end);
+  pthread_once(&g_cmds_once, cmds_cond_init);
+  memset(&w, 0, sizeof(w));
+  clock_gettime(CLOCK_MONOTONIC, &end);
   end.tv_sec += COMMANDS_WAIT_S;
   pthread_mutex_lock(&g_cmds_mutex);
-  g_cmds_tid = ++tid;
-  g_cmds_done = 0;
-  job_post(job_new(do_commands, "commands"));
-  while ((!g_cmds_done) && (!err))
-    err = pthread_cond_timedwait(&g_cmds_cond, &g_cmds_mutex, &end);
-  if (g_cmds_done)
+  if (g_cmds_nb >= MAX_CMDS_WAIT)
     {
-    txt = g_cmds_text;
-    g_cmds_text = NULL;
+    pthread_mutex_unlock(&g_cmds_mutex);
+    KERR("WARNING commands: %d requests wait for the server, the most: one "
+         "more refused", MAX_CMDS_WAIT);
+    http_fail(fd, 503, NULL, "too many requests wait for the server");
+    return;
     }
-  g_cmds_done = 1;
+  w.tid = ++tid;
+  w.next = g_cmds_head;
+  g_cmds_head = &w;
+  g_cmds_nb++;
+  j = job_new(do_commands, "commands");
+  j->i1 = w.tid;
+  job_post(j);
+  while ((!w.text) && (!err))
+    err = pthread_cond_timedwait(&g_cmds_cond, &g_cmds_mutex, &end);
+  for (p = &g_cmds_head; *p != &w; p = &((*p)->next))
+    ;
+  *p = w.next;
+  g_cmds_nb--;
+  txt = w.text;
   pthread_mutex_unlock(&g_cmds_mutex);
   if (!txt)
     {
-    KERR("WARNING commands: no dump commands from the server in %d s",
-         COMMANDS_WAIT_S);
+    KERR("WARNING commands: no dump commands %d from the server in %d s",
+         w.tid, COMMANDS_WAIT_S);
     http_fail(fd, 504, NULL, "the server did not answer");
     return;
     }
-  snprintf(hdr, sizeof(hdr), "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
-           "Content-Length: %d\r\nConnection: close\r\n\r\n",
-           (int) strlen(txt));
-  if ((write(fd, hdr, strlen(hdr)) < 0) ||
-      (write(fd, txt, strlen(txt)) < 0))
-    KERR("WARNING commands: the answer did not go: %s", strerror(errno));
+  http_send(fd, 200, "text/plain", txt);
   free(txt);
 }
 
@@ -860,6 +1030,16 @@ void topo_web_add_nat(char *name)
   job_named(do_add_nat, "add nat", name, 0, 0, NULL);
 }
 
+void topo_web_add_lan(char *name)
+{
+  job_named(do_add_lan, "add lan", name, 0, 0, NULL);
+}
+
+void topo_web_del_lan(char *name)
+{
+  job_named(do_del_lan, "del lan", name, 0, 0, NULL);
+}
+
 void topo_web_add_phy(char *name, int macvlan)
 {
   job_named(do_add_phy, "add phy", name, macvlan, 0, NULL);
@@ -868,6 +1048,53 @@ void topo_web_add_phy(char *name, int macvlan)
 void topo_web_add_a2b(char *name)
 {
   job_named(do_add_a2b, "add a2b", name, 0, 0, NULL);
+}
+
+void topo_web_add_bt(char *name)
+{
+  job_named(do_add_bt, "add bt", name, 0, 0, NULL);
+}
+
+void topo_web_add_sat(char *name, int gw, int st)
+{
+  job_named(do_add_sat, "add sat", name, gw, st, NULL);
+}
+
+/* <cmd>, a file text after when txt: the item says why it refuses */
+static void job_cnf(void (*fn)(t_job *), const char *what, char *name,
+                    char *cmd, char *txt)
+{
+  t_job *j = job_new(fn, what);
+  int len = (txt ? strlen(txt) : 0) + 2 * MAX_PATH_LEN;
+  strncpy(j->s1, name, MAX_PATH_LEN-1);
+  j->big = (char *) malloc(len);
+  if (!j->big)
+    KOUT("ERROR web %s of %s: out of memory", what, name);
+  snprintf(j->big, len, "%s%s%s", cmd, txt ? "\n" : "", txt ? txt : "");
+  job_post(j);
+}
+
+void topo_web_cnf_sat(char *name, char *cmd, char *txt)
+{
+  job_cnf(do_cnf_sat, "cnf sat", name, cmd, txt);
+}
+
+void topo_web_cnf_lte(char *name, char *cmd, char *txt)
+{
+  job_cnf(do_cnf_lte, "cnf lte", name, cmd, txt);
+}
+
+void topo_web_cnf_map(char *name, char *cmd, char *txt)
+{
+  job_cnf(do_cnf_map, "cnf map", name, cmd, txt);
+}
+
+void topo_web_add_lte(char *name, int enb, int pdn, int ue, int nr, int gnb)
+{
+  char s2[32];
+  snprintf(s2, sizeof(s2), "%d %d", ue, gnb);
+  job_named(nr ? do_add_nr : do_add_lte, nr ? "add nr" : "add lte", name,
+            enb, pdn, s2);
 }
 
 void topo_web_position(char *name, int x, int y)
@@ -894,6 +1121,46 @@ void topo_web_cnf_a2b(char *name, int dir, char *cmd, int val)
   snprintf(dir_cmd_val, MAX_PATH_LEN-1,
            "dir=%d cmd=%s val=%d", dir, cmd, val);
   job_named(do_cnf_a2b, "cnf", name, 0, 0, dir_cmd_val);
+}
+
+/* txt NULL: the profile of dir taken off */
+void topo_web_cnf_a2b_profile(char *name, int dir, char *file, char *txt)
+{
+  t_job *j = job_new(do_cnf_a2b, "cnf profile");
+  int len = (txt ? strlen(txt) : 0) + MAX_PATH_LEN;
+  strncpy(j->s1, name, MAX_PATH_LEN-1);
+  j->big = (char *) malloc(len);
+  if (!j->big)
+    KOUT("ERROR web cnf profile of %s: out of memory", name);
+  if (txt)
+    snprintf(j->big, len, "dir=%d profile %s\n%s", dir, file, txt);
+  else
+    snprintf(j->big, len, "dir=%d profile off", dir);
+  job_post(j);
+}
+
+/* what the server said of a cnf sent by a panel, to the browsers; a show
+   of a sat or of an lte answers a few kilobytes */
+void topo_web_cnf_answer(char *type, int ok, char *txt)
+{
+  int len, size = 2 * (txt ? strlen(txt) : 0) + MAX_PATH_LEN;
+  char *buf = (char *) malloc(size);
+  if (!buf)
+    KOUT("ERROR web %s: out of memory", type);
+  len = snprintf(buf, MAX_PATH_LEN, "{\"type\":\"%s\",\"ok\":%d,"
+                 "\"txt\":\"", type, ok);
+  len += json_escape(buf + len, txt ? txt : "", size - len - 8);
+  len += snprintf(buf + len, 8, "\"}");
+  ws_broadcast_topo_json(buf, len);
+  free(buf);
+}
+
+/* kind cnt, nat, lan or c2c, checked by the caller */
+void topo_web_cnf_setting(char *name, char *kind, char *cmd)
+{
+  int k = (!strcmp(kind, "cnt")) ? 0 : (!strcmp(kind, "nat")) ? 1 :
+          (!strcmp(kind, "lan")) ? 2 : 3;
+  job_named(do_cnf_setting, "cnf", name, k, 0, cmd);
 }
 
 void topo_web_add_c2c(char *name_and_dest)
@@ -936,98 +1203,59 @@ void topo_web_snf_set(char *name, int num, int on)
   job_named(do_snf_set, "snf", name, num, on, NULL);
 }
 
+void topo_web_link_set(char *name, int num, int up)
+{
+  job_named(do_link_set, "link", name, num, up, NULL);
+}
+
 void topo_web_wireshark_start(char *name, int num)
 {
   job_named(do_wireshark_start, "wireshark start", name, num, 0, NULL);
 }
 
-static void send_usage_levels(int nb, t_eventfull_endp *endp);
+/* the longest entry of the three frames of an eventfull */
+#define EVT_LEN (MAX_NAME_LEN + 100)
 
+/* the leds and the bytes of what moved; once a second the bytes of all, a
+   rate falls to 0, and the gauges */
 void recv_eventfull(int llid, int tid, int nb, t_eventfull_endp *endp)
 {
-  int i, used = 0, cap = 4096, first = 1;
-  char *buf;
+  static int last_ms;
+  int i, used, nb_active = 0, nb_bytes = 0, nb_node = 0;
+  int all = nb && ((endp[0].ms < last_ms) || (endp[0].ms - last_ms >= 950));
+  char *buf = (char *) clownix_malloc(nb * EVT_LEN + 64, 1);
   (void)llid; (void)tid;
-
-  int nb_active = 0;
+  used = sprintf(buf, "{\"type\":\"activity\",\"evts\":[");
   for (i = 0; i < nb; i++)
-    if (endp[i].ptx || endp[i].prx) nb_active++;
-  if (nb_active == 0)
-    return;
-
-  buf = (char *) clownix_malloc(cap, 1);
-  if (!buf) return;
-
-  used = snprintf(buf, cap, "{\"type\":\"activity\",\"evts\":[");
+    if (endp[i].ptx || endp[i].prx)
+      used += sprintf(buf + used,
+                      "%s{\"name\":\"%s\",\"num\":%d,\"ptx\":%d,\"prx\":%d}",
+                      nb_active++ ? "," : "", endp[i].name, endp[i].num,
+                      endp[i].ptx ? 1 : 0, endp[i].prx ? 1 : 0);
+  used += sprintf(buf + used, "]}");
+  if (nb_active)
+    ws_broadcast_topo_json(buf, used);
+  used = sprintf(buf, "{\"type\":\"traffic\",\"evts\":[");
   for (i = 0; i < nb; i++)
-    {
-    if (!endp[i].ptx && !endp[i].prx) continue;
-    int n = snprintf(buf+used, cap-used,
-                     "%s{\"name\":\"%s\",\"num\":%d,\"ptx\":%d,\"prx\":%d}",
-                     first ? "" : ",",
-                     endp[i].name, endp[i].num,
-                     endp[i].ptx ? 1 : 0,
-                     endp[i].prx ? 1 : 0);
-    if (n > 0 && used+n < cap) { used += n; first = 0; }
-    }
-  used += snprintf(buf+used, cap-used, "]}");
-  ws_broadcast_topo_json(buf, used);
-  clownix_free(buf, __FUNCTION__);
-
-  /* Per-interface throughput sample, for the PlotTraffic plot of cr-traffic.js. */
-  {
-    int j, tused, tcap = 8192, tfirst = 1;
-    char *tbuf = (char *) clownix_malloc(tcap, 1);
-    if (tbuf)
-      {
-      tused = snprintf(tbuf, tcap, "{\"type\":\"traffic\",\"evts\":[");
-      for (j = 0; j < nb; j++)
-        {
-        int n = snprintf(tbuf+tused, tcap-tused,
-                         "%s{\"name\":\"%s\",\"num\":%d,\"btx\":%d,\"brx\":%d,\"ms\":%d}",
-                         tfirst ? "" : ",",
-                         endp[j].name, endp[j].num,
-                         endp[j].btx, endp[j].brx, endp[j].ms);
-        if (n > 0 && tused+n < tcap) { tused += n; tfirst = 0; }
-        }
-      tused += snprintf(tbuf+tused, tcap-tused, "]}");
-      ws_broadcast_topo_json(tbuf, tused);
-      clownix_free(tbuf, __FUNCTION__);
-      }
-  }
-
-  /* Per-node RAM/CPU gauge levels. */
-  send_usage_levels(nb, endp);
-}
-
-static void send_usage_levels(int nb, t_eventfull_endp *endp)
-{
-  int i, used, cap = 4096, first = 1, nb_node = 0;
-  char *buf;
-  for (i = 0; i < nb; i++)
+    if (all || endp[i].btx || endp[i].brx)
+      used += sprintf(buf + used,
+                      "%s{\"name\":\"%s\",\"num\":%d,\"btx\":%d,\"brx\":%d,"
+                      "\"ms\":%d}", nb_bytes++ ? "," : "", endp[i].name,
+                      endp[i].num, endp[i].btx, endp[i].brx, endp[i].ms);
+  used += sprintf(buf + used, "]}");
+  if (nb_bytes)
+    ws_broadcast_topo_json(buf, used);
+  if (all)
+    last_ms = endp[0].ms;
+  used = sprintf(buf, "{\"type\":\"usage\",\"evts\":[");
+  for (i = 0; all && (i < nb); i++)
     if (endp[i].num == 0)
-      nb_node++;
-  if (nb_node == 0)
-    return;
-  buf = (char *) clownix_malloc(cap, 1);
-  if (!buf)
-  {
-    KERR("ERROR topo: no memory for the %d byte node list", cap);
-    return;
-  }
-  used = snprintf(buf, cap, "{\"type\":\"usage\",\"evts\":[");
-  for (i = 0; i < nb; i++)
-    {
-    if (endp[i].num != 0)
-      continue;
-    int n = snprintf(buf+used, cap-used,
-                     "%s{\"name\":\"%s\",\"ram\":%d,\"cpu\":%d}",
-                     first ? "" : ",",
-                     endp[i].name, endp[i].ram, endp[i].cpu);
-    if (n > 0 && used+n < cap) { used += n; first = 0; }
-    }
-  used += snprintf(buf+used, cap-used, "]}");
-  ws_broadcast_topo_json(buf, used);
+      used += sprintf(buf + used, "%s{\"name\":\"%s\",\"ram\":%d,\"cpu\":%d}",
+                      nb_node++ ? "," : "", endp[i].name, endp[i].ram,
+                      endp[i].cpu);
+  used += sprintf(buf + used, "]}");
+  if (nb_node)
+    ws_broadcast_topo_json(buf, used);
   clownix_free(buf, __FUNCTION__);
 }
 
@@ -1035,7 +1263,7 @@ static void send_usage_levels(int nb, t_eventfull_endp *endp)
 typedef struct t_vm_state
 {
   char name[MAX_NAME_LEN];
-  int  qmp_conn_ok;
+  int  order_conn_ok;
   int  ping_ok;
   int  cga_ping_ok;
 } t_vm_state;
@@ -1094,7 +1322,7 @@ static void topo_seed_vmstate(const char *name, int ping_ok)
     vs->cga_ping_ok = ping_ok;
     broadcast_vmstate(name,
                       (vs->ping_ok || vs->cga_ping_ok) ? "up" :
-                      (vs->qmp_conn_ok ? "booting" : "down"));
+                      (vs->order_conn_ok ? "booting" : "down"));
     }
 }
 
@@ -1120,6 +1348,43 @@ typedef struct t_layout_keep
 static t_layout_keep g_layout_keep[MAX_LAYOUT_KEEP];
 static int g_nb_layout_keep;
 
+#define NAMED(tab, nb) for (i = 0; i < topo->nb; i++) \
+                         if (!strcmp(topo->tab[i].name, name)) return 1
+static int topo_names(t_topo_info *topo, char *name)
+{
+  int i, j;
+  NAMED(kvm, nb_kvm);
+  NAMED(cnt, nb_cnt);
+  NAMED(c2c, nb_c2c);
+  NAMED(nat, nb_nat);
+  NAMED(tap, nb_tap);
+  NAMED(a2b, nb_a2b);
+  NAMED(phy, nb_phy);
+  NAMED(sat, nb_sat);
+  NAMED(lte, nb_lte);
+  NAMED(bt, nb_bt);
+  for (i = 0; i < topo->nb_endp; i++)
+    for (j = 0; j < topo->endp[i].lan.nb_lan; j++)
+      if (!strcmp(topo->endp[i].lan.lan[j].lan, name))
+        return 1;
+  return 0;
+}
+
+/* the places of the items gone leave the table: those the topology was had,
+   all of them for NULL, the table full */
+static void layout_keep_prune(t_topo_info *was)
+{
+  int i = 0;
+  while (g_topo_current && (i < g_nb_layout_keep))
+    {
+    if (topo_names(g_topo_current, g_layout_keep[i].name) ||
+        (was && (!topo_names(was, g_layout_keep[i].name))))
+      i += 1;
+    else
+      g_layout_keep[i] = g_layout_keep[--g_nb_layout_keep];
+    }
+}
+
 static t_layout_keep *layout_keep_find(char *name)
 {
   int i;
@@ -1127,7 +1392,13 @@ static t_layout_keep *layout_keep_find(char *name)
     if (!strcmp(g_layout_keep[i].name, name))
       return &g_layout_keep[i];
   if (g_nb_layout_keep >= MAX_LAYOUT_KEEP)
+    layout_keep_prune(NULL);
+  if (g_nb_layout_keep >= MAX_LAYOUT_KEEP)
+    {
+    KERR("WARNING the place of %s not kept: %d items have one, the most",
+         name, MAX_LAYOUT_KEEP);
     return NULL;
+    }
   memset(&g_layout_keep[g_nb_layout_keep], 0, sizeof(t_layout_keep));
   strncpy(g_layout_keep[g_nb_layout_keep].name, name, MAX_NAME_LEN-1);
   return &g_layout_keep[g_nb_layout_keep++];
@@ -1137,8 +1408,6 @@ void topo_web_layout_forget_all(void)
 {
   g_nb_layout_keep = 0;
 }
-
-
 
 static int fmt_item_pos(char *buf, int size, char *name, int x, int y)
 {
@@ -1169,25 +1438,28 @@ void recv_item_note(int llid, int tid, char *name, char *txt)
 {
   char buf[1024];
   int len;
-  t_layout_keep *k = layout_keep_find(name);
+  t_layout_keep *k;
   (void)llid; (void)tid;
+  pthread_mutex_lock(&g_canvas_mtx);
+  k = layout_keep_find(name);
   if (k)
     {
     memset(k->note, 0, MAX_NOTE_LEN);
     strncpy(k->note, txt, MAX_NOTE_LEN-1);
     }
-  else
-    KERR("WARNING note on %s not kept: the layout table is full", name);
   len = fmt_item_note(buf, sizeof(buf), name, txt);
   if (len > 0) ws_broadcast_topo_json(buf, len);
+  pthread_mutex_unlock(&g_canvas_mtx);
 }
 
 void recv_item_pos(int llid, int tid, char *name, int x, int y)
 {
   char buf[256];
   int len;
-  t_layout_keep *k = layout_keep_find(name);
+  t_layout_keep *k;
   (void)llid; (void)tid;
+  pthread_mutex_lock(&g_canvas_mtx);
+  k = layout_keep_find(name);
   if (k)
     {
     k->x = x;
@@ -1196,14 +1468,17 @@ void recv_item_pos(int llid, int tid, char *name, int x, int y)
     }
   len = fmt_item_pos(buf, sizeof(buf), name, x, y);
   if (len > 0) ws_broadcast_topo_json(buf, len);
+  pthread_mutex_unlock(&g_canvas_mtx);
 }
 
 void recv_item_poseth(int llid, int tid, char *name, int num, int deg)
 {
   char buf[256];
   int len;
-  t_layout_keep *k = layout_keep_find(name);
+  t_layout_keep *k;
   (void)llid; (void)tid;
+  pthread_mutex_lock(&g_canvas_mtx);
+  k = layout_keep_find(name);
   if ((k) && (num >= 0) && (num < MAX_ETH_VM))
     {
     k->deg[num] = deg;
@@ -1211,6 +1486,7 @@ void recv_item_poseth(int llid, int tid, char *name, int num, int deg)
     }
   len = fmt_item_poseth(buf, sizeof(buf), name, num, deg);
   if (len > 0) ws_broadcast_topo_json(buf, len);
+  pthread_mutex_unlock(&g_canvas_mtx);
 }
 
 static void send_layout_kept(int cfd)
@@ -1247,28 +1523,32 @@ void recv_topo_small_event(int llid, int tid, char *name,
   t_vm_state *vs;
   (void)llid; (void)tid; (void)p1; (void)p2;
 
+  if ((evt != vm_evt_order_conn_ok) && (evt != vm_evt_order_conn_ko) &&
+      (evt != vm_evt_ping_ok) && (evt != vm_evt_ping_ko) &&
+      (evt != vm_evt_cloonix_ga_ping_ok) && (evt != vm_evt_cloonix_ga_ping_ko))
+    return;
+  pthread_mutex_lock(&g_canvas_mtx);
   vs = get_vm_state(name);
-  if (!vs) return;
-
-  switch (evt)
+  if (vs)
     {
-    case vm_evt_qmp_conn_ok:        vs->qmp_conn_ok  = 1; break;
-    case vm_evt_qmp_conn_ko:        vs->qmp_conn_ok  = 0; break;
-    case vm_evt_ping_ok:            vs->ping_ok      = 1; break;
-    case vm_evt_ping_ko:            vs->ping_ok      = 0; break;
-    case vm_evt_cloonix_ga_ping_ok: vs->cga_ping_ok  = 1; break;
-    case vm_evt_cloonix_ga_ping_ko: vs->cga_ping_ok  = 0; break;
-    default: return;
+    switch (evt)
+      {
+      case vm_evt_order_conn_ok:        vs->order_conn_ok  = 1; break;
+      case vm_evt_order_conn_ko:        vs->order_conn_ok  = 0; break;
+      case vm_evt_ping_ok:            vs->ping_ok      = 1; break;
+      case vm_evt_ping_ko:            vs->ping_ok      = 0; break;
+      case vm_evt_cloonix_ga_ping_ok: vs->cga_ping_ok  = 1; break;
+      default:                        vs->cga_ping_ok  = 0; break;
+      }
+    if (vs->ping_ok || vs->cga_ping_ok)
+      state = "up";
+    else if (vs->order_conn_ok)
+      state = "booting";
+    else
+      state = "down";
+    broadcast_vmstate(name, state);
     }
-
-  if (vs->ping_ok || vs->cga_ping_ok)
-    state = "up";
-  else if (vs->qmp_conn_ok)
-    state = "booting";
-  else
-    state = "down";
-
-  broadcast_vmstate(name, state);
+  pthread_mutex_unlock(&g_canvas_mtx);
 }
 
 static int topo_doors_try_connect(void)
@@ -1328,7 +1608,7 @@ void topo_web_init(char *doors_path, char *passwd)
       }
     clownix_timeout_add(5, timer_topo_connect, NULL, NULL, NULL);
     }
-  clownix_timeout_add(TOPO_BEAT_MS / 10, timer_topo_beat, NULL, NULL, NULL);
+  clownix_timeout_every(TOPO_BEAT_MS / 10, timer_topo_beat, NULL);
 }
 
 char *topo_web_get_snapshot_json(int *out_len)
@@ -1363,7 +1643,7 @@ void topo_web_send_snapshot(int cfd)
     int blen;
     if (g_vm_state[i].ping_ok || g_vm_state[i].cga_ping_ok)
       state = "up";
-    else if (g_vm_state[i].qmp_conn_ok)
+    else if (g_vm_state[i].order_conn_ok)
       state = "booting";
     else
       state = "down";
@@ -1373,20 +1653,7 @@ void topo_web_send_snapshot(int cfd)
     if (blen > 0) ws_send_text(cfd, buf, blen);
     }
   {
-    int j, used = 0, cap = 4096;
-    char *pbuf = (char *) clownix_malloc(cap, 1);
-    if (pbuf)
-      {
-      used = snprintf(pbuf, cap, "{\"type\":\"pending_lans\",\"lans\":[");
-      for (j = 0; j < g_nb_pending_lans; j++)
-        {
-        int n = snprintf(pbuf+used, cap-used, "%s\"%s\"",
-                         j ? "," : "", g_pending_lans[j]);
-        if (n > 0) used += n;
-        }
-      used += snprintf(pbuf+used, cap-used, "]}");
-      ws_send_text(cfd, pbuf, used);
-      clownix_free(pbuf, __FUNCTION__);
-      }
+    char pbuf[PENDING_JSON_LEN];
+    ws_send_text(cfd, pbuf, pending_lans_json(pbuf));
   }
 }

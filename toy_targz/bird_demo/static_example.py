@@ -193,10 +193,10 @@ def main():
 the network is left up. Things to try:
 
   the static routes as BIRD holds them:
-    cloonix cli %s ssh r "birdc show static"
+cloonix cli %s ssh r "birdc show static"
 
   the multipath route in the kernel:
-    cloonix cli %s ssh r "ip route show table 100 10.0.0.0/8"
+cloonix cli %s ssh r "ip route show table 100 10.0.0.0/8"
 """ % (NET, NET))
 
 main()

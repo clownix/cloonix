@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* A small tcpdump-syntax capture filter: a recursive descent parser to a */
 /* tree, walked per packet. No libpcap. */
 #include <stdio.h>
@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <arpa/inet.h>
 
+#include "net_bytes.h"
 #include "pcap_filter.h"
 
 #define MAX_FILTER_TEXT 512
@@ -15,12 +16,13 @@
 #define MAX_TOKEN_LEN   64
 #define MAX_NODES       128
 #define MAX_MPLS_LABELS 8
+#define MAX_VLAN_TAGS   3
 
 enum {
   OP_OR = 1, OP_AND, OP_NOT,
   OP_PROTO_IP, OP_PROTO_IP6, OP_PROTO_ARP,
   OP_PROTO_TCP, OP_PROTO_UDP, OP_PROTO_ICMP, OP_PROTO_ICMP6,
-  OP_PROTO_IGMP, OP_PROTO_MPLS, OP_IP_PROTO, OP_IP6_PROTO,
+  OP_PROTO_IGMP, OP_PROTO_VLAN, OP_PROTO_MPLS, OP_IP_PROTO, OP_IP6_PROTO,
   OP_HOST, OP_NET, OP_HOST6, OP_NET6, OP_PORT, OP_PORTRANGE, OP_LESS,
   OP_GREATER
 };
@@ -31,6 +33,7 @@ typedef struct t_node
 {
   int op;
   int dir;
+  int tags;               /* the vlan words before it, read inside them */
   uint32_t addr;          /* host and net, in host order */
   uint32_t mask;
   uint8_t a6[16];         /* host and net in ipv6, plen6 bits kept */
@@ -46,6 +49,7 @@ struct t_pcap_filter
   t_node *root;
   t_node pool[MAX_NODES];
   int used;
+  int tags;               /* the most a node of it has */
 };
 
 typedef struct t_parse
@@ -56,6 +60,7 @@ typedef struct t_parse
   char *err;
   int errlen;
   int mpls_depth;         /* the next mpls word reads the label under */
+  int tags;
   t_pcap_filter *flt;
 } t_parse;
 
@@ -85,24 +90,16 @@ static int tokenize(t_parse *p, const char *text)
       fail(p, "the filter has too many words in it", NULL);
       return -1;
       }
-    if (*s == '(' || *s == ')' || *s == '!')
+    len = strchr("()!&|", *s) ? 1 : 0;
+    if ((len) && (*s == s[1]) && ((*s == '&') || (*s == '|')))
+      len = 2;
+    if (len)
       {
-      p->tok[n][0] = *s;
-      p->tok[n][1] = 0;
-      n++;
-      s++;
+      memcpy(p->tok[n], s, len);
+      p->tok[n++][len] = 0;
+      s += len;
       continue;
       }
-    if ((s[0] == '&' && s[1] == '&') || (s[0] == '|' && s[1] == '|'))
-      {
-      p->tok[n][0] = s[0];
-      p->tok[n][1] = s[1];
-      p->tok[n][2] = 0;
-      n++;
-      s += 2;
-      continue;
-      }
-    len = 0;
     while (*s && !isspace((unsigned char) *s) && *s != '(' && *s != ')' &&
            *s != '!' && *s != '&' && *s != '|')
       {
@@ -146,6 +143,7 @@ static t_node *node_new(t_parse *p, int op)
   p->flt->used += 1;
   memset(n, 0, sizeof(t_node));
   n->op = op;
+  n->tags = p->tags;
   return n;
 }
 
@@ -385,25 +383,35 @@ static t_node *parse_primitive(t_parse *p)
   else if (!strcmp(t, "icmp6"))  proto_op = OP_PROTO_ICMP6;
   else if (!strcmp(t, "igmp"))   proto_op = OP_PROTO_IGMP;
   else if (!strcmp(t, "mpls"))   proto_op = OP_PROTO_MPLS;
+  else if (!strcmp(t, "vlan"))   proto_op = OP_PROTO_VLAN;
   if (proto_op)
     {
     t_node *proto, *rest, *both;
     p->pos++;
-    /* mpls [label]: as in tcpdump, each mpls word of a filter reads one
-       label deeper, the first the outer one */
-    if (proto_op == OP_PROTO_MPLS)
+    /* mpls [label], vlan [id]: as in tcpdump, each such word of a filter
+       reads one label or one tag deeper, the first the outer one */
+    if ((proto_op == OP_PROTO_MPLS) || (proto_op == OP_PROTO_VLAN))
       {
-      proto = node_new(p, OP_PROTO_MPLS);
+      int is_mpls = (proto_op == OP_PROTO_MPLS);
+      if (!is_mpls && (p->tags == MAX_VLAN_TAGS))
+        {
+        fail(p, "a frame is read in 3 vlans at most", NULL);
+        return NULL;
+        }
+      proto = node_new(p, proto_op);
       if (!proto)
         return NULL;
-      proto->hi = p->mpls_depth++;
+      proto->hi = is_mpls ? p->mpls_depth++ : p->tags++;
+      if (p->flt->tags < p->tags)
+        p->flt->tags = p->tags;
       proto->lo = -1;
       t = peek(p);
       if (t && isdigit((unsigned char) t[0]))
         {
-        if (parse_uint(t, 1048575, &v))
+        if (parse_uint(t, is_mpls ? 1048575 : 4095, &v))
           {
-          fail(p, "'%s' is not an mpls label, 0 to 1048575", t);
+          fail(p, is_mpls ? "'%s' is not an mpls label, 0 to 1048575" :
+                            "'%s' is not a vlan, 0 to 4095", t);
           return NULL;
           }
         proto->lo = v;
@@ -517,9 +525,12 @@ static t_node *parse_term(t_parse *p)
   return n;
 }
 
+/* each side of an or begins at the same depth, vlan 10 or vlan 20 is what it
+   says, which it is not in tcpdump; what follows is at the deepest */
 static t_node *parse_expr(t_parse *p)
 {
   t_node *n, *right, *or_node;
+  int tags = p->tags, labels = p->mpls_depth, tags_max, labels_max;
   n = parse_term(p);
   if (!n)
     return NULL;
@@ -527,9 +538,17 @@ static t_node *parse_expr(t_parse *p)
     {
     if (!eat(p, "or") && !eat(p, "||"))
       break;
+    tags_max = p->tags;
+    labels_max = p->mpls_depth;
+    p->tags = tags;
+    p->mpls_depth = labels;
     right = parse_term(p);
     if (!right)
       return NULL;
+    if (p->tags < tags_max)
+      p->tags = tags_max;
+    if (p->mpls_depth < labels_max)
+      p->mpls_depth = labels_max;
     or_node = node_new(p, OP_OR);
     if (!or_node)
       return NULL;
@@ -612,9 +631,12 @@ typedef struct t_pkt
   uint8_t src6[16], dst6[16];   /* ipv6 only */
   int nlab;                     /* mpls labels read, outer first */
   int lab[MAX_MPLS_LABELS];
+  int nvid;                     /* the vlan of each tag passed, outer first */
+  int vid[MAX_VLAN_TAGS];
 } t_pkt;
 
-static void dissect(const uint8_t *d, int len, t_pkt *k)
+/* the frame as it is inside tags of its vlan tags, or inside all it has */
+static void dissect(const uint8_t *d, int len, t_pkt *k, int tags)
 {
   int ihl, off;
   memset(k, 0, sizeof(t_pkt));
@@ -622,7 +644,16 @@ static void dissect(const uint8_t *d, int len, t_pkt *k)
   k->sport = k->dport = -1;
   if (len < 14)
     return;
-  k->ethertype = (d[12] << 8) | d[13];
+  k->ethertype = get16(d + 12);
+  while ((k->nvid < tags) && (len >= 18) &&
+         ((k->ethertype == 0x8100) || (k->ethertype == 0x88a8) ||
+          (k->ethertype == 0x9100)))
+    {
+    k->vid[k->nvid++] = ((d[14] & 0x0f) << 8) | d[15];
+    d += 4;
+    len -= 4;
+    k->ethertype = get16(d + 12);
+    }
   if ((k->ethertype == 0x8847) || (k->ethertype == 0x8848))
     {
     for (off = 14; (k->nlab < MAX_MPLS_LABELS) && (len >= off + 4); off += 4)
@@ -638,8 +669,8 @@ static void dissect(const uint8_t *d, int len, t_pkt *k)
     k->is_arp = 1;
     if (len >= 42)
       {
-      k->src = (d[28] << 24) | (d[29] << 16) | (d[30] << 8) | d[31];
-      k->dst = (d[38] << 24) | (d[39] << 16) | (d[40] << 8) | d[41];
+      k->src = get32(d + 28);
+      k->dst = get32(d + 38);
       }
     return;
     }
@@ -652,6 +683,11 @@ static void dissect(const uint8_t *d, int len, t_pkt *k)
       memcpy(k->src6, d + 22, 16);
       memcpy(k->dst6, d + 38, 16);
       }
+    if ((k->proto == 6 || k->proto == 17) && len >= 58)
+      {
+      k->sport = get16(d + 54);
+      k->dport = get16(d + 56);
+      }
     return;
     }
   if (k->ethertype != 0x0800)
@@ -663,31 +699,34 @@ static void dissect(const uint8_t *d, int len, t_pkt *k)
   if (ihl < 20 || len < 14 + ihl)
     return;
   k->proto = d[23];
-  k->src = (d[26] << 24) | (d[27] << 16) | (d[28] << 8) | d[29];
-  k->dst = (d[30] << 24) | (d[31] << 16) | (d[32] << 8) | d[33];
+  k->src = get32(d + 26);
+  k->dst = get32(d + 30);
   /* A later fragment carries no ports. */
   if (((d[20] & 0x1f) | d[21]) != 0)
     return;
   off = 14 + ihl;
   if ((k->proto == 6 || k->proto == 17) && len >= off + 4)
     {
-    k->sport = (d[off] << 8) | d[off + 1];
-    k->dport = (d[off + 2] << 8) | d[off + 3];
+    k->sport = get16(d + off);
+    k->dport = get16(d + off + 2);
     }
 }
 
-static int match_node(t_node *n, t_pkt *k)
+/* pkts: the frame read inside no tag, inside one, two... */
+static int match_node(t_node *n, t_pkt *pkts)
 {
+  t_pkt *k;
   if (!n)
     return 1;
+  k = &pkts[n->tags];
   switch (n->op)
     {
     case OP_OR:
-      return match_node(n->left, k) || match_node(n->right, k);
+      return match_node(n->left, pkts) || match_node(n->right, pkts);
     case OP_AND:
-      return match_node(n->left, k) && match_node(n->right, k);
+      return match_node(n->left, pkts) && match_node(n->right, pkts);
     case OP_NOT:
-      return !match_node(n->left, k);
+      return !match_node(n->left, pkts);
     case OP_PROTO_IP:
       return k->is_ip4;
     case OP_PROTO_IP6:
@@ -704,6 +743,9 @@ static int match_node(t_node *n, t_pkt *k)
       return k->is_ip6 && k->proto == 58;
     case OP_PROTO_IGMP:
       return k->is_ip4 && k->proto == 2;
+    case OP_PROTO_VLAN:
+      k += 1;
+      return (k->nvid > n->hi) && ((n->lo < 0) || (k->vid[n->hi] == n->lo));
     case OP_PROTO_MPLS:
       return (k->nlab > n->hi) && ((n->lo < 0) || (k->lab[n->hi] == n->lo));
     case OP_IP_PROTO:
@@ -750,11 +792,13 @@ static int match_node(t_node *n, t_pkt *k)
 
 int pcap_filter_match(t_pcap_filter *flt, const uint8_t *pkt, int len)
 {
-  t_pkt k;
+  t_pkt pkts[MAX_VLAN_TAGS + 1];
+  int i;
   if (!flt || !flt->root)
     return 1;
-  dissect(pkt, len, &k);
-  return match_node(flt->root, &k);
+  for (i = 0; i <= flt->tags; i++)
+    dissect(pkt, len, &pkts[i], i);
+  return match_node(flt->root, pkts);
 }
 
 void pcap_filter_free(t_pcap_filter *flt)

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 120" width="900" height="120" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+</style>
+<rect width="900" height="120" fill="#ffffff"/>
+<rect class="box" x="20" y="40" width="130" height="40" rx="6"/>
+<text x="85" y="64" text-anchor="middle" class="m">overlay</text>
+<path class="arr" d="M150,60 L166,60"/>
+<rect class="box" x="166" y="40" width="130" height="40" rx="6"/>
+<text x="231" y="64" text-anchor="middle" class="m">its orders</text>
+<path class="arr" d="M296,60 L312,60"/>
+<rect class="box" x="312" y="40" width="130" height="40" rx="6"/>
+<text x="377" y="64" text-anchor="middle" class="m">box create</text>
+<path class="arr" d="M442,60 L458,60"/>
+<rect class="box" x="458" y="40" width="130" height="40" rx="6"/>
+<text x="523" y="64" text-anchor="middle" class="m">veth</text>
+<path class="arr" d="M588,60 L604,60"/>
+<rect class="box" x="604" y="40" width="130" height="40" rx="6"/>
+<text x="669" y="64" text-anchor="middle" class="m">SIGUSR1</text>
+<path class="arr" d="M734,60 L750,60"/>
+<rect class="acc" x="750" y="40" width="130" height="40" rx="6"/>
+<text x="815" y="64" text-anchor="middle" class="m">delete</text>
+</svg>

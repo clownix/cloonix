@@ -1,0 +1,47 @@
+#!/bin/bash
+# slim_libs <rootfs> [<program>...]: its libssl and its libcrypto made again,
+# from the archives of libssl-dev, with what the programs of cloonix, and those
+# given, call and no more. When one cannot be, misses a word or is no smaller, both stay
+# whole.
+export LC_ALL=C
+BIN=$1/bin
+LIB=$1/lib/x86_64-linux-gnu
+shift
+PROGS="$(ls ${BIN}/cloonix-* ${BIN}/jscloonix/cloonix-* | grep -v "\.html$") $*"
+ARCH=$(dirname $(gcc -print-file-name=libcrypto.a))
+NEW=$(mktemp -d)
+# asked <elf>...: the words they take from others
+asked()
+{
+  for i in "$@"; do nm -D ${i}; done | \
+    awk '$1 ~ /^[Uw]$/ {sub("@.*", "", $2); print $2}' | sort -u > ${NEW}/asked
+}
+# slim <library> <archive> [<another, for what the libraries under it do not
+# export>]: the words asked, each with its version
+slim()
+{
+  local so=${LIB}/$1
+  nm -D --defined-only ${so} | awk '$3 ~ /@@/ {sub("@@", " ", $3); print $3}' | \
+    awk 'NR == FNR {want[$1] = 1; next} $1 in want' ${NEW}/asked - | sort > ${NEW}/kept
+  readelf -V ${so} | sed '/^Version needs/,$d' | grep -o "Name: OPENSSL[^ ]*" | \
+    awk 'NR == FNR {words[$2] = words[$2] $1 ";"; next}
+         $2 in words {printf "%s {global: %s%s} %s;\n", $2, words[$2], was ? "" : "local: *;", was; was = $2}' \
+        ${NEW}/kept - > ${NEW}/versions
+  gcc -shared -o ${NEW}/$1 -Wl,-soname,$1 -Wl,--version-script=${NEW}/versions \
+      $(awk '{print "-Wl,-u," $1}' ${NEW}/kept) -Wl,--gc-sections,--as-needed,-Bsymbolic \
+      -Wl,-z,defs,-z,now,-z,relro,-z,nodelete,-z,pack-relative-relocs \
+      $2 $(LD_LIBRARY_PATH=${LIB} ldd ${so} | awk '$3 ~ /^\// {print $3}') $3 && strip ${NEW}/$1
+}
+asked ${PROGS} && slim libssl.so.3 ${ARCH}/libssl.a ${ARCH}/libcrypto.a && \
+asked ${PROGS} ${NEW}/libssl.so.3 && slim libcrypto.so.3 ${ARCH}/libcrypto.a && \
+for i in ${PROGS}; do LD_LIBRARY_PATH=${NEW}:${LIB} ldd -r ${i} 2>&1; done > ${NEW}/said && \
+! grep -E "undefined|not found|no version|rror" ${NEW}/said && \
+WAS=$(cat ${LIB}/libssl.so.3 ${LIB}/libcrypto.so.3 | wc -c) && \
+[ $(cat ${NEW}/*.so.3 | wc -c) -lt ${WAS} ]
+if [ $? = 0 ]; then
+  cp ${NEW}/libssl.so.3 ${NEW}/libcrypto.so.3 ${LIB}
+  echo "slim_libs: ${WAS} bytes then $(cat ${NEW}/*.so.3 | wc -c)"
+else
+  echo "slim_libs WARNING: libssl and libcrypto stay whole"
+fi
+rm -r ${NEW}

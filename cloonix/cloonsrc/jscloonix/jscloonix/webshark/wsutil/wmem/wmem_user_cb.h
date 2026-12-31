@@ -14,9 +14,6 @@
 
 #include <glib.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @addtogroup wmem
  *  @{
@@ -72,21 +69,5 @@ wmem_unregister_callback(wmem_allocator_t *allocator, unsigned id);
 /**   @}
  *  @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_USER_CB_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

@@ -9,11 +9,14 @@ static const char *http_reason(int code)
 {
     switch(code)
       {
+      case 200: return "OK";
+      case 304: return "Not Modified";
       case 400: return "Bad Request";
       case 401: return "Unauthorized";
       case 403: return "Forbidden";
       case 404: return "Not Found";
       case 409: return "Conflict";
+      case 431: return "Request Header Fields Too Large";
       case 500: return "Internal Server Error";
       case 502: return "Bad Gateway";
       case 503: return "Service Unavailable";
@@ -21,97 +24,379 @@ static const char *http_reason(int code)
       }
 }
 
+/* Which of two fds is readable, closed or broken: bit 1 a, bit 2 b; -1
+   when poll fails. No select: its 1024 descriptors are a bound. */
+static int poll_two(int a, int b)
+{
+    struct pollfd p[2] = {{a, POLLIN, 0}, {b, POLLIN, 0}};
+    int rc;
+    do
+        rc = poll(p, 2, -1);
+    while ((rc < 0) && (errno == EINTR));
+    if (rc <= 0)
+        return -1;
+    return ((p[0].revents & (POLLIN | POLLHUP | POLLERR)) ? 1 : 0) |
+           ((p[1].revents & (POLLIN | POLLHUP | POLLERR)) ? 2 : 0);
+}
+
+/* The head of every answer: what it holds is of its type, not guessed, and
+   no other site shows it in a frame or takes it as its script or image.
+   more: lines of its own, HDR_LAST for an answer kept by nobody. */
+#define HDR_LAST "Cache-Control: no-store\r\nConnection: close\r\n"
+static int http_head(int fd, int code, const char *type, long long size,
+                     const char *more)
+{
+    char hdr[1024];
+    int len = snprintf(hdr, sizeof(hdr),
+                       "HTTP/1.1 %d %s\r\n"
+                       "Content-Type: %s\r\n"
+                       "Content-Length: %lld\r\n"
+                       "X-Content-Type-Options: nosniff\r\n"
+                       "X-Frame-Options: SAMEORIGIN\r\n"
+                       "Cross-Origin-Resource-Policy: same-origin\r\n"
+                       "Referrer-Policy: same-origin\r\n"
+                       "%s\r\n",
+                       code, http_reason(code), type, size, more);
+    return util_write_all(fd, hdr, len);
+}
+
+/* a client gone before its answer is no fault */
+void http_send(int fd, int code, const char *type, const char *body)
+{
+    int len = (int) strlen(body);
+    if (!http_head(fd, code, type, len, HDR_LAST))
+        (void) util_write_all(fd, body, len);
+}
+
 void http_ok(int fd, const char *body)
 {
-    char rsp[1024];
-    int len;
-    if (!body)
-        body = "";
-    len = snprintf(rsp, sizeof(rsp),
-                   "HTTP/1.1 200 OK\r\n"
-                   "Content-Type: text/plain\r\n"
-                   "Content-Length: %d\r\nConnection: close\r\n\r\n%s",
-                   (int) strlen(body), body);
-    if (len > 0)
-        (void) write(fd, rsp, len);
+    http_send(fd, 200, "text/plain", body);
 }
 
 void http_fail(int fd, int code, const char *ctx, const char *body)
 {
-    char rsp[1024];
-    int len;
     if (!body)
         body = "";
-    len = snprintf(rsp, sizeof(rsp),
-                   "HTTP/1.1 %d %s\r\n"
-                   "Content-Type: text/plain\r\n"
-                   "Content-Length: %d\r\n"
-                   "Connection: close\r\n\r\n%s",
-                   code, http_reason(code), (int) strlen(body), body);
-    if (len > 0)
-        (void) write(fd, rsp, len);
+    http_send(fd, code, "text/plain", body);
     /* A NULL ctx means the caller has already said it, with more detail than
        is available here. */
     if (ctx)
-        KERR("WARNING http %d %s: %s", code, ctx, body[0] ? body : http_reason(code));
+        KERR("WARNING http answer %d to %s: %s", code, ctx,
+             body[0] ? body : http_reason(code));
 }
 char g_www_dir[512];
 char g_snf_dir[512];
 char g_webshark_bin[512];
-char g_user_demo_dir[512];   /* /usr/share/cloonix/demos — demo storage */
-char g_share_dir[512];       /* browse root (cannot escape upward) */
 
-#define MAX_TOPO_WS_CLIENTS 64
-static int             g_topo_ws_fds[MAX_TOPO_WS_CLIENTS];
-static int             g_topo_ws_n   = 0;
-static pthread_mutex_t g_topo_ws_mtx = PTHREAD_MUTEX_INITIALIZER;
+/* The canvas state of topo_web.c: topology, layout, vm states, pending
+   lans, images. The main loop changes it and broadcasts under this lock, a
+   new browser gets its snapshot under it: none is stale, none torn. Taken
+   before the lock of a set, itself before the lock of a client. */
+static pthread_mutex_t g_canvas_mtx = PTHREAD_MUTEX_INITIALIZER;
 
-static void topo_ws_add(int fd)
+/* A frame waiting for its push browser. */
+typedef struct t_ws_out {
+    struct t_ws_out *next;
+    int              len;
+    uint8_t          data[];
+} t_ws_out;
+
+/* A browser on /topo or /images: any thread queues its frames, its own
+   writer writes them, so no caller waits on its socket. */
+typedef struct {
+    int             fd;
+    pthread_mutex_t mtx;
+    pthread_cond_t  cond;
+    t_ws_out       *head, *tail;
+    long            queued;      /* bytes, WS_QUEUE_MAX at most */
+    int             stop;
+    pthread_t       thr;
+} t_ws_client;
+
+/* A set of websockets one broadcast reaches: /topo, /images. */
+typedef struct {
+    const char     *what;
+    t_ws_client    *cli[MAX_PUSH_WS];
+    int             n;
+    pthread_mutex_t mtx;
+} t_ws_set;
+
+static t_ws_set g_topo_ws   = { "topo",   {0}, 0, PTHREAD_MUTEX_INITIALIZER };
+static t_ws_set g_images_ws = { "images", {0}, 0, PTHREAD_MUTEX_INITIALIZER };
+
+/* A frame whole, or -1 and the socket shut: its reader then ends it. EPIPE
+   and ECONNRESET are a browser gone, which its reader sees too. */
+static int ws_write_iov(int fd, struct iovec *v, int nb)
 {
-    pthread_mutex_lock(&g_topo_ws_mtx);
-    if (g_topo_ws_n < MAX_TOPO_WS_CLIENTS) {
-        g_topo_ws_fds[g_topo_ws_n++] = fd;
-    } else {
-        KERR("WARNING topo websocket: the maximum of clients is reached, fd %d not served", fd);
-    }
-    pthread_mutex_unlock(&g_topo_ws_mtx);
-}
-
-static void topo_ws_remove(int fd)
-{
-    pthread_mutex_lock(&g_topo_ws_mtx);
-    for (int i = 0; i < g_topo_ws_n; i++) {
-        if (g_topo_ws_fds[i] == fd) {
-            g_topo_ws_fds[i] = g_topo_ws_fds[--g_topo_ws_n];
-            break;
+    ssize_t n;
+    while (nb > 0) {
+        n = writev(fd, v, nb);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            if ((errno == EAGAIN) || (errno == EWOULDBLOCK))
+                KERR("WARNING websocket fd %d: nothing taken in %d s, closed",
+                     fd, WS_SEND_S);
+            else if ((errno != EPIPE) && (errno != ECONNRESET))
+                KERR("WARNING websocket fd %d: %s, closed", fd,
+                     strerror(errno));
+            shutdown(fd, SHUT_RDWR);
+            return -1;
+        }
+        while ((nb > 0) && ((size_t) n >= v->iov_len)) {
+            n -= v->iov_len;
+            v++;
+            nb--;
+        }
+        if (nb > 0) {
+            v->iov_base = (char *) v->iov_base + n;
+            v->iov_len -= n;
         }
     }
-    pthread_mutex_unlock(&g_topo_ws_mtx);
+    return 0;
 }
 
-int topo_ws_broadcast(const char *msg, int len)
+/* Under the lock of its set, the client cannot be freed. */
+static void client_queue(t_ws_client *c, const uint8_t *hdr, int hlen,
+                         const char *msg, int len)
 {
-    int fds[MAX_TOPO_WS_CLIENTS];
-    int i, n;
-
-    pthread_mutex_lock(&g_topo_ws_mtx);
-    n = g_topo_ws_n;
-    for (i = 0; i < n; i++)
-        fds[i] = g_topo_ws_fds[i];
-    pthread_mutex_unlock(&g_topo_ws_mtx);
-
-    for (i = 0; i < n; i++)
-        ws_send_text(fds[i], msg, len);
-    return n;      /* how many browsers heard it */
+    t_ws_out *o = NULL;
+    int n = hlen + (((msg) && (len > 0)) ? len : 0);
+    pthread_mutex_lock(&c->mtx);
+    if (c->stop)
+        ;
+    else if (c->queued + n > WS_QUEUE_MAX)
+        KERR("WARNING websocket fd %d: %ld bytes waiting for it, %d at most, "
+             "closed", c->fd, c->queued, WS_QUEUE_MAX);
+    else if (!(o = malloc(sizeof(t_ws_out) + n)))
+        KERR("ERROR websocket fd %d: no memory for a frame of %d bytes, "
+             "closed", c->fd, n);
+    else {
+        o->next = NULL;
+        o->len = n;
+        memcpy(o->data, hdr, hlen);
+        if (n > hlen)
+            memcpy(o->data + hlen, msg, len);
+        if (c->tail)
+            c->tail->next = o;
+        else
+            c->head = o;
+        c->tail = o;
+        c->queued += n;
+    }
+    if ((!o) && (!c->stop)) {
+        c->stop = 1;
+        shutdown(c->fd, SHUT_RDWR);
+    }
+    pthread_cond_signal(&c->cond);
+    pthread_mutex_unlock(&c->mtx);
 }
 
-static pthread_mutex_t g_ws_write_mtx = PTHREAD_MUTEX_INITIALIZER;
+static void *client_writer(void *arg)
+{
+    t_ws_client *c = arg;
+    t_ws_out *o;
+    struct iovec v;
+    int ko;
+    pthread_mutex_lock(&c->mtx);
+    while (!c->stop) {
+        if (!c->head) {
+            pthread_cond_wait(&c->cond, &c->mtx);
+            continue;
+        }
+        o = c->head;
+        c->head = o->next;
+        if (!c->head)
+            c->tail = NULL;
+        c->queued -= o->len;
+        pthread_mutex_unlock(&c->mtx);
+        v.iov_base = o->data;
+        v.iov_len = o->len;
+        ko = ws_write_iov(c->fd, &v, 1);
+        free(o);
+        pthread_mutex_lock(&c->mtx);
+        if (ko)
+            c->stop = 1;
+    }
+    while ((o = c->head)) {
+        c->head = o->next;
+        c->queued -= o->len;
+        free(o);
+    }
+    if (c->queued)
+        KERR("ERROR websocket fd %d: %ld bytes counted in its empty queue",
+             c->fd, c->queued);
+    c->tail = NULL;
+    c->queued = 0;
+    pthread_mutex_unlock(&c->mtx);
+    return NULL;
+}
+
+static void client_free(t_ws_client *c)
+{
+    pthread_cond_destroy(&c->cond);
+    pthread_mutex_destroy(&c->mtx);
+    free(c);
+}
+
+/* NULL past the bound or with no writer, the caller closes the socket */
+static t_ws_client *ws_set_add(t_ws_set *set, int fd)
+{
+    t_ws_client *c = calloc(1, sizeof(t_ws_client));
+    int full;
+    if (!c) {
+        KERR("ERROR %s websocket fd %d: no memory, closed", set->what, fd);
+        return NULL;
+    }
+    c->fd = fd;
+    pthread_mutex_init(&c->mtx, NULL);
+    pthread_cond_init(&c->cond, NULL);
+    pthread_mutex_lock(&set->mtx);
+    for (int i = 0; i < set->n; i++)
+        if (set->cli[i]->fd == fd)
+            KERR("ERROR %s websocket fd %d: a client left in the set has it",
+                 set->what, fd);
+    full = (set->n >= MAX_PUSH_WS);
+    if ((!full) && (pthread_create(&c->thr, NULL, client_writer, c))) {
+        pthread_mutex_unlock(&set->mtx);
+        KERR("ERROR %s websocket fd %d: no writer thread, closed",
+             set->what, fd);
+        client_free(c);
+        return NULL;
+    }
+    if (!full)
+        set->cli[set->n++] = c;
+    pthread_mutex_unlock(&set->mtx);
+    if (full) {
+        KERR("WARNING %s websocket: %d clients, the most, a new one closed",
+             set->what, MAX_PUSH_WS);
+        client_free(c);
+        return NULL;
+    }
+    return c;
+}
+
+/* Out of the set, then its writer ended: the socket, still open, is the
+   caller's to close, so its number is reused by no frame. */
+static void ws_set_del(t_ws_set *set, t_ws_client *c)
+{
+    int i;
+    pthread_mutex_lock(&set->mtx);
+    for (i = 0; (i < set->n) && (set->cli[i] != c); i++);
+    if (i < set->n)
+        set->cli[i] = set->cli[--set->n];
+    else
+        KERR("ERROR %s websocket fd %d: its client is not in the set",
+             set->what, c->fd);
+    pthread_mutex_unlock(&set->mtx);
+    pthread_mutex_lock(&c->mtx);
+    c->stop = 1;
+    pthread_cond_signal(&c->cond);
+    pthread_mutex_unlock(&c->mtx);
+    shutdown(c->fd, SHUT_RDWR);
+    pthread_join(c->thr, NULL);
+    client_free(c);
+}
+
+/* op: 1 a text, 2 bytes */
+static int ws_hdr(uint8_t hdr[10], int op, int len)
+{
+    hdr[0] = 0x80 | op;
+    if (len < 126) {
+        hdr[1] = (uint8_t)len;
+        return 2;
+    }
+    if (len < 65536) {
+        hdr[1] = 126;
+        hdr[2] = (uint8_t)(len >> 8);
+        hdr[3] = (uint8_t)(len & 0xFF);
+        return 4;
+    }
+    hdr[1] = 127;
+    for (int i = 0; i < 8; i++)
+        hdr[2+i] = (uint8_t)(((uint64_t)len >> (56 - 8*i)) & 0xFF);
+    return 10;
+}
+
+/* queued for each browser of the set: the caller never waits */
+static int ws_set_send(t_ws_set *set, const char *msg, int len)
+{
+    uint8_t hdr[10];
+    int n, hlen = ws_hdr(hdr, 1, len);
+    pthread_mutex_lock(&set->mtx);
+    n = set->n;
+    for (int i = 0; i < n; i++)
+        client_queue(set->cli[i], hdr, hlen, msg, len);
+    pthread_mutex_unlock(&set->mtx);
+    return n;
+}
+
+/* the test point bytes:<type of the message>, all its browsers together; in
+   the loop */
+static int broadcast(t_ws_set *set, const char *json, int len)
+{
+    char type[24];
+    int n = ws_set_send(set, json, len);
+    if (n) {
+        json += strlen("{\"type\":\"");
+        snprintf(type, sizeof(type), "%.*s", (int) strcspn(json, "\""), json);
+        point_note("bytes", type, (uint64_t) len * n);
+    }
+    return n;
+}
+
+/* how many browsers heard it */
+int ws_broadcast_topo_json(const char *json, int len)
+{
+    return broadcast(&g_topo_ws, json, len);
+}
+
+void ws_broadcast_images_json(const char *json, int len)
+{
+    (void) broadcast(&g_images_ws, json, len);
+}
+
+/* 1: fd is a push browser, its frame queued */
+static int push_queue(int fd, const uint8_t *hdr, int hlen,
+                      const char *msg, int len)
+{
+    t_ws_set *sets[2] = { &g_topo_ws, &g_images_ws };
+    for (int s = 0; s < 2; s++) {
+        pthread_mutex_lock(&sets[s]->mtx);
+        for (int i = 0; i < sets[s]->n; i++) {
+            if (sets[s]->cli[i]->fd == fd) {
+                client_queue(sets[s]->cli[i], hdr, hlen, msg, len);
+                pthread_mutex_unlock(&sets[s]->mtx);
+                return 1;
+            }
+        }
+        pthread_mutex_unlock(&sets[s]->mtx);
+    }
+    return 0;
+}
+
+/* The other websockets: a lock per socket (striped by number) for the
+   threads that share one, /rec, so a socket taking nothing holds only its
+   own writers. */
+#define WS_FD_LOCKS 1024
+static pthread_mutex_t g_fd_mtx[WS_FD_LOCKS] =
+    { [0 ... WS_FD_LOCKS - 1] = PTHREAD_MUTEX_INITIALIZER };
+
+/* A send taking nothing for WS_SEND_S returns. */
+static void ws_bound(int fd)
+{
+    struct timeval tv = { WS_SEND_S, 0 };
+    if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)))
+        KERR("WARNING websocket fd %d: SO_SNDTIMEO: %s", fd, strerror(errno));
+}
 
 void ws_write_frame(int fd, const uint8_t *hdr, int hlen,
                     const char *msg, int len)
 {
     struct iovec iov[2];
     int nb = 1;
+    if (push_queue(fd, hdr, hlen, msg, len))
+        return;
     iov[0].iov_base = (void *) hdr;
     iov[0].iov_len  = hlen;
     if ((msg) && (len > 0)) {
@@ -119,146 +404,65 @@ void ws_write_frame(int fd, const uint8_t *hdr, int hlen,
         iov[1].iov_len  = len;
         nb = 2;
     }
-    pthread_mutex_lock(&g_ws_write_mtx);
-    (void) writev(fd, iov, nb);
-    pthread_mutex_unlock(&g_ws_write_mtx);
+    pthread_mutex_lock(&g_fd_mtx[fd % WS_FD_LOCKS]);
+    (void) ws_write_iov(fd, iov, nb);
+    pthread_mutex_unlock(&g_fd_mtx[fd % WS_FD_LOCKS]);
 }
 
 void ws_send_text(int fd, const char *msg, int len)
 {
     uint8_t hdr[10];
-    int hlen;
-    if (len < 126) {
-        hdr[0] = 0x81; /* FIN + text opcode */
-        hdr[1] = (uint8_t)len;
-        hlen = 2;
-    } else if (len < 65536) {
-        hdr[0] = 0x81;
-        hdr[1] = 126;
-        hdr[2] = (uint8_t)(len >> 8);
-        hdr[3] = (uint8_t)(len & 0xFF);
-        hlen = 4;
-    } else {
-        hdr[0] = 0x81;
-        hdr[1] = 127;
-        for (int i = 0; i < 8; i++)
-            hdr[2+i] = (uint8_t)(((uint64_t)len >> (56 - 8*i)) & 0xFF);
-        hlen = 10;
+    ws_write_frame(fd, hdr, ws_hdr(hdr, 1, len), msg, len);
+}
+
+/* The pong of a ping, its payload echoed, 125 bytes at most. */
+static void ws_pong(int fd, const uint8_t *payload, uint64_t plen)
+{
+    uint8_t hdr[2] = { 0x8A, (uint8_t) ((plen < 125) ? plen : 125) };
+    ws_write_frame(fd, hdr, 2, (const char *) payload, hdr[1]);
+}
+
+/* n bytes, or -1: a frame may come in pieces. */
+static int read_full(int fd, void *buf, size_t n)
+{
+    size_t got = 0;
+    ssize_t r;
+    while (got < n) {
+        r = read(fd, (char *) buf + got, n - got);
+        if ((r < 0) && (errno == EINTR))
+            continue;
+        if (r <= 0)
+            return -1;
+        got += r;
     }
-    ws_write_frame(fd, hdr, hlen, msg, len);
+    return 0;
 }
 
-void ws_broadcast_topo_json(const char *json, int len)
+static int is_upgrade(const char *hdr)
 {
-    pthread_mutex_lock(&g_topo_ws_mtx);
-    int i = 0;
-    while (i < g_topo_ws_n) {
-        int fd = g_topo_ws_fds[i];
-        uint8_t hdr[4] = {0x81, 0, 0, 0};
-        int hlen = 2;
-        if (len < 126) {
-            hdr[1] = (uint8_t)len;
-        } else {
-            hdr[1] = 126;
-            hdr[2] = (uint8_t)(len >> 8);
-            hdr[3] = (uint8_t)(len & 0xFF);
-            hlen = 4;
-        }
-        /* Through ws_write_frame like every other frame: header and payload
-           in one writev, and no other thread writing between them. */
-        ws_write_frame(fd, hdr, hlen, json, len);
-        i++;
-    }
-    pthread_mutex_unlock(&g_topo_ws_mtx);
+    return (strcasestr(hdr, "Upgrade: websocket") != NULL);
 }
 
-static int             g_images_ws_fds[MAX_TOPO_WS_CLIENTS];
-static int             g_images_ws_n   = 0;
-static pthread_mutex_t g_images_ws_mtx = PTHREAD_MUTEX_INITIALIZER;
-
-static void images_ws_add(int fd)
+/* A protocol nobody asked for in the answer, and chrome refuses it. */
+static int ws_handshake(int fd, const char *full_hdr)
 {
-    pthread_mutex_lock(&g_images_ws_mtx);
-    if (g_images_ws_n < MAX_TOPO_WS_CLIENTS)
-        g_images_ws_fds[g_images_ws_n++] = fd;
-    pthread_mutex_unlock(&g_images_ws_mtx);
-}
-
-static void images_ws_remove(int fd)
-{
-    pthread_mutex_lock(&g_images_ws_mtx);
-    for (int i = 0; i < g_images_ws_n; i++) {
-        if (g_images_ws_fds[i] == fd) {
-            g_images_ws_fds[i] = g_images_ws_fds[--g_images_ws_n];
-            break;
-        }
-    }
-    pthread_mutex_unlock(&g_images_ws_mtx);
-}
-
-void ws_broadcast_images_json(const char *json, int len)
-{
-    pthread_mutex_lock(&g_images_ws_mtx);
-    int i = 0;
-    while (i < g_images_ws_n) {
-        int fd = g_images_ws_fds[i];
-        pthread_mutex_unlock(&g_images_ws_mtx);
-        ws_send_text(fd, json, len);
-        pthread_mutex_lock(&g_images_ws_mtx);
-        i++;
-    }
-    pthread_mutex_unlock(&g_images_ws_mtx);
-}
-#include <stdint.h>
-static void sha1(const uint8_t *msg, size_t len, uint8_t out[20])
-{
-    uint32_t h0=0x67452301,h1=0xEFCDAB89,h2=0x98BADCFE,h3=0x10325476,h4=0xC3D2E1F0;
-    uint64_t bit_len=(uint64_t)len*8;
-    size_t padlen=len+1+8;
-    if(padlen%64!=0)padlen+=64-(padlen%64);
-    uint8_t *buf=calloc(padlen,1);
-    memcpy(buf,msg,len);buf[len]=0x80;
-    for(int i=0;i<8;i++)buf[padlen-8+i]=(uint8_t)(bit_len>>(56-i*8));
-    for(size_t chunk=0;chunk<padlen;chunk+=64){
-        uint32_t w[80];
-        for(int i=0;i<16;i++)w[i]=((uint32_t)buf[chunk+i*4]<<24)|((uint32_t)buf[chunk+i*4+1]<<16)|((uint32_t)buf[chunk+i*4+2]<<8)|buf[chunk+i*4+3];
-        for(int i=16;i<80;i++){uint32_t t=w[i-3]^w[i-8]^w[i-14]^w[i-16];w[i]=(t<<1)|(t>>31);}
-        uint32_t a=h0,b=h1,c=h2,d=h3,e=h4;
-        for(int i=0;i<80;i++){uint32_t f,k;
-            if(i<20){f=(b&c)|((~b)&d);k=0x5A827999;}
-            else if(i<40){f=b^c^d;k=0x6ED9EBA1;}
-            else if(i<60){f=(b&c)|(b&d)|(c&d);k=0x8F1BBCDC;}
-            else{f=b^c^d;k=0xCA62C1D6;}
-            uint32_t t=((a<<5)|(a>>27))+f+e+k+w[i];
-            e=d;d=c;c=(b<<30)|(b>>2);b=a;a=t;}
-        h0+=a;h1+=b;h2+=c;h3+=d;h4+=e;}
-    free(buf);
-    for(int i=0;i<4;i++){out[0+i]=(h0>>(24-i*8))&0xff;out[4+i]=(h1>>(24-i*8))&0xff;
-        out[8+i]=(h2>>(24-i*8))&0xff;out[12+i]=(h3>>(24-i*8))&0xff;out[16+i]=(h4>>(24-i*8))&0xff;}
-}
-static const char b64c[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-static void base64_enc(const uint8_t *in,size_t len,char *out)
-{
-    size_t i=0,j=0;
-    for(;i+2<len;i+=3){out[j++]=b64c[in[i]>>2];out[j++]=b64c[((in[i]&3)<<4)|(in[i+1]>>4)];out[j++]=b64c[((in[i+1]&0xf)<<2)|(in[i+2]>>6)];out[j++]=b64c[in[i+2]&0x3f];}
-    if(i+1==len){out[j++]=b64c[in[i]>>2];out[j++]=b64c[(in[i]&3)<<4];out[j++]='=';out[j++]='=';}
-    else if(i+2==len){out[j++]=b64c[in[i]>>2];out[j++]=b64c[((in[i]&3)<<4)|(in[i+1]>>4)];out[j++]=b64c[(in[i+1]&0xf)<<2];out[j++]='=';}
-    out[j]=0;
-}
-
-/* proto: the Sec-WebSocket-Protocol line, empty when none was asked. */
-static int ws_accept(int fd, const char *full_hdr, const char *proto)
-{
+    const char *proto = strcasestr(full_hdr, "Sec-WebSocket-Protocol:") ?
+                        "Sec-WebSocket-Protocol: binary\r\n" : "";
     char ws_key[128]={0};
     const char *kp=strcasestr(full_hdr,"Sec-WebSocket-Key:");
     if(!kp)return -1;
     kp+=18;while(*kp==' ')kp++;
     int ki=0;while(*kp&&*kp!='\r'&&*kp!='\n'&&ki<127)ws_key[ki++]=*kp++;
     while(ki>0&&(ws_key[ki-1]==' '||ws_key[ki-1]=='\t'))ws_key[--ki]=0;
-    char combined[256];
+    char combined[256], accept[64];
+    uint8_t sha_out[20];
+    SHA_CTX sha;
     snprintf(combined,sizeof(combined),"%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11",ws_key);
-    uint8_t sha_out[20];sha1((uint8_t*)combined,strlen(combined),sha_out);
-    char accept[64];base64_enc(sha_out,20,accept);
+    /* not SHA1(), which reads the openssl.cnf of the host */
+    SHA1_Init(&sha);
+    SHA1_Update(&sha, combined, strlen(combined));
+    SHA1_Final(sha_out, &sha);
+    EVP_EncodeBlock((uint8_t *) accept, sha_out, sizeof(sha_out));
     char resp[512];
     int rlen=snprintf(resp,sizeof(resp),
         "HTTP/1.1 101 Switching Protocols\r\n"
@@ -266,40 +470,61 @@ static int ws_accept(int fd, const char *full_hdr, const char *proto)
         "Sec-WebSocket-Accept: %s\r\n%s\r\n",accept,proto);
     return write(fd,resp,rlen)==rlen?0:-1;
 }
-static int ws_handshake(int fd, const char *full_hdr)
-{
-    return ws_accept(fd, full_hdr, "Sec-WebSocket-Protocol: binary\r\n");
-}
 static int ws_write(int fd, const void *data, size_t len)
 {
-    uint8_t hdr[10];int hlen;
-    hdr[0]=0x82;
-    if(len<126){hdr[1]=(uint8_t)len;hlen=2;}
-    else if(len<65536){hdr[1]=126;hdr[2]=(len>>8)&0xff;hdr[3]=len&0xff;hlen=4;}
-    else{hdr[1]=127;for(int i=0;i<8;i++)hdr[2+i]=(len>>((7-i)*8))&0xff;hlen=10;}
-    if(write(fd,hdr,hlen)!=hlen)return -1;
-    if(write(fd,data,len)!=(ssize_t)len)return -1;
-    return 0;
+    uint8_t hdr[10];
+    struct iovec v[2] = {{hdr, ws_hdr(hdr, 2, (int) len)},
+                         {(void *) data, len}};
+    return ws_write_iov(fd, v, 2);
 }
 static int ws_read_frame(int fd, uint8_t **buf_out, uint64_t *plen_out)
 {
-    uint8_t hdr[14];
-    if(read(fd,hdr,2)!=2)return -1;
-    int opcode=hdr[0]&0x0f,masked=(hdr[1]&0x80)!=0;
-    uint64_t plen=hdr[1]&0x7f;
-    if(plen==126){if(read(fd,hdr+2,2)!=2)return -1;plen=((uint64_t)hdr[2]<<8)|hdr[3];}
-    else if(plen==127){if(read(fd,hdr+2,8)!=8)return -1;
-        plen=0;for(int i=0;i<8;i++)plen=(plen<<8)|hdr[2+i];}
-    uint8_t mask[4]={0};
-    if(masked&&read(fd,mask,4)!=4)return -1;
-    *plen_out=plen;
-    if(plen==0){*buf_out=NULL;return opcode;}
-    *buf_out=malloc(plen+1);if(!*buf_out)return -1;
-    uint64_t got=0;
-    while(got<plen){ssize_t n=read(fd,(*buf_out)+got,plen-got);
-        if(n<=0){free(*buf_out);*buf_out=NULL;return -1;}got+=n;}
-    if(masked)for(uint64_t i=0;i<plen;i++)(*buf_out)[i]^=mask[i%4];
-    (*buf_out)[plen]=0;
+    uint8_t hdr[10], mask[4] = {0};
+    uint64_t plen;
+    int opcode, masked;
+    *buf_out = NULL;
+    *plen_out = 0;
+    if (read_full(fd, hdr, 2))
+        return -1;
+    opcode = hdr[0] & 0x0f;
+    masked = (hdr[1] & 0x80) != 0;
+    plen = hdr[1] & 0x7f;
+    if (plen == 126) {
+        if (read_full(fd, hdr + 2, 2))
+            return -1;
+        plen = ((uint64_t) hdr[2] << 8) | hdr[3];
+    } else if (plen == 127) {
+        if (read_full(fd, hdr + 2, 8))
+            return -1;
+        plen = 0;
+        for (int i = 0; i < 8; i++)
+            plen = (plen << 8) | hdr[2 + i];
+    }
+    if (plen > WS_RX_MAX) {
+        KERR("WARNING websocket fd %d: a frame of %llu bytes, %d at most, "
+             "closed", fd, (unsigned long long) plen, WS_RX_MAX);
+        return -1;
+    }
+    if (masked && read_full(fd, mask, 4))
+        return -1;
+    *plen_out = plen;
+    if (plen == 0)
+        return opcode;
+    *buf_out = malloc(plen + 1);
+    if (!*buf_out) {
+        KERR("ERROR websocket fd %d: no memory for a frame of %llu bytes",
+             fd, (unsigned long long) plen);
+        return -1;
+    }
+    if (read_full(fd, *buf_out, plen)) {
+        free(*buf_out);
+        *buf_out = NULL;
+        return -1;
+    }
+    if (masked)
+        for (uint64_t i = 0; i < plen; i++)
+            (*buf_out)[i] ^= mask[i % 4];
+    (*buf_out)[plen] = 0;
     return opcode;
 }
 

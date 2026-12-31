@@ -1,6 +1,5 @@
 #!/bin/bash
 # Build a Debian trixie LXDE desktop VM from trixie.qcow2.
-NET="nemo"
 VMNAME="pod"
 DISTRO="trixie"
 SRC="${DISTRO}.qcow2"

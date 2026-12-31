@@ -1,4 +1,5 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -9,131 +10,77 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <stdint.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 
 #include "io_clownix.h"
-#include "config_json.h"
-#include "crun.h"
-#include "net_phy.h"
-#include "crun_utils.h"
+#include "box_utils.h"
+#include "box.h"
 #include "utils.h"
+#include "tar_img.h"
 
-struct t_elem;
-typedef struct t_loop
+/* the name of a uid, out of /etc/passwd: 1 when it has one */
+static int user_of(int id, char *user)
 {
-  char bulktarget[MAX_PATH_LEN];
-  char brandtype[MAX_NAME_LEN];
-  int uid_image;
-  int is_persistent;
-  struct t_elem *head_elem;
-  struct t_loop *prev;
-  struct t_loop *next;
-} t_loop;
-typedef struct t_elem
-{
-  t_loop *loop;
-  char name[MAX_NAME_LEN];
-  struct t_elem *prev;
-  struct t_elem *next;
-} t_elem;
-
-static t_loop *g_head_loop;
-
-static int get_user_name(int uid_image, char *user_name)
-{
-  FILE *fh;
-  char line[MAX_PATH_LEN];
-  char no_use1[MAX_PATH_LEN];
-  int i, uid, gid, found = 0, result = -1;
-  char *ptr;
-  
-  fh = fopen("/etc/passwd", "r");
-  if (fh)
+  char line[MAX_PATH_LEN], *name_end, *uid_at;
+  int uid, found = 0;
+  FILE *fh = fopen("/etc/passwd", "r");
+  if (!fh)
+    KERR("ERROR /etc/passwd: %s", strerror(errno));
+  while (fh && (!found) && fgets(line, MAX_PATH_LEN-1, fh))
     {
-    while(fgets(line, MAX_PATH_LEN-1, fh))
+    name_end = strchr(line, ':');
+    uid_at = name_end ? strchr(name_end + 1, ':') : NULL;
+    if (uid_at && (sscanf(uid_at, ":%d", &uid) == 1) && (uid == id))
       {
-      for (i=0; i<4; i++)
-        {
-        ptr = strchr(line, ':');
-        if (!ptr)
-          KERR("ERROR %s", line);
-        else
-          *ptr = ' ';
-        }
-      if (sscanf(line, "%299s %299s %d %d ", user_name, no_use1, &uid, &gid) == 4)
-        {
-        if (uid == uid_image)
-          {
-          found = 1;
-          result = 0;
-          break;
-          }
-        }
+      *name_end = 0;
+      strcpy(user, line);
+      found = 1;
       }
-    fclose(fh);
-    } 
-  else
-    KERR("ERROR READING /etc/passwd");
-  if (!found)
-    KERR("ERROR /etc/passwd does not have uid_image %d", uid_image);
-  return result;
-}
-
-static int read_subid(char *file, char *user_name, int *start, int *qty)
-{
-  int i, found = 0;
-  char line[MAX_PATH_LEN];
-  char name[MAX_PATH_LEN];
-  FILE *fh = fopen(file, "r");
-  char *ptr;
-  if (fh)
-    {
-    while(fgets(line, MAX_PATH_LEN-1, fh))
-      {
-      for (i=0; i<2; i++)
-        {
-        ptr = strchr(line, ':');
-        if (ptr)
-          *ptr = ' ';
-        }
-      if ((sscanf(line, "%299s %d %d", name, start, qty) == 3) &&
-          (!strcmp(name, user_name)))
-        {
-        found = 1;
-        break;
-        }
-      }
-    fclose(fh);
     }
+  if (fh)
+    fclose(fh);
   return found;
 }
 
-#define SUBID_FIRST 100000
-#define SUBID_QTY   65536
-static int add_subid(char *file, char *user_name, int *start, int *qty)
+/* the range of user_name, 1 when it has one; top, past the last of all */
+static int read_subid(char *file, char *user_name, int *start, int *qty,
+                      int *top)
 {
-  int i, s, q, top = SUBID_FIRST;
-  char line[MAX_PATH_LEN];
-  char name[MAX_PATH_LEN];
+  int s, q, found = 0;
+  char line[MAX_PATH_LEN], name[MAX_PATH_LEN];
   FILE *fh = fopen(file, "r");
-  char *ptr;
-  if (fh)
+  *top = SUBID_FIRST;
+  while (fh && fgets(line, sizeof(line), fh))
     {
-    while(fgets(line, MAX_PATH_LEN-1, fh))
+    if (sscanf(line, "%299[^:]:%d:%d", name, &s, &q) != 3)
+      continue;
+    if (s + q > *top)
+      *top = s + q;
+    if ((!found) && (!strcmp(name, user_name)))
       {
-      for (i=0; i<2; i++)
-        {
-        ptr = strchr(line, ':');
-        if (ptr)
-          *ptr = ' ';
-        }
-      if ((sscanf(line, "%299s %d %d", name, &s, &q) == 3) && (s + q > top))
-        top = s + q;
+      found = 1;
+      *start = s;
+      *qty = q;
       }
-    fclose(fh);
     }
-  fh = fopen(file, "a");
+  if (fh)
+    fclose(fh);
+  return found;
+}
+
+int tar_img_subid(char *file, int id, int *start, int *qty)
+{
+  char user[MAX_PATH_LEN];
+  int top;
+  return (user_of(id, user) && read_subid(file, user, start, qty, &top));
+}
+
+static int add_subid(char *file, char *user_name, int top, int *start,
+                     int *qty)
+{
+  FILE *fh = fopen(file, "a");
   if (fh == NULL)
     {
     KERR("ERROR cannot write %s to give %s a range", file, user_name);
@@ -146,6 +93,14 @@ static int add_subid(char *file, char *user_name, int *start, int *qty)
   *start = top;
   *qty = SUBID_QTY;
   return 0;
+}
+
+static int range_of(char *file, char *user_name, int *start, int *qty)
+{
+  int top;
+  if (read_subid(file, user_name, start, qty, &top))
+    return 0;
+  return add_subid(file, user_name, top, start, qty);
 }
 
 /* Follows the links of path inside root, an absolute target stays in root. */
@@ -219,12 +174,25 @@ static int elf_interp(char *file, char *interp)
   unsigned char h[64], p[56];
   unsigned long phoff, off, sz;
   int i, phnum, phsz, rd, is64, result = 0;
-  FILE *fh = fopen(file, "r");
+  /* a plain file and nothing else is opened, whatever took its name since */
+  char at[MAX_NAME_LEN];
+  struct stat st;
+  FILE *fh = NULL;
+  int fd = open(file, O_PATH | O_NOFOLLOW | O_CLOEXEC);
   memset(interp, 0, MAX_PATH_LEN);
+  snprintf(at, sizeof(at), "/proc/self/fd/%d", fd);
+  if ((fd >= 0) && (!fstat(fd, &st)))
+    {
+    errno = EINVAL;
+    if (S_ISREG(st.st_mode))
+      fh = fopen(at, "r");
+    }
+  if (fd >= 0)
+    close(fd);
   if (fh == NULL)
     {
     if (errno != ENOENT)
-      KERR("WARNING %s: %s", file, strerror(errno));
+      KERR("WARNING open %s: %s", file, strerror(errno));
     return -1;
     }
   if ((fread(h, 1, 64, fh) != 64) || (memcmp(h, "\x7f" "ELF", 4)) ||
@@ -319,303 +287,97 @@ static int check_rootfs_start_files(char *root, char *image, char *why)
   return 0;
 }
 
-static int get_path_uid_image(char *bulktarget, int *uid_image,
-                              int is_persistent,
-                              int *subuid_start, int *subuid_qty,
-                              int *subgid_start, int *subgid_qty,
-                              char *why)
+/* the user of the container and the ranges of its users */
+static int users_of(t_box *cur, char *why)
 {
-  struct stat statbuf;
-  char user_name[MAX_PATH_LEN];
-  int result = 0;
-  *uid_image = (int) get_caller_uid();
-  *subuid_start = 0;
-  *subuid_qty = 0;
-  *subgid_start = 0;
-  *subgid_qty = 0;
-  if (stat(bulktarget, &statbuf))
+  struct stat st;
+  char user_name[MAX_PATH_LEN], host[MAX_PATH_LEN], *rel;
+  int gone, uid = (int) get_caller_uid();
+  cur->uid_image = uid;
+  /* as the caller: no answer about the files he cannot see */
+  cloonix_as_caller(1);
+  gone = stat(cur->lower, &st);
+  cloonix_as_caller(0);
+  if (gone)
     {
-    snprintf(why, MAX_PATH_LEN-1, "image %s: %s", bulktarget, strerror(errno));
-    result = -1;
+    snprintf(why, MAX_PATH_LEN-1, "image %s: %s", cur->lower,
+             strerror(errno));
+    return -1;
     }
-  else if ((*uid_image) == 0)
+  if (uid == 0)
     {
-    if ((statbuf.st_uid != 0) && (is_persistent))
-      {
-      char *rel = strstr(bulktarget, "/bulk_host/");
-      char host[MAX_PATH_LEN];
-      if (rel)
-        snprintf(host, MAX_PATH_LEN-1, "/var/lib/cloonix/bulk/%s", rel+11);
-      else
-        snprintf(host, MAX_PATH_LEN-1, "%s (its path on the host)", bulktarget);
-      /* chown -R would clear the setuid bits: a copy by tar keeps them */
-      snprintf(why, MAX_PATH_LEN-1, "image %s is owned by another user "
-               "and this toy cannot write to it (persistent), a copy of "
-               "your own on the host: d=%s; mkdir $d.mine && sudo tar -C $d "
-               "-cf - . | tar -C $d.mine -xpf -", bulktarget, host);
-      result = -1;
-      }
-    }
-  else
-    {
-    if (get_user_name(*uid_image, user_name))
-      result = -1;
+    if ((st.st_uid == 0) || (!cur->is_persistent))
+      return 0;
+    rel = strstr(cur->lower, "/bulk_host/");
+    if (rel)
+      snprintf(host, MAX_PATH_LEN-1, "/var/lib/cloonix/bulk/%s", rel+11);
     else
-      {
-      if ((!read_subid("/etc/subuid", user_name, subuid_start, subuid_qty)) &&
-          (add_subid("/etc/subuid", user_name, subuid_start, subuid_qty)))
-        result = -1;
-      if ((!read_subid("/etc/subgid", user_name, subgid_start, subgid_qty)) &&
-          (add_subid("/etc/subgid", user_name, subgid_start, subgid_qty)))
-        result = -1;
-      }
+      snprintf(host, MAX_PATH_LEN-1, "%s (its path on the host)", cur->lower);
+    /* chown -R would clear the setuid bits: a copy by tar keeps them */
+    snprintf(why, MAX_PATH_LEN-1, "image %s is owned by another user "
+             "and this toy cannot write to it (persistent), a copy of "
+             "your own on the host: d=%s; mkdir $d.mine && sudo tar -C $d "
+             "-cf - . | tar -C $d.mine -xpf -", cur->lower, host);
+    return -1;
     }
-  return result;
-}
-
-static t_loop *find_bulk_target(char *bulktarget, char *brandtype)
-{
-  t_loop *cur = g_head_loop;
-  while(cur)
+  if (!user_of(uid, user_name))
     {
-    if ((!strcmp(cur->bulktarget, bulktarget)) &&
-        (!strcmp(cur->brandtype, brandtype)))
-      break;
-    cur = cur->next;
+    snprintf(why, MAX_PATH_LEN-1, "uid %d has no name in /etc/passwd, its "
+             "containers no subuid range", uid);
+    return -1;
     }
-  return cur;
+  snprintf(why, MAX_PATH_LEN-1, "no range of users for %s in /etc/subuid or "
+           "/etc/subgid", user_name);
+  if (range_of("/etc/subuid", user_name, &(cur->subuid_start),
+               &(cur->subuid_qty)) ||
+      range_of("/etc/subgid", user_name, &(cur->subgid_start),
+               &(cur->subgid_qty)))
+    return -1;
+  return 0;
 }
 
-static t_elem *find_elem(char *name)
+/* Of every net of the machine: the image held by its container, alone when
+   it is persistent. A file-system without locks holds nothing. */
+static int held_by_another(t_box *cur)
 {
-  t_elem *elem = NULL;
-  t_loop *cur = g_head_loop;
-  while(cur)
-    {
-    elem = cur->head_elem;
-    while(elem)
-      {
-      if (!strcmp(elem->name, name))
-        break;
-      elem = elem->next;
-      }
-    if (elem)
-      break;
-    cur = cur->next;
-    }
-  return elem;
+  cur->image_fd = open(cur->lower, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  return (flock(cur->image_fd, LOCK_NB | (cur->is_persistent ? LOCK_EX :
+                                          LOCK_SH)) &&
+          (errno == EWOULDBLOCK));
 }
 
-static t_loop *alloc_loop(char *bulktarget, int is_persistent,
-                          char *brandtype, int uid_image)
+int tar_img_check(t_box *cur, char *why)
 {
-  t_loop *cur = (t_loop *) malloc(sizeof(t_loop));
-  memset(cur, 0, sizeof(t_loop));
-  strncpy(cur->bulktarget, bulktarget, MAX_PATH_LEN-1);
-  strncpy(cur->brandtype, brandtype, MAX_NAME_LEN-1);
-  cur->is_persistent = is_persistent;
-  cur->uid_image = uid_image;
-  cur->next = g_head_loop;
-  if (g_head_loop)
-    g_head_loop->prev = cur;
-  g_head_loop = cur; 
-  return cur;
-}
-
-static void free_loop(t_loop *cur)
-{
-  if (cur->prev)
-    cur->prev->next = cur->next;
-  if (cur->next)
-    cur->next->prev = cur->prev;
-  if (cur == g_head_loop)
-    g_head_loop = cur->next;
-  free(cur);
-}
-
-static void alloc_loop_elem(t_loop *cur, char *name)
-{
-  t_elem *elem = (t_elem *) malloc(sizeof(t_elem));
-  memset(elem, 0, sizeof(t_elem));
-  strncpy(elem->name, name, MAX_NAME_LEN-1); 
-  elem->loop = cur;
-  elem->next = cur->head_elem; 
-  if (cur->head_elem)
-    cur->head_elem->prev = elem;
-  cur->head_elem = elem;
-}
-
-static t_loop *free_loop_elem(t_elem *elem)
-{
-  t_loop *loop = elem->loop;
-  if (elem->prev)
-    elem->prev->next = elem->next;
-  if (elem->next)
-    elem->next->prev = elem->prev;
-  if (elem == loop->head_elem)
-    loop->head_elem = elem->next;
-  free(elem);
-  return loop;
-}
-
-int tar_img_add(char *name, char *bulk, char *image, int uid_image,
-                char *cnt_dir, int is_persistent, char *brandtype)
-{
-  int result = -1;
-  char bulktarget[MAX_PATH_LEN];
-  t_loop *cur;
-  t_elem *elem;
-  memset(bulktarget, 0, MAX_PATH_LEN);
-  snprintf(bulktarget, MAX_PATH_LEN-1, "%s/%s", bulk, image);
-  cur = find_bulk_target(bulktarget, brandtype); 
-  elem = find_elem(name);
-  if ((!strcmp(image, "self_rootfs")) && (is_persistent))
-    KERR("ERROR %s: self_rootfs cannot be persistent", name);
-  else if (elem)
-    KERR("ERROR %s: already registered on an image", name);
-  else if (cur)
-    {
-    if (cur->is_persistent != is_persistent)
-      KERR("ERROR %s: image %s is in use with persistent=%d, asked %d", name,
-           bulktarget, cur->is_persistent, is_persistent);
-    else if (is_persistent)
-      KERR("ERROR %s: persistent image %s is already in use", name,
-           bulktarget);
-    else
-      {
-      alloc_loop_elem(cur, name);
-      result = 0;
-      }
-    }
-  else if (!strcmp(brandtype, "brandcnt"))
-    {
-    cur = alloc_loop(bulktarget, is_persistent,
-                     brandtype, uid_image);
-    alloc_loop_elem(cur, name);
-    result = 0;
-    }
+  struct stat st;
+  int user = box_image_user(cur->lower);
+  if (users_of(cur, why))
+    return -1;
+  /* Run as root, access() answers W_OK for anything: the mode bit of
+     the owner is the test, a tree left read only is not persistent. */
+  if (access(cur->lower, R_OK) ||
+      (cur->is_persistent && (stat(cur->lower, &st) ||
+                              (!(st.st_mode & S_IWUSR)))))
+    snprintf(why, MAX_PATH_LEN-1, "image %s is not %s", cur->lower,
+             cur->is_persistent ? "writable, --persistent needs to write in "
+             "it" : "readable");
+  else if (check_rootfs_start_files(cur->lower, cur->image, why))
+    return -1;
+  else if (cur->is_persistent && (!strcmp(cur->image, "self_rootfs")))
+    snprintf(why, MAX_PATH_LEN-1, "self_rootfs cannot be persistent");
+  else if (user && (user != (cur->is_persistent ? 2 : 1)))
+    snprintf(why, MAX_PATH_LEN-1, "image %s is in use by a %s container: "
+             "an image in use is either persistent or not, delete that "
+             "container first", cur->lower,
+             (user == 2) ? "--persistent" : "non persistent");
+  else if (user == 2)
+    snprintf(why, MAX_PATH_LEN-1, "image %s is in use by a --persistent "
+             "container: a persistent image takes one container at a time",
+             cur->lower);
+  else if (held_by_another(cur))
+    snprintf(why, MAX_PATH_LEN-1, "image %s is in use by a container of "
+             "another net of this machine: a persistent image takes one "
+             "container at a time", cur->lower);
   else
-    KOUT("ERROR %s %s %s (only brandcnt)", name, bulk, image);
-  return result;
-}
-
-int tar_img_del(char *name, char *bulk, char *image, char *cnt_dir,
-                int is_persistent, char *brandtype)
-{
-  int result = -1;
-  t_loop *loop;
-  t_elem *elem = find_elem(name);
-
-  if (elem == NULL)
-    KTRC("%s: no image element to delete", name);
-  else
-    {
-    result = 0;
-    loop = free_loop_elem(elem);
-    if (loop == NULL)
-      KOUT("ERROR %s %s %s", name, bulk, image);
-    if (strcmp(loop->brandtype, brandtype))
-      KERR("ERROR %s %s %s", name, bulk, image);
-    if (strcmp(loop->brandtype, "brandcnt"))
-      KERR("ERROR %s %s %s (only brandcnt)", name, bulk, image);
-    if (loop->is_persistent != is_persistent)
-      KERR("ERROR %s %s %s %d %d", name, bulk, image,
-            loop->is_persistent, is_persistent);
-    if (loop->head_elem == NULL)
-      {
-      free_loop(loop);
-      }
-    }
-  return result;
-}
-
-int tar_img_rootfs_get(char *name, char *bulk, char *image,
-                       char *brandtype, char *mnt_tar_img)
-{
-  int result = -1;
-  t_loop *cur;
-  t_elem *elem;
-  char bulktarget[MAX_PATH_LEN];
-  memset(bulktarget, 0, MAX_PATH_LEN);
-  memset(mnt_tar_img, 0, MAX_PATH_LEN);
-  snprintf(bulktarget, MAX_PATH_LEN-1, "%s/%s", bulk, image);
-  cur = find_bulk_target(bulktarget, brandtype); 
-  elem = find_elem(name);
-  if (cur == NULL)
-    KERR("ERROR %s %s %s", name, bulk, image);
-  else if (strcmp(cur->brandtype, brandtype))
-    KERR("ERROR %s %s %s", name, bulk, image);
-  else if (elem == NULL)
-    KERR("ERROR %s %s %s", name, bulk, image);
-  else if (!strcmp(cur->brandtype, "brandcnt"))
-    { 
-    snprintf(mnt_tar_img, MAX_PATH_LEN-1, "%s", bulktarget);
-    result = 0;
-    }
-  else
-    KERR("ERROR %s %s %s", name, bulk, image);
-  return result;
-}
-
-int tar_img_check(char *bulk, char *image, int *uid_image, 
-                  int is_persistent, char *brandtype,
-                  char *sbin_init, char *sh_starter,
-                  int *subuid_start, int *subuid_qty,
-                  int *subgid_start, int *subgid_qty, char *why)
-{
-  int result = 0;
-  char bulktarget[MAX_PATH_LEN];
-  struct stat sb;
-  t_loop *cur;
-  memset(sbin_init, 0, MAX_PATH_LEN);
-  memset(sh_starter, 0, MAX_PATH_LEN);
-  memset(bulktarget, 0, MAX_PATH_LEN);
-  memset(why, 0, MAX_PATH_LEN);
-  snprintf(bulktarget, MAX_PATH_LEN-1, "%s/%s", bulk, image);
-  cur = find_bulk_target(bulktarget, brandtype);
-  if (get_path_uid_image(bulktarget, uid_image, is_persistent,
-                         subuid_start, subuid_qty,
-                         subgid_start, subgid_qty, why))
-    result = -1;
-  else if (!strcmp(brandtype, "brandcnt"))
-    {
-    strcpy(sh_starter, "/bin/sh");
-    strcpy(sbin_init,"/cloonixmnt/cnf_fs/cloonixsbininit");
-    /* Run as root, access() answers W_OK for anything: the mode bit of
-       the owner is the test, a tree left read only is not persistent. */
-    if ((access(bulktarget, R_OK)) ||
-        (is_persistent && (stat(bulktarget, &sb) || !(sb.st_mode & S_IWUSR))))
-      {
-      snprintf(why, MAX_PATH_LEN-1, "image %s is not %s", bulktarget,
-               is_persistent ? "writable, --persistent needs to write in it" :
-               "readable");
-      result = -1;
-      }
-    else if (check_rootfs_start_files(bulktarget, image, why))
-      result = -1;
-    }
-  if ((result == 0) && (cur))
-    {
-    if (cur->is_persistent != is_persistent)
-      {
-      snprintf(why, MAX_PATH_LEN-1, "image %s is in use by a %s container: "
-               "an image in use is either persistent or not, delete that "
-               "container first", bulktarget,
-               cur->is_persistent ? "--persistent" : "non persistent");
-      result = -1;
-      }
-    else if (is_persistent)
-      {
-      snprintf(why, MAX_PATH_LEN-1, "image %s is in use by a --persistent "
-               "container: a persistent image takes one container at a time",
-               bulktarget);
-      result = -1;
-      }
-    }
-  return result;
-}
-
-void tar_img_init(void)
-{
-  g_head_loop = NULL;
+    return 0;
+  return -1;
 }

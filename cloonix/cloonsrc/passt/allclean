@@ -1,5 +1,0 @@
-#!/bin/bash
-HERE=`pwd`
-
-rm -rf ${HERE}/passt
-rm -rf ${HERE}/passt_tainted

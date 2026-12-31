@@ -90,7 +90,6 @@
     Running out of memory.
     A dissector tried to allocate memory but that failed.
 **/
-#define OutOfMemoryError	8
 
 /**
     The reassembly state machine was passed a bad fragment offset,
@@ -343,16 +342,6 @@
 	    (except_state|=EXCEPT_CAUGHT)) \
 		/* user's code goes here */
 
-#define CATCH6(u,v,w,x,y,z) \
-	if (except_state == 0 && exc != 0 && \
-	    (exc->except_id.except_code == (u) || \
-	     exc->except_id.except_code == (v) || \
-	     exc->except_id.except_code == (w) || \
-	     exc->except_id.except_code == (x) || \
-	     exc->except_id.except_code == (y) || \
-	     exc->except_id.except_code == (z)) && \
-	    (except_state|=EXCEPT_CAUGHT)) \
-		/* user's code goes here */
 
 #define CATCH7(t,u,v,w,x,y,z) \
 	if (except_state == 0 && exc != 0 && \
@@ -378,22 +367,16 @@
 #define THROW(x) \
 	except_throw(XCEPT_GROUP_WIRESHARK, (x), NULL)
 
-#define THROW_ON(cond, x) G_STMT_START { \
+#define THROW_ON(cond, x) do { \
 	if ((cond)) \
 		except_throw(XCEPT_GROUP_WIRESHARK, (x), NULL); \
-} G_STMT_END
+} while (0)
 
 #define THROW_MESSAGE(x, y) \
 	except_throw(XCEPT_GROUP_WIRESHARK, (x), (y))
 
-#define THROW_MESSAGE_ON(cond, x, y) G_STMT_START { \
-	if ((cond)) \
-		except_throw(XCEPT_GROUP_WIRESHARK, (x), (y)); \
-} G_STMT_END
 
 /* Throws a formatted message, its memory is cleared after catching it. */
-#define THROW_FORMATTED(x, ...) \
-	except_throwf(XCEPT_GROUP_WIRESHARK, (x), __VA_ARGS__)
 
 /* Like THROW_FORMATTED, but takes a va_list as an argument */
 #define VTHROW_FORMATTED(x, format, args) \
@@ -490,23 +473,6 @@
 #define CLEANUP_CALL_AND_POP		except_cleanup_pop(1)
 
 /* Variants to allow nesting of except_cleanup_push w/o "shadowing" variables */
-#define CLEANUP_PUSH_PFX(pfx,f,a)	except_cleanup_push_pfx(pfx,(f),(a))
-#define CLEANUP_POP_PFX(pfx)		except_cleanup_pop_pfx(pfx,0)
-#define CLEANUP_CALL_AND_POP_PFX(pfx)	except_cleanup_pop_pfx(pfx,1)
-
 
 
 #endif /* __EXCEPTIONS_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

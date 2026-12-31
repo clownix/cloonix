@@ -131,10 +131,10 @@ def main():
 the network is left up. Things to try:
 
   the topology table, successors and feasible distances:
-    cloonix cli %s ssh r2 "vtysh -c 'show ip eigrp topology all-links'"
+cloonix cli %s ssh r2 "vtysh -c 'show ip eigrp topology all-links'"
 
   the hellos, every 5 seconds:
-    cloonix cli %s sniff r1 eth0 --dump "ip proto 88"
+cloonix cli %s sniff r1 eth0 --dump "ip proto 88"
 """ % (NET, NET))
 
 main()

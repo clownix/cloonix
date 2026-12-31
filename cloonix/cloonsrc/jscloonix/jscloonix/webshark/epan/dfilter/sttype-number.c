@@ -88,14 +88,6 @@ sttype_number_get_type(stnode_t*st)
 	return number->type;
 }
 
-void
-sttype_number_set_integer(stnode_t *st, int64_t value)
-{
-	number_t *number = stnode_data(st);
-	ws_assert_magic(number, NUMBER_MAGIC);
-	number->type = STNUM_INTEGER;
-	number->value.i64 = value;
-}
 
 int64_t
 sttype_number_get_integer(stnode_t *st)
@@ -155,16 +147,3 @@ sttype_register_number(void)
 
 	sttype_register(&number_type);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

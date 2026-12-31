@@ -15,7 +15,8 @@
 #include <stdio.h>
 #include <errno.h>
 
-#include "wmem-int.h"
+#include <glib.h>
+#include <wsutil/ws_assert.h>
 #include "wmem_strutl.h"
 
 #include <wsutil/unicode-utils.h>
@@ -163,7 +164,7 @@ int _strbuf_vsnprintf(wmem_strbuf_t *strbuf, const char *format, va_list ap)
     want_len = vsnprintf(buffer, buffer_size, format, ap);
     if (want_len < 0) {
         /* Error. */
-        g_warning("%s: vsnprintf: (%d) %s", G_STRFUNC, want_len, g_strerror(errno));
+        ws_warning("vsnprintf: %s", g_strerror(errno));
         return -1;
     }
     if ((size_t)want_len < buffer_size) {
@@ -219,16 +220,6 @@ wmem_strbuf_append_c(wmem_strbuf_t *strbuf, const char c)
     strbuf->str[strbuf->len] = '\0';
 }
 
-void
-wmem_strbuf_append_c_count(wmem_strbuf_t *strbuf, const char c, size_t count)
-{
-    wmem_strbuf_grow(strbuf, count);
-
-    while (count-- > 0) {
-        strbuf->str[strbuf->len++] = c;
-    }
-    strbuf->str[strbuf->len] = '\0';
-}
 
 void
 wmem_strbuf_append_unichar(wmem_strbuf_t *strbuf, const gunichar c)
@@ -245,83 +236,6 @@ wmem_strbuf_append_unichar(wmem_strbuf_t *strbuf, const gunichar c)
     strbuf->str[strbuf->len] = '\0';
 }
 
-void
-wmem_strbuf_append_unichar_validated(wmem_strbuf_t *strbuf, const gunichar c)
-{
-    if (g_unichar_validate(c)) {
-        wmem_strbuf_append_unichar(strbuf, c);
-    } else {
-        wmem_strbuf_append_unichar(strbuf, UNICODE_REPLACEMENT_CHARACTER);
-    }
-}
-
-static const char hex[16] = { '0', '1', '2', '3', '4', '5', '6', '7',
-                              '8', '9', 'A', 'B', 'C', 'D', 'E', 'F' };
-
-#define HEX_CODELEN 4
-
-void
-wmem_strbuf_append_hex(wmem_strbuf_t *strbuf, uint8_t ch)
-{
-    wmem_strbuf_grow(strbuf, HEX_CODELEN * 1);
-
-    strbuf->str[strbuf->len++] = '\\';
-    strbuf->str[strbuf->len++] = 'x';
-    strbuf->str[strbuf->len++] = hex[(ch >> 4) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >> 0) & 0xF];
-    strbuf->str[strbuf->len] = '\0';
-}
-
-#define BMP_CODELEN 6
-
-static inline
-void append_hex_bmp(wmem_strbuf_t *strbuf, gunichar ch)
-{
-    wmem_strbuf_grow(strbuf, BMP_CODELEN * 1);
-
-    strbuf->str[strbuf->len++] = '\\';
-    strbuf->str[strbuf->len++] = 'u';
-    strbuf->str[strbuf->len++] = hex[(ch >> 12) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >>  8) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >>  4) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >>  0) & 0xF];
-    strbuf->str[strbuf->len] = '\0';
-}
-
-#define ANY_CODELEN 10
-
-static inline
-void append_hex_any(wmem_strbuf_t *strbuf, gunichar ch)
-{
-    wmem_strbuf_grow(strbuf, ANY_CODELEN * 1);
-
-    strbuf->str[strbuf->len++] = '\\';
-    strbuf->str[strbuf->len++] = 'U';
-    strbuf->str[strbuf->len++] = hex[(ch >> 28) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >> 24) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >> 20) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >> 16) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >> 12) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >>  8) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >>  4) & 0xF];
-    strbuf->str[strbuf->len++] = hex[(ch >>  0) & 0xF];
-    strbuf->str[strbuf->len] = '\0';
-}
-
-size_t
-wmem_strbuf_append_hex_unichar(wmem_strbuf_t *strbuf, gunichar ch)
-{
-    if (ch <= 0x7f) {
-        wmem_strbuf_append_hex(strbuf, (uint8_t)ch);
-        return HEX_CODELEN;
-    }
-    if (ch <= 0xffff) {
-        append_hex_bmp(strbuf, ch);
-        return BMP_CODELEN;
-    }
-    append_hex_any(strbuf, ch);
-    return ANY_CODELEN;
-}
 
 void
 wmem_strbuf_truncate(wmem_strbuf_t *strbuf, const size_t len)
@@ -401,70 +315,3 @@ wmem_strbuf_destroy(wmem_strbuf_t *strbuf)
     wmem_free(strbuf->allocator, strbuf->str);
     wmem_free(strbuf->allocator, strbuf);
 }
-
-static bool
-string_utf8_validate(const char *str, ssize_t max_len, const char **endpptr)
-{
-    bool valid;
-    const char *endp;
-
-    if (max_len <= 0) {
-        if (endpptr) {
-            *endpptr = str;
-        }
-        return true;
-    }
-
-    valid = g_utf8_validate(str, max_len, &endp);
-
-    if (valid || *endp != '\0') {
-        if (endpptr) {
-            *endpptr = endp;
-        }
-        return valid;
-    }
-
-    /* Invalid because of a nul byte. Skip nuls and continue. */
-    max_len -= endp - str;
-    str = endp;
-    while (max_len > 0 && *str == '\0') {
-        str++;
-        max_len--;
-    }
-    return string_utf8_validate(str, max_len, endpptr);
-}
-
-/* g_utf8_validate() returns false in the string contains embedded NUL
- * bytes. We accept \x00 as valid and work around that to validate the
- * entire len bytes. */
-bool
-wmem_strbuf_utf8_validate(wmem_strbuf_t *strbuf, const char **endpptr)
-{
-    return string_utf8_validate(strbuf->str, strbuf->len, endpptr);
-}
-
-void
-wmem_strbuf_utf8_make_valid(wmem_strbuf_t *strbuf)
-{
-    wmem_strbuf_t *tmp = ws_utf8_make_valid_strbuf(strbuf->allocator, strbuf->str, strbuf->len);
-
-    wmem_free(strbuf->allocator, strbuf->str);
-    strbuf->str = tmp->str;
-    strbuf->len = tmp->len;
-    strbuf->alloc_size = tmp->alloc_size;
-
-    wmem_free(strbuf->allocator, tmp);
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

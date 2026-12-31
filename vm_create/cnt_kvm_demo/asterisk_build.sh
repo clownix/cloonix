@@ -2,9 +2,9 @@
 # asterisk_build.sh <asterisk.tar.gz> <pjproject.tar.bz2> <out.deb>, as root in
 # a trixie holding the packages "asterisk_build.sh deps" prints: Asterisk
 # compiled with the modules of MODULES only, the ones the demos load, and
-# packed as one .deb whose Depends are the packages of the libraries it loads.
+# packed as one .deb by deb_build.sh, beside it.
 # Run by cnt_asterisk_trixie.sh in a build root, and by build_tools/vmbuild/
-# builder.sh in the builder; the tarballs come from get_distro/get_asterisk.sh.
+# builder.sh in the builder; the tarballs come from get_distro/get_sources.sh.
 # wget: configure wants a download utility for the bundled pjproject even
 # when the tarball is in the cache; nothing is downloaded.
 DEPS="build-essential,pkg-config,bzip2,patch,binutils,wget,libedit-dev"
@@ -41,14 +41,8 @@ if [ ! -c /dev/null ]; then
   exit 1
 fi
 W=$(mktemp -d)
-step() {
-  echo "  asterisk: $1"
-  if ! bash -c "$2" > ${W}/step.log 2>&1; then
-    echo "ERROR asterisk: $1 failed, the end of its output:"
-    tail -n 40 ${W}/step.log
-    exit 1
-  fi
-}
+DEB_NAME=asterisk
+. "$(dirname "$0")/deb_build.sh"
 tar -C ${W} -xzf "$1" || { echo "ERROR: $1 does not unpack"; exit 1; }
 SRC=$(ls -d ${W}/asterisk-*)
 [ -d "${SRC}" ] || { echo "ERROR: no asterisk-<version> in $1"; exit 1; }
@@ -94,35 +88,7 @@ done
 step "make" "make -j$(nproc) ASTDATADIR=/usr/share/asterisk"
 step "install" "make install DESTDIR=${W}/pkg ASTDATADIR=/usr/share/asterisk"
 VERSION=$(cat .version)
-printf '\177ELF' > ${W}/magic
-for f in $(find ${W}/pkg -type f); do
-  if head -c 4 ${f} | cmp -s - ${W}/magic; then
-    strip --strip-unneeded ${f} || { echo "ERROR: strip ${f}"; exit 1; }
-    objdump -p ${f} | awk '$1 == "NEEDED" {print $2}' >> ${W}/needed
-  fi
-done
-PKGS=""
-for l in $(sort -u ${W}/needed | grep -v '^libasterisk'); do
-  p=$(ldconfig -p | awk -v l="${l}" '$1 == l {print $NF; exit}')
-  [ -n "${p}" ] || { echo "ERROR: ${l} needed by asterisk is in no library path"; exit 1; }
-  owner=$(dpkg -S "${p}" 2>/dev/null || dpkg -S "$(readlink -f ${p})" 2>/dev/null)
-  [ -n "${owner}" ] || { echo "ERROR: ${p} needed by asterisk belongs to no package"; exit 1; }
-  PKGS="${PKGS} ${owner%%:*}"
-done
-DEPENDS=$(echo ${PKGS} | tr ' ' '\n' | sort -u | paste -sd, | sed 's/,/, /g')
-mkdir -p ${W}/pkg/DEBIAN
-cat > ${W}/pkg/DEBIAN/control << EOF
-Package: asterisk
-Version: ${VERSION}-cloonix
-Architecture: amd64
-Maintainer: cloonix <clownix@clownix.net>
-Depends: ${DEPENDS}
-Section: comm
-Priority: optional
-Description: Asterisk PBX ${VERSION}, the modules of the cloonix demos only
- Compiled by vm_create/cnt_kvm_demo/asterisk_build.sh from the asterisk tree
- of the local mirror, Debian trixie carrying no asterisk.
-EOF
-step "dpkg-deb" "dpkg-deb --root-owner-group --build ${W}/pkg $3"
-echo "  asterisk ${VERSION}: $(du -h $3 | cut -f1), depends on ${DEPENDS}"
+deb_pack ${W}/pkg ${VERSION} comm $3 \
+  "Asterisk PBX ${VERSION}, the modules of the cloonix demos only" \
+  "Compiled by vm_create/cnt_kvm_demo/asterisk_build.sh from the asterisk tree of the local mirror, Debian trixie carrying no asterisk."
 rm -rf ${W}

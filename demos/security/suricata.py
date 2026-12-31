@@ -49,15 +49,13 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold, place,
-    put, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, place, put, ssh, step, story, tools_present)
 
 HISTORY = """\
-Suricata is made by the Open Information Security Foundation, first released
-in 2010. It is a network intrusion detection and prevention engine: it reads
-packets, reassembles flows, and matches them against rules that describe
-known-bad traffic, writing structured alerts. It was multi-threaded from the
-start and its rule language is broadly compatible with the older Snort.
+The Open Information Security Foundation released Suricata in 2010. It reads
+the packets, puts the flows back together, and compares them with rules that
+describe known attacks; its language is close to that of Snort.
 """
 
 ROOTFS_CHOICES = ("suricata_trixie",)
@@ -182,23 +180,23 @@ def main():
     story("    a port or address -- that is deep inspection.")
     story()
 
-    failed = [what for what, alerts in (("the ICMP rule never fired", icmp),
+    silent = [what for what, alerts in (("the ICMP rule never fired", icmp),
                                         ("the content rule never fired", http))
               if not alerts]
-    if failed:
-        sys.exit("a check failed: %s\n%s" % ("; ".join(failed),
-                                             suricata_said()))
+    if silent:
+        failed("a check failed: %s\n%s" % ("; ".join(silent),
+                                           suricata_said()))
 
     story("""
 the network is left up. Things to try:
 
   the alert log and the rich json events:
-    cloonix cli %s ssh sen "cat /var/log/suricata/fast.log"
-    cloonix cli %s ssh sen "tail /var/log/suricata/eve.json"
+cloonix cli %s ssh sen "cat /var/log/suricata/fast.log"
+cloonix cli %s ssh sen "tail /var/log/suricata/eve.json"
 
   make more traffic and watch it get named:
-    cloonix cli %s ssh cl "ping -c2 10.0.0.2"
-    cloonix cli %s ssh cl "curl -s http://10.0.0.2/secret"
+cloonix cli %s ssh cl "ping -c2 10.0.0.2"
+cloonix cli %s ssh cl "curl -s http://10.0.0.2/secret"
 """ % (NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

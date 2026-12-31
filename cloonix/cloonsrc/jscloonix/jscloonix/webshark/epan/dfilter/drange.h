@@ -79,15 +79,9 @@ drange_t * drange_dup(drange_t *org);
  */
 void drange_free(drange_t* dr);
 
-/* drange accessors */
-bool drange_has_total_length(drange_t* dr);
-int drange_get_total_length(drange_t* dr);
-int drange_get_min_start_offset(drange_t* dr);
-int drange_get_max_start_offset(drange_t* dr);
 
 /* drange mutators */
 void drange_append_drange_node(drange_t* dr, drange_node* drnode);
-void drange_prepend_drange_node(drange_t* dr, drange_node* drnode);
 void drange_foreach_drange_node(drange_t* dr, GFunc func, void *funcdata);
 
 char *drange_node_tostr(const drange_node *rn);

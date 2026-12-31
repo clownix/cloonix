@@ -34,7 +34,6 @@ set_sinteger(fvalue_t *fv, int32_t value)
 	fv->value.sinteger64 = value;
 }
 
-
 static uint32_t
 get_uinteger(fvalue_t *fv)
 {
@@ -47,77 +46,6 @@ get_sinteger(fvalue_t *fv)
 	return (int32_t)fv->value.sinteger64;
 }
 
-static char *
-char_to_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtype , int field_display)
-{
-	size_t size = 7 + 1; /* enough for '\OOO' or '\xXX' */
-	char *result = wmem_alloc(scope, size);
-	char *buf = result;
-
-	/*
-	 * The longest possible strings are "'\OOO'" and "'\xXX'", which
-	 * take 7 bytes, including the terminating '\0'.
-	 */
-	*buf++ = '\'';
-	if (g_ascii_isprint(fv->value.uinteger64)) {
-		/* This perfectly fits into 4 or 5 bytes. */
-		if (fv->value.uinteger64 == '\\' || fv->value.uinteger64 == '\'')
-			*buf++ = '\\';
-		*buf++ = (char)fv->value.uinteger64;
-	}
-	else {
-		*buf++ = '\\';
-		switch (fv->value.uinteger64) {
-
-		case '\0':
-			*buf++ = '0';
-			break;
-
-		case '\a':
-			*buf++ = 'a';
-			break;
-
-		case '\b':
-			*buf++ = 'b';
-			break;
-
-		case '\f':
-			*buf++ = 'f';
-			break;
-
-		case '\n':
-			*buf++ = 'n';
-			break;
-
-		case '\r':
-			*buf++ = 'r';
-			break;
-
-		case '\t':
-			*buf++ = 't';
-			break;
-
-		case '\v':
-			*buf++ = 'v';
-			break;
-
-		default:
-			if (field_display == BASE_HEX) {
-				*buf++ = 'x';
-				buf = uint8_to_hex(buf, (uint8_t)fv->value.uinteger64);
-			}
-			else {
-				*buf++ = ((fv->value.uinteger64 >> 6) & 0x7) + '0';
-				*buf++ = ((fv->value.uinteger64 >> 3) & 0x7) + '0';
-				*buf++ = ((fv->value.uinteger64 >> 0) & 0x7) + '0';
-			}
-			break;
-		}
-	}
-	*buf++ = '\'';
-	*buf++ = '\0';
-	return result;
-}
 
 static enum ft_result
 uint64_cmp_order(const fvalue_t *a, const fvalue_t *b, int *cmp)
@@ -366,11 +294,6 @@ sint64_from_uinteger64(fvalue_t *fv, const char *s, uint64_t value, char **err_m
 	return _sint64_from_uinteger64(fv, s, value, err_msg, INT64_MAX, INT64_MIN);
 }
 
-static bool
-sint56_from_uinteger64(fvalue_t *fv, const char *s, uint64_t value, char **err_msg)
-{
-	return _sint64_from_uinteger64(fv, s, value, err_msg, INT64_C(0x7FFFFFFFFFFFFF), INT64_C(-0x80000000000000));
-}
 
 static bool
 sint48_from_uinteger64(fvalue_t *fv, const char *s, uint64_t value, char **err_msg)
@@ -378,11 +301,6 @@ sint48_from_uinteger64(fvalue_t *fv, const char *s, uint64_t value, char **err_m
 	return _sint64_from_uinteger64(fv, s, value, err_msg, INT64_C(0x7FFFFFFFFFFF), INT64_C(-0x800000000000));
 }
 
-static bool
-sint40_from_uinteger64(fvalue_t *fv, const char *s, uint64_t value, char **err_msg)
-{
-	return _sint64_from_uinteger64(fv, s, value, err_msg, INT64_C(0x7FFFFFFFFF), INT64_C(-0x8000000000));
-}
 
 static bool
 sint32_from_uinteger64(fvalue_t *fv, const char *s, uint64_t value, char **err_msg)
@@ -435,11 +353,6 @@ sint64_from_sinteger64(fvalue_t *fv, const char *s, int64_t value, char **err_ms
 	return _sint64_from_sinteger64(fv, s, value, err_msg, INT64_MAX, INT64_MIN);
 }
 
-static bool
-sint56_from_sinteger64(fvalue_t *fv, const char *s, int64_t value, char **err_msg)
-{
-	return _sint64_from_sinteger64(fv, s, value, err_msg, INT64_C(0x7FFFFFFFFFFFFF), INT64_C(-0x80000000000000));
-}
 
 static bool
 sint48_from_sinteger64(fvalue_t *fv, const char *s, int64_t value, char **err_msg)
@@ -447,11 +360,6 @@ sint48_from_sinteger64(fvalue_t *fv, const char *s, int64_t value, char **err_ms
 	return _sint64_from_sinteger64(fv, s, value, err_msg, INT64_C(0x7FFFFFFFFFFF), INT64_C(-0x800000000000));
 }
 
-static bool
-sint40_from_sinteger64(fvalue_t *fv, const char *s, int64_t value, char **err_msg)
-{
-	return _sint64_from_sinteger64(fv, s, value, err_msg, INT64_C(0x7FFFFFFFFF), INT64_C(-0x8000000000));
-}
 
 static bool
 sint32_from_sinteger64(fvalue_t *fv, const char *s, int64_t value, char **err_msg)
@@ -983,44 +891,6 @@ eui64_to_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtype , int 
 void
 ftype_register_integers(void)
 {
-	static const ftype_t char_type = {
-		FT_CHAR,			/* ftype */
-		1,				/* wire_size */
-		int_fvalue_new,			/* new_value */
-		NULL,				/* copy_value */
-		NULL,				/* free_value */
-		NULL,				/* val_from_literal */
-		NULL,				/* val_from_string */
-		uint64_from_charconst,		/* val_from_charconst */
-		uint8_from_uinteger64,		/* val_from_uinteger64 */
-		uint8_from_sinteger64,		/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		char_to_repr,			/* val_to_string_repr */
-
-		uint64_val_to_uinteger64,	/* val_to_uinteger64 */
-		uint64_val_to_sinteger64,	/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_uinteger = set_uinteger },	/* union set_value */
-		{ .get_value_uinteger = get_uinteger },	/* union get_value */
-
-		uint64_cmp_order,		/* cmp_order */
-		NULL,				/* cmp_contains */
-		NULL,				/* cmp_matches */
-
-		uint64_hash,			/* hash */
-		uint64_is_zero,			/* is_zero */
-		uint64_is_negative,		/* is_negative */
-		NULL,				/* len */
-		NULL,				/* slice */
-		uint64_bitwise_and,		/* bitwise_and */
-		uint64_unary_minus,		/* unary_minus */
-		uint64_add,			/* add */
-		uint64_subtract,		/* subtract */
-		uint64_multiply,		/* multiply */
-		uint64_divide,			/* divide */
-		uint64_modulo,			/* modulo */
-	};
 	static const ftype_t uint8_type = {
 		FT_UINT8,			/* ftype */
 		1,				/* wire_size */
@@ -1477,44 +1347,6 @@ ftype_register_integers(void)
 		sint64_divide,			/* divide */
 		sint64_modulo,			/* modulo */
 	};
-	static const ftype_t int40_type = {
-		FT_INT40,			/* ftype */
-		5,				/* wire_size */
-		int64_fvalue_new,		/* new_value */
-		NULL,				/* copy_value */
-		NULL,				/* free_value */
-		NULL,				/* val_from_literal */
-		NULL,				/* val_from_string */
-		sint64_from_charconst,		/* val_from_charconst */
-		sint40_from_uinteger64,		/* val_from_uinteger64 */
-		sint40_from_sinteger64,		/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		sinteger64_to_repr,		/* val_to_string_repr */
-
-		sint64_val_to_uinteger64,	/* val_to_uinteger64 */
-		sint64_val_to_sinteger64,	/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_sinteger64 = set_sinteger64 },	/* union set_value */
-		{ .get_value_sinteger64 = get_sinteger64 },	/* union get_value */
-
-		sint64_cmp_order,		/* cmp_order */
-		NULL,				/* cmp_contains */
-		NULL,				/* cmp_matches */
-
-		sint64_hash,			/* hash */
-		sint64_is_zero,			/* is_zero */
-		sint64_is_negative,		/* is_negative */
-		NULL,				/* len */
-		NULL,				/* slice */
-		sint64_bitwise_and,		/* bitwise_and */
-		sint64_unary_minus,		/* unary_minus */
-		sint64_add,			/* add */
-		sint64_subtract,		/* subtract */
-		sint64_multiply,		/* multiply */
-		sint64_divide,			/* divide */
-		sint64_modulo,			/* modulo */
-	};
 	static const ftype_t int48_type = {
 		FT_INT48,			/* ftype */
 		6,				/* wire_size */
@@ -1526,44 +1358,6 @@ ftype_register_integers(void)
 		sint64_from_charconst,		/* val_from_charconst */
 		sint48_from_uinteger64,		/* val_from_uinteger64 */
 		sint48_from_sinteger64,		/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		sinteger64_to_repr,		/* val_to_string_repr */
-
-		sint64_val_to_uinteger64,	/* val_to_uinteger64 */
-		sint64_val_to_sinteger64,	/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_sinteger64 = set_sinteger64 },	/* union set_value */
-		{ .get_value_sinteger64 = get_sinteger64 },	/* union get_value */
-
-		sint64_cmp_order,		/* cmp_order */
-		NULL,				/* cmp_contains */
-		NULL,				/* cmp_matches */
-
-		sint64_hash,			/* hash */
-		sint64_is_zero,			/* is_zero */
-		sint64_is_negative,		/* is_negative */
-		NULL,				/* len */
-		NULL,				/* slice */
-		sint64_bitwise_and,		/* bitwise_and */
-		sint64_unary_minus,		/* unary_minus */
-		sint64_add,			/* add */
-		sint64_subtract,		/* subtract */
-		sint64_multiply,		/* multiply */
-		sint64_divide,			/* divide */
-		sint64_modulo,			/* modulo */
-	};
-	static const ftype_t int56_type = {
-		FT_INT56,			/* ftype */
-		7,				/* wire_size */
-		int64_fvalue_new,		/* new_value */
-		NULL,				/* copy_value */
-		NULL,				/* free_value */
-		NULL,				/* val_from_literal */
-		NULL,				/* val_from_string */
-		sint64_from_charconst,		/* val_from_charconst */
-		sint56_from_uinteger64,		/* val_from_uinteger64 */
-		sint56_from_sinteger64,		/* val_from_sinteger64 */
 		NULL,				/* val_from_double */
 		sinteger64_to_repr,		/* val_to_string_repr */
 
@@ -1785,7 +1579,6 @@ ftype_register_integers(void)
 		NULL,				/* modulo */
 	};
 
-	ftype_register(FT_CHAR, &char_type);
 	ftype_register(FT_UINT8, &uint8_type);
 	ftype_register(FT_UINT16, &uint16_type);
 	ftype_register(FT_UINT24, &uint24_type);
@@ -1798,9 +1591,7 @@ ftype_register_integers(void)
 	ftype_register(FT_INT16, &int16_type);
 	ftype_register(FT_INT24, &int24_type);
 	ftype_register(FT_INT32, &int32_type);
-	ftype_register(FT_INT40, &int40_type);
 	ftype_register(FT_INT48, &int48_type);
-	ftype_register(FT_INT56, &int56_type);
 	ftype_register(FT_INT64, &int64_type);
 	ftype_register(FT_BOOLEAN, &boolean_type);
 	ftype_register(FT_IPXNET, &ipxnet_type);
@@ -1808,151 +1599,3 @@ ftype_register_integers(void)
 	ftype_register(FT_EUI64, &eui64_type);
 }
 
-void
-ftype_register_pseudofields_integer(int proto)
-{
-	static int hf_ft_char;
-	static int hf_ft_uint8;
-	static int hf_ft_uint16;
-	static int hf_ft_uint24;
-	static int hf_ft_uint32;
-	static int hf_ft_uint40;
-	static int hf_ft_uint48;
-	static int hf_ft_uint56;
-	static int hf_ft_uint64;
-	static int hf_ft_int8;
-	static int hf_ft_int16;
-	static int hf_ft_int24;
-	static int hf_ft_int32;
-	static int hf_ft_int40;
-	static int hf_ft_int48;
-	static int hf_ft_int56;
-	static int hf_ft_int64;
-	static int hf_ft_boolean;
-	static int hf_ft_ipxnet;
-	static int hf_ft_framenum;
-	static int hf_ft_eui64;
-
-	static hf_register_info hf_ftypes[] = {
-		{ &hf_ft_char,
-		    { "FT_CHAR", "_ws.ftypes.char",
-			FT_CHAR, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint8,
-		    { "FT_UINT8", "_ws.ftypes.uint8",
-			FT_UINT8, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint16,
-		    { "FT_UINT16", "_ws.ftypes.uint16",
-			FT_UINT16, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint24,
-		    { "FT_UINT24", "_ws.ftypes.uint24",
-			FT_UINT24, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint32,
-		    { "FT_UINT32", "_ws.ftypes.uint32",
-			FT_UINT32, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint40,
-		    { "FT_UINT40", "_ws.ftypes.uint40",
-			FT_UINT40, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint48,
-		    { "FT_UINT48", "_ws.ftypes.uint48",
-			FT_UINT48, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint56,
-		    { "FT_UINT56", "_ws.ftypes.uint56",
-			FT_UINT56, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint64,
-		    { "FT_UINT64", "_ws.ftypes.uint64",
-			FT_UINT64, BASE_HEX, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int8,
-		    { "FT_INT8", "_ws.ftypes.int8",
-			FT_INT8, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int16,
-		    { "FT_INT16", "_ws.ftypes.int16",
-			FT_INT16, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int24,
-		    { "FT_INT24", "_ws.ftypes.int24",
-			FT_INT24, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int32,
-		    { "FT_INT32", "_ws.ftypes.int32",
-			FT_INT32, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int40,
-		    { "FT_INT40", "_ws.ftypes.int40",
-			FT_INT40, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int48,
-		    { "FT_INT48", "_ws.ftypes.int48",
-			FT_INT48, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int56,
-		    { "FT_INT56", "_ws.ftypes.int56",
-			FT_INT56, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_int64,
-		    { "FT_INT64", "_ws.ftypes.int64",
-			FT_INT64, BASE_DEC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_boolean,
-		    { "FT_BOOLEAN", "_ws.ftypes.boolean",
-			FT_BOOLEAN, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_ipxnet,
-		    { "FT_IPXNET", "_ws.ftypes.ipxnet",
-			FT_IPXNET, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_framenum,
-		    { "FT_FRAMENUM", "_ws.ftypes.framenum",
-			FT_FRAMENUM, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_eui64,
-		    { "FT_EUI64", "_ws.ftypes.eui64",
-			FT_EUI64, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-	};
-
-	proto_register_field_array(proto, hf_ftypes, array_length(hf_ftypes));
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

@@ -15,11 +15,8 @@
 
 #include <epan/to_str.h>
 #include <epan/packet.h>
-#include <epan/capture_dissectors.h>
 #include <epan/ipproto.h>
 #include <epan/in_cksum.h>
-#include <epan/prefs.h>
-#include <epan/follow.h>
 #include <epan/expert.h>
 #include <epan/exceptions.h>
 #include <epan/show_exception.h>
@@ -30,22 +27,13 @@
 #include <wsutil/str_util.h>
 
 #include <epan/conversation.h>
-#include <epan/conversation_table.h>
-#include <epan/conversation_filter.h>
-#include <epan/exported_pdu.h>
-#include <epan/decode_as.h>
 
 void proto_register_udp(void);
 void proto_reg_handoff_udp(void);
 
 static dissector_handle_t udp_handle;
 static dissector_handle_t udplite_handle;
-static capture_dissector_handle_t udp_cap_handle;
-static capture_dissector_handle_t udplite_cap_handle;
 
-static int udp_tap;
-static int udp_follow_tap;
-static int exported_pdu_tap;
 
 static int proto_udp;
 static int proto_udplite;
@@ -56,7 +44,6 @@ static int hf_udp_checksum_status;
 static int hf_udp_dstport;
 static int hf_udp_length;
 static int hf_udp_payload;
-static int hf_udp_pdu_size;
 static int hf_udp_port;
 static int hf_udp_proc_dst_cmd;
 static int hf_udp_proc_dst_pid;
@@ -86,17 +73,6 @@ static expert_field ei_udp_checksum_partial;
 static expert_field ei_udp_checksum_bad;
 static expert_field ei_udp_length_bad_zero;
 
-
-static char *
-wmem_utoa(wmem_allocator_t *allocator, unsigned port)
-{
-    char *bp = (char *)wmem_alloc(allocator, MAXNAMELEN);
-
-    /* XXX, uint32_to_str() ? */
-    uint32_to_str_buf(port, bp, MAXNAMELEN);
-    return bp;
-}
-
 static char *
 port_with_resolution_to_str(wmem_allocator_t *scope, port_type proto, unsigned port)
 {
@@ -104,16 +80,8 @@ port_with_resolution_to_str(wmem_allocator_t *scope, port_type proto, unsigned p
 }
 
 
-static char *
-udp_port_to_display(wmem_allocator_t *allocator, unsigned port)
-{
-  return wmem_utoa(allocator, port);
-}
-
 /* Preferences */
 
-/* Place UDP summary in proto tree */
-static bool udp_summary_in_tree = true;
 
 /* Check UDP checksums */
 static bool udp_check_checksum;
@@ -121,11 +89,6 @@ static bool udp_check_checksum;
 /* Ignore zero-value UDP checksums over IPv6 */
 static bool udp_ignore_ipv6_zero_checksum;
 
-/* Collect IPFIX process flow information */
-static bool udp_process_info;
-
-/* Ignore an invalid checksum coverage field for UDP-Lite */
-static bool udplite_ignore_checksum_coverage = true;
 
 /* Check UDP-Lite checksums */
 static bool udplite_check_checksum;
@@ -138,7 +101,6 @@ static uint32_t udp_stream_count;
 /* separated into a stand alone routine so other protocol dissectors */
 /* can call to it, ie. socks */
 
-static bool try_heuristic_first;
 
 static bool udp_calculate_ts = true;
 static bool udplite_calculate_ts = true;
@@ -151,45 +113,6 @@ typedef struct {
     uint32_t pnum;
 } udp_p_info_t;
 
-static void
-udp_src_prompt(packet_info *pinfo, char *result)
-{
-    uint32_t port = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo,
-                                        hf_udp_srcport, pinfo->curr_layer_num));
-
-    snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "source (%u%s)", port, UTF8_RIGHTWARDS_ARROW);
-}
-
-static void *
-udp_src_value(packet_info *pinfo)
-{
-    return p_get_proto_data(pinfo->pool, pinfo, hf_udp_srcport, pinfo->curr_layer_num);
-}
-
-static void
-udp_dst_prompt(packet_info *pinfo, char *result)
-{
-    uint32_t port = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo,
-                                        hf_udp_dstport, pinfo->curr_layer_num));
-
-    snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "destination (%s%u)", UTF8_RIGHTWARDS_ARROW, port);
-}
-
-static void *
-udp_dst_value(packet_info *pinfo)
-{
-    return p_get_proto_data(pinfo->pool, pinfo, hf_udp_dstport, pinfo->curr_layer_num);
-}
-
-static void
-udp_both_prompt(packet_info *pinfo, char *result)
-{
-    uint32_t srcport = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo,
-                                        hf_udp_srcport, pinfo->curr_layer_num));
-    uint32_t dstport = GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo,
-                                        hf_udp_dstport, pinfo->curr_layer_num));
-    snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "Both (%u%s%u)", srcport, UTF8_LEFT_RIGHT_ARROW, dstport);
-}
 
 /* Conversation and process code originally copied from packet-tcp.c */
 static struct udp_analysis *
@@ -258,311 +181,9 @@ get_udp_conversation_data(conversation_t *conv, packet_info *pinfo)
     return udpd;
 }
 
-static const char* udp_conv_get_filter_type(conv_item_t* conv, conv_filter_type_e filter)
-{
-    if (filter == CONV_FT_SRC_PORT)
-        return "udp.srcport";
-
-    if (filter == CONV_FT_DST_PORT)
-        return "udp.dstport";
-
-    if (filter == CONV_FT_ANY_PORT)
-        return "udp.port";
-
-    if(!conv) {
-        return CONV_FILTER_INVALID;
-    }
-
-    if (filter == CONV_FT_SRC_ADDRESS) {
-        if (conv->src_address.type == AT_IPv4)
-            return "ip.src";
-        if (conv->src_address.type == AT_IPv6)
-            return "ipv6.src";
-    }
-
-    if (filter == CONV_FT_DST_ADDRESS) {
-        if (conv->dst_address.type == AT_IPv4)
-            return "ip.dst";
-        if (conv->dst_address.type == AT_IPv6)
-            return "ipv6.dst";
-    }
-
-    if (filter == CONV_FT_ANY_ADDRESS) {
-        if (conv->src_address.type == AT_IPv4)
-            return "ip.addr";
-        if (conv->src_address.type == AT_IPv6)
-            return "ipv6.addr";
-    }
-
-    return CONV_FILTER_INVALID;
-}
-
-static ct_dissector_info_t udp_ct_dissector_info = {&udp_conv_get_filter_type};
-
-static tap_packet_status
-udpip_conversation_packet(void *pct, packet_info *pinfo, epan_dissect_t *edt , const void *vip, tap_flags_t flags)
-{
-    conv_hash_t *hash = (conv_hash_t*) pct;
-    hash->flags = flags;
-
-    const e_udphdr *udphdr=(const e_udphdr *)vip;
-
-    add_conversation_table_data_with_conv_id(hash,
-                &udphdr->ip_src, &udphdr->ip_dst, udphdr->uh_sport, udphdr->uh_dport,
-                (conv_id_t) udphdr->uh_stream, 1, pinfo->fd->pkt_len, &pinfo->rel_ts, &pinfo->abs_ts,
-                &udp_ct_dissector_info, CONVERSATION_UDP);
-
-    return TAP_PACKET_REDRAW;
-}
-
-static const char* udp_endpoint_get_filter_type(endpoint_item_t* endpoint, conv_filter_type_e filter)
-{
-
-    if (filter == CONV_FT_SRC_PORT)
-        return "udp.srcport";
-
-    if (filter == CONV_FT_DST_PORT)
-        return "udp.dstport";
-
-    if (filter == CONV_FT_ANY_PORT)
-        return "udp.port";
-
-    if(!endpoint) {
-        return CONV_FILTER_INVALID;
-    }
-
-
-    if (filter == CONV_FT_SRC_ADDRESS) {
-        if (endpoint->myaddress.type == AT_IPv4)
-            return "ip.src";
-        if (endpoint->myaddress.type == AT_IPv6)
-            return "ipv6.src";
-    }
-
-    if (filter == CONV_FT_DST_ADDRESS) {
-        if (endpoint->myaddress.type == AT_IPv4)
-            return "ip.dst";
-        if (endpoint->myaddress.type == AT_IPv6)
-            return "ipv6.dst";
-    }
-
-    if (filter == CONV_FT_ANY_ADDRESS) {
-        if (endpoint->myaddress.type == AT_IPv4)
-            return "ip.addr";
-        if (endpoint->myaddress.type == AT_IPv6)
-            return "ipv6.addr";
-    }
-
-    return CONV_FILTER_INVALID;
-}
-
-static et_dissector_info_t udp_endpoint_dissector_info = {&udp_endpoint_get_filter_type};
-
-static tap_packet_status
-udpip_endpoint_packet(void *pit, packet_info *pinfo, epan_dissect_t *edt , const void *vip, tap_flags_t flags)
-{
-    conv_hash_t *hash = (conv_hash_t*) pit;
-    hash->flags = flags;
-
-    const e_udphdr *udphdr=(const e_udphdr *)vip;
-
-    /* Take two "add" passes per packet, adding for each direction, ensures that all
-    packets are counted properly (even if address is sending to itself)
-    XXX - this could probably be done more efficiently inside endpoint_table */
-    add_endpoint_table_data(hash, &udphdr->ip_src, udphdr->uh_sport, true, 1, pinfo->fd->pkt_len, &udp_endpoint_dissector_info, ENDPOINT_UDP);
-    add_endpoint_table_data(hash, &udphdr->ip_dst, udphdr->uh_dport, false, 1, pinfo->fd->pkt_len, &udp_endpoint_dissector_info, ENDPOINT_UDP);
-
-    return TAP_PACKET_REDRAW;
-}
-
-static bool
-udp_filter_valid(packet_info *pinfo, void *user_data )
-{
-    return proto_is_frame_protocol(pinfo->layers, "udp");
-}
-
-static char*
-udp_build_filter_by_id(packet_info *pinfo, void *user_data )
-{
-        return ws_strdup_printf("udp.stream eq %d", pinfo->stream_id);
-}
-
-
-static char *udp_follow_conv_filter(epan_dissect_t *edt , packet_info *pinfo, unsigned *stream, unsigned *sub_stream )
-{
-    conversation_t *conv;
-    struct udp_analysis *udpd;
-
-    /* XXX: Since UDP doesn't use the endpoint API, we can only look
-     * up using the current pinfo addresses and ports. We don't want
-     * to create a new conversation or new UDP stream.
-     * Eventually the endpoint API should support storing multiple
-     * endpoints and UDP should be changed to use the endpoint API.
-     */
-    conv = find_conversation_strat(pinfo, CONVERSATION_UDP, 0);
-    if (((pinfo->net_src.type == AT_IPv4 && pinfo->net_dst.type == AT_IPv4) ||
-        (pinfo->net_src.type == AT_IPv6 && pinfo->net_dst.type == AT_IPv6))
-        && (pinfo->ptype == PT_UDP) &&
-        conv != NULL)
-    {
-        /* UDP over IPv4/6 */
-        udpd=get_udp_conversation_data(conv, pinfo);
-        if (udpd == NULL)
-            return NULL;
-
-        *stream = udpd->stream;
-        return ws_strdup_printf("udp.stream eq %u", udpd->stream);
-    }
-
-    return NULL;
-}
-
-static char *udp_follow_index_filter(unsigned stream, unsigned sub_stream )
-{
-    return ws_strdup_printf("udp.stream eq %u", stream);
-}
-
-static char *udp_follow_address_filter(address *src_addr, address *dst_addr, int src_port, int dst_port)
-{
-    const char   *ip_version = src_addr->type == AT_IPv6 ? "v6" : "";
-    char          src_addr_str[WS_INET6_ADDRSTRLEN];
-    char          dst_addr_str[WS_INET6_ADDRSTRLEN];
-
-    address_to_str_buf(src_addr, src_addr_str, sizeof(src_addr_str));
-    address_to_str_buf(dst_addr, dst_addr_str, sizeof(dst_addr_str));
-
-    return ws_strdup_printf("((ip%s.src eq %s and udp.srcport eq %d) and "
-                     "(ip%s.dst eq %s and udp.dstport eq %d))"
-                     " or "
-                     "((ip%s.src eq %s and udp.srcport eq %d) and "
-                     "(ip%s.dst eq %s and udp.dstport eq %d))",
-                     ip_version, src_addr_str, src_port,
-                     ip_version, dst_addr_str, dst_port,
-                     ip_version, dst_addr_str, dst_port,
-                     ip_version, src_addr_str, src_port);
-}
-
 
 /* Attach process info to a flow */
-/* XXX - We depend on the UDP dissector finding the conversation first */
-void
-add_udp_process_info(uint32_t frame_num, address *local_addr, address *remote_addr,
-                        uint16_t local_port, uint16_t remote_port, uint32_t uid, uint32_t pid,
-                        char *username, char *command)
-{
-    conversation_t *conv;
-    struct udp_analysis *udpd;
-    udp_flow_t *flow = NULL;
 
-    if (!udp_process_info) {
-        return;
-    }
-
-    conv = find_conversation(frame_num, local_addr, remote_addr, CONVERSATION_UDP, local_port, remote_port, 0);
-    if (!conv) {
-        return;
-    }
-
-    udpd = (struct udp_analysis *)conversation_get_proto_data(conv, proto_udp);
-    if (!udpd) {
-        return;
-    }
-
-    if ((cmp_address(local_addr, conversation_key_addr1(conv->key_ptr)) == 0) && (local_port == conversation_key_port1(conv->key_ptr))) {
-        flow = &udpd->flow1;
-    }
-    else if ((cmp_address(remote_addr, conversation_key_addr1(conv->key_ptr)) == 0) && (remote_port == conversation_key_port1(conv->key_ptr))) {
-        flow = &udpd->flow2;
-    }
-    if (!flow || flow->command) {
-        return;
-    }
-
-    flow->process_uid = uid;
-    flow->process_pid = pid;
-    flow->username = wmem_strdup(wmem_file_scope(), username);
-    flow->command = wmem_strdup(wmem_file_scope(), command);
-}
-
-
-/* Return the current stream count */
-uint32_t get_udp_stream_count(void)
-{
-    return udp_stream_count;
-}
-
-static void
-handle_export_pdu_dissection_table(packet_info *pinfo, tvbuff_t *tvb, uint32_t port)
-{
-    if (have_tap_listener(exported_pdu_tap)) {
-        exp_pdu_data_item_t exp_pdu_data_table_value = {exp_pdu_data_dissector_table_num_value_size, exp_pdu_data_dissector_table_num_value_populate_data, NULL};
-
-        const exp_pdu_data_item_t *udp_exp_pdu_items[] = {
-            &exp_pdu_data_src_ip,
-            &exp_pdu_data_dst_ip,
-            &exp_pdu_data_port_type,
-            &exp_pdu_data_src_port,
-            &exp_pdu_data_dst_port,
-            &exp_pdu_data_orig_frame_num,
-            &exp_pdu_data_table_value,
-            NULL
-        };
-
-        exp_pdu_data_t *exp_pdu_data;
-
-        exp_pdu_data_table_value.data = GUINT_TO_POINTER(port);
-
-        exp_pdu_data = export_pdu_create_tags(pinfo, "udp.port", EXP_PDU_TAG_DISSECTOR_TABLE_NAME, udp_exp_pdu_items);
-        exp_pdu_data->tvb_captured_length = tvb_captured_length(tvb);
-        exp_pdu_data->tvb_reported_length = tvb_reported_length(tvb);
-        exp_pdu_data->pdu_tvb = tvb;
-
-        tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-    }
-}
-
-static void
-handle_export_pdu_heuristic(packet_info *pinfo, tvbuff_t *tvb, heur_dtbl_entry_t *hdtbl_entry)
-{
-    exp_pdu_data_t *exp_pdu_data = NULL;
-
-    if (have_tap_listener(exported_pdu_tap)) {
-        if ((!hdtbl_entry->enabled) ||
-                (hdtbl_entry->protocol != NULL && !proto_is_protocol_enabled(hdtbl_entry->protocol))) {
-            exp_pdu_data = export_pdu_create_common_tags(pinfo, "data", EXP_PDU_TAG_DISSECTOR_NAME);
-        }
-        else if (hdtbl_entry->protocol != NULL) {
-            exp_pdu_data = export_pdu_create_common_tags(pinfo, hdtbl_entry->short_name, EXP_PDU_TAG_HEUR_DISSECTOR_NAME);
-        }
-
-        if (exp_pdu_data != NULL) {
-            exp_pdu_data->tvb_captured_length = tvb_captured_length(tvb);
-            exp_pdu_data->tvb_reported_length = tvb_reported_length(tvb);
-            exp_pdu_data->pdu_tvb = tvb;
-
-            tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-        }
-    }
-}
-
-static void
-handle_export_pdu_conversation(packet_info *pinfo, tvbuff_t *tvb, int uh_dport, int uh_sport)
-{
-    if (have_tap_listener(exported_pdu_tap)) {
-        conversation_t *conversation = find_conversation(pinfo->num, &pinfo->dst, &pinfo->src, CONVERSATION_UDP, uh_dport, uh_sport, 0);
-        if (conversation != NULL) {
-            dissector_handle_t handle = (dissector_handle_t)wmem_tree_lookup32_le(conversation->dissector_tree, pinfo->num);
-            if (handle != NULL) {
-                exp_pdu_data_t *exp_pdu_data = export_pdu_create_common_tags(pinfo, dissector_handle_get_dissector_name(handle), EXP_PDU_TAG_DISSECTOR_NAME);
-                exp_pdu_data->tvb_captured_length = tvb_captured_length(tvb);
-                exp_pdu_data->tvb_reported_length = tvb_reported_length(tvb);
-                exp_pdu_data->pdu_tvb = tvb;
-
-                tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-            }
-        }
-    }
-}
 
 void
 decode_udp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
@@ -576,7 +197,6 @@ decode_udp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     /* Save curr_layer_num as it might be changed by subdissector */
     uint8_t curr_layer_num = pinfo->curr_layer_num;
     heur_dtbl_entry_t *hdtbl_entry;
-    exp_pdu_data_t *exp_pdu_data;
     proto_tree* tree = proto_tree_get_parent_tree(udp_tree);
 
     /* populate per packet data variable */
@@ -602,15 +222,9 @@ decode_udp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
 
     next_tvb = tvb_new_subset_length_caplen(tvb, offset, len, reported_len);
 
-    /* If the user has a "Follow UDP Stream" window loading, pass a pointer
-     * to the payload tvb through the tap system. */
-    if (have_tap_listener(udp_follow_tap))
-        tap_queue_packet(udp_follow_tap, pinfo, next_tvb);
-
     if (PINFO_FD_VISITED(pinfo)) {
         if (udp_p_info && udp_p_info->heur_dtbl_entry != NULL) {
             call_heur_dissector_direct(udp_p_info->heur_dtbl_entry, next_tvb, pinfo, tree, NULL);
-            handle_export_pdu_heuristic(pinfo, next_tvb, udp_p_info->heur_dtbl_entry);
             return;
         }
     }
@@ -619,7 +233,6 @@ decode_udp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     /* for the conversation if available */
     if (try_conversation_dissector(&pinfo->dst, &pinfo->src, CONVERSATION_UDP,
              uh_dport, uh_sport, next_tvb, pinfo, tree, NULL, NO_ADDR_B|NO_PORT_B)) {
-        handle_export_pdu_conversation(pinfo, next_tvb, uh_dport, uh_sport);
         return;
     }
 
@@ -640,7 +253,6 @@ decode_udp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     if (low_port != 0) {
         if (dissector_is_uint_changed(udp_dissector_table, low_port)) {
             if (dissector_try_uint(udp_dissector_table, low_port, next_tvb, pinfo, tree)) {
-                handle_export_pdu_dissection_table(pinfo, next_tvb, low_port);
                 return;
             }
         }
@@ -654,28 +266,12 @@ decode_udp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
     if (high_port != 0) {
         if (dissector_is_uint_changed(udp_dissector_table, high_port)) {
             if (dissector_try_uint(udp_dissector_table, high_port, next_tvb, pinfo, tree)) {
-                handle_export_pdu_dissection_table(pinfo, next_tvb, high_port);
                 return;
             }
         }
         else {
             /* The default; try it later */
             try_high_port = true;
-        }
-    }
-
-    if (try_heuristic_first) {
-        /* Do lookup with the heuristic subdissector table */
-        if (dissector_try_heuristic(heur_subdissector_list, next_tvb, pinfo, tree, &hdtbl_entry, NULL)) {
-            if (!udp_p_info) {
-                udp_p_info = wmem_new0(wmem_file_scope(), udp_p_info_t);
-                p_add_proto_data(wmem_file_scope(), pinfo, proto_udp, curr_layer_num, udp_p_info);
-            }
-
-            udp_p_info->heur_dtbl_entry = hdtbl_entry;
-
-            handle_export_pdu_heuristic(pinfo, next_tvb, udp_p_info->heur_dtbl_entry);
-            return;
         }
     }
 
@@ -694,211 +290,28 @@ decode_udp_ports(tvbuff_t *tvb, int offset, packet_info *pinfo,
      */
 
     if ((try_low_port) && dissector_try_uint(udp_dissector_table, low_port, next_tvb, pinfo, tree)) {
-        handle_export_pdu_dissection_table(pinfo, next_tvb, low_port);
         return;
     }
     if ((try_high_port) && dissector_try_uint(udp_dissector_table, high_port, next_tvb, pinfo, tree)) {
-        handle_export_pdu_dissection_table(pinfo, next_tvb, high_port);
         return;
     }
 
-    if (!try_heuristic_first) {
-        /* Do lookup with the heuristic subdissector table */
-        if (dissector_try_heuristic(heur_subdissector_list, next_tvb, pinfo, tree, &hdtbl_entry, NULL)) {
-            if (!udp_p_info) {
-                udp_p_info = wmem_new0(wmem_file_scope(), udp_p_info_t);
-                p_add_proto_data(wmem_file_scope(), pinfo, proto_udp, curr_layer_num, udp_p_info);
-            }
-
-            udp_p_info->heur_dtbl_entry = hdtbl_entry;
-
-            handle_export_pdu_heuristic(pinfo, next_tvb, udp_p_info->heur_dtbl_entry);
-            return;
+    /* Do lookup with the heuristic subdissector table */
+    if (dissector_try_heuristic(heur_subdissector_list, next_tvb, pinfo, tree, &hdtbl_entry, NULL)) {
+        if (!udp_p_info) {
+            udp_p_info = wmem_new0(wmem_file_scope(), udp_p_info_t);
+            p_add_proto_data(wmem_file_scope(), pinfo, proto_udp, curr_layer_num, udp_p_info);
         }
+
+        udp_p_info->heur_dtbl_entry = hdtbl_entry;
+
+        return;
     }
 
     call_data_dissector(next_tvb, pinfo, tree);
 
-    if (have_tap_listener(exported_pdu_tap)) {
-        exp_pdu_data = export_pdu_create_common_tags(pinfo, "data", EXP_PDU_TAG_DISSECTOR_NAME);
-        exp_pdu_data->tvb_captured_length = tvb_captured_length(next_tvb);
-        exp_pdu_data->tvb_reported_length = tvb_reported_length(next_tvb);
-        exp_pdu_data->pdu_tvb = next_tvb;
-
-        tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-    }
 }
 
-int
-udp_dissect_pdus(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
-         unsigned fixed_len,  bool (*heuristic_check)(packet_info *, tvbuff_t *, int, void*),
-         unsigned (*get_pdu_len)(packet_info *, tvbuff_t *, int, void*),
-         dissector_t dissect_pdu, void* dissector_data)
-{
-    volatile int offset = 0;
-    int offset_before;
-    unsigned captured_length_remaining;
-    volatile unsigned plen;
-    unsigned length;
-    tvbuff_t *next_tvb;
-    proto_item *item=NULL;
-    const char *saved_proto;
-    uint8_t curr_layer_num;
-    wmem_list_frame_t *frame;
-
-    while (tvb_reported_length_remaining(tvb, offset) > 0) {
-        /*
-        * We use "tvb_ensure_captured_length_remaining()" to make
-        * sure there actually *is* data remaining.  The protocol
-        * we're handling could conceivably consists of a sequence of
-        * fixed-length PDUs, and therefore the "get_pdu_len" routine
-        * might not actually fetch anything from the tvbuff, and thus
-        * might not cause an exception to be thrown if we've run past
-        * the end of the tvbuff.
-        *
-        * This means we're guaranteed that "captured_length_remaining" is positive.
-        */
-        captured_length_remaining = tvb_ensure_captured_length_remaining(tvb, offset);
-
-        /*
-        * If there is a heuristic function, check it
-        */
-        if ((heuristic_check != NULL) &&
-                ((*heuristic_check)(pinfo, tvb, offset, dissector_data) == false)) {
-            return offset;
-         }
-
-        /*
-        * Get the length of the PDU.
-        */
-        plen = (*get_pdu_len)(pinfo, tvb, offset, dissector_data);
-        if (plen == 0) {
-            /*
-             * Either protocol has variable length (which isn't supposed by UDP)
-             * or packet doesn't belong to protocol
-             */
-            return offset;
-         }
-
-        if (plen < fixed_len) {
-            /*
-            * Either:
-            *
-            *  1) the length value extracted from the fixed-length portion
-            *     doesn't include the fixed-length portion's length, and
-            *     was so large that, when the fixed-length portion's
-            *     length was added to it, the total length overflowed;
-            *
-            *  2) the length value extracted from the fixed-length portion
-            *     includes the fixed-length portion's length, and the value
-            *     was less than the fixed-length portion's length, i.e. it
-            *     was bogus.
-            *
-            * Report this as a bounds error.
-            */
-            show_reported_bounds_error(tvb, pinfo, tree);
-            return offset;
-        }
-
-        curr_layer_num = pinfo->curr_layer_num-1;
-        frame = wmem_list_frame_prev(wmem_list_tail(pinfo->layers));
-        while (frame && (proto_udp != (int) GPOINTER_TO_UINT(wmem_list_frame_data(frame)))) {
-            frame = wmem_list_frame_prev(frame);
-            curr_layer_num--;
-        }
-
-         /*
-            * Display the PDU length as a field
-            */
-        item = proto_tree_add_uint((proto_tree *)p_get_proto_data(pinfo->pool, pinfo, proto_udp, curr_layer_num),
-                                    hf_udp_pdu_size, tvb, offset, plen, plen);
-        proto_item_set_generated(item);
-
-        /*
-        * Construct a tvbuff containing the amount of the payload we have
-        * available.  Make its reported length the amount of data in the PDU.
-        */
-        length = captured_length_remaining;
-        if (length > plen)
-            length = plen;
-        next_tvb = tvb_new_subset_length_caplen(tvb, offset, length, plen);
-
-        /*
-        * Dissect the PDU.
-        *
-        * If it gets an error that means there's no point in
-        * dissecting any more PDUs, rethrow the exception in
-        * question.
-        *
-        * If it gets any other error, report it and continue, as that
-        * means that PDU got an error, but that doesn't mean we should
-        * stop dissecting PDUs within this frame or chunk of reassembled
-        * data.
-        */
-        saved_proto = pinfo->current_proto;
-        TRY {
-            (*dissect_pdu)(next_tvb, pinfo, tree, dissector_data);
-        }
-        CATCH_NONFATAL_ERRORS {
-            /*  Restore the private_data structure in case one of the
-             *  called dissectors modified it (and, due to the exception,
-             *  was unable to restore it).
-             */
-            show_exception(tvb, pinfo, tree, EXCEPT_CODE, GET_MESSAGE);
-
-            /*
-             * Restore the saved protocol as well; we do this after
-             * show_exception(), so that the "Malformed packet" indication
-             * shows the protocol for which dissection failed.
-             */
-            pinfo->current_proto = saved_proto;
-        }
-        ENDTRY;
-
-        /*
-         * Step to the next PDU.
-         * Make sure we don't overflow.
-         */
-        offset_before = offset;
-        offset += plen;
-        if (offset <= offset_before)
-            break;
-    }
-
-    return offset;
-}
-
-static bool
-capture_udp(const unsigned char *pd , int offset , int len , capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header )
-{
-    uint16_t src_port, dst_port, low_port, high_port;
-
-    if (!BYTES_ARE_IN_FRAME(offset, len, 4))
-        return false;
-
-    capture_dissector_increment_count(cpinfo, proto_udp);
-
-    src_port = pntoh16(&pd[offset]);
-    dst_port = pntoh16(&pd[offset+2]);
-
-    if (src_port > dst_port) {
-        low_port = dst_port;
-        high_port = src_port;
-    }
-    else {
-        low_port = src_port;
-        high_port = dst_port;
-    }
-
-    if (low_port != 0 && try_capture_dissector("udp.port", low_port, pd, offset+20, len, cpinfo, pseudo_header))
-        return true;
-
-    if (high_port != 0 && try_capture_dissector("udp.port", high_port, pd, offset+20, len, cpinfo, pseudo_header))
-        return true;
-
-    /* We've at least identified one type of packet, so this shouldn't be "other" */
-    return true;
-}
 
 /* Calculate the timestamps relative to this conversation */
 static void
@@ -1007,7 +420,7 @@ dissect(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, uint32_t ip_proto)
     len = tvb_captured_length(tvb);
 
     ti = proto_tree_add_item(tree, (ip_proto == IP_PROTO_UDP) ? proto_udp : proto_udplite, tvb, offset, 8, ENC_NA);
-    if (udp_summary_in_tree && tree) {
+    if (tree) {
         proto_item_append_text(ti, ", Src Port: %s, Dst Port: %s",
                      port_with_resolution_to_str(pinfo->pool, PT_UDP, udph->uh_sport),
                      port_with_resolution_to_str(pinfo->pool, PT_UDP, udph->uh_dport));
@@ -1080,9 +493,6 @@ dissect(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, uint32_t ip_proto)
                          udph->uh_sum_cov, udph->uh_ulen);
             col_append_fstr(pinfo->cinfo, COL_INFO, " [BAD LIGHTWEIGHT UDP CHECKSUM COVERAGE LENGTH %u < 8 or > %u]",
                         udph->uh_sum_cov, udph->uh_ulen);
-            if (!udplite_ignore_checksum_coverage) {
-                return;
-            }
         }
     }
 
@@ -1264,8 +674,6 @@ dissect(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, uint32_t ip_proto)
 
     }
 
-    tap_queue_packet(udp_tap, pinfo, udph);
-
     if (udpd && ((udpd->fwd && udpd->fwd->command) || (udpd->rev && udpd->rev->command))) {
         process_tree = proto_tree_add_subtree(udp_tree, tvb, offset, 0, ett_udp_process_info, &ti, "Process Information");
         proto_item_set_generated(ti);
@@ -1361,22 +769,22 @@ proto_register_udp(void)
         { &hf_udp_stream_pnum,
             { "Stream Packet Number", "udp.stream.pnum",
               FT_UINT32, BASE_DEC, NULL, 0x0,
-              "Relative packet number in this UDP stream", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_length,
             { "Length", "udp.length",
               FT_UINT16, BASE_DEC, NULL, 0x0,
-              "Length in octets including this header and the data", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_checksum,
             { "Checksum", "udp.checksum",
               FT_UINT16, BASE_HEX, NULL, 0x0,
-              "Details at: https://www.wireshark.org/docs/wsug_html_chunked/ChAdvChecksums.html", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_checksum_calculated,
             { "Calculated Checksum", "udp.checksum_calculated",
               FT_UINT16, BASE_HEX, NULL, 0x0,
-              "The expected UDP checksum field as calculated from the UDP packet", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_checksum_status,
             { "Checksum Status", "udp.checksum.status",
@@ -1401,7 +809,7 @@ proto_register_udp(void)
         { &hf_udp_proc_src_cmd,
             { "Source process name", "udp.proc.srccmd",
               FT_STRING, BASE_NONE, NULL, 0x0,
-              "Source process command name", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_proc_dst_uid,
             { "Destination process user ID", "udp.proc.dstuid",
@@ -1421,22 +829,17 @@ proto_register_udp(void)
         { &hf_udp_proc_dst_cmd,
             { "Destination process name", "udp.proc.dstcmd",
               FT_STRING, BASE_NONE, NULL, 0x0,
-              "Destination process command name", HFILL }
-        },
-        { &hf_udp_pdu_size,
-            { "PDU Size", "udp.pdu.size",
-              FT_UINT32, BASE_DEC, NULL, 0x0,
-              "The size of this PDU", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_ts_relative,
             { "Time since first frame", "udp.time_relative",
               FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-              "Time relative to first frame in this UDP stream", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_ts_delta,
             { "Time since previous frame", "udp.time_delta",
               FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-              "Time delta from previous frame in this UDP stream", HFILL }
+              NULL, HFILL }
         },
         { &hf_udp_payload,
             { "Payload", "udp.payload",
@@ -1470,27 +873,17 @@ proto_register_udp(void)
         { &ei_udp_length_bad_zero, { "udp.length.bad_zero", PI_PROTOCOL, PI_WARN, "Length is zero but payload < 65536", EXPFILL }},
     };
 
-    static build_valid_func udp_da_src_values[1] = {udp_src_value};
-    static build_valid_func udp_da_dst_values[1] = {udp_dst_value};
-    static build_valid_func udp_da_both_values[2] = {udp_src_value, udp_dst_value};
-    static decode_as_value_t udp_da_values[3] = {{udp_src_prompt, 1, udp_da_src_values}, {udp_dst_prompt, 1, udp_da_dst_values}, {udp_both_prompt, 2, udp_da_both_values}};
-    static decode_as_t udp_da = {"udp", "udp.port", 3, 2, udp_da_values, "UDP", "port(s) as",
-                     decode_as_default_populate_list, decode_as_default_reset, decode_as_default_change, NULL};
 
-    module_t *udp_module;
-    module_t *udplite_module;
     expert_module_t* expert_udp;
 
     proto_udp = proto_register_protocol("User Datagram Protocol", "UDP", "udp");
     proto_register_field_array(proto_udp, hf_udp, array_length(hf_udp));
     udp_handle = register_dissector("udp", dissect_udp, proto_udp);
-    udp_cap_handle = register_capture_dissector("udp", capture_udp, proto_udp);
     expert_udp = expert_register_protocol(proto_udp);
 
     proto_udplite = proto_register_protocol("Lightweight User Datagram Protocol", "UDP-Lite", "udplite");
     proto_register_field_array(proto_udplite, hf_udplite, array_length(hf_udplite));
     udplite_handle = register_dissector("udplite", dissect_udplite, proto_udplite);
-    udplite_cap_handle = register_capture_dissector("udplite", capture_udp, proto_udplite);
 
     proto_register_subtree_array(ett, array_length(ett));
     expert_register_field_array(expert_udp, ei, array_length(ei));
@@ -1499,60 +892,8 @@ proto_register_udp(void)
     udp_dissector_table = register_dissector_table("udp.port", "UDP port", proto_udp, FT_UINT16, BASE_DEC);
     heur_subdissector_list = register_heur_dissector_list_with_description("udp", "UDP heuristic", proto_udp);
 
-    register_capture_dissector_table("udp.port", "UDP");
-
-    /* Register configuration preferences */
-    udp_module = prefs_register_protocol(proto_udp, NULL);
-    prefs_register_bool_preference(udp_module, "summary_in_tree",
-                         "Show UDP summary in protocol tree",
-                         "Whether the UDP summary line should be shown in the protocol tree",
-                         &udp_summary_in_tree);
-    prefs_register_bool_preference(udp_module, "try_heuristic_first",
-                         "Try heuristic sub-dissectors first",
-                         "Try to decode a packet using an heuristic sub-dissector"
-                         " before using a sub-dissector registered to a specific port",
-                         &try_heuristic_first);
-    prefs_register_bool_preference(udp_module, "check_checksum",
-                         "Validate the UDP checksum if possible",
-                         "Whether to validate the UDP checksum",
-                         &udp_check_checksum);
-    prefs_register_bool_preference(udp_module, "ignore_ipv6_zero_checksum",
-                         "Ignore zero-value UDP checksums over IPv6",
-                         "Whether to ignore zero-value UDP checksums over IPv6",
-                         &udp_ignore_ipv6_zero_checksum);
-    prefs_register_bool_preference(udp_module, "process_info",
-                         "Collect process flow information",
-                         "Collect process flow information from IPFIX",
-                         &udp_process_info);
-    prefs_register_bool_preference(udp_module, "calculate_timestamps",
-                         "Calculate stream packet number and timestamps",
-                         "Calculate relative packet number and timestamps relative to the first frame and the previous frame in the udp conversation",
-                         &udp_calculate_ts);
-
-    udplite_module = prefs_register_protocol(proto_udplite, NULL);
-    prefs_register_bool_preference(udplite_module, "ignore_checksum_coverage",
-                         "Ignore UDP-Lite checksum coverage",
-                         "Ignore an invalid checksum coverage field and continue dissection",
-                         &udplite_ignore_checksum_coverage);
-    prefs_register_bool_preference(udplite_module, "check_checksum",
-                         "Validate the UDP-Lite checksum if possible",
-                         "Whether to validate the UDP-Lite checksum",
-                         &udplite_check_checksum);
-    prefs_register_bool_preference(udplite_module, "calculate_timestamps",
-                         "Calculate stream packet number and timestamps",
-                         "Calculate relative packet number and timestamps relative to the first frame and the previous frame in the udp-lite conversation",
-                         &udplite_calculate_ts);
-
-    register_decode_as(&udp_da);
-    register_conversation_table(proto_udp, false, udpip_conversation_packet, udpip_endpoint_packet);
-    register_conversation_filter("udp", "UDP", udp_filter_valid, udp_build_filter_by_id, NULL);
-    register_follow_stream(proto_udp, "udp_follow", udp_follow_conv_filter, udp_follow_index_filter, udp_follow_address_filter,
-                        udp_port_to_display, follow_tvb_tap_listener, get_udp_stream_count, NULL);
-
     register_init_routine(udp_init);
 
-    udp_tap = register_tap("udp");
-    udp_follow_tap = register_tap("udp_follow");
 }
 
 void
@@ -1562,21 +903,4 @@ proto_reg_handoff_udp(void)
     dissector_add_uint("ip.proto", IP_PROTO_UDP, udp_handle);
     dissector_add_uint("ip.proto", IP_PROTO_UDPLITE, udplite_handle);
 
-    capture_dissector_add_uint("ip.proto", IP_PROTO_UDP, udp_cap_handle);
-    capture_dissector_add_uint("ip.proto", IP_PROTO_UDPLITE, udplite_cap_handle);
-
-    exported_pdu_tap = find_tap_id(EXPORT_PDU_TAP_NAME_LAYER_4);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +10,6 @@
 #include "llid_trace.h"
 #include "cfg_store.h"
 #include "layout_store.h"
-#include "wifi_air.h"
 
 #define MAX_LAYOUT_ITEM 1024
 
@@ -19,44 +18,26 @@ static int g_nb_layout;
 
 static void layout_broadcast_pos(char *name, int x, int y)
 {
-  int llid, prev_llid, tid;
-  if (llid_get_event2llid(sub_evt_topo, 0, &llid, &tid))
-    {
-    do
-      {
-      if (msg_exist_channel(llid))
-        send_item_pos(llid, tid, name, x, y);
-      prev_llid = llid;
-      } while(llid_get_event2llid(sub_evt_topo, prev_llid, &llid, &tid));
-    }
+  int llid = 0, tid;
+  while (llid_get_event2llid(sub_evt_topo, llid, &llid, &tid))
+    if (msg_exist_channel(llid))
+      send_item_pos(llid, tid, name, x, y);
 }
 
 static void layout_broadcast_eth(char *name, int num, int deg)
 {
-  int llid, prev_llid, tid;
-  if (llid_get_event2llid(sub_evt_topo, 0, &llid, &tid))
-    {
-    do
-      {
-      if (msg_exist_channel(llid))
-        send_item_poseth(llid, tid, name, num, deg);
-      prev_llid = llid;
-      } while(llid_get_event2llid(sub_evt_topo, prev_llid, &llid, &tid));
-    }
+  int llid = 0, tid;
+  while (llid_get_event2llid(sub_evt_topo, llid, &llid, &tid))
+    if (msg_exist_channel(llid))
+      send_item_poseth(llid, tid, name, num, deg);
 }
 
 static void layout_broadcast_note(char *name, char *note)
 {
-  int llid, prev_llid, tid;
-  if (llid_get_event2llid(sub_evt_topo, 0, &llid, &tid))
-    {
-    do
-      {
-      if (msg_exist_channel(llid))
-        send_item_note(llid, tid, name, note);
-      prev_llid = llid;
-      } while(llid_get_event2llid(sub_evt_topo, prev_llid, &llid, &tid));
-    }
+  int llid = 0, tid;
+  while (llid_get_event2llid(sub_evt_topo, llid, &llid, &tid))
+    if (msg_exist_channel(llid))
+      send_item_note(llid, tid, name, note);
 }
 
 static t_layout *layout_find(char *name, int create)
@@ -119,38 +100,6 @@ int layout_set_note(char *name, char *note)
   return 1;
 }
 
-/* The dump commands line of a note, single quoted for a shell, a ' as '\''.
-   Returns its length, -1 when it does not fit in size. */
-int layout_note_cmd(char *out, int size, char *name, char *note)
-{
-  int i, len;
-  len = snprintf(out, size, "cloonix cli %s cnf %s note='",
-                 cfg_get_cloonix_name(), name);
-  if ((len < 0) || (len >= size))
-    return -1;
-  for (i = 0; note[i]; i++)
-    {
-    if (note[i] == '\'')
-      {
-      if (len + 4 >= size)
-        return -1;
-      memcpy(out + len, "'\\''", 4);
-      len += 4;
-      }
-    else
-      {
-      if (len + 1 >= size)
-        return -1;
-      out[len++] = note[i];
-      }
-    }
-  if (len + 1 >= size)
-    return -1;
-  out[len++] = '\'';
-  out[len] = 0;
-  return len;
-}
-
 void layout_replay(int llid, int tid)
 {
   int i, num;
@@ -177,8 +126,7 @@ void layout_forget_absent(void)
   char use[MAX_PATH_LEN];
   while (i < g_nb_layout)
     {
-    if (cfg_name_is_in_use(0, g_layout[i].name, use) ||
-        wifi_air_in_use(g_layout[i].name))
+    if (cfg_name_is_in_use(0, g_layout[i].name, use))
       i += 1;
     else
       {

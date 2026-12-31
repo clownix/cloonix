@@ -12,15 +12,11 @@
 
 #include <epan/to_str.h>
 #include <epan/packet.h>
+#include <wiretap/wtap.h>
 #include <epan/exceptions.h>
-#include <epan/prefs.h>
 #include <epan/etypes.h>
 #include <epan/ipproto.h>
 #include <epan/expert.h>
-#include <epan/conversation_table.h>
-#include <epan/conversation_filter.h>
-#include <epan/capture_dissectors.h>
-#include <epan/exported_pdu.h>
 #include <epan/tfs.h>
 #include <wsutil/pint.h>
 #include "packet-eth.h"
@@ -28,15 +24,8 @@
 #include "packet-ieee8023.h"
 #include "packet-ipx.h"
 #include "packet-llc.h"
-#include "packet-juniper.h"
-#include "packet-sflow.h"
-#include "packet-l2tp.h"
 #include "packet-vxlan.h"
-#include "packet-nsh.h"
 #include "packet-acdr.h"
-#include "packet-mctp.h"
-#include <epan/crc32-tvb.h>
-#include <wiretap/erf_record.h>
 
 void proto_register_eth(void);
 void proto_reg_handoff_eth(void);
@@ -49,16 +38,6 @@ static int eth_padding = PADDING_ZEROS;
 static unsigned eth_trailer_length;
 /* By default, try to autodetect FCS */
 static int eth_fcs = -1;
-static bool eth_check_fcs;
-/* Interpret packets as FW1 monitor file packets if they look as if they are */
-static bool eth_interpret_as_fw1_monitor;
-/* When capturing on a Cisco FEX some frames start with an extra destination mac */
-static bool eth_deduplicate_dmac;
-/* Preference settings defining conditions for which the CCSDS dissector is called */
-static bool ccsds_heuristic_length;
-static bool ccsds_heuristic_version;
-static bool ccsds_heuristic_header;
-static bool ccsds_heuristic_bit;
 
 /* protocols and header fields */
 static int proto_eth;
@@ -96,18 +75,14 @@ static expert_field ei_eth_padding_bad;
 
 static dissector_handle_t fw1_handle;
 static dissector_handle_t ethertype_handle;
-static capture_dissector_handle_t ipx_cap_handle;
-static capture_dissector_handle_t llc_cap_handle;
 static heur_dissector_list_t heur_subdissector_list;
 static heur_dissector_list_t eth_trailer_subdissector_list;
 static dissector_handle_t eth_withoutfcs_handle;
 static dissector_handle_t eth_maybefcs_handle;
 
 
-static int eth_tap;
 static uint32_t eth_stream_count;
 
-static int exported_pdu_tap = -1;
 
 #define ETH_HEADER_SIZE    14
 
@@ -120,89 +95,6 @@ static const true_false_string lg_tfs = {
   "Globally unique address (factory default)"
 };
 
-static const enum_val_t eth_padding_vals[] = {
-  {"never", "Never", PADDING_NONE},
-  {"zeros", "Zeros", PADDING_ZEROS},
-  {"any",   "Any",   PADDING_ANY},
-  {NULL, NULL, 0}
-};
-
-static const enum_val_t eth_fcs_vals[] = {
-  {"heuristic", "According to heuristic", -1},
-  {"never",     "Never",                   0},
-  {"always",    "Always",                  4},
-  {NULL, NULL, 0}
-};
-
-static const char* eth_conv_get_filter_type(conv_item_t* conv, conv_filter_type_e filter)
-{
-  if ((filter == CONV_FT_SRC_ADDRESS) && (conv->src_address.type == AT_ETHER))
-    return "eth.src";
-
-  if ((filter == CONV_FT_DST_ADDRESS) && (conv->dst_address.type == AT_ETHER))
-    return "eth.dst";
-
-  if ((filter == CONV_FT_ANY_ADDRESS) && (conv->src_address.type == AT_ETHER))
-    return "eth.addr";
-
-  return CONV_FILTER_INVALID;
-}
-
-static ct_dissector_info_t eth_ct_dissector_info = {&eth_conv_get_filter_type};
-
-static tap_packet_status
-eth_conversation_packet(void *pct, packet_info *pinfo, epan_dissect_t *edt , const void *vip, tap_flags_t flags)
-{
-  conv_hash_t *hash = (conv_hash_t*) pct;
-  hash->flags = flags;
-  const eth_hdr *ehdr=(const eth_hdr *)vip;
-
-  add_conversation_table_data_with_conv_id(hash, &ehdr->src, &ehdr->dst, 0, 0, (conv_id_t)ehdr->stream, 1, pinfo->fd->pkt_len,
-                                           &pinfo->rel_ts, &pinfo->abs_ts, &eth_ct_dissector_info, CONVERSATION_ETH);
-
-  return TAP_PACKET_REDRAW;
-}
-
-static const char* eth_endpoint_get_filter_type(endpoint_item_t* endpoint, conv_filter_type_e filter)
-{
-  if ((filter == CONV_FT_ANY_ADDRESS) && (endpoint->myaddress.type == AT_ETHER))
-    return "eth.addr";
-
-  return CONV_FILTER_INVALID;
-}
-
-static et_dissector_info_t eth_endpoint_dissector_info = {&eth_endpoint_get_filter_type};
-
-static tap_packet_status
-eth_endpoint_packet(void *pit, packet_info *pinfo, epan_dissect_t *edt , const void *vip, tap_flags_t flags)
-{
-  conv_hash_t *hash = (conv_hash_t*) pit;
-  hash->flags = flags;
-  const eth_hdr *ehdr=(const eth_hdr *)vip;
-
-  /* Take two "add" passes per packet, adding for each direction, ensures that all
-     packets are counted properly (even if address is sending to itself)
-     XXX - this could probably be done more efficiently inside endpoint_table */
-  add_endpoint_table_data(hash, &ehdr->src, 0, true, 1, pinfo->fd->pkt_len, &eth_endpoint_dissector_info, ENDPOINT_NONE);
-  add_endpoint_table_data(hash, &ehdr->dst, 0, false, 1, pinfo->fd->pkt_len, &eth_endpoint_dissector_info, ENDPOINT_NONE);
-
-  return TAP_PACKET_REDRAW;
-}
-
-static bool
-eth_filter_valid(packet_info *pinfo, void *user_data )
-{
-    return (pinfo->dl_src.type == AT_ETHER);
-}
-
-static char*
-eth_build_filter(packet_info *pinfo, void *user_data )
-{
-    return ws_strdup_printf("eth.addr eq %s and eth.addr eq %s",
-                address_to_str(pinfo->pool, &pinfo->dl_src),
-                address_to_str(pinfo->pool, &pinfo->dl_dst));
-}
-
 
 /* These are the Netware-ish names for the different Ethernet frame types.
     EthernetII: The ethernet with a Type field instead of a length field
@@ -213,84 +105,7 @@ eth_build_filter(packet_info *pinfo, void *user_data )
         there's no difference between 802.2 and 802.2SNAP, since we just
         pass it down to the LLC dissector. -- Gilbert
 */
-#define ETHERNET_II     0
-#define ETHERNET_802_2  1
-#define ETHERNET_802_3  2
-#define ETHERNET_SNAP   3
 
-static bool
-capture_eth(const unsigned char *pd, int offset, int len, capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header)
-{
-  uint16_t etype, length;
-  int ethhdr_type;          /* the type of ethernet frame */
-
-  if (!BYTES_ARE_IN_FRAME(offset, len, ETH_HEADER_SIZE))
-    return false;
-
-  etype = pntoh16(&pd[offset+12]);
-
-  /*
-   * If the type/length field is <= the maximum 802.3 length,
-   * and is not zero, this is an 802.3 frame, and it's a length
-   * field; it might be an Novell "raw 802.3" frame, with no
-   * 802.2 LLC header, or it might be a frame with an 802.2 LLC
-   * header.
-   *
-   * If the type/length field is >= the minimum Ethernet II length,
-   * this is an Ethernet II frame, and it's a type field.
-   *
-   * If the type/length field is > maximum 802.3 length and < minimum
-   * Ethernet II length, then this is an invalid packet.
-   *
-   * If the type/length field is zero (ETHERTYPE_UNK), this is
-   * a frame used internally by the Cisco MDS switch to contain
-   * Fibre Channel ("Vegas").  We treat that as an Ethernet II
-   * frame; the dissector for those frames registers itself with
-   * an ethernet type of ETHERTYPE_UNK.
-   */
-  if (etype > IEEE_802_3_MAX_LEN && etype < ETHERNET_II_MIN_LEN)
-    return false;
-
-  if (etype <= IEEE_802_3_MAX_LEN && etype != ETHERTYPE_UNK) {
-    length = etype;
-
-    /* Is there an 802.2 layer? I can tell by looking at the first 2
-       bytes after the 802.3 header. If they are 0xffff, then what
-       follows the 802.3 header is an IPX payload, meaning no 802.2.
-       (IPX/SPX is they only thing that can be contained inside a
-       straight 802.3 packet). A non-0xffff value means that there's an
-       802.2 layer inside the 802.3 layer */
-    if (pd[offset+14] == 0xff && pd[offset+15] == 0xff) {
-      ethhdr_type = ETHERNET_802_3;
-    }
-    else {
-      ethhdr_type = ETHERNET_802_2;
-    }
-
-    /* Convert the LLC length from the 802.3 header to a total
-       frame length, by adding in the size of any data that preceded
-       the Ethernet header, and adding in the Ethernet header size,
-       and set the payload and captured-payload lengths to the minima
-       of the total length and the frame lengths. */
-    length += offset + ETH_HEADER_SIZE;
-    if (len > length)
-      len = length;
-  } else {
-    ethhdr_type = ETHERNET_II;
-  }
-  offset += ETH_HEADER_SIZE;
-
-  switch (ethhdr_type) {
-    case ETHERNET_802_3:
-      return call_capture_dissector(ipx_cap_handle, pd, offset, len, cpinfo, pseudo_header);
-    case ETHERNET_802_2:
-      return call_capture_dissector(llc_cap_handle, pd, offset, len, cpinfo, pseudo_header);
-    case ETHERNET_II:
-      return try_capture_dissector("ethertype", etype, pd, offset, len, cpinfo, pseudo_header);
-  }
-
-  return false;
-}
 
 static bool check_is_802_2(tvbuff_t *tvb, int fcs_len);
 
@@ -327,18 +142,6 @@ dissect_address_data(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, bool c
   }
 }
 
-static void
-export_pdu(tvbuff_t *tvb, packet_info *pinfo)
-{
-  if (have_tap_listener(exported_pdu_tap)) {
-    exp_pdu_data_t *exp_pdu_data = wmem_new0(pinfo->pool, exp_pdu_data_t);
-
-    exp_pdu_data->tvb_captured_length = tvb_captured_length(tvb);
-    exp_pdu_data->tvb_reported_length = tvb_reported_length(tvb);
-    exp_pdu_data->pdu_tvb = tvb;
-    tap_queue_packet(exported_pdu_tap, pinfo, exp_pdu_data);
-  }
-}
 
 static struct eth_analysis *
 init_eth_conversation_data(packet_info *pinfo)
@@ -417,9 +220,6 @@ dissect_eth_common(tvbuff_t *tvb, packet_info *pinfo, proto_tree *parent_tree,
   copy_address_shallow(&ehdr->src, &pinfo->dl_src);
 
   ehdr->type = tvb_get_ntohs(tvb, 12);
-
-  tap_queue_packet(eth_tap, pinfo, ehdr);
-  export_pdu(tvb, pinfo);
 
   /*
    * In case the packet is a non-Ethernet packet inside
@@ -506,16 +306,6 @@ dissect_eth_common(tvbuff_t *tvb, packet_info *pinfo, proto_tree *parent_tree,
     dissect_802_3(ehdr->type, is_802_2, tvb, ETH_HEADER_SIZE, pinfo,
         parent_tree, fh_tree, hf_eth_len, hf_eth_trailer, &ei_eth_len, fcs_len);
   } else {
-    if (eth_interpret_as_fw1_monitor) {
-        const uint8_t *dst_addr = (const uint8_t*)pinfo->dst.data;
-
-        if ((dst_addr[0] == 'i') || (dst_addr[0] == 'I') ||
-            (dst_addr[0] == 'o') || (dst_addr[0] == 'O') ||
-            (dst_addr[0] == 'e') || (dst_addr[0] == 'E')) {
-            call_dissector(fw1_handle, tvb, pinfo, parent_tree);
-            return fh_tree;
-        }
-    }
 
     col_set_str(pinfo->cinfo, COL_INFO, "Ethernet II");
     if (parent_tree) {
@@ -552,27 +342,6 @@ dissect_eth_common(tvbuff_t *tvb, packet_info *pinfo, proto_tree *parent_tree,
 
   unsigned conv_type = CONVERSATION_ETH_NN;
   /* deinterlacing is requested */
-  if(prefs.conversation_deinterlacing_key>0) {
-    uint32_t dtlc_iface = 0;
-
-    if(prefs.conversation_deinterlacing_key&CONV_DEINT_KEY_INTERFACE &&
-       pinfo->rec->presence_flags & WTAP_HAS_INTERFACE_ID) {
-
-      conv_type = CONVERSATION_ETH_IN;
-      dtlc_iface = pinfo->rec->rec_header.packet_header.interface_id;
-    }
-    else {
-      conv_type = CONVERSATION_ETH_NN;
-    }
-
-    // identify an existing conversation or create a new one
-    conversation_t *conv_deint = find_conversation_deinterlacer(pinfo->num, &pinfo->src, &pinfo->dst, conv_type,
-                                 dtlc_iface, 0, 0);
-    if(!conv_deint) {
-      conversation_new_deinterlacer(pinfo->num, &pinfo->src, &pinfo->dst,
-                   conv_type, dtlc_iface, 0, 0);
-    }
-  }
 
   conversation_t *conv = find_conversation(pinfo->num, &pinfo->src, &pinfo->dst, conv_type, 0, 0, NO_PORT_X);
 
@@ -631,57 +400,6 @@ static bool check_is_802_2(tvbuff_t *tvb, int fcs_len)
 
   TRY {
     if (tvb_get_ntohs(tvb, 14) == 0xffff) {
-        is_802_2 = false;
-    }
-    /* Is this a CCSDS payload instead of an 802.2 (LLC)?
-       Check the conditions enabled by the user for CCSDS presence */
-    else if (ccsds_heuristic_length || ccsds_heuristic_version ||
-             ccsds_heuristic_header || ccsds_heuristic_bit) {
-      bool CCSDS_len = true;
-      bool CCSDS_ver = true;
-      bool CCSDS_head = true;
-      bool CCSDS_bit = true;
-      /* See if the reported payload size matches the
-         size contained in the CCSDS header. */
-      if (ccsds_heuristic_length) {
-        /* The following technique to account for FCS
-           is copied from packet-ieee8023.c dissect_802_3() */
-        length = tvb_get_ntohs(tvb, 12);
-        reported_length = tvb_reported_length_remaining(tvb, ETH_HEADER_SIZE);
-        if (fcs_len > 0) {
-          if (reported_length >= fcs_len)
-            reported_length -= fcs_len;
-        }
-        /* Make sure the length in the 802.3 header doesn't go past the end of
-           the payload. */
-        if (length > reported_length) {
-          length = reported_length;
-        }
-        /* Only allow inspection of 'length' number of bytes. */
-        captured_length = tvb_captured_length_remaining(tvb, ETH_HEADER_SIZE);
-        if (captured_length > length)
-          captured_length = length;
-
-        /* Check if payload is large enough to contain a CCSDS header */
-        if (captured_length >= 6) {
-          /* Compare length to packet length contained in CCSDS header. */
-          if (length != 7 + tvb_get_ntohs(tvb, ETH_HEADER_SIZE + 4))
-            CCSDS_len = false;
-        }
-      }
-      /* Check if CCSDS Version number (first 3 bits of payload) is zero */
-      if ((ccsds_heuristic_version) && (tvb_get_bits8(tvb, 8*ETH_HEADER_SIZE, 3)!=0))
-        CCSDS_ver = false;
-      /* Check if Secondary Header Flag (4th bit of payload) is set to one. */
-      if ((ccsds_heuristic_header) && (tvb_get_bits8(tvb, 8*ETH_HEADER_SIZE + 4, 1)!=1))
-        CCSDS_head = false;
-      /* Check if spare bit (1st bit of 7th word of payload) is zero. */
-      if ((ccsds_heuristic_bit) && (tvb_get_bits8(tvb, 8*ETH_HEADER_SIZE + 16*6, 1)!=0))
-        CCSDS_bit = false;
-      /* If all the conditions are true, don't interpret payload as an 802.2 (LLC).
-       * Additional check in packet-802.3.c will distinguish between
-       * IPX and CCSDS packets*/
-      if (CCSDS_len && CCSDS_ver && CCSDS_head && CCSDS_bit)
         is_802_2 = false;
     }
   }
@@ -899,16 +617,7 @@ add_ethernet_trailer(packet_info *pinfo, proto_tree *tree, proto_tree *fh_tree,
        * Dissectors that don't have the entire header (say, a tag) probably
        * should have set fcs_len to zero in the ethertype_data struct.
        * XXX: Maybe add an expert info saying why we aren't checking the FCS? */
-      if (eth_check_fcs && payload_offset == ETH_HEADER_SIZE) {
-        uint32_t fcs = crc32_802_tvb(tvb, tvb_captured_length(tvb) - 4);
-        proto_tree_add_checksum(fh_tree, trailer_tvb, padding_length+trailer_length, hf_eth_fcs, hf_eth_fcs_status, &ei_eth_fcs_bad, pinfo, fcs, ENC_BIG_ENDIAN, PROTO_CHECKSUM_VERIFY);
-
-        if (fcs != sent_fcs) {
-          col_append_str(pinfo->cinfo, COL_INFO, " [ETHERNET FRAME CHECK SEQUENCE INCORRECT]");
-        }
-      }else{
-        proto_tree_add_checksum(fh_tree, trailer_tvb, padding_length+trailer_length, hf_eth_fcs, hf_eth_fcs_status, &ei_eth_fcs_bad, pinfo, 0, ENC_BIG_ENDIAN, PROTO_CHECKSUM_NO_FLAGS);
-      }
+      proto_tree_add_checksum(fh_tree, trailer_tvb, padding_length+trailer_length, hf_eth_fcs, hf_eth_fcs_status, &ei_eth_fcs_bad, pinfo, 0, ENC_BIG_ENDIAN, PROTO_CHECKSUM_NO_FLAGS);
       trailer_length += 4;
     }
     proto_tree_set_appendix(fh_tree, tvb, tvb_captured_length(tvb) - padding_length - trailer_length, padding_length + trailer_length);
@@ -934,13 +643,7 @@ dissect_eth(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void *data)
 
   /* When capturing on a Cisco FEX, some frames (most likely all frames
      captured without a vntag) have an extra destination mac prepended. */
-  if (eth_deduplicate_dmac && tvb_captured_length(tvb) > 20 &&
-      memcmp(tvb_get_ptr(tvb,0,6),tvb_get_ptr(tvb,6,6), 6) == 0) {
-    real_tvb = tvb_new_subset_length_caplen(tvb, 6,
-      tvb_captured_length(tvb) - 6, tvb_reported_length(tvb) - 6);
-  } else {
-    real_tvb = tvb;
-  }
+  real_tvb = tvb;
 
   /* Some devices slice the packet and add their own trailer before
      putting the frame on the network. Make sure these packets get
@@ -1007,21 +710,21 @@ proto_register_eth(void)
 
     { &hf_eth_dst,
       { "Destination", "eth.dst", FT_ETHER, BASE_NONE, NULL, 0x0,
-        "Destination Hardware Address", HFILL }},
+        NULL, HFILL }},
 
 
     { &hf_eth_dst_oui,
       { "Destination OUI", "eth.dst.oui", FT_UINT24, BASE_OUI,
-        NULL, 0x0, "Destination Organizationally Unique Identifier", HFILL } },
+        NULL, 0x0, NULL, HFILL } },
 
     { &hf_eth_src,
       { "Source", "eth.src", FT_ETHER, BASE_NONE, NULL, 0x0,
-        "Source Hardware Address", HFILL }},
+        NULL, HFILL }},
 
 
     { &hf_eth_src_oui,
       { "Source OUI", "eth.src.oui", FT_UINT24, BASE_OUI,
-        NULL, 0x0, "Source Organizationally Unique Identifier", HFILL } },
+        NULL, 0x0, NULL, HFILL } },
 
     { &hf_eth_len,
       { "Length", "eth.len", FT_UINT16, BASE_DEC, NULL, 0x0,
@@ -1038,23 +741,23 @@ proto_register_eth(void)
 
     { &hf_eth_addr,
       { "Address", "eth.addr", FT_ETHER, BASE_NONE, NULL, 0x0,
-        "Source or Destination Hardware Address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_addr_oui,
       { "Address OUI", "eth.addr.oui", FT_UINT24, BASE_OUI,
-        NULL, 0x0, "Address Organizationally Unique Identifier", HFILL } },
+        NULL, 0x0, NULL, HFILL } },
 
     { &hf_eth_padding,
       { "Padding", "eth.padding", FT_BYTES, BASE_NONE, NULL, 0x0,
-        "Ethernet Padding", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_trailer,
       { "Trailer", "eth.trailer", FT_BYTES, BASE_NONE, NULL, 0x0,
-        "Ethernet Trailer or Checksum", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_fcs,
       { "Frame check sequence", "eth.fcs", FT_UINT32, BASE_HEX, NULL, 0x0,
-        "Ethernet checksum", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_fcs_status,
       { "FCS Status", "eth.fcs.status", FT_UINT8, BASE_NONE, VALS(proto_checksum_vals), 0x0,
@@ -1063,32 +766,32 @@ proto_register_eth(void)
     { &hf_eth_dst_lg,
       { "LG bit", "eth.dst.lg", FT_BOOLEAN, 24,
         TFS(&lg_tfs), 0x020000,
-        "Specifies if this is a locally administered or globally unique (IEEE assigned) address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_dst_ig,
       { "IG bit", "eth.dst.ig", FT_BOOLEAN, 24,
         TFS(&ig_tfs), 0x010000,
-        "Specifies if this is an individual (unicast) or group (broadcast/multicast) address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_src_lg,
       { "LG bit", "eth.src.lg", FT_BOOLEAN, 24,
         TFS(&lg_tfs), 0x020000,
-        "Specifies if this is a locally administered or globally unique (IEEE assigned) address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_src_ig,
       { "IG bit", "eth.src.ig", FT_BOOLEAN, 24,
         TFS(&ig_tfs), 0x010000,
-        "Specifies if this is an individual (unicast) or group (broadcast/multicast) address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_lg,
       { "LG bit", "eth.lg", FT_BOOLEAN, 24,
         TFS(&lg_tfs), 0x020000,
-        "Specifies if this is a locally administered or globally unique (IEEE assigned) address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_ig,
       { "IG bit", "eth.ig", FT_BOOLEAN, 24,
         TFS(&ig_tfs), 0x010000,
-        "Specifies if this is an individual (unicast) or group (broadcast/multicast) address", HFILL }},
+        NULL, HFILL }},
 
     { &hf_eth_stream,
       { "Stream index", "eth.stream", FT_UINT32, BASE_DEC, NULL, 0x0,
@@ -1109,7 +812,6 @@ proto_register_eth(void)
     { &ei_eth_padding_bad, {"eth.padding_bad", PI_PROTOCOL, PI_NOTE, "Padding identification may be inaccurate and impact trailer dissector", EXPFILL }},
   };
 
-  module_t *eth_module;
   expert_module_t* expert_eth;
 
   proto_eth = proto_register_protocol("Ethernet", "Ethernet", "eth");
@@ -1122,101 +824,16 @@ proto_register_eth(void)
   heur_subdissector_list = register_heur_dissector_list_with_description("eth", "Ethernet framed non-Ethernet data", proto_eth);
   eth_trailer_subdissector_list = register_heur_dissector_list_with_description("eth.trailer", "Ethernet trailer", proto_eth);
 
-  /* Register configuration preferences */
-  eth_module = prefs_register_protocol(proto_eth, NULL);
-
-  prefs_register_obsolete_preference(eth_module, "assume_padding");
-  prefs_register_enum_preference(eth_module, "padding",
-                                 "Assume padding for short frames with trailer",
-                                 "Some devices add trailing data to frames.  Depending on where this "
-                                 "device exists in the network, padding could be added to short "
-                                 "frames before the additional trailer.  This option determines how "
-                                 "that padding will be detected.\n\n"
-                                 "Never - Don't detect any padding.  Any bytes after the ethernet "
-                                 "payload will be considered trailer.\n"
-                                 "Zeros (default) - Consecutive bytes of zeros up to the minimum "
-                                 "ethernet frame size will be treated as padding.  Additional bytes will "
-                                 "be considered trailer.\n"
-                                 "Any - Any bytes after the payload up to the minimum ethernet frame "
-                                 "size will be treated as padding.  Additional bytes will be considered "
-                                 "trailer.",
-                                 &eth_padding, eth_padding_vals, false);
-
-  prefs_register_uint_preference(eth_module, "trailer_length",
-                                 "Fixed ethernet trailer length",
-                                 "Some TAPs add a fixed length ethernet trailer at the end "
-                                 "of the frame, but before the (optional) FCS. Make sure it "
-                                 "gets interpreted correctly.",
-                                 10, &eth_trailer_length);
-
-  prefs_register_obsolete_preference(eth_module, "assume_fcs");
-  prefs_register_enum_preference(eth_module, "fcs",
-                                 "Assume packets have FCS",
-                                 "Some Ethernet adapters and drivers include the FCS at the end of a packet, others do not.  "
-                                 "Some capture file formats and protocols do not indicate whether or not the FCS is included. "
-                                 "The Ethernet dissector then attempts to guess whether a captured packet has an FCS, "
-                                 "but it cannot always guess correctly.  This option can override that heuristic "
-                                 "and assume that the FCS is either never or always present in such cases.",
-                                 &eth_fcs, eth_fcs_vals, false);
-
-  prefs_register_bool_preference(eth_module, "check_fcs",
-                                 "Validate the Ethernet checksum if possible",
-                                 "Whether to validate the Frame Check Sequence",
-                                 &eth_check_fcs);
-
-  prefs_register_bool_preference(eth_module, "interpret_as_fw1_monitor",
-                                 "Attempt to interpret as FireWall-1 monitor file",
-                                 "Whether packets should be interpreted as coming from CheckPoint FireWall-1 monitor file if they look as if they do",
-                                 &eth_interpret_as_fw1_monitor);
-
-  prefs_register_bool_preference(eth_module, "deduplicate_dmac",
-                                 "Skip bytes 1-6 if identical to 7-12",
-                                 "When capturing on a Cisco FEX some frames start with an extra destination mac",
-                                 &eth_deduplicate_dmac);
-
-  prefs_register_static_text_preference(eth_module, "ccsds_heuristic",
-                                        "Dissect as CCSDS if",
-                                        "These are the conditions to match a payload against in order to determine if this\n"
-                                        "is a CCSDS (Consultative Committee for Space Data Systems) packet within\n"
-                                        "an 802.3 packet. A packet is considered as a possible CCSDS packet only if\n"
-                                        "one or more of the conditions are checked.");
-
-  prefs_register_bool_preference(eth_module, "ccsds_heuristic_length",
-                                 "CCSDS Length in header matches payload size",
-                                 "Set the condition that must be true for the CCSDS dissector to be called",
-                                 &ccsds_heuristic_length);
-
-  prefs_register_bool_preference(eth_module, "ccsds_heuristic_version",
-                                 "CCSDS Version # is zero",
-                                 "Set the condition that must be true for the CCSDS dissector to be called",
-                                 &ccsds_heuristic_version);
-
-  prefs_register_bool_preference(eth_module, "ccsds_heuristic_header",
-                                 "CCSDS Secondary Header Flag is set",
-                                 "Set the condition that must be true for the CCSDS dissector to be called",
-                                 &ccsds_heuristic_header);
-
-  prefs_register_bool_preference(eth_module, "ccsds_heuristic_bit",
-                                 "CCSDS Spare bit is cleared",
-                                 "Set the condition that must be true for the CCSDS dissector to be called",
-                                 &ccsds_heuristic_bit);
-
   eth_withoutfcs_handle = register_dissector("eth_withoutfcs", dissect_eth_withoutfcs, proto_eth);
   register_dissector("eth_withfcs", dissect_eth_withfcs, proto_eth);
   eth_maybefcs_handle = register_dissector("eth_maybefcs", dissect_eth_maybefcs, proto_eth);
-  eth_tap = register_tap("eth");
 
-  register_conversation_table(proto_eth, true, eth_conversation_packet, eth_endpoint_packet);
-  register_conversation_filter("eth", "Ethernet", eth_filter_valid, eth_build_filter, NULL);
-
-  register_capture_dissector("eth", capture_eth, proto_eth);
 }
 
 void
 proto_reg_handoff_eth(void)
 {
   dissector_handle_t eth_handle;
-  capture_dissector_handle_t eth_cap_handle;
 
   /* Get a handle for the Firewall-1 dissector. */
   fw1_handle = find_dissector_add_dependency("fw1", proto_eth);
@@ -1226,59 +843,14 @@ proto_reg_handoff_eth(void)
 
   eth_handle = create_dissector_handle(dissect_eth, proto_eth);
   dissector_add_uint("wtap_encap", WTAP_ENCAP_ETHERNET, eth_handle);
-  /* This needs a different (& more user-friendly) name than the other tap */
-  exported_pdu_tap = register_export_pdu_tap_with_encap("Ethernet", WTAP_ENCAP_ETHERNET);
 
   dissector_add_uint("ethertype", ETHERTYPE_ETHBRIDGE, eth_withoutfcs_handle);
 
-  dissector_add_uint("erf.types.type", ERF_TYPE_ETH, eth_maybefcs_handle);
-  dissector_add_uint("erf.types.type", ERF_TYPE_COLOR_ETH, eth_maybefcs_handle);
-  dissector_add_uint("erf.types.type", ERF_TYPE_DSM_COLOR_ETH, eth_maybefcs_handle);
-  dissector_add_uint("erf.types.type", ERF_TYPE_COLOR_HASH_ETH, eth_maybefcs_handle);
   dissector_add_uint("ip.proto", IP_PROTO_ETHERNET, eth_maybefcs_handle);
 
-  dissector_add_uint("chdlc.protocol", ETHERTYPE_ETHBRIDGE, eth_withoutfcs_handle);
-  dissector_add_for_decode_as("gre.subproto", eth_withoutfcs_handle);
   dissector_add_uint("gre.proto", ETHERTYPE_ETHBRIDGE, eth_withoutfcs_handle);
   dissector_add_uint("gre.proto", GRE_MIKROTIK_EOIP, eth_withoutfcs_handle);
-  dissector_add_uint("juniper.proto", JUNIPER_PROTO_ETHER, eth_withoutfcs_handle);
-  dissector_add_uint("sflow_245.header_protocol", SFLOW_245_HEADER_ETHERNET, eth_withoutfcs_handle);
-  dissector_add_uint("l2tp.pw_type", L2TPv3_PW_ETH, eth_withoutfcs_handle);
   dissector_add_uint("vxlan.next_proto", VXLAN_ETHERNET, eth_withoutfcs_handle);
-  dissector_add_uint("nsh.next_proto", NSH_ETHERNET, eth_withoutfcs_handle);
 
-  dissector_add_uint("acdr.media_type", ACDR_Control, eth_withoutfcs_handle);
-  dissector_add_uint("acdr.media_type", ACDR_DSP_SNIFFER, eth_withoutfcs_handle);
-  dissector_add_uint("mctp.encap-type", MCTP_TYPE_ETHERNET, eth_withoutfcs_handle);
 
-  /*
-   * This is to handle the output for the Cisco CMTS "cable intercept"
-   * command - it encapsulates Ethernet frames in UDP packets, but
-   * the UDP port is user-defined.
-   */
-  dissector_add_for_decode_as_with_preference("udp.port", eth_withoutfcs_handle);
-
-  dissector_add_for_decode_as("pcli.payload", eth_withoutfcs_handle);
-
-  eth_cap_handle = find_capture_dissector("eth");
-  capture_dissector_add_uint("wtap_encap", WTAP_ENCAP_ETHERNET, eth_cap_handle);
-  capture_dissector_add_uint("atm_lane", TRAF_ST_LANE_802_3, eth_cap_handle);
-  capture_dissector_add_uint("atm_lane", TRAF_ST_LANE_802_3_MC, eth_cap_handle);
-  capture_dissector_add_uint("ppi", 1 /* DLT_EN10MB */, eth_cap_handle);
-
-  ipx_cap_handle = find_capture_dissector("ipx");
-  llc_cap_handle = find_capture_dissector("llc");
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local Variables:
- * c-basic-offset: 2
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * ex: set shiftwidth=2 tabstop=8 expandtab:
- * :indentSize=2:tabSize=8:noTabs=true:
- */

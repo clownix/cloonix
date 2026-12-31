@@ -1,8 +1,14 @@
-=====================
-Cloonix items managed
-=====================
+=========
+The items
+=========
 
-.. image:: /svg/items.svg
+.. container:: inshort l2
+
+   **Level 2, use.** Every item of a net, its options and their bounds: lan, kvm,
+   cnt, tap, nat, c2c, phy, air, and the entry of a2b, sat, lte, nr, bt; then the
+   names and the limits. **Read before:** :doc:`interface`.
+
+.. image:: /svg/canvas.svg
    :align: center
    :width: 100%
 
@@ -10,101 +16,198 @@ Cloonix items managed
 lan
 ===
 
-The switch that connects every other object: an openvswitch bridge named
-*_b_<lan>* inside the namespace *cloonix_<net>*. A frame entering by one port
-leaves by the port that learnt the destination, or by every other port when
-it is broadcast or unknown. A lan appears with its first cable and
-disappears with its last::
+A switch and its cables: a bridge of the linux kernel. It appears with its first
+cable and disappears with its last::
 
     cloonix cli nemo plug kvm1 eth0 lan1
-    cloonix cli nemo unplug kvm1 eth0 lan1
+    cloonix cli nemo unplug kvm1 eth0
 
-An interface of a kvm or a container is named as in the guest, *eth<i>* or
-*wlan<i>*: an eth goes on a lan, a wlan on an air. An a2b has two sides, *A*
-and *B*. A tap, a nat, a c2c or a phy has one interface, and an air one
-capture: no interface is named for them::
+A *plug* onto another lan moves the interface and says so. An eth goes on a lan, a
+wlan on an air, never the reverse.
 
-    cloonix cli nemo plug tap1 lan1
-    cloonix cli nemo cnf cntwifi sniff=on
-    cloonix cli nemo sniff cntwifi
+A lan lets everything by, as a wire does: vlans, mpls, lldp, lacp, 802.1x, the
+spanning tree of your own bridges. Its bounds::
 
-The same names serve *cnf*, *sniff* and *unplug*, and *dump commands*
-writes them.
+    1024 ports a lan
+    8192 macs learnt; the frames for the others go to every port
+    9216 bytes, the longest mtu
+    a mac is learnt once, whatever the vlan
+    pause frames, 01:80:c2:00:00:01, do not pass
+
+**Look at it.** *dump lans* gives one line per port: its state, the frames its
+machine sent and received, the macs learnt behind it. It is the first look at a
+network that does not work::
+
+    ~$ cloonix cli nemo dump lans lan1
+    lan1         3 ports, 2 macs learnt, stp off
+      nat                forwarding,isolated sent 0 received 1 macs 0
+      c2 eth0            forwarding          sent 4 received 4 macs 1 02:d4:3c:b9:a9:00
+      c1 eth0            forwarding          sent 4 received 4 macs 1 02:d1:3c:b4:f0:00
+
+*isolated*: the taps and the nats of one lan exchange no frame between them.
+
+A lan of two ends is a cable: it learns no mac, *2 ports, a cable*, and a machine that goes from behind one end to behind
+the other is found at once. With a third end it is a switch.
+
+**Loops.** Two lans joined twice by your bridges make a loop. *stp=on* gives the
+lan a spanning tree; a port then forwards 4 s after its plug, and a cut way is
+replaced in 10 s::
+
+    cloonix cli nemo cnf lan1 stp=on
+
+**Long frames.** Set the mtu in the guests, up to 9216; the cable follows it::
+
+    cloonix cli nemo ssh cnt1 "ip link set eth0 mtu 9000"
+    cloonix cli nemo ssh cnt1 "ping -M do -s 8972 10.0.0.2"
+
+A tap, an a2b and a c2c carry them; a nat takes them and answers in frames of
+1500; a sat, an lte and an nr carry 1500. Under a vxlan, an mpls or an ipsec whose
+guests keep 1500, *mtu 1600* on the eths below is enough. For the rates:
+:doc:`speed`.
 
 
 kvm
 ===
 
-A qemu virtual machine. The qcow2 of bulk is the backing file of a fresh
-overlay in */var/lib/cloonix/<net>/vm/*, so a machine starts clean every
-time unless *--persistent* writes into the bulk file::
+A virtual machine that runs linux, with its own kernel::
 
     cloonix cli nemo add kvm vm1 ram=2000 cpu=2 eth=2 trixie.qcow2
-    cloonix cli nemo add kvm vm1 ram=2G cpu=2 eth=2 trixie.qcow2 --persistent
+    cloonix cli nemo add kvm vm2 ram=2G cpu=1 eth=1 trixie.qcow2
 
-*ram=* is in megabytes, or with *M* or *G*. A windows disk is added with
-*add win*, a freebsd disk with *add freebsd*, a cisco ios-xe disk with *add
-cisco*: each sets what that kind of disk needs; the chapter on the client
-has the options.
+**To log in.** *ssh* and the *Shell* of the canvas are root, with no password. On the
+*Console* of the canvas, in the images of the site: *root*, password *root*. On the
+*Desktop*: *user*, password *user*; most open its session by themselves. One of them, its
+screen by *Desktop* in its menu::
 
-An add whose qemu ends at its start is refused with the last line qemu
-wrote; all of it is in */var/lib/cloonix/<net>/dtach/<name>.stderr*. An add
-on the name of a kvm still being deleted waits for it, 6 s at most.
+    cloonix get trixie_lxde.qcow2
+    cloonix cli nemo add kvm desk1 ram=4000 cpu=2 eth=1 trixie_lxde.qcow2
+
+======================  ======================================================
+option                  what it does
+======================  ======================================================
+ram=<n>                 megabytes, or 2G, 512M; 32 at least, the ram and
+                        swap of the host at most
+cpu=<n>                 1 to the cpus of the host
+eth=<n>                 n interfaces, *eth0* and up; none when absent
+wlan=<n>                n radios, 4 at most, on the air *kvmwifi*
+--persistent            the machine writes in the image itself
+--no_reboot             a reboot of the guest ends it
+--no_qemu_ga            for an image with no qemu-guest-agent: no *ssh*, no
+                        radio, the console only
+added_cdrom=<file>      a read only disk: a file of bulk, or a whole path
+added_disk=<file>       a second disk, that the guest writes; the same names
+mac_addr=eth<n>:<mac>   the mac of one interface; may be repeated
+======================  ======================================================
+
+Without *--persistent* a machine starts clean every time: the image does not
+change. To keep the disk of a running machine as a new image of bulk, or elsewhere by a whole
+path, then to start a machine that writes in it::
+
+    cloonix cli nemo save vm1 mine.qcow2
+    cloonix cli nemo add kvm vm3 ram=2G cpu=1 eth=1 mine.qcow2 --persistent
+
+*fstrim* in the guest gives the room of its deleted files back to the host. A full disk
+of the host holds the guest until there is room; the syslog says it.
+
+An image has one machine that writes in it, or many that read it: *--persistent* on an
+image in use, by a machine of any net, is refused, and so is the contrary.
+
+The disks are */dev/vda*, */dev/vdb* and up. Cloonix starts the linux kernel it
+finds in the image, with no bios and no bootloader: windows, freebsd and cisco
+guests do not run. What an image must hold: :doc:`rootfs`. A machine that does not
+come up: *cloonix cli nemo why vm1*.
 
 
 cnt
 ===
 
-A crun container: a process tree in a private file-system with its own
-namespaces, the root file-system being a directory of bulk mounted as the
-lower layer of an overlay. Its network stack starts with rp_filter 0,
-whatever the host sets. Its eths have no checksum or segmentation offload:
-each frame carries a finished checksum and fits the mtu, as on a cable, so a
-frame copied in user space (an af-packet ips) reaches the far end intact.
-The image is never modified unless
-*--persistent*::
+A container: it runs on the kernel of the host, with its own files and its own
+network stack. Forty added one after the other take a few seconds on a computer of
+two cpus::
 
     cloonix cli nemo add cnt cnt1 eth=1 trixie
+    cloonix cli nemo add cnt cnt2 eth=2 wlan=1 trixie
+    cloonix cli nemo add cnt cnt3 eth=1 trixie vmount="/home/joe/data:/mnt"
+    cloonix cli nemo add cnt web1 eth=1 docker:nginx
 
-A container runs **no init by default**. Its pid 1 is *cloonixsbininit* from
-the agent disc: it starts the agent, the exec server and the syslog daemon
-of the image, waits for the interfaces and keeps the container alive. An
-init is run when asked::
+===============================  ==============================================
+option                           what it does
+===============================  ==============================================
+eth=<n>                          n interfaces, *eth0* and up; none when absent
+wlan=<n>                         n radios, 4 at most, on the air *cntwifi*
+--persistent                     the container writes in the image itself
+startup_env="VAR=x [VAR2=y]"     variables given to the image, no space in a
+                                 value, 299 bytes in all
+vmount="<dir>:<path> [...]"      a directory of the host, read and write, at
+                                 that path of the container; may be repeated
+mac_addr=eth<n>:<mac>            the mac of one interface
+===============================  ==============================================
+
+**The image** is a directory of bulk, or a *.tar.gz* that cloonix extracts at the
+first *add*. It does not change, unless *--persistent*, which wants a directory of
+your own. *docker:<image>* takes an image of Docker Hub, or of another registry, with
+no docker on the machine: :doc:`rootfs`.
+
+**No init.** A container runs an agent and a syslog daemon, the program of the image too
+when it comes from docker, nothing more. Its syslog is read from the host too, in
+*/var/lib/cloonix/<net>/cnt/<name>/rootfs/var/log/*. To run the systemd of the image::
 
     cloonix cli nemo add cnt sysd1 eth=1 trixie_systemd startup_env="CLOONIX_WITH_SYSTEMD=1"
 
-Each systemd takes inotify instances, counted per user and shared with
-every program of the session: the chapter on the host system gives the
-limit, two dozen such containers by default, and the line that raises it.
-A router has no use for an init, and without one the same host carries
-hundreds of containers. For many systemd
-containers::
+The host carries about two dozen of those before a limit is raised (:doc:`system`).
+Without systemd it carries hundreds. Demo: *cloonix/systemd.py*.
 
-    sudo sysctl -w fs.inotify.max_user_instances=8192
+**A cap on the cpu and the ram** of a running container: *cpu* in percent of one
+core, *ram* in megabytes, 0 for no cap. A toy has none (:doc:`cloonix-toy`). Demo:
+*cloonix/limit.py*::
 
-The demo *cloonix/systemd.py* shows one systemd container beside two
-plain ones and prints the margin of the host.
+    cloonix cli nemo cnf cnt1 cpu=25 ram=100
+    cloonix cli nemo cnf cnt1 cpu=0
 
-The image may be left as the downloaded *<image>.tar.gz*: when no directory
-of that name is in bulk, the first *add cnt* extracts the archive into
-*<image>_targz* and creates the container on it, as does every later one on
-any net of the machine; the topology shows *<image>_targz*. That tree stays
-the content of the tar.gz: it is mounted read only for each container,
-*--persistent* is refused on it, and it is not to be edited on the host. An
-image to modify is a copy under another name, ``cp -a <image>_targz
-<other>``, which takes *--persistent*; the chapter on the guest root
-file-systems has the rule in full. A directory whose top has no write bit
-for its owner is refused *--persistent* too, whatever its name.
+A process killed for lack of memory is said in the syslog. A process has 1024 files open
+at most, 524288 when it asks for them (*ulimit -n*).
 
-The owner of the image directory does not matter: it is mounted for each
-container with its owner's ids translated into those of the user who
-started the net, so an image unpacked with sudo, by another user, or copied
-from another machine runs as it is. An image that is not in bulk is refused
-with the builder that makes it named in the refusal.
+**Checksums.** A tcpdump run inside a container shows its own tcp in segments of up
+to 64 kB with checksums not yet finished, as on any linux; the cable carries whole
+frames. *ethtool -K eth0 tx off* inside it shows the frames there too.
 
-A container of the toy has no user namespace, the toy's own map leaving
-no uid to give it; its root is the user. In the bundle every container has
-one, and a request without is refused.
+A net started by root has no container: start it as a user, without *sudo*.
+
+
+The interfaces
+==============
+
+**Capture.** An interface is born not capturable, a cyan dot on the canvas;
+*sniff=on* makes it green. A *sniff* or a double-click does it by itself::
+
+    cloonix cli nemo cnf cnt1 eth0 sniff=on
+    cloonix cli nemo cnf cnt1 eth0 sniff=off
+
+Each capturable interface has a process of its own: keep it for those you watch.
+
+**Cut a cable.** The guest sees *NO-CARRIER* and nothing crosses, as with a cable
+pulled out, so OSPF, a bond, a VRRP see a real failure. A cut cable is dashed red
+on the canvas, whose menu cuts and mends it too::
+
+    cloonix cli nemo cnf cnt1 eth0 link=down
+    cloonix cli nemo cnf cnt1 eth0 link=up
+
+
+Place and note on the canvas
+============================
+
+::
+
+    cloonix cli nemo cnf cnt1 x=300 y=200              # the centre of the item
+    cloonix cli nemo cnf cnt1 eth0 angle=90            # eth0 at 90 degrees, clockwise from the top
+    cloonix cli nemo cnf tap1 angle=270                # an item of one interface
+    cloonix cli nemo cnf cnt1 note="gateway, eth0 1.1.1.1/24"
+    cloonix cli nemo cnf cnt1 note=                    # the note removed
+
+The server keeps them: every browser shows them, *dump commands* writes them. A note
+is one line of 100 bytes at most, on any item or lan, alone on its command. The
+place on the *map*, in metres, is another thing: it is for the radios
+(:doc:`radio`).
 
 
 tap
@@ -114,24 +217,18 @@ tap
    :align: center
    :width: 100%
 
-A veth pair: the end named *tap1* stays in the host namespace, its peer goes
-into *cloonix_<net>* and onto the lan::
+An interface in the host, joined to a lan::
 
     cloonix cli nemo add tap tap1
     cloonix cli nemo plug tap1 lan1
     ip link show tap1
 
-On the host side *tap1* is an ordinary interface attached to nothing. What
-is done with it decides what the lan reaches:
+In a toy the tap is in the container of the toy, not on this machine: the host and the real
+network are reached by a nat only.
 
-  * an address on it, and the host talks to the guests of *lan1*, point to
-    point: ``sudo ip addr add 10.0.0.1/24 dev tap1``
-  * a port of a kernel bridge that also holds a real cable, and the guests
-    of *lan1* are stations of that cable's segment, with addresses of that
-    segment: ``sudo ip link set tap1 master br0``
-
-Without one or the other the frames of the guests reach the host's ip stack
-and go no further. The recipes chapter has both cases written out.
+Give it an address and the host talks to the guests of *lan1*; put it in a bridge that
+holds a real cable and the guests are on the real network. Both are written out in
+:doc:`recipes`. Demo: *cloonix/tap.py*.
 
 
 nat
@@ -141,37 +238,36 @@ nat
    :align: center
    :width: 100%
 
-A cloonix network is isolated; the nat is the way out. It is built on
-**passt**: the passt process runs on the host, unprivileged, spawned by
-proxymous, and owns the real v4 and v6 sockets; *cloonix-ovs-nat* in the
-namespace shuttles the frames between the ovs port and the passt socket::
+The way out of a net, for tcp, udp and ping, in ipv4 and ipv6, with no privilege on
+the host::
 
     cloonix cli nemo add nat nat1
     cloonix cli nemo plug nat1 lan1
-    cloonix cli nemo plug cnt1 eth0 lan1
-    cloonix cli nemo ssh cnt1 "dhclient eth0"
+    cloonix cli nemo cnf cnt1 eth0 ip=dhcp
 
-passt answers the dhcp: the guest gets **10.117.0.10/24**, gateway
-**10.117.0.1**, dns forwarded to the resolver of the host; a host with no resolver but a
-loopback one has nothing to forward to, and the guests are then given
-9.9.9.9 by dhcp. Outbound tcp, udp
-and icmp work, v4 and v6. The gateway address is mapped onto the loopback of
-the host, so a server on 127.0.0.1 of the host is reached from the guest at
-10.117.0.1: this is how a guest installs packages from a local mirror. One
-nat serves one guest.
+*ip=dhcp* asks the nat for an address, whatever the image; *ip=10.117.0.20/24 gw=10.117.0.1* chooses one.
 
-Published ports, spelled as docker's *-p*::
+* The nat gives **10.117.0.10/24** to the first machine that asks, 10.117.0.11 to the next, a hundred in all, and to
+  each always the same. An address of 10.117.0.0/24 taken by hand is given to nobody.
+* The gateway is **10.117.0.1**. The name servers are those of the host, three at most, 10.117.0.1 for one that is on
+  its 127.0.0.1; 9.9.9.9 and 2620:fe::fe when the host has none.
+* 10.117.0.1 is also the host: a server on 127.0.0.1 of the host is reached there, a
+  local mirror for instance. The two ports of a net are not, as long as it has its shipped password.
+* An ip packet that a guest sends in fragments is not carried.
 
-    cloonix cli nemo add nat nat1 publish=8080:80
-    cloonix cli nemo add nat nat1 publish=8080:80/tcp publish=5353:53/udp
+**A port back in**, written as docker's *-p*, tcp unless */udp*, 16 at most::
+
+    cloonix cli nemo add nat nat2 publish=8080:80 publish=5353:53/udp
+    cloonix cli nemo add nat nat3 publish=127.0.0.1:8081:80
     cloonix cli nemo cnf nat1 publish=9090:80
     cloonix cli nemo cnf nat1 publish=none
 
-Single ports, sixteen at most, tcp when the protocol is left off. A *cnf*
-replaces the whole list and restarts passt: every connection through that
-nat is cut, the guest keeps its address. A port already taken on the host is
-refused by passt, in the passt log beside the nat socket. The demos
-*cloonix/nat.py* and *cloonix/nginx.py* show both.
+*8080:80* leads the port 8080 of the host to the port 80 of 10.117.0.10, or of the last
+machine that spoke to the nat when nobody has that address. The port is open on every
+address of the host; *127.0.0.1:* before it keeps it to the host. A *cnf* replaces the
+whole list and cuts no open connection. A port already taken is refused. The guest sees
+an ipv4 peer by its address, an ipv6 one as 10.117.0.1. Demos: *cloonix/nat.py*,
+*cloonix/nginx.py*.
 
 
 c2c
@@ -181,74 +277,61 @@ c2c
    :align: center
    :width: 100%
 
-A cable to another cloonix net, on the same machine or another. The master
-is the one given the name of the distant net; it creates both ends, connects
-over tcp and negotiates the udp port that carries the frames::
+A cable to another cloonix net, on this machine or on another one. One line, on one side
+only, makes both ends; the last word is the distant net::
 
     cloonix cli nemo add c2c nemo2fido fido
     cloonix cli nemo plug nemo2fido lanf
     cloonix cli fido plug nemo2fido lanf
 
-Run the command on one side only; two masters destroy and restart each
-other for ever. *dump commands* of the far net writes the *add c2c* as a
-comment, so the scripts of both nets replayed make one cable. Light green on the canvas: tcp and udp both peered; light
-red: tcp only, which means *c2c_udp_ip* is not an address the far side can
-send udp to; red: neither. Each c2c takes the first free udp port at or above *c2c_udp_port_low*,
-scanning a hundred; a net serves five c2c relays at a time and refuses a
-sixth naming the five. A firewall between the two machines lets the whole
-range through. A c2c is a cable: ttl is not decremented across it.
+Between two machines, the block of each net in *cloonix.cfg* gives addresses that the
+other machine reaches, *cloonix_ip* and *c2c_udp_ip*; the two blocks are in the file of the
+machine where the line is typed (:doc:`configure`).
+
+Its edge on the canvas is green when it carries, amber when tcp works and udp does not, which
+means a *c2c_udp_ip* the far side cannot reach or a firewall, red when neither does.
+When the far side does not answer for 20 s the cable is taken down, then made again on
+the same lans when it comes back. When the far side refuses it, its *cloonix_passwd* not being the one
+written here, the c2c is deleted after some tries and the syslog says why.
+
+A net serves five c2c at a time, a sixth is refused. The ttl does not change across it. In a toy, the host
+is to allow it larger sockets first: the section *The wifi and the c2c of a toy* of :doc:`cloonix-toy`. One mac address
+for all that crosses::
+
+    cloonix cli nemo cnf nemo2fido "mac_mangle=02:11:22:33:44:55"
 
 
 a2b
 ===
 
-.. image:: /svg/a2b.svg
-   :align: center
-   :width: 100%
-
-Two sides, *A* and *B*, and a degradation of what crosses, per direction,
-*A2B* or *B2A*::
+A cable with delay, loss and a rate, both ways or each direction apart: two sides, *A* and *B*, a lan on
+each::
 
     cloonix cli nemo add a2b cable
-    cloonix cli nemo plug hostA eth0 lanA
     cloonix cli nemo plug cable A lanA
     cloonix cli nemo plug cable B lanB
-    cloonix cli nemo plug hostB eth0 lanB
-    cloonix cli nemo cnf cable A2B delay=100      100 ms, side A to side B
-    cloonix cli nemo cnf cable A2B loss=100       1% dropped
-    cloonix cli nemo cnf cable A2B rate=100       100 kB/s
-    cloonix cli nemo cnf cable A2B silentms=200   bursts: 200 ms closed, 200 ms open
-    cloonix cli nemo cnf cable A2B jitter=20      0 to 20 ms more, drawn per packet
+    cloonix cli nemo cnf cable delay=100 loss=100            # 100 ms and 1 %, both ways
+    cloonix cli nemo cnf cable A2B rate=1000 B2A rate=100    # kB/s, each its own
 
-*A2B* is side A to side B, *B2A* the other way. *loss* counts in
-1/10000, so 100 is 1%; *delay* is in ms; *rate* in kB/s; *silentms* closes
-the wire for that many ms then opens it for as long, so what arrived
-during the silence leaves in a burst; *jitter* gives each packet a random
-extra delay from 0 to that many ms, the packets keeping their order, which
-is what a busy queue does to a voice stream; 0 removes any of them. The same
-five sliders are *Tune a2b* in the right-click menu.
+Its other settings, a satellite link and a profile played in time: :doc:`a2b`. Demo: *cloonix/a2b.py*.
 
-*rate* sizes the queue and the burst with it. Two keys set them by hand::
 
-    cloonix cli nemo cnf cable A2B qsize=64       64 kB held, then dropped
-    cloonix cli nemo cnf cable A2B bsize=2        2 MB of burst allowed
+sat, lte, nr, bt
+================
 
-*qsize* is the queue kept before a frame is dropped, in kB; *bsize* is what
-the bucket lets through at once after an idle time, in MB. A *rate=* after
-them sizes both again.
+Each is a whole system in one item, with a chapter of its own.
 
-The a2b also rewrites an address as the frame crosses, per direction, ip
-header and checksums redone::
+====  ============================  =================================  =========
+item  what it is                    its interfaces, each on a lan      chapter
+====  ============================  =================================  =========
+sat   a satellite system            *gw1* to *gw4*, *st1* to *st28*    :doc:`sat`
+lte   a cellular network            *pdn1* to *pdn4*, *ue1* to *ue28*  :doc:`lte`
+nr    a 5G network                  *dn1* to *dn4*, *ue1* to *ue28*    :doc:`nr`
+bt    a Bluetooth air               nothing: a kvm joins by *bt=*      :doc:`bt`
+====  ============================  =================================  =========
 
-    cloonix cli nemo cnf cable A2B replace_ipsrc 10.0.1.2 with 10.0.9.2
-    cloonix cli nemo cnf cable A2B replace_ipdst 10.0.2.2 with 10.0.9.9
-    cloonix cli nemo cnf cable A2B unreplace_ipsrc
-    cloonix cli nemo cnf cable A2B unreplace_ipdst
-
-*replace_ipsrc* changes the source of what crosses that way, *replace_ipdst*
-the destination; the ipv4 header and the checksums of icmp, udp and tcp are
-redone. An arp crosses untouched, so the hosts resolve the addresses they
-are configured with.
+A server goes on the lan of a gateway, of a PDN or of a data network; a machine goes on
+the lan of a terminal or of a phone, which is its modem.
 
 
 phy
@@ -258,128 +341,76 @@ phy
    :align: center
    :width: 100%
 
-A physical interface of the host brought into *cloonix_<net>*. **absorb**
-takes it away from the host; the item gets the suffix *_0*::
+A real interface of the host brought into the net, in one of two ways.
+
+**Absorbed**: the host no longer has it, until the *del*. The item is named with *_0*::
 
     cloonix cli nemo add phy enp6s0
-    sudo ip netns exec cloonix_nemo ip link
     cloonix cli nemo plug enp6s0_0 lanx
-    cloonix cli nemo del enp6s0_0                gives it back
+    cloonix cli nemo del enp6s0_0
 
-**macvlan** leaves the host its interface and makes an instance with its own
-mac, suffixed by its rank::
+At the *del*, or when the net stops, the card goes back to the host with its mac; its
+addresses are to be given again.
 
-    cloonix cli nemo add phy enp6s0 --macvlan          enp6s0_1, then enp6s0_2
+**Macvlan**: the host keeps it, the net gets another interface on the same cable, *_1*,
+then *_2*. Its lan holds one guest only, a cnt, a kvm or an a2b, and no tap, nat, c2c or
+other phy::
 
-A tab after *add phy* lists the physical interfaces of the server, the next
-one offers *--macvlan*, absorbed without it. On the canvas the same choice is the
-*phy* entry of the menu, one line per interface and kind. A phy is born
-without capture capability, like a tap; *sniff=on*, a *sniff*, or *Sniff on* adds it.
-The demo *cloonix/phy.py* plays both kinds inside two kvm.
+    cloonix cli nemo add phy enp6s0 --macvlan
+    cloonix cli nemo plug enp6s0_1 lanx
 
-A wifi interface in managed mode carries frames under its own mac only, so
-a wlan absorbed or macvlanned sends the guests' frames into the air and
-nothing comes back; the server says so when it sees a radio behind the name.
-Guests reach the web through such a machine with a **nat**.
+A tab after *add phy* lists the network cards of the server. A veth or a vlan is taken by
+its name, a bridge or a bond too, with *--macvlan* only. Refused: an interface that is not
+ethernet (*lo*, a tun, wireguard), or that is already a port of a bridge: name the bridge.
+Demo: *cloonix/phy.py*.
+
+A wifi card does not work here: it sends frames under its own mac only, and nothing comes
+back to the guests. Use a **nat**.
 
 
 air
 ===
 
-The lan of the radios. A container or a kvm gets radios with *wlan=N*;
-each is a *wlan* of the guest, on an air. The radios of the containers
-start on the air *cntwifi*, those of the kvm on *kvmwifi*, and *plug* puts
-a radio on any other air, which appears with its first radio::
-
-    cloonix cli nemo add cnt sta1 eth=1 wlan=1 trixie
-    cloonix cli nemo plug sta1 wlan0 air1
-    cloonix cli nemo cnf air1 sniff=on
-    cloonix cli nemo sniff air1
-
-A frame sent on an air reaches the radios of that air only; the containers
-and the kvm share one air when their radios are put on it. An air is
-captured as a whole: a wlan has no capture of its own. The chapter *Wifi:
-from the radio to the ip stack* has the frames.
-
-
 .. image:: /svg/wifi_cloonix.svg
    :width: 100%
 
-The radios are **mac80211_hwsim** radios, the simulated card of the Linux
-kernel written by Jouni Malinen in 2008, the author of hostapd and
-wpa_supplicant. For the kernel they are real wifi cards: hostapd and
-wpa_supplicant run on them unchanged. mac80211_hwsim can give every frame
-to a process instead of delivering it itself, and *cloonix-suid-power* is
-that process for every radio of a net: it is the medium of every air.
+The lan of the radios. A guest gets radios with *wlan=<n>*. Those of the containers start
+on the air *cntwifi*, those of the kvm on *kvmwifi*; *plug* moves a radio to any air, and
+containers and kvm can share one::
 
-* **A container** gets its radios with *wlan=N*. *cloonix-suid-power* makes
-  them in the namespace of the net and moves each into its container, where
-  it is *wlan0*, *wlan1*.
-* **A kvm** gets its radios with *wlan=N* too. The cloonix agent inside the
-  guest loads mac80211_hwsim in the guest kernel, makes the radios, and
-  sends their frames over the backdoor of the guest. *cloonix-doorways*
-  hands them to *cloonix-suid-power* on the **air link**. So a container
-  and a kvm can be on one air: *wifi/cntkvm_home.py*.
-* Every frame goes to the radios of its air only. *plug* puts a radio on
-  another air; a station leaving the air of its access point loses it, as a
-  phone walking out of a room (*wifi/cnt_roaming.py*).
-* An air is captured when asked: *cnf <air> sniff=on*, or a *sniff*. Its
-  frames are written as a radiotap pcap to *snf/<air>_0*, served by
-  *cloonix-dumpcap* to *sniff* and to webshark.
+    cloonix cli nemo add cnt sta1 eth=1 wlan=1 trixie
+    cloonix cli nemo plug sta1 wlan0 air1
+    cloonix cli nemo unplug sta1 wlan0
+    cloonix cli nemo sniff air1
 
-::
+A frame sent on an air reaches the radios of that air only; unplugged, a radio is heard by
+nobody. An air is captured as a whole: *sniff* of a wlan is a *sniff* of its air.
 
-    sudo modprobe mac80211_hwsim radios=0
-    cloonix cli nemo demo wifi/cnt_wpa2.py
-    cloonix cli nemo cnf cntwifi sniff=on
-    cloonix cli nemo sniff cntwifi --line
-
-*radios=0* loads the module with no radio of its own: cloonix makes them.
-On the canvas, a double-click on the air opens its webshark.
-
-
-The interfaces
-==============
-
-Every interface is born not capturable, and is made capturable when a
-capture is wanted::
-
-    capturable        mirrored to a second ovs port, drawn green
-    not capturable    no mirror, lighter, drawn cyan
-
-The capability is toggled while the guest runs::
-
-    cloonix cli nemo cnf cnt1 eth0 sniff=on
-    cloonix cli nemo cnf cnt1 eth0 sniff=off
-
-or with *Sniff on* / *Sniff off* on the dot. A *sniff* of an interface not
-capturable makes it capturable first. The mirror costs a copy of every
-frame; a net of many routers keeps it for the interfaces being watched.
+The radios of the containers want a module of the host, *mac80211_hwsim* (:doc:`system`); those of a
+kvm want nothing of it. hostapd and wpa_supplicant run on them unchanged; iwd does not run in a container, which has
+neither the ciphers nor the keys of the kernel. A machine placed on the map is heard by its
+distance: :doc:`radio`. The frames: :doc:`wifi`.
 
 
 Names and limits
 ================
 
-A name of an item or of a lan, checked by the server in one place
-(*name_is_sane()*, *cfg_name_is_in_use()*)::
+A name of an item or of a lan::
 
-    letters, digits, _ - .          nothing else
-    1 to 63 characters              MAX_NAME_LEN is 64, the last byte ends it
-    no leading - or .               no .. anywhere
-    bulk, cloonix, lan, all         refused: words of the system and of the client
-    cntwifi, kvmwifi                refused: the default airs of the radios
-    eth<i>, wlan<i>, A, B           refused for a lan or an air: words of an interface
-    one name, one item              a lan and an item cannot share it
+    letters, digits, _ - .          nothing else, no leading - or ., no ..
+    59 characters at most           and 61 less those of the net: 57 in nemo
+    15 characters for a tap         it is an interface of the host
+    refused                         bulk, cloonix, lan, all, cntwifi, kvmwifi
+    refused for a lan or an air     eth<i>, wlan<i>, A, B, gw<k>, st<k>, pdn<k>,
+                                    dn<k>, ue<k>: the names of the interfaces
+    one name, one item              a lan and an air included
+    mac_addr=                       not all zero, its first byte even
 
-The counts the server enforces at creation::
+The counts::
 
-    eth of a kvm or a cnt           32 at most (MAX_ETH_VM)
-    radios of a cnt or a kvm        4 at most (MAX_VWIF), wlan=N; a kvm: linux guest
-    name of a tap                   15 characters at most, a host interface name
-    image named, not a path         63 characters at most, the name rule above
-    airs captured at once           32 (MAX_AIRS)
+    eth of a kvm or a cnt           32 at most
+    radios of a cnt or a kvm        4 at most
+    airs captured at once           32
+    sniffs of one capture           16, then "too many sniffs of it already"
 
-A refused creation answers the client with the rule it broke::
-
-    ~$ cloonix cli nemo add cnt a/b eth=1 trixie
-    ... bad name a/b: letters, digits, _ - . only, not starting with - or ., under 64 chars
+A refusal gives the rule that was broken.

@@ -1,15 +1,34 @@
 #!/bin/bash
-# top_testitall.sh - the whole non-regression, short phases first, the first
-# failure ends it.
+# top_testitall.sh - the whole non-regression, short phases first; a step that
+# fails is recorded and the run goes on, the failed steps listed at the end.
 #   ./top_testitall.sh
 #   ./top_testitall.sh start      phase 1 only, the nets up (top_testfast.sh calls it)
-# 1 nemo and mito  2 doc checks  3 testitall.py  4 sub_*.py  5 demo_test.py,
-# the demos then those of the asterisk toy  6 testfailures.py  7 testbigflows.py (10 min storm)  8 teststorm.py (30 min)
+# 1 nemo and mito  1.1 the latest features: the subs of subs_first, the
+# demos of the transport and housekeeping toys
+# 2 doc checks  3 testitall.py
+# 4 sub_*.py  5 demo_test.py, the demos then those of the asterisk,
+# strongswan, frr, bird, suricata, bind and ovs toys  6 testfailures.py, the fuzz
+# 7 testbigflows.py (10 min storm)  7.1 the subs of subs_load with no cpu left
+# (load.py, 25 min)  8 teststorm.py (20 min)
 # 9 tst_max.sh, the endurance (/tmp/eternal.txt)
+# TESTITALL_PARTS="docs flows", only those parts after 1, named in steps.sh:
+# baked.sh gives each of its kvm its own, played side by side
+# TESTITALL_QUICK=1, the same tests with short floods (steps.sh)
+# TESTITALL_DEMO_NETS="nemo mito fido", the nets that play the demos, side
+# by side, nemo and mito by default
+# At the end, host_state.py: what the host keeps from one launch to the next.
 # The start, with the date of the installed build, and each phase are
-# CLOONIX-PHASE lines in the syslog: keep them when the KERR are taken out.
+# CLOONIX-PHASE lines of KERR-MARK in the syslog; at the end run_report.py
+# puts there the console, the log of every demo that did not pass and the
+# faults of the host with no KERR, as KERR-RUN lines: a grep KERR keeps all.
+# What to give back, and the command that makes it, is printed at the start
+# and at a failure (handback.sh).
+# read whole before it runs: replaced on disk meanwhile, it goes on as it was
+{
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "${HERE}/handback.sh"
+. "${HERE}/steps.sh"
 # the tests of this tree on a cloonix of another version fail on what one
 # lacks: the cloonix tested must be the one of this tree
 same_version() {
@@ -24,25 +43,30 @@ same_version() {
 }
 same_version /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg
 cd "${HERE}"
-# On any failure (set -e or an explicit exit) end with a FAIL line five times
-# over, so a glance at the tail of the log gives the verdict at once.
-fail_banner() {
+CONSOLE=/tmp/testitall_console.txt
+FAILS=/tmp/demo_fails.txt
+SINCE=""
+# The console, the logs of the demos that did not pass and the faults of the
+# host since the launch, into the syslog as KERR-RUN lines.
+report() {
+  [ -n "${SINCE}" ] || return 0
+  sleep 1
+  python3 ./run_report.py --since ${SINCE} ${CONSOLE} $(cat ${FAILS} 2>/dev/null) || true
+}
+# On a failure the FAILED lines; then, failed or not, the report.
+on_exit() {
   local rc=$?
   trap - EXIT
-  [ "${rc}" -eq 0 ] && exit 0
-  echo
-  for i in 1 2 3 4 5; do
-    echo "FAILED FAILED FAILED  top_testitall.sh exited ${rc}  FAILED FAILED FAILED"
-  done
-  echo
+  [ "${rc}" -ne 0 ] && failed_lines top_testitall.sh ${rc}
+  report
+  if [ "${rc}" -ne 0 ] && [ -n "${SINCE}" ]; then
+    handback top_testitall.sh
+  fi
   exit "${rc}"
 }
-trap fail_banner EXIT
+trap on_exit EXIT
 export TESTBIGFLOWS_LONG=${TESTBIGFLOWS_LONG:-600}
-export TESTSTORM_SECS=${TESTSTORM_SECS:-1800}
-# passt says every connection event in its log beside its socket: a reset on
-# a fresh publish is being chased, publish_evidence of testitall.py prints it.
-export CLOONIX_PASST_DEBUG=1
+export TESTSTORM_SECS=${TESTSTORM_SECS:-1200}
 
 # one line of the machine at every phase: how it fares over the night
 machine_line()
@@ -54,10 +78,11 @@ machine_line()
 }
 
 # A CLOONIX-PHASE line in the syslog, like those of testitall.py and
-# demo_test.py: every KERR after it belongs to that phase.
+# demo_test.py: every KERR after it belongs to that phase. Tagged KERR-MARK,
+# a grep KERR keeps it; kerr_triage.py takes it as a marker, not a KERR.
 mark()
 {
-  logger -t top_testitall.sh "CLOONIX-PHASE $*" 2>/dev/null || true
+  logger -t KERR-MARK "CLOONIX-PHASE $*" 2>/dev/null || true
 }
 
 phase()
@@ -76,11 +101,22 @@ if [ "$1" != "start" ]; then
   BUILT=$(stat -c %y /usr/libexec/cloonix/cloonfs/bin/cloonix-main-server \
           2>/dev/null | cut -d. -f1)
   LAUNCH="top_testitall.sh start $(date '+%F %T'), cloonix-main-server of ${BUILT:-unknown date}"
-  mark "${LAUNCH}"
-  echo "this launch in the syslog: from the line CLOONIX-PHASE ${LAUNCH}"
   # what the run leaves in /tmp is this launch's only
   rm -rf /tmp/testbigflows_max_nemo.txt /tmp/eternal.txt /tmp/soak_*.txt \
-         /tmp/demo_log
+         /tmp/demo_log /tmp/demo_skips.txt ${FAILS}
+  # the console into a file too, for the report of the end
+  export PYTHONUNBUFFERED=1
+  exec > >(tee -i ${CONSOLE}) 2>&1
+  SINCE=$(date +%s)
+  # an endurance of an earlier launch, its shell first: its report is not
+  # told inside this launch; its soak goes in phase 1
+  if pkill -KILL -f "tst_max(toy)?\.sh" 2>/dev/null; then
+    echo "the endurance of an earlier launch was still running: stopped"
+  fi
+  mark "${LAUNCH}"
+  echo "this launch in the syslog: from the line CLOONIX-PHASE ${LAUNCH}"
+  handback top_testitall.sh
+  python3 ./host_state.py start || true
 fi
 
 phase "1. the nets"
@@ -89,95 +125,157 @@ phase "1. the nets"
 if pkill -KILL -f "soak\.py nemo " 2>/dev/null; then
   echo "the soak of an earlier launch was still running on nemo: stopped"
 fi
-# fido too: demo_test starts it for c2c.py, one left running would keep the
-# binaries of an earlier install
-for net in nemo mito fido; do
-  ./fail_spider.sh clean ${net}
-done
-for net in nemo mito; do
-  cloonix start ${net}
-done
-for net in nemo mito; do
-  ok=0
-  for w in $(seq 1 30); do
-    if cloonix cli ${net} dump commands >/dev/null 2>&1; then
-      ok=1
-      break
-    fi
-    sleep 1
+# net_answers <net>: the started net answers a cli within 30 seconds
+net_answers() {
+  local w
+  for w in $(seq 1 150); do
+    cloonix cli $1 dump commands >/dev/null 2>&1 && return 0
+    sleep 0.2
   done
-  if [ ${ok} -eq 0 ]; then
-    echo "${net} started but never answered a cli in 30 seconds."
-    exit 1
-  fi
-done
+  echo "$1 started but never answered a cli in 30 seconds."
+  exit 1
+}
+# fido too: demo_test starts it for c2c.py, demos_play for the demos; one
+# left running would keep the binaries of an earlier install
+./clean_net.sh fido
+./fresh_nets.sh || exit 1
 [ "$1" = "start" ] && exit 0
 
-# TESTITALL_SUBS_FIRST (space list of sub_*.py) and TESTITALL_DEMOS_FIRST
-# (comma list of demos) run those first, so any test still under development
-# fails in minutes, not after the long phases; the full suite follows.
-if [ -n "${TESTITALL_SUBS_FIRST}${TESTITALL_DEMOS_FIRST}" ]; then
-  phase "1.1 priority tests first"
-  for psub in ${TESTITALL_SUBS_FIRST}; do
-    echo "--- ${psub} ---"
-    python3 ./${psub} nemo mito
+# The tests of the latest features first, so they fail in minutes, not
+# after the long phases: the list of subs_first, or TESTITALL_SUBS_FIRST
+# (space list of sub_*.py), the list of demos_first or TESTITALL_DEMOS_FIRST
+# (comma list of demos), then the demos of the transport and housekeeping
+# toys. A sub or a demo run here is not run again in 4 or 5.
+SUBS_FIRST=${TESTITALL_SUBS_FIRST-"$(first_list subs_first | tr '\n' ' ')"}
+DEMOS_FIRST=${TESTITALL_DEMOS_FIRST-"$(first_list demos_first | tr '\n' ',' | sed 's/,$//')"}
+# demos_play <arguments of demo_test.py>: on DEMO_NETS, those but nemo and
+# mito started for it and stopped after
+DEMO_NETS=${TESTITALL_DEMO_NETS:-nemo mito}
+demos_play() {
+  local net more="" rc=0
+  for net in ${DEMO_NETS}; do
+    case ${net} in nemo|mito) continue ;; esac
+    more="${more} ${net}"
+    cloonix start ${net}
+    net_answers ${net}
   done
-  if [ -n "${TESTITALL_DEMOS_FIRST}" ]; then
-    python3 ./demo_test.py nemo --only "${TESTITALL_DEMOS_FIRST}"
+  python3 ./demo_test.py ${DEMO_NETS} "$@" || rc=$?
+  for net in ${more}; do
+    cloonix stop ${net}
+  done
+  return ${rc}
+}
+# toy_demos <toy>: the demos of toy_targz/<toy>_demo, played from the tree
+# with the demolib of the tree and the image of that toy in bulk (a SKIP that
+# names cnt_<image>.sh when it is not there)
+toy_demos() {
+  export CLOONIX_DEMO_DIR="${HERE}/../demos"
+  demos_play --tree ../toy_targz/$1_demo
+}
+
+phase "1.1 the latest features first"
+for psub in ${SUBS_FIRST}; do
+  playing_first ${psub} || continue
+  echo "--- ${psub} ---"
+  step "1.1 ${psub}" python3 ./${psub} nemo mito
+done
+if [ -n "${DEMOS_FIRST}" ] && playing demos_first; then
+  step "1.1 demo_test.py --only" demos_play --only "${DEMOS_FIRST}"
+fi
+if playing toy_demos; then
+  for toy in transport housekeeping; do
+    step "1.1 the demos of the ${toy} toy" toy_demos ${toy}
+  done
+fi
+
+if playing docs; then
+  phase "2. the docs and the tree"
+  step "2 check_tree.sh" ./check_tree.sh
+fi
+
+if playing items; then
+  phase "3. every item, on nemo with mito as the peer"
+  step "3 testitall.py" python3 ./testitall.py nemo mito
+fi
+
+if playing subs; then
+  phase "4. one feature at a time: the sub tests"
+  for sub in ./sub_*.py; do
+    case " ${SUBS_FIRST} " in *" ${sub#./} "*) continue ;; esac
+    echo
+    step "4 ${sub#./}" python3 ${sub} nemo mito
+  done
+fi
+
+if playing demos; then
+  phase "5. every demo"
+  step "5 demo_test.py" demos_play ${DEMOS_FIRST:+--skip "${DEMOS_FIRST}"}
+fi
+if playing toy_demos; then
+  phase "5. the demos of the specialised toys"
+  # images of bulk: asterisk_trixie, strongswan_trixie, frr_trixie,
+  # bird_trixie, suricata_trixie, dns_trixie (bind) and ovs_trixie
+  for toy in asterisk strongswan frr bird suricata bind ovs; do
+    step "5 the demos of the ${toy} toy" toy_demos ${toy}
+  done
+fi
+
+if playing failures; then
+  phase "6. things going wrong on purpose"
+  step "6 testfailures.py" python3 ./testfailures.py nemo mito
+fi
+
+if playing fuzz; then
+  phase "6.1 garbage to every reader of what comes from outside"
+  if command -v clang >/dev/null 2>&1; then
+    step "6.1 fuzz.sh" ./fuzz/fuzz.sh 10
+  else
+    echo "SKIP the fuzz: no clang on this host"
   fi
 fi
 
-phase "2. the docs and the tree"
-./check_docs.sh
-./check_doc_words.sh
-python3 ./check_cli.py
-python3 ./check_doc_cli.py
-python3 ./check_site.py
-./check_wire.sh
-python3 ./check_kerr.py
-python3 ./check_demos.py --quiet
-if command -v sphinx-build >/dev/null 2>&1; then
-  for book in xdoc_user xdoc_dev; do
-    out=$(mktemp -d /tmp/testitall_${book}_XXXX)
-    if sphinx-build -q -W -b html ../httpdoc/${book} ${out} \
-         >${out}.log 2>&1; then
-      echo "${book} builds with no warning"
-    else
-      echo "${book} does not build clean:"
-      cat ${out}.log
-      exit 1
-    fi
-    rm -rf ${out} ${out}.log
-  done
-else
-  echo "(no sphinx-build: the two books are not built)"
+# when baked.sh runs several kvm, the maxima of 7 one at a time, then the
+# endurances and the storms of all of them at once
+if playing flows; then
+  phase "7. every flow path above its limit"
+  flows_turn
+  step "7 testbigflows.py" python3 ./testbigflows.py nemo mito
+  flows_over
 fi
-
-phase "3. every item, on nemo with mito as the peer"
-python3 ./testitall.py nemo mito
-
-phase "4. one feature at a time: the sub tests"
-for sub in ./sub_*.py; do
+# beside the storms of the other kvm, the host then has no cpu left either.
+# A sub that fails here and passes once the load is gone is not a failed step:
+# it is told, to be read.
+if playing loaded; then
+  phase "7.1 the machine with no cpu left"
+  storm_turn
+  LOADED_END=$(( $(date +%s) + ${LOADED_SECS:-1500} ))
+  if cloonix start fido && ( net_answers fido ) && \
+     timeout 600 python3 ./load.py fido; then
+    for sub in $(first_list subs_load); do
+      echo
+      if [ $(date +%s) -ge ${LOADED_END} ]; then
+        echo "      ${sub} not played, the time of the load is over"
+        continue
+      fi
+      echo "--- ${sub}, no cpu left ---"
+      step_loaded ${sub}
+    done
+  else
+    echo "WARNING: no load, nothing played under it"
+  fi
+  cloonix stop fido || ./clean_net.sh fido || true
+  for sub in ${STEP_AGAIN}; do
+    echo
+    step "7.1 ${sub} again, the load gone" python3 ./${sub} nemo mito
+  done
   echo
-  python3 ${sub} nemo mito
-done
-
-phase "5. every demo"
-python3 ./demo_test.py nemo mito
-# the demos of the asterisk toy, played from the tree with asterisk_trixie of
-# bulk (a SKIP that names cnt_asterisk_trixie.sh when it is not there); the
-# demolib of the tree, as for the demos above
-CLOONIX_DEMO_DIR="${HERE}/../demos" \
-  python3 ./demo_test.py nemo mito --tree ../toy_targz/asterisk_demo
-
-phase "6. things going wrong on purpose"
-python3 ./testfailures.py nemo mito
-
-phase "7. every flow path above its limit"
-python3 ./testbigflows.py nemo mito
-
-phase "8. flows on a moving target"
-python3 ./teststorm.py nemo mito
+  echo "      failed with no cpu left, to be read above:${STEP_AGAIN:- none}"
+fi
+if playing storm; then
+  phase "8. flows on a moving target"
+  storm_turn
+  step "8 teststorm.py" python3 ./teststorm.py nemo mito
+fi
 
 echo
 echo "=========================================================="
@@ -187,10 +285,37 @@ echo "=========================================================="
 cat /tmp/testbigflows_max_nemo.txt 2>/dev/null || echo "(no maximum flows: testbigflows.py did not finish)"
 
 echo
-echo "TESTITALL OK"
-# The autotest runs the endurance itself, into logs of its own.
-if [ -n "${TESTITALL_NO_ENDURANCE}" ]; then
-  exit 0
+echo "=========================================================="
+echo "demos skipped"
+echo "=========================================================="
+# Written by demo_test.py, one line per SKIP, with its reason; a CLOONIX-SKIP
+# warning in the syslog too.
+cat /tmp/demo_skips.txt 2>/dev/null || echo "(none: every demo played)"
+
+echo
+echo "=========================================================="
+echo "what the host keeps from run to run"
+echo "=========================================================="
+# Written by host_state.py: its reading at the start of this launch, now.
+python3 ./host_state.py end || true
+steps_times $(quick_tag testitall)
+if steps_verdict; then
+  echo
+  mark "top_testitall.sh OK"
+  echo "TESTITALL OK"
 fi
+# baked.sh, the autotest of build_tools/vmbuild, stops here, no endurance;
+# a quick run and one of some parts too.
+if [ -n "${TESTITALL_NO_ENDURANCE}" ] || [ -n "${TESTITALL_QUICK}${TESTITALL_PARTS}" ]; then
+  exit ${STEP_RC}
+fi
+trap - EXIT
+if [ ${STEP_RC} -ne 0 ]; then
+  failed_lines top_testitall.sh
+  handback top_testitall.sh
+fi
+report
 phase "9. the endurance: tst_max.sh"
 exec ./tst_max.sh
+exit
+}

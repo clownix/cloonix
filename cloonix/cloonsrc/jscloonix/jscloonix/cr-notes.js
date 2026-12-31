@@ -4,9 +4,12 @@
 "use strict";
 
 const NOTE_MAX_BYTES = 100;    // MAX_NOTE_LEN-1 of the switch, in utf-8 bytes
-const NOTE_LINE = 28;          // characters per line of a note under an item
+const NOTE_LINE = 28;          // columns per line of a note under an item
+// the letters and the pictures two columns wide
+const NOTE_WIDE = /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7ff\uf900-\ufaff\uff00-\uff60\u{1f000}-\u{3ffff}]/u;
 
-let g_notes = {};              // name -> text, from "itemnote"
+let g_notes = Object.create(null);   // name -> text, from "itemnote"
+let g_note_cut = {};           // text -> its lines
 let g_highlight = null;        // Set of names outlined, or null
 let g_highlight_timer = null;
 
@@ -15,37 +18,30 @@ function applyItemNote(name, txt) {
   draw();
 }
 
-// Under the item: the whole note, cut in lines at the spaces.
-function drawItemNote(name, x, yTop) {
+// The whole note of an item, cut in lines at the spaces, in a word too long.
+function noteLines(name) {
   const t = g_notes[name];
-  if (!t) return;
-  const lines = [];
-  let cur = "";
-  t.split(" ").forEach(w => {
-    while (w.length > NOTE_LINE) {
-      if (cur) { lines.push(cur); cur = ""; }
-      lines.push(w.slice(0, NOTE_LINE));
-      w = w.slice(NOTE_LINE);
+  if (!t) return [];
+  if (g_note_cut[t]) return g_note_cut[t];
+  const lines = [""];
+  const wide = s => [...s].reduce((n, c) => n + (NOTE_WIDE.test(c) ? 2 : 1), 0);
+  const last = more => wide(lines[lines.length - 1] + more) <= NOTE_LINE;
+  t.split(" ").forEach((w, k) => {
+    if (k && last(" " + w)) w = " " + w;
+    else if (lines[lines.length - 1]) lines.push("");
+    for (const c of w) {
+      if (!last(c)) lines.push("");
+      lines[lines.length - 1] += c;
     }
-    if (cur && (cur.length + 1 + w.length > NOTE_LINE)) { lines.push(cur); cur = ""; }
-    cur = cur ? cur + " " + w : w;
   });
-  if (cur) lines.push(cur);
-  ctx.fillStyle = "#e3b341";
-  ctx.font = "9px monospace";
-  ctx.textAlign = "center"; ctx.textBaseline = "top";
-  lines.forEach((l, i) => ctx.fillText(l, x, yTop + i * 11));
+  return g_note_cut[t] = lines;
 }
 
 // A pulsing ring around an outlined item.
 function drawItemRing(name, x, y, r) {
-  if (!g_highlight || !g_highlight.has(name)) return;
+  if (!g_look.live || !g_highlight || !g_highlight.has(name)) return;
   const k = 0.5 + 0.5 * Math.sin(Date.now() / 160);
-  ctx.beginPath();
-  ctx.arc(x, y, r + 4 + 4 * k, 0, 2 * Math.PI);
-  ctx.strokeStyle = "#f78166";
-  ctx.lineWidth = 3 / (g_zoom || 1);
-  ctx.stroke();
+  disc(x, y, r + 4 + 4 * k, null, g_look.warn, 3 / (g_zoom || 1));
 }
 
 // names: the words of the commands of a step; only the items drawn count.
@@ -74,27 +70,10 @@ function cmdNames(line) {
 
 // Right-click, Note…: the server checks it again and tells every browser.
 function noteEdit(name) {
-  const t = window.prompt(`Note on ${name}, shown on the canvas ` +
-                          `(${NOTE_MAX_BYTES} bytes at most, empty removes it):`,
-                          g_notes[name] || "");
-  if (t === null) return;
-  const txt = t.trim();
-  if (/[\x00-\x1f\x7f]/.test(txt)) { alert("a note is one line of text"); return; }
-  const n = new TextEncoder().encode(txt).length;
-  if (n > NOTE_MAX_BYTES) {
-    alert(`a note holds ${NOTE_MAX_BYTES} bytes at most, this one has ${n}`);
-    return;
-  }
-  post("/ctl/note", { name, txt });
-}
-
-// Over the border of a panel under the canvas, the cursor of its resize.
-window.addEventListener("load", () => {
-  if (!canvas) return;
-  canvas.addEventListener("mousemove", e => {
-    if (e.buttons) return;
-    const b = panelBorderAtScreen(e.clientX, e.clientY);
-    canvas.style.cursor = b ? getComputedStyle(b.panel.querySelector(
-      `[data-rdir="${b.dir}"]`)).cursor : "";
+  askLine(`Note under ${name}, empty for none`, g_notes[name] || "", txt => {
+    const n = new TextEncoder().encode(txt).length;
+    if (n > NOTE_MAX_BYTES)
+      return `${NOTE_MAX_BYTES} bytes at most, this one has ${n}`;
+    if (txt !== (g_notes[name] || "")) post("/ctl/note", { name, txt });
   });
-});
+}

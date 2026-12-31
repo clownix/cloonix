@@ -14,9 +14,6 @@
 #include <wireshark.h>
 #include <time.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @file
  * Definition of data structure to hold time values with nanosecond resolution
@@ -34,13 +31,11 @@ typedef struct {
 #define NSTIME_INIT_ZERO {0, 0}
 
 /* Initialize to unset */
-#define NSTIME_INIT_UNSET {0, INT_MAX}
 
 /* Initialize to a specified number of seconds and nanoseconds */
 #define NSTIME_INIT_SECS_NSECS(secs, nsecs)	{secs, nsecs}
 
 /* Initialize to a specified number of seconds and microseconds */
-#define NSTIME_INIT_SECS_USECS(secs, usecs)	{secs, usecs*1000}
 
 /* Initialize to a specified number of seconds and milliseconds */
 #define NSTIME_INIT_SECS_MSECS(secs, msecs)	{secs, msecs*1000000}
@@ -49,7 +44,6 @@ typedef struct {
 #define NSTIME_INIT_SECS(secs)			{secs, 0}
 
 /* Initialize to the maximum possible value */
-#define NSTIME_INIT_MAX	{sizeof(time_t) > sizeof(int) ? LONG_MAX : INT_MAX, INT_MAX}
 
 /* functions */
 
@@ -93,7 +87,6 @@ typedef struct {
  void nstime_sum(nstime_t *sum, const nstime_t *a, const nstime_t *b );
 
 /** sum += a */
-#define nstime_add(sum, a) nstime_sum(sum, sum, a)
 
 /** sum -= a */
 #define nstime_subtract(sum, a) nstime_delta(sum, sum, a)
@@ -114,19 +107,6 @@ typedef struct {
 /** converts nstime to double, time base is seconds */
  double nstime_to_sec(const nstime_t *nstime);
 
-/** converts Windows FILETIME to nstime, returns true on success,
-    false on failure */
- bool filetime_to_nstime(nstime_t *nstime, uint64_t filetime);
-
-/** converts time like Windows FILETIME, but expressed in nanoseconds
-    rather than tenths of microseconds, to nstime, returns true on success,
-    false on failure */
- bool filetime_ns_to_nstime(nstime_t *nstime, uint64_t nsfiletime);
-
-/** converts time like Windows FILETIME, but expressed in seconds
-    rather than tenths of microseconds, to nstime, returns true on success,
-    false on failure */
- bool filetime_1sec_to_nstime(nstime_t *nstime, uint64_t filetime);
 
 typedef enum {
     ISO8601_DATETIME,       /** e.g. 2014-07-04T12:34:56.789+00:00 */
@@ -139,19 +119,9 @@ typedef enum {
     Note that nstime is set to unset in the case of failure */
  const char * iso8601_to_nstime(nstime_t *nstime, const char *ptr, iso8601_fmt_e format);
 
-/** parse an Unix epoch timestamp format datetime string to nstime, returns
-    pointer to the first character after the last character, NULL on failure
-    Note that nstime is set to unset in the case of failure */
- const char * unix_epoch_to_nstime(nstime_t *nstime, const char *ptr);
-
-#define NSTIME_ISO8601_BUFSIZE  sizeof("YYYY-MM-DDTHH:MM:SS.123456789Z")
-
- size_t nstime_to_iso8601(char *buf, size_t buf_size, const nstime_t *nstime);
 
 /* 64 bit signed number plus nanosecond fractional part */
-#define NSTIME_UNIX_BUFSIZE  (20+10+1)
 
- void nstime_to_unix(char *buf, size_t buf_size, const nstime_t *nstime);
 
 /*
  * Timestamp precision values.
@@ -182,10 +152,6 @@ typedef enum {
 /*
  * Total number of valid precision values.
  */
-#define NUM_WS_TSPREC_VALS (WS_TSPREC_MAX + 1)
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __NSTIME_H__  */

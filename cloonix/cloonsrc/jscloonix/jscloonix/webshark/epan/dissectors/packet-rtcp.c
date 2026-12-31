@@ -366,7 +366,7 @@ proto_register_rtcp(void)
             VALS(rtcp_packet_type_vals), 0x0, NULL, HFILL }},
         { &hf_rtcp_length,
           { "Length", "rtcp.length", FT_UINT16, BASE_DEC, NULL, 0x0,
-            "32-bit words, minus one, of this packet", HFILL }},
+            NULL, HFILL }},
         { &hf_rtcp_ssrc_sender,
           { "Sender SSRC", "rtcp.senderssrc", FT_UINT32, BASE_HEX_DEC, NULL, 0x0,
             NULL, HFILL }},
@@ -405,7 +405,7 @@ proto_register_rtcp(void)
             BASE_DEC, NULL, 0x0, NULL, HFILL }},
         { &hf_rtcp_ssrc_jitter,
           { "Interarrival jitter", "rtcp.ssrc.jitter", FT_UINT32, BASE_DEC, NULL,
-            0x0, "In RTP timestamp units", HFILL }},
+            0x0, NULL, HFILL }},
         { &hf_rtcp_ssrc_lsr,
           { "Last SR timestamp", "rtcp.ssrc.lsr", FT_UINT32, BASE_DEC, NULL, 0x0,
             NULL, HFILL }},
@@ -444,7 +444,7 @@ proto_register_rtcp(void)
             NULL, 0x0, NULL, HFILL }},
         { &hf_rtcp_setup_frame,
           { "Setup frame", "rtcp.setup-frame", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
-            "Frame of the SDP that set up this stream", HFILL }},
+            NULL, HFILL }},
     };
     static int *ett[] = {
         &ett_rtcp,
@@ -466,16 +466,3 @@ proto_reg_handoff_rtcp(void)
     heur_dissector_add("udp", dissect_rtcp_heur, "RTCP over UDP", "rtcp_udp",
                        proto_rtcp, HEURISTIC_ENABLE);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

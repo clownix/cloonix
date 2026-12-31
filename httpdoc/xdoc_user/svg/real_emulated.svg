@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.gb{font-size:11px;font-weight:bold;fill:#27ae60}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+.zonep{fill:#faf5fd;stroke:#8e44ad;stroke-width:1.5;stroke-dasharray:7 4}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">What is real in cloonix, and what is modelled</text>
+<rect class="blu" x="200" y="40" width="165" height="28" rx="4"/>
+<text x="282.5" y="59" text-anchor="middle" class="b">the cable</text>
+<rect class="blu" x="371" y="40" width="165" height="28" rx="4"/>
+<text x="453.5" y="59" text-anchor="middle" class="b">wifi</text>
+<rect class="blu" x="542" y="40" width="165" height="28" rx="4"/>
+<text x="624.5" y="59" text-anchor="middle" class="b">the satellite</text>
+<rect class="zonep" x="713" y="40" width="165" height="28" rx="4"/>
+<text x="795.5" y="59" text-anchor="middle" class="b">LTE, 5G</text>
+<rect class="grn" x="20" y="78" width="170" height="66" rx="6"/>
+<text x="105" y="106" text-anchor="middle" class="b">the software</text>
+<text x="105" y="124" text-anchor="middle" class="gb">real</text>
+<rect class="grn" x="200" y="78" width="165" height="66" rx="6"/>
+<text x="282.5" y="106" text-anchor="middle" class="s">the programs of</text>
+<text x="282.5" y="120" text-anchor="middle" class="s">the real network</text>
+<rect class="grn" x="371" y="78" width="165" height="66" rx="6"/>
+<text x="453.5" y="106" text-anchor="middle" class="s">the programs of</text>
+<text x="453.5" y="120" text-anchor="middle" class="s">the real network</text>
+<rect class="grn" x="542" y="78" width="165" height="66" rx="6"/>
+<text x="624.5" y="106" text-anchor="middle" class="s">the programs of</text>
+<text x="624.5" y="120" text-anchor="middle" class="s">the real network</text>
+<rect class="grn" x="713" y="78" width="165" height="66" rx="6"/>
+<text x="795.5" y="106" text-anchor="middle" class="s">the programs of</text>
+<text x="795.5" y="120" text-anchor="middle" class="s">the real network</text>
+<rect class="grn" x="20" y="152" width="170" height="66" rx="6"/>
+<text x="105" y="180" text-anchor="middle" class="b">the frames</text>
+<text x="105" y="198" text-anchor="middle" class="gb">real</text>
+<rect class="grn" x="200" y="152" width="165" height="66" rx="6"/>
+<text x="282.5" y="180" text-anchor="middle" class="s">ethernet frames on a</text>
+<text x="282.5" y="194" text-anchor="middle" class="s">bridge of the kernel</text>
+<rect class="grn" x="371" y="152" width="165" height="66" rx="6"/>
+<text x="453.5" y="180" text-anchor="middle" class="s">802.11 frames of real</text>
+<text x="453.5" y="194" text-anchor="middle" class="s">mac80211_hwsim radios</text>
+<rect class="grn" x="542" y="152" width="165" height="66" rx="6"/>
+<text x="624.5" y="180" text-anchor="middle" class="s">DVB-S2 and DVB-RCS2</text>
+<text x="624.5" y="194" text-anchor="middle" class="s">frames built byte by byte</text>
+<rect class="grn" x="713" y="152" width="165" height="66" rx="6"/>
+<text x="795.5" y="180" text-anchor="middle" class="s">MAC, RLC, PDCP, NAS</text>
+<text x="795.5" y="194" text-anchor="middle" class="s">built byte by byte</text>
+<rect class="yel" x="20" y="226" width="170" height="66" rx="6"/>
+<text x="105" y="254" text-anchor="middle" class="b">the medium</text>
+<text x="105" y="272" text-anchor="middle" class="s">modelled</text>
+<rect class="yel" x="200" y="226" width="165" height="66" rx="6"/>
+<text x="282.5" y="254" text-anchor="middle" class="s">a2b: loss, delay, rate,</text>
+<text x="282.5" y="268" text-anchor="middle" class="s">a profile in time</text>
+<rect class="yel" x="371" y="226" width="165" height="66" rx="6"/>
+<text x="453.5" y="254" text-anchor="middle" class="s">airs: who hears whom;</text>
+<text x="453.5" y="268" text-anchor="middle" class="s">a path loss on the map</text>
+<rect class="yel" x="542" y="226" width="165" height="66" rx="6"/>
+<text x="624.5" y="254" text-anchor="middle" class="s">a c/n per link, a delay</text>
+<text x="624.5" y="268" text-anchor="middle" class="s">per crossing, fades</text>
+<rect class="yel" x="713" y="226" width="165" height="66" rx="6"/>
+<text x="795.5" y="254" text-anchor="middle" class="s">a sinr per block, from</text>
+<text x="795.5" y="268" text-anchor="middle" class="s">distances, loads, fading</text>
+<text x="450" y="314" text-anchor="middle" class="s">a configuration works or fails here for the reason it does on real machines; the timing of silicon and the physics of a radio are outside</text>
+</svg>

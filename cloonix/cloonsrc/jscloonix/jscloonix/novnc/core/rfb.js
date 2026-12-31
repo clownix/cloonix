@@ -5,37 +5,27 @@
  *
  * See README.md for usage and integration instructions.
  *
+ * In cloonix: what its one server, that of cloonix-kvm, does. The raw and
+ * hextile rectangles, no password, no clipboard; the rest is taken out.
  */
 
-import { toUnsigned32bit, toSigned32bit } from './util/int.js';
 import * as Log from './util/logging.js';
-import { encodeUTF8, decodeUTF8 } from './util/strings.js';
+import { decodeUTF8 } from './util/strings.js';
 import { dragThreshold } from './util/browser.js';
 import { clientToElement } from './util/element.js';
 import { setCapture } from './util/events.js';
 import EventTargetMixin from './util/eventtarget.js';
 import Display from "./display.js";
-import Inflator from "./inflator.js";
-import Deflator from "./deflator.js";
 import Keyboard from "./input/keyboard.js";
 import GestureHandler from "./input/gesturehandler.js";
 import Cursor from "./util/cursor.js";
 import Websock from "./websock.js";
-import DES from "./des.js";
 import KeyTable from "./input/keysym.js";
 import XtScancode from "./input/xtscancodes.js";
 import { encodings } from "./encodings.js";
-import RSAAESAuthenticationState from "./ra2.js";
-import { MD5 } from "./util/md5.js";
 
 import RawDecoder from "./decoders/raw.js";
-import CopyRectDecoder from "./decoders/copyrect.js";
-import RREDecoder from "./decoders/rre.js";
 import HextileDecoder from "./decoders/hextile.js";
-import TightDecoder from "./decoders/tight.js";
-import TightPNGDecoder from "./decoders/tightpng.js";
-import ZRLEDecoder from "./decoders/zrle.js";
-import JPEGDecoder from "./decoders/jpeg.js";
 
 // How many seconds to wait for a disconnect to finish
 const DISCONNECT_TIMEOUT = 3;
@@ -54,37 +44,8 @@ const GESTURE_SCRLSENS = 50;
 const DOUBLE_TAP_TIMEOUT = 1000;
 const DOUBLE_TAP_THRESHOLD = 50;
 
-// Security types
+// The security of the server of cloonix-kvm, the one that the doors give
 const securityTypeNone              = 1;
-const securityTypeVNCAuth           = 2;
-const securityTypeRA2ne             = 6;
-const securityTypeTight             = 16;
-const securityTypeVeNCrypt          = 19;
-const securityTypeXVP               = 22;
-const securityTypeARD               = 30;
-const securityTypeMSLogonII         = 113;
-
-// Special Tight security types
-const securityTypeUnixLogon         = 129;
-
-// VeNCrypt security types
-const securityTypePlain             = 256;
-
-// Extended clipboard pseudo-encoding formats
-const extendedClipboardFormatText   = 1;
-/*eslint-disable no-unused-vars */
-const extendedClipboardFormatRtf    = 1 << 1;
-const extendedClipboardFormatHtml   = 1 << 2;
-const extendedClipboardFormatDib    = 1 << 3;
-const extendedClipboardFormatFiles  = 1 << 4;
-/*eslint-enable */
-
-// Extended clipboard pseudo-encoding actions
-const extendedClipboardActionCaps    = 1 << 24;
-const extendedClipboardActionRequest = 1 << 25;
-const extendedClipboardActionPeek    = 1 << 26;
-const extendedClipboardActionNotify  = 1 << 27;
-const extendedClipboardActionProvide = 1 << 28;
 
 export default class RFB extends EventTargetMixin {
     constructor(target, urlOrChannel, options) {
@@ -114,7 +75,6 @@ export default class RFB extends EventTargetMixin {
 
         // Connection details
         options = options || {};
-        this._rfbCredentials = options.credentials || {};
         this._shared = 'shared' in options ? !!options.shared : true;
         this._repeaterID = options.repeaterID || '';
         this._wsProtocols = options.wsProtocols || [];
@@ -124,21 +84,14 @@ export default class RFB extends EventTargetMixin {
         this._rfbInitState = '';
         this._rfbAuthScheme = -1;
         this._rfbCleanDisconnect = true;
-        this._rfbRSAAESAuthenticationState = null;
 
-        // Server capabilities
         this._rfbVersion = 0;
         this._rfbMaxVersion = 3.8;
-        this._rfbTightVNC = false;
-        this._rfbVeNCryptState = 0;
-        this._rfbXvpVer = 0;
 
         this._fbWidth = 0;
         this._fbHeight = 0;
 
         this._fbName = "";
-
-        this._capabilities = { power: false };
 
         this._supportsFence = false;
 
@@ -151,9 +104,6 @@ export default class RFB extends EventTargetMixin {
 
         this._qemuExtKeyEventSupported = false;
 
-        this._clipboardText = null;
-        this._clipboardServerCapabilitiesActions = {};
-        this._clipboardServerCapabilitiesFormats = {};
 
         // Internal objects
         this._sock = null;              // Websock object
@@ -203,8 +153,6 @@ export default class RFB extends EventTargetMixin {
             handleMouse: this._handleMouse.bind(this),
             handleWheel: this._handleWheel.bind(this),
             handleGesture: this._handleGesture.bind(this),
-            handleRSAAESCredentialsRequired: this._handleRSAAESCredentialsRequired.bind(this),
-            handleRSAAESServerVerification: this._handleRSAAESServerVerification.bind(this),
         };
 
         // main setup
@@ -242,13 +190,7 @@ export default class RFB extends EventTargetMixin {
 
         // populate decoder array with objects
         this._decoders[encodings.encodingRaw] = new RawDecoder();
-        this._decoders[encodings.encodingCopyRect] = new CopyRectDecoder();
-        this._decoders[encodings.encodingRRE] = new RREDecoder();
         this._decoders[encodings.encodingHextile] = new HextileDecoder();
-        this._decoders[encodings.encodingTight] = new TightDecoder();
-        this._decoders[encodings.encodingTightPNG] = new TightPNGDecoder();
-        this._decoders[encodings.encodingZRLE] = new ZRLEDecoder();
-        this._decoders[encodings.encodingJPEG] = new JPEGDecoder();
 
         // NB: nothing that needs explicit teardown should be done
         // before this point, since this can throw an exception
@@ -316,8 +258,6 @@ export default class RFB extends EventTargetMixin {
             }
         }
     }
-
-    get capabilities() { return this._capabilities; }
 
     get clippingViewport() { return this._clippingViewport; }
     _setClippingViewport(on) {
@@ -416,21 +356,9 @@ export default class RFB extends EventTargetMixin {
         this._sock.off('error');
         this._sock.off('message');
         this._sock.off('open');
-        if (this._rfbRSAAESAuthenticationState !== null) {
-            this._rfbRSAAESAuthenticationState.disconnect();
-        }
     }
 
-    approveServer() {
-        if (this._rfbRSAAESAuthenticationState !== null) {
-            this._rfbRSAAESAuthenticationState.approveServer();
-        }
-    }
 
-    sendCredentials(creds) {
-        this._rfbCredentials = creds;
-        this._resumeAuthentication();
-    }
 
     sendCtrlAltDel() {
         if (this._rfbConnectionState !== 'connected' || this._viewOnly) { return; }
@@ -444,17 +372,8 @@ export default class RFB extends EventTargetMixin {
         this.sendKey(KeyTable.XK_Control_L, "ControlLeft", false);
     }
 
-    machineShutdown() {
-        this._xvpOp(1, 2);
-    }
 
-    machineReboot() {
-        this._xvpOp(1, 3);
-    }
 
-    machineReset() {
-        this._xvpOp(1, 4);
-    }
 
     // Send a key press. If 'down' is not specified then send a down key
     // followed by an up key.
@@ -493,41 +412,6 @@ export default class RFB extends EventTargetMixin {
         this._canvas.blur();
     }
 
-    clipboardPasteFrom(text) {
-        if (this._rfbConnectionState !== 'connected' || this._viewOnly) { return; }
-
-        if (this._clipboardServerCapabilitiesFormats[extendedClipboardFormatText] &&
-            this._clipboardServerCapabilitiesActions[extendedClipboardActionNotify]) {
-
-            this._clipboardText = text;
-            RFB.messages.extendedClipboardNotify(this._sock, [extendedClipboardFormatText]);
-        } else {
-            let length, i;
-            let data;
-
-            length = 0;
-            // eslint-disable-next-line no-unused-vars
-            for (let codePoint of text) {
-                length++;
-            }
-
-            data = new Uint8Array(length);
-
-            i = 0;
-            for (let codePoint of text) {
-                let code = codePoint.codePointAt(0);
-
-                /* Only ISO 8859-1 is supported */
-                if (code > 0xff) {
-                    code = 0x3f; // '?'
-                }
-
-                data[i++] = code;
-            }
-
-            RFB.messages.clientCutText(this._sock, data);
-        }
-    }
 
     getImageData() {
         return this._display.getImageData();
@@ -953,11 +837,6 @@ export default class RFB extends EventTargetMixin {
         return false;
     }
 
-    _setCapability(cap, val) {
-        this._capabilities[cap] = val;
-        this.dispatchEvent(new CustomEvent("capabilities",
-                                           { detail: { capabilities: this._capabilities } }));
-    }
 
     _handleMessage() {
         if (this._sock.rQlen === 0) {
@@ -1399,21 +1278,6 @@ export default class RFB extends EventTargetMixin {
         this._rfbInitState = 'Security';
     }
 
-    _isSupportedSecurityType(type) {
-        const clientTypes = [
-            securityTypeNone,
-            securityTypeVNCAuth,
-            securityTypeRA2ne,
-            securityTypeTight,
-            securityTypeVeNCrypt,
-            securityTypeXVP,
-            securityTypeARD,
-            securityTypeMSLogonII,
-            securityTypePlain,
-        ];
-
-        return clientTypes.includes(type);
-    }
 
     _negotiateSecurity() {
         if (this._rfbVersion >= 3.7) {
@@ -1434,11 +1298,8 @@ export default class RFB extends EventTargetMixin {
             // Look for a matching security type in the order that the
             // server prefers
             this._rfbAuthScheme = -1;
-            for (let type of types) {
-                if (this._isSupportedSecurityType(type)) {
-                    this._rfbAuthScheme = type;
-                    break;
-                }
+            if (types.includes(securityTypeNone)) {
+                this._rfbAuthScheme = securityTypeNone;
             }
 
             if (this._rfbAuthScheme === -1) {
@@ -1496,518 +1357,26 @@ export default class RFB extends EventTargetMixin {
         }
     }
 
-    // authentication
-    _negotiateXvpAuth() {
-        if (this._rfbCredentials.username === undefined ||
-            this._rfbCredentials.password === undefined ||
-            this._rfbCredentials.target === undefined) {
-            this.dispatchEvent(new CustomEvent(
-                "credentialsrequired",
-                { detail: { types: ["username", "password", "target"] } }));
-            return false;
-        }
 
-        const xvpAuthStr = String.fromCharCode(this._rfbCredentials.username.length) +
-                           String.fromCharCode(this._rfbCredentials.target.length) +
-                           this._rfbCredentials.username +
-                           this._rfbCredentials.target;
-        this._sock.sendString(xvpAuthStr);
-        this._rfbAuthScheme = securityTypeVNCAuth;
-        return this._negotiateAuthentication();
-    }
 
-    // VeNCrypt authentication, currently only supports version 0.2 and only Plain subtype
-    _negotiateVeNCryptAuth() {
 
-        // waiting for VeNCrypt version
-        if (this._rfbVeNCryptState == 0) {
-            if (this._sock.rQwait("vencrypt version", 2)) { return false; }
 
-            const major = this._sock.rQshift8();
-            const minor = this._sock.rQshift8();
 
-            if (!(major == 0 && minor == 2)) {
-                return this._fail("Unsupported VeNCrypt version " + major + "." + minor);
-            }
 
-            this._sock.send([0, 2]);
-            this._rfbVeNCryptState = 1;
-        }
 
-        // waiting for ACK
-        if (this._rfbVeNCryptState == 1) {
-            if (this._sock.rQwait("vencrypt ack", 1)) { return false; }
 
-            const res = this._sock.rQshift8();
 
-            if (res != 0) {
-                return this._fail("VeNCrypt failure " + res);
-            }
 
-            this._rfbVeNCryptState = 2;
-        }
-        // must fall through here (i.e. no "else if"), beacause we may have already received
-        // the subtypes length and won't be called again
 
-        if (this._rfbVeNCryptState == 2) { // waiting for subtypes length
-            if (this._sock.rQwait("vencrypt subtypes length", 1)) { return false; }
 
-            const subtypesLength = this._sock.rQshift8();
-            if (subtypesLength < 1) {
-                return this._fail("VeNCrypt subtypes empty");
-            }
 
-            this._rfbVeNCryptSubtypesLength = subtypesLength;
-            this._rfbVeNCryptState = 3;
-        }
 
-        // waiting for subtypes list
-        if (this._rfbVeNCryptState == 3) {
-            if (this._sock.rQwait("vencrypt subtypes", 4 * this._rfbVeNCryptSubtypesLength)) { return false; }
-
-            const subtypes = [];
-            for (let i = 0; i < this._rfbVeNCryptSubtypesLength; i++) {
-                subtypes.push(this._sock.rQshift32());
-            }
-
-            // Look for a matching security type in the order that the
-            // server prefers
-            this._rfbAuthScheme = -1;
-            for (let type of subtypes) {
-                // Avoid getting in to a loop
-                if (type === securityTypeVeNCrypt) {
-                    continue;
-                }
-
-                if (this._isSupportedSecurityType(type)) {
-                    this._rfbAuthScheme = type;
-                    break;
-                }
-            }
-
-            if (this._rfbAuthScheme === -1) {
-                return this._fail("Unsupported security types (types: " + subtypes + ")");
-            }
-
-            this._sock.send([this._rfbAuthScheme >> 24,
-                             this._rfbAuthScheme >> 16,
-                             this._rfbAuthScheme >> 8,
-                             this._rfbAuthScheme]);
-
-            this._rfbVeNCryptState == 4;
-            return true;
-        }
-    }
-
-    _negotiatePlainAuth() {
-        if (this._rfbCredentials.username === undefined ||
-            this._rfbCredentials.password === undefined) {
-            this.dispatchEvent(new CustomEvent(
-                "credentialsrequired",
-                { detail: { types: ["username", "password"] } }));
-            return false;
-        }
-
-        const user = encodeUTF8(this._rfbCredentials.username);
-        const pass = encodeUTF8(this._rfbCredentials.password);
-
-        this._sock.send([
-            (user.length >> 24) & 0xFF,
-            (user.length >> 16) & 0xFF,
-            (user.length >> 8) & 0xFF,
-            user.length & 0xFF
-        ]);
-        this._sock.send([
-            (pass.length >> 24) & 0xFF,
-            (pass.length >> 16) & 0xFF,
-            (pass.length >> 8) & 0xFF,
-            pass.length & 0xFF
-        ]);
-        this._sock.sendString(user);
-        this._sock.sendString(pass);
-
-        this._rfbInitState = "SecurityResult";
-        return true;
-    }
-
-    _negotiateStdVNCAuth() {
-        if (this._sock.rQwait("auth challenge", 16)) { return false; }
-
-        if (this._rfbCredentials.password === undefined) {
-            this.dispatchEvent(new CustomEvent(
-                "credentialsrequired",
-                { detail: { types: ["password"] } }));
-            return false;
-        }
-
-        // TODO(directxman12): make genDES not require an Array
-        const challenge = Array.prototype.slice.call(this._sock.rQshiftBytes(16));
-        const response = RFB.genDES(this._rfbCredentials.password, challenge);
-        this._sock.send(response);
-        this._rfbInitState = "SecurityResult";
-        return true;
-    }
-
-    _negotiateARDAuth() {
-
-        if (this._rfbCredentials.username === undefined ||
-            this._rfbCredentials.password === undefined) {
-            this.dispatchEvent(new CustomEvent(
-                "credentialsrequired",
-                { detail: { types: ["username", "password"] } }));
-            return false;
-        }
-
-        if (this._rfbCredentials.ardPublicKey != undefined &&
-            this._rfbCredentials.ardCredentials != undefined) {
-            // if the async web crypto is done return the results
-            this._sock.send(this._rfbCredentials.ardCredentials);
-            this._sock.send(this._rfbCredentials.ardPublicKey);
-            this._rfbCredentials.ardCredentials = null;
-            this._rfbCredentials.ardPublicKey = null;
-            this._rfbInitState = "SecurityResult";
-            return true;
-        }
-
-        if (this._sock.rQwait("read ard", 4)) { return false; }
-
-        let generator = this._sock.rQshiftBytes(2);   // DH base generator value
-
-        let keyLength = this._sock.rQshift16();
-
-        if (this._sock.rQwait("read ard keylength", keyLength*2, 4)) { return false; }
-
-        // read the server values
-        let prime = this._sock.rQshiftBytes(keyLength);  // predetermined prime modulus
-        let serverPublicKey = this._sock.rQshiftBytes(keyLength); // other party's public key
-
-        let clientPrivateKey = window.crypto.getRandomValues(new Uint8Array(keyLength));
-        let padding = Array.from(window.crypto.getRandomValues(new Uint8Array(64)), byte => String.fromCharCode(65+byte%26)).join('');
-
-        this._negotiateARDAuthAsync(generator, keyLength, prime, serverPublicKey, clientPrivateKey, padding);
-
-        return false;
-    }
-
-    _modPow(base, exponent, modulus) {
-
-        let baseHex = "0x"+Array.from(base, byte => ('0' + (byte & 0xFF).toString(16)).slice(-2)).join('');
-        let exponentHex = "0x"+Array.from(exponent, byte => ('0' + (byte & 0xFF).toString(16)).slice(-2)).join('');
-        let modulusHex = "0x"+Array.from(modulus, byte => ('0' + (byte & 0xFF).toString(16)).slice(-2)).join('');
-
-        let b = BigInt(baseHex);
-        let e = BigInt(exponentHex);
-        let m = BigInt(modulusHex);
-        let r = 1n;
-        b = b % m;
-        while (e > 0) {
-            if (e % 2n === 1n) {
-                r = (r * b) % m;
-            }
-            e = e / 2n;
-            b = (b * b) % m;
-        }
-        let hexResult = r.toString(16);
-
-        while (hexResult.length/2<exponent.length || (hexResult.length%2 != 0)) {
-            hexResult = "0"+hexResult;
-        }
-
-        let bytesResult = [];
-        for (let c = 0; c < hexResult.length; c += 2) {
-            bytesResult.push(parseInt(hexResult.substr(c, 2), 16));
-        }
-        return bytesResult;
-    }
-
-    async _aesEcbEncrypt(string, key) {
-        // perform AES-ECB blocks
-        let keyString = Array.from(key, byte => String.fromCharCode(byte)).join('');
-        let aesKey = await window.crypto.subtle.importKey("raw", MD5(keyString), {name: "AES-CBC"}, false, ["encrypt"]);
-        let data = new Uint8Array(string.length);
-        for (let i = 0; i < string.length; ++i) {
-            data[i] = string.charCodeAt(i);
-        }
-        let encrypted = new Uint8Array(data.length);
-        for (let i=0;i<data.length;i+=16) {
-            let block = data.slice(i, i+16);
-            let encryptedBlock = await window.crypto.subtle.encrypt({name: "AES-CBC", iv: block},
-                                                                    aesKey, new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-            );
-            encrypted.set((new Uint8Array(encryptedBlock)).slice(0, 16), i);
-        }
-        return encrypted;
-    }
-
-    async _negotiateARDAuthAsync(generator, keyLength, prime, serverPublicKey, clientPrivateKey, padding) {
-        // calculate the DH keys
-        let clientPublicKey = this._modPow(generator, clientPrivateKey, prime);
-        let sharedKey = this._modPow(serverPublicKey, clientPrivateKey, prime);
-
-        let username = encodeUTF8(this._rfbCredentials.username).substring(0, 63);
-        let password = encodeUTF8(this._rfbCredentials.password).substring(0, 63);
-
-        let paddedUsername = username + '\0' + padding.substring(0, 63);
-        let paddedPassword = password + '\0' + padding.substring(0, 63);
-        let credentials = paddedUsername.substring(0, 64) + paddedPassword.substring(0, 64);
-
-        let encrypted = await this._aesEcbEncrypt(credentials, sharedKey);
-
-        this._rfbCredentials.ardCredentials = encrypted;
-        this._rfbCredentials.ardPublicKey = clientPublicKey;
-
-        this._resumeAuthentication();
-    }
-
-    _negotiateTightUnixAuth() {
-        if (this._rfbCredentials.username === undefined ||
-            this._rfbCredentials.password === undefined) {
-            this.dispatchEvent(new CustomEvent(
-                "credentialsrequired",
-                { detail: { types: ["username", "password"] } }));
-            return false;
-        }
-
-        this._sock.send([0, 0, 0, this._rfbCredentials.username.length]);
-        this._sock.send([0, 0, 0, this._rfbCredentials.password.length]);
-        this._sock.sendString(this._rfbCredentials.username);
-        this._sock.sendString(this._rfbCredentials.password);
-        this._rfbInitState = "SecurityResult";
-        return true;
-    }
-
-    _negotiateTightTunnels(numTunnels) {
-        const clientSupportedTunnelTypes = {
-            0: { vendor: 'TGHT', signature: 'NOTUNNEL' }
-        };
-        const serverSupportedTunnelTypes = {};
-        // receive tunnel capabilities
-        for (let i = 0; i < numTunnels; i++) {
-            const capCode = this._sock.rQshift32();
-            const capVendor = this._sock.rQshiftStr(4);
-            const capSignature = this._sock.rQshiftStr(8);
-            serverSupportedTunnelTypes[capCode] = { vendor: capVendor, signature: capSignature };
-        }
-
-        Log.Debug("Server Tight tunnel types: " + serverSupportedTunnelTypes);
-
-        // Siemens touch panels have a VNC server that supports NOTUNNEL,
-        // but forgets to advertise it. Try to detect such servers by
-        // looking for their custom tunnel type.
-        if (serverSupportedTunnelTypes[1] &&
-            (serverSupportedTunnelTypes[1].vendor === "SICR") &&
-            (serverSupportedTunnelTypes[1].signature === "SCHANNEL")) {
-            Log.Debug("Detected Siemens server. Assuming NOTUNNEL support.");
-            serverSupportedTunnelTypes[0] = { vendor: 'TGHT', signature: 'NOTUNNEL' };
-        }
-
-        // choose the notunnel type
-        if (serverSupportedTunnelTypes[0]) {
-            if (serverSupportedTunnelTypes[0].vendor != clientSupportedTunnelTypes[0].vendor ||
-                serverSupportedTunnelTypes[0].signature != clientSupportedTunnelTypes[0].signature) {
-                return this._fail("Client's tunnel type had the incorrect " +
-                                  "vendor or signature");
-            }
-            Log.Debug("Selected tunnel type: " + clientSupportedTunnelTypes[0]);
-            this._sock.send([0, 0, 0, 0]);  // use NOTUNNEL
-            return false; // wait until we receive the sub auth count to continue
-        } else {
-            return this._fail("Server wanted tunnels, but doesn't support " +
-                              "the notunnel type");
-        }
-    }
-
-    _negotiateTightAuth() {
-        if (!this._rfbTightVNC) {  // first pass, do the tunnel negotiation
-            if (this._sock.rQwait("num tunnels", 4)) { return false; }
-            const numTunnels = this._sock.rQshift32();
-            if (numTunnels > 0 && this._sock.rQwait("tunnel capabilities", 16 * numTunnels, 4)) { return false; }
-
-            this._rfbTightVNC = true;
-
-            if (numTunnels > 0) {
-                this._negotiateTightTunnels(numTunnels);
-                return false;  // wait until we receive the sub auth to continue
-            }
-        }
-
-        // second pass, do the sub-auth negotiation
-        if (this._sock.rQwait("sub auth count", 4)) { return false; }
-        const subAuthCount = this._sock.rQshift32();
-        if (subAuthCount === 0) {  // empty sub-auth list received means 'no auth' subtype selected
-            this._rfbInitState = 'SecurityResult';
-            return true;
-        }
-
-        if (this._sock.rQwait("sub auth capabilities", 16 * subAuthCount, 4)) { return false; }
-
-        const clientSupportedTypes = {
-            'STDVNOAUTH__': 1,
-            'STDVVNCAUTH_': 2,
-            'TGHTULGNAUTH': 129
-        };
-
-        const serverSupportedTypes = [];
-
-        for (let i = 0; i < subAuthCount; i++) {
-            this._sock.rQshift32(); // capNum
-            const capabilities = this._sock.rQshiftStr(12);
-            serverSupportedTypes.push(capabilities);
-        }
-
-        Log.Debug("Server Tight authentication types: " + serverSupportedTypes);
-
-        for (let authType in clientSupportedTypes) {
-            if (serverSupportedTypes.indexOf(authType) != -1) {
-                this._sock.send([0, 0, 0, clientSupportedTypes[authType]]);
-                Log.Debug("Selected authentication type: " + authType);
-
-                switch (authType) {
-                    case 'STDVNOAUTH__':  // no auth
-                        this._rfbInitState = 'SecurityResult';
-                        return true;
-                    case 'STDVVNCAUTH_':
-                        this._rfbAuthScheme = securityTypeVNCAuth;
-                        return true;
-                    case 'TGHTULGNAUTH':
-                        this._rfbAuthScheme = securityTypeUnixLogon;
-                        return true;
-                    default:
-                        return this._fail("Unsupported tiny auth scheme " +
-                                          "(scheme: " + authType + ")");
-                }
-            }
-        }
-
-        return this._fail("No supported sub-auth types!");
-    }
-
-    _handleRSAAESCredentialsRequired(event) {
-        this.dispatchEvent(event);
-    }
-
-    _handleRSAAESServerVerification(event) {
-        this.dispatchEvent(event);
-    }
-
-    _negotiateRA2neAuth() {
-        if (this._rfbRSAAESAuthenticationState === null) {
-            this._rfbRSAAESAuthenticationState = new RSAAESAuthenticationState(this._sock, () => this._rfbCredentials);
-            this._rfbRSAAESAuthenticationState.addEventListener(
-                "serververification", this._eventHandlers.handleRSAAESServerVerification);
-            this._rfbRSAAESAuthenticationState.addEventListener(
-                "credentialsrequired", this._eventHandlers.handleRSAAESCredentialsRequired);
-        }
-        this._rfbRSAAESAuthenticationState.checkInternalEvents();
-        if (!this._rfbRSAAESAuthenticationState.hasStarted) {
-            this._rfbRSAAESAuthenticationState.negotiateRA2neAuthAsync()
-                .catch((e) => {
-                    if (e.message !== "disconnect normally") {
-                        this._fail(e.message);
-                    }
-                }).then(() => {
-                    this.dispatchEvent(new CustomEvent('securityresult'));
-                    this._rfbInitState = "SecurityResult";
-                    return true;
-                }).finally(() => {
-                    this._rfbRSAAESAuthenticationState.removeEventListener(
-                        "serververification", this._eventHandlers.handleRSAAESServerVerification);
-                    this._rfbRSAAESAuthenticationState.removeEventListener(
-                        "credentialsrequired", this._eventHandlers.handleRSAAESCredentialsRequired);
-                    this._rfbRSAAESAuthenticationState = null;
-                });
-        }
-        return false;
-    }
-
-    _negotiateMSLogonIIAuth() {
-        if (this._sock.rQwait("mslogonii dh param", 24)) { return false; }
-
-        if (this._rfbCredentials.username === undefined ||
-            this._rfbCredentials.password === undefined) {
-            this.dispatchEvent(new CustomEvent(
-                "credentialsrequired",
-                { detail: { types: ["username", "password"] } }));
-            return false;
-        }
-
-        const g = this._sock.rQshiftBytes(8);
-        const p = this._sock.rQshiftBytes(8);
-        const A = this._sock.rQshiftBytes(8);
-        const b = window.crypto.getRandomValues(new Uint8Array(8));
-        const B = new Uint8Array(this._modPow(g, b, p));
-        const secret = new Uint8Array(this._modPow(A, b, p));
-
-        const des = new DES(secret);
-        const username = encodeUTF8(this._rfbCredentials.username).substring(0, 255);
-        const password = encodeUTF8(this._rfbCredentials.password).substring(0, 63);
-        const usernameBytes = new Uint8Array(256);
-        const passwordBytes = new Uint8Array(64);
-        window.crypto.getRandomValues(usernameBytes);
-        window.crypto.getRandomValues(passwordBytes);
-        for (let i = 0; i < username.length; i++) {
-            usernameBytes[i] = username.charCodeAt(i);
-        }
-        usernameBytes[username.length] = 0;
-        for (let i = 0; i < password.length; i++) {
-            passwordBytes[i] = password.charCodeAt(i);
-        }
-        passwordBytes[password.length] = 0;
-        let x = new Uint8Array(secret);
-        for (let i = 0; i < 32; i++) {
-            for (let j = 0; j < 8; j++) {
-                x[j] ^= usernameBytes[i * 8 + j];
-            }
-            x = des.enc8(x);
-            usernameBytes.set(x, i * 8);
-        }
-        x = new Uint8Array(secret);
-        for (let i = 0; i < 8; i++) {
-            for (let j = 0; j < 8; j++) {
-                x[j] ^= passwordBytes[i * 8 + j];
-            }
-            x = des.enc8(x);
-            passwordBytes.set(x, i * 8);
-        }
-        this._sock.send(B);
-        this._sock.send(usernameBytes);
-        this._sock.send(passwordBytes);
-        this._rfbInitState = "SecurityResult";
-        return true;
-    }
 
     _negotiateAuthentication() {
         switch (this._rfbAuthScheme) {
             case securityTypeNone:
                 this._rfbInitState = 'SecurityResult';
                 return true;
-
-            case securityTypeXVP:
-                return this._negotiateXvpAuth();
-
-            case securityTypeARD:
-                return this._negotiateARDAuth();
-
-            case securityTypeVNCAuth:
-                return this._negotiateStdVNCAuth();
-
-            case securityTypeTight:
-                return this._negotiateTightAuth();
-
-            case securityTypeVeNCrypt:
-                return this._negotiateVeNCryptAuth();
-
-            case securityTypePlain:
-                return this._negotiatePlainAuth();
-
-            case securityTypeUnixLogon:
-                return this._negotiateTightUnixAuth();
-
-            case securityTypeRA2ne:
-                return this._negotiateRA2neAuth();
-
-            case securityTypeMSLogonII:
-                return this._negotiateMSLogonIIAuth();
 
             default:
                 return this._fail("Unsupported auth scheme (scheme: " +
@@ -2077,30 +1446,6 @@ export default class RFB extends EventTargetMixin {
         let name = this._sock.rQshiftStr(nameLength);
         name = decodeUTF8(name, true);
 
-        if (this._rfbTightVNC) {
-            if (this._sock.rQwait('TightVNC extended server init header', 8, 24 + nameLength)) { return false; }
-            // In TightVNC mode, ServerInit message is extended
-            const numServerMessages = this._sock.rQshift16();
-            const numClientMessages = this._sock.rQshift16();
-            const numEncodings = this._sock.rQshift16();
-            this._sock.rQskipBytes(2);  // padding
-
-            const totalMessagesLength = (numServerMessages + numClientMessages + numEncodings) * 16;
-            if (this._sock.rQwait('TightVNC extended server init header', totalMessagesLength, 32 + nameLength)) { return false; }
-
-            // we don't actually do anything with the capability information that TIGHT sends,
-            // so we just skip the all of this.
-
-            // TIGHT server message capabilities
-            this._sock.rQskipBytes(16 * numServerMessages);
-
-            // TIGHT client message capabilities
-            this._sock.rQskipBytes(16 * numClientMessages);
-
-            // TIGHT encoding capabilities
-            this._sock.rQskipBytes(16 * numEncodings);
-        }
-
         // NB(directxman12): these are down here so that we don't run them multiple times
         //                   if we backtrack
         Log.Info("Screen: " + width + "x" + height +
@@ -2139,15 +1484,9 @@ export default class RFB extends EventTargetMixin {
         const encs = [];
 
         // In preference order
-        encs.push(encodings.encodingCopyRect);
         // Only supported with full depth support
         if (this._fbDepth == 24) {
-            encs.push(encodings.encodingTight);
-            encs.push(encodings.encodingTightPNG);
-            encs.push(encodings.encodingZRLE);
-            encs.push(encodings.encodingJPEG);
             encs.push(encodings.encodingHextile);
-            encs.push(encodings.encodingRRE);
         }
         encs.push(encodings.encodingRaw);
 
@@ -2159,11 +1498,9 @@ export default class RFB extends EventTargetMixin {
         encs.push(encodings.pseudoEncodingLastRect);
         encs.push(encodings.pseudoEncodingQEMUExtendedKeyEvent);
         encs.push(encodings.pseudoEncodingExtendedDesktopSize);
-        encs.push(encodings.pseudoEncodingXvp);
         encs.push(encodings.pseudoEncodingFence);
         encs.push(encodings.pseudoEncodingContinuousUpdates);
         encs.push(encodings.pseudoEncodingDesktopName);
-        encs.push(encodings.pseudoEncodingExtendedClipboard);
 
         if (this._fbDepth == 24) {
             encs.push(encodings.pseudoEncodingVMwareCursor);
@@ -2212,13 +1549,6 @@ export default class RFB extends EventTargetMixin {
         }
     }
 
-    // Resume authentication handshake after it was paused for some
-    // reason, e.g. waiting for a password from the user
-    _resumeAuthentication() {
-        // We use setTimeout() so it's run in its own context, just like
-        // it originally did via the WebSocket's event handler
-        setTimeout(this._initMsg.bind(this), 0);
-    }
 
     _handleSetColourMapMsg() {
         Log.Debug("SetColorMapEntries");
@@ -2226,173 +1556,6 @@ export default class RFB extends EventTargetMixin {
         return this._fail("Unexpected SetColorMapEntries message");
     }
 
-    _handleServerCutText() {
-        Log.Debug("ServerCutText");
-
-        if (this._sock.rQwait("ServerCutText header", 7, 1)) { return false; }
-
-        this._sock.rQskipBytes(3);  // Padding
-
-        let length = this._sock.rQshift32();
-        length = toSigned32bit(length);
-
-        if (this._sock.rQwait("ServerCutText content", Math.abs(length), 8)) { return false; }
-
-        if (length >= 0) {
-            //Standard msg
-            const text = this._sock.rQshiftStr(length);
-            if (this._viewOnly) {
-                return true;
-            }
-
-            this.dispatchEvent(new CustomEvent(
-                "clipboard",
-                { detail: { text: text } }));
-
-        } else {
-            //Extended msg.
-            length = Math.abs(length);
-            const flags = this._sock.rQshift32();
-            let formats = flags & 0x0000FFFF;
-            let actions = flags & 0xFF000000;
-
-            let isCaps = (!!(actions & extendedClipboardActionCaps));
-            if (isCaps) {
-                this._clipboardServerCapabilitiesFormats = {};
-                this._clipboardServerCapabilitiesActions = {};
-
-                // Update our server capabilities for Formats
-                for (let i = 0; i <= 15; i++) {
-                    let index = 1 << i;
-
-                    // Check if format flag is set.
-                    if ((formats & index)) {
-                        this._clipboardServerCapabilitiesFormats[index] = true;
-                        // We don't send unsolicited clipboard, so we
-                        // ignore the size
-                        this._sock.rQshift32();
-                    }
-                }
-
-                // Update our server capabilities for Actions
-                for (let i = 24; i <= 31; i++) {
-                    let index = 1 << i;
-                    this._clipboardServerCapabilitiesActions[index] = !!(actions & index);
-                }
-
-                /*  Caps handling done, send caps with the clients
-                    capabilities set as a response */
-                let clientActions = [
-                    extendedClipboardActionCaps,
-                    extendedClipboardActionRequest,
-                    extendedClipboardActionPeek,
-                    extendedClipboardActionNotify,
-                    extendedClipboardActionProvide
-                ];
-                RFB.messages.extendedClipboardCaps(this._sock, clientActions, {extendedClipboardFormatText: 0});
-
-            } else if (actions === extendedClipboardActionRequest) {
-                if (this._viewOnly) {
-                    return true;
-                }
-
-                // Check if server has told us it can handle Provide and there is clipboard data to send.
-                if (this._clipboardText != null &&
-                    this._clipboardServerCapabilitiesActions[extendedClipboardActionProvide]) {
-
-                    if (formats & extendedClipboardFormatText) {
-                        RFB.messages.extendedClipboardProvide(this._sock, [extendedClipboardFormatText], [this._clipboardText]);
-                    }
-                }
-
-            } else if (actions === extendedClipboardActionPeek) {
-                if (this._viewOnly) {
-                    return true;
-                }
-
-                if (this._clipboardServerCapabilitiesActions[extendedClipboardActionNotify]) {
-
-                    if (this._clipboardText != null) {
-                        RFB.messages.extendedClipboardNotify(this._sock, [extendedClipboardFormatText]);
-                    } else {
-                        RFB.messages.extendedClipboardNotify(this._sock, []);
-                    }
-                }
-
-            } else if (actions === extendedClipboardActionNotify) {
-                if (this._viewOnly) {
-                    return true;
-                }
-
-                if (this._clipboardServerCapabilitiesActions[extendedClipboardActionRequest]) {
-
-                    if (formats & extendedClipboardFormatText) {
-                        RFB.messages.extendedClipboardRequest(this._sock, [extendedClipboardFormatText]);
-                    }
-                }
-
-            } else if (actions === extendedClipboardActionProvide) {
-                if (this._viewOnly) {
-                    return true;
-                }
-
-                if (!(formats & extendedClipboardFormatText)) {
-                    return true;
-                }
-                // Ignore what we had in our clipboard client side.
-                this._clipboardText = null;
-
-                // FIXME: Should probably verify that this data was actually requested
-                let zlibStream = this._sock.rQshiftBytes(length - 4);
-                let streamInflator = new Inflator();
-                let textData = null;
-
-                streamInflator.setInput(zlibStream);
-                for (let i = 0; i <= 15; i++) {
-                    let format = 1 << i;
-
-                    if (formats & format) {
-
-                        let size = 0x00;
-                        let sizeArray = streamInflator.inflate(4);
-
-                        size |= (sizeArray[0] << 24);
-                        size |= (sizeArray[1] << 16);
-                        size |= (sizeArray[2] << 8);
-                        size |= (sizeArray[3]);
-                        let chunk = streamInflator.inflate(size);
-
-                        if (format === extendedClipboardFormatText) {
-                            textData = chunk;
-                        }
-                    }
-                }
-                streamInflator.setInput(null);
-
-                if (textData !== null) {
-                    let tmpText = "";
-                    for (let i = 0; i < textData.length; i++) {
-                        tmpText += String.fromCharCode(textData[i]);
-                    }
-                    textData = tmpText;
-
-                    textData = decodeUTF8(textData);
-                    if ((textData.length > 0) && "\0" === textData.charAt(textData.length - 1)) {
-                        textData = textData.slice(0, -1);
-                    }
-
-                    textData = textData.replace("\r\n", "\n");
-
-                    this.dispatchEvent(new CustomEvent(
-                        "clipboard",
-                        { detail: { text: textData } }));
-                }
-            } else {
-                return this._fail("Unexpected action in extended clipboard message: " + actions);
-            }
-        }
-        return true;
-    }
 
     _handleServerFenceMsg() {
         if (this._sock.rQwait("ServerFence header", 8, 1)) { return false; }
@@ -2436,28 +1599,6 @@ export default class RFB extends EventTargetMixin {
         return true;
     }
 
-    _handleXvpMsg() {
-        if (this._sock.rQwait("XVP version and message", 3, 1)) { return false; }
-        this._sock.rQskipBytes(1);  // Padding
-        const xvpVer = this._sock.rQshift8();
-        const xvpMsg = this._sock.rQshift8();
-
-        switch (xvpMsg) {
-            case 0:  // XVP_FAIL
-                Log.Error("XVP Operation Failed");
-                break;
-            case 1:  // XVP_INIT
-                this._rfbXvpVer = xvpVer;
-                Log.Info("XVP extensions enabled (version " + this._rfbXvpVer + ")");
-                this._setCapability("power", true);
-                break;
-            default:
-                this._fail("Illegal server XVP message (msg: " + xvpMsg + ")");
-                break;
-        }
-
-        return true;
-    }
 
     _normalMsg() {
         let msgType;
@@ -2487,9 +1628,6 @@ export default class RFB extends EventTargetMixin {
                     { detail: {} }));
                 return true;
 
-            case 3:  // ServerCutText
-                return this._handleServerCutText();
-
             case 150: // EndOfContinuousUpdates
                 first = !this._supportsContinuousUpdates;
                 this._supportsContinuousUpdates = true;
@@ -2506,9 +1644,6 @@ export default class RFB extends EventTargetMixin {
 
             case 248: // ServerFence
                 return this._handleServerFenceMsg();
-
-            case 250:  // XVP
-                return this._handleXvpMsg();
 
             default:
                 this._fail("Unexpected server message (type " + msgType + ")");
@@ -2887,11 +2022,6 @@ export default class RFB extends EventTargetMixin {
         this._saveExpectedClientSize();
     }
 
-    _xvpOp(ver, op) {
-        if (this._rfbXvpVer < ver) { return; }
-        Log.Info("Sending XVP operation " + op + " (version " + ver + ")");
-        RFB.messages.xvpOp(this._sock, ver, op);
-    }
 
     _updateCursor(rgba, hotx, hoty, w, h) {
         this._cursorImage = {
@@ -2935,10 +2065,6 @@ export default class RFB extends EventTargetMixin {
         );
     }
 
-    static genDES(password, challenge) {
-        const passwordChars = password.split('').map(c => c.charCodeAt(0));
-        return (new DES(passwordChars)).encrypt(challenge);
-    }
 }
 
 // Class Methods
@@ -3015,145 +2141,11 @@ RFB.messages = {
         sock.flush();
     },
 
-    // Used to build Notify and Request data.
-    _buildExtendedClipboardFlags(actions, formats) {
-        let data = new Uint8Array(4);
-        let formatFlag = 0x00000000;
-        let actionFlag = 0x00000000;
 
-        for (let i = 0; i < actions.length; i++) {
-            actionFlag |= actions[i];
-        }
 
-        for (let i = 0; i < formats.length; i++) {
-            formatFlag |= formats[i];
-        }
 
-        data[0] = actionFlag >> 24; // Actions
-        data[1] = 0x00;             // Reserved
-        data[2] = 0x00;             // Reserved
-        data[3] = formatFlag;       // Formats
 
-        return data;
-    },
 
-    extendedClipboardProvide(sock, formats, inData) {
-        // Deflate incomming data and their sizes
-        let deflator = new Deflator();
-        let dataToDeflate = [];
-
-        for (let i = 0; i < formats.length; i++) {
-            // We only support the format Text at this time
-            if (formats[i] != extendedClipboardFormatText) {
-                throw new Error("Unsupported extended clipboard format for Provide message.");
-            }
-
-            // Change lone \r or \n into \r\n as defined in rfbproto
-            inData[i] = inData[i].replace(/\r\n|\r|\n/gm, "\r\n");
-
-            // Check if it already has \0
-            let text = encodeUTF8(inData[i] + "\0");
-
-            dataToDeflate.push( (text.length >> 24) & 0xFF,
-                                (text.length >> 16) & 0xFF,
-                                (text.length >>  8) & 0xFF,
-                                (text.length & 0xFF));
-
-            for (let j = 0; j < text.length; j++) {
-                dataToDeflate.push(text.charCodeAt(j));
-            }
-        }
-
-        let deflatedData = deflator.deflate(new Uint8Array(dataToDeflate));
-
-        // Build data  to send
-        let data = new Uint8Array(4 + deflatedData.length);
-        data.set(RFB.messages._buildExtendedClipboardFlags([extendedClipboardActionProvide],
-                                                           formats));
-        data.set(deflatedData, 4);
-
-        RFB.messages.clientCutText(sock, data, true);
-    },
-
-    extendedClipboardNotify(sock, formats) {
-        let flags = RFB.messages._buildExtendedClipboardFlags([extendedClipboardActionNotify],
-                                                              formats);
-        RFB.messages.clientCutText(sock, flags, true);
-    },
-
-    extendedClipboardRequest(sock, formats) {
-        let flags = RFB.messages._buildExtendedClipboardFlags([extendedClipboardActionRequest],
-                                                              formats);
-        RFB.messages.clientCutText(sock, flags, true);
-    },
-
-    extendedClipboardCaps(sock, actions, formats) {
-        let formatKeys = Object.keys(formats);
-        let data  = new Uint8Array(4 + (4 * formatKeys.length));
-
-        formatKeys.map(x => parseInt(x));
-        formatKeys.sort((a, b) =>  a - b);
-
-        data.set(RFB.messages._buildExtendedClipboardFlags(actions, []));
-
-        let loopOffset = 4;
-        for (let i = 0; i < formatKeys.length; i++) {
-            data[loopOffset]     = formats[formatKeys[i]] >> 24;
-            data[loopOffset + 1] = formats[formatKeys[i]] >> 16;
-            data[loopOffset + 2] = formats[formatKeys[i]] >> 8;
-            data[loopOffset + 3] = formats[formatKeys[i]] >> 0;
-
-            loopOffset += 4;
-            data[3] |= (1 << formatKeys[i]); // Update our format flags
-        }
-
-        RFB.messages.clientCutText(sock, data, true);
-    },
-
-    clientCutText(sock, data, extended = false) {
-        const buff = sock._sQ;
-        const offset = sock._sQlen;
-
-        buff[offset] = 6; // msg-type
-
-        buff[offset + 1] = 0; // padding
-        buff[offset + 2] = 0; // padding
-        buff[offset + 3] = 0; // padding
-
-        let length;
-        if (extended) {
-            length = toUnsigned32bit(-data.length);
-        } else {
-            length = data.length;
-        }
-
-        buff[offset + 4] = length >> 24;
-        buff[offset + 5] = length >> 16;
-        buff[offset + 6] = length >> 8;
-        buff[offset + 7] = length;
-
-        sock._sQlen += 8;
-
-        // We have to keep track of from where in the data we begin creating the
-        // buffer for the flush in the next iteration.
-        let dataOffset = 0;
-
-        let remaining = data.length;
-        while (remaining > 0) {
-
-            let flushSize = Math.min(remaining, (sock._sQbufferSize - sock._sQlen));
-            for (let i = 0; i < flushSize; i++) {
-                buff[sock._sQlen + i] = data[dataOffset + i];
-            }
-
-            sock._sQlen += flushSize;
-            sock.flush();
-
-            remaining -= flushSize;
-            dataOffset += flushSize;
-        }
-
-    },
 
     setDesktopSize(sock, width, height, id, flags) {
         const buff = sock._sQ;
@@ -3337,19 +2329,6 @@ RFB.messages = {
         sock.flush();
     },
 
-    xvpOp(sock, ver, op) {
-        const buff = sock._sQ;
-        const offset = sock._sQlen;
-
-        buff[offset] = 250; // msg-type
-        buff[offset + 1] = 0; // padding
-
-        buff[offset + 2] = ver;
-        buff[offset + 3] = op;
-
-        sock._sQlen += 4;
-        sock.flush();
-    }
 };
 
 RFB.cursors = {

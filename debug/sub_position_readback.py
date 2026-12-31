@@ -6,17 +6,6 @@ item_poseth deg for the item; a deleted item is forgotten.
 from sublib import *
 
 C = "tisubPos"
-SUB = '{"fctident":"event_topo_sub","tid":0}'
-
-
-def layout():
-    pos, eth = {}, {}
-    for m in raw_rpc(SUB):
-        if m.get("fctident") == "item_pos":
-            pos[m.get("name")] = (m.get("x"), m.get("y"))
-        elif m.get("fctident") == "item_poseth":
-            eth[(m.get("name"), m.get("num"))] = m.get("deg")
-    return pos, eth
 
 
 def sub_position_readback():

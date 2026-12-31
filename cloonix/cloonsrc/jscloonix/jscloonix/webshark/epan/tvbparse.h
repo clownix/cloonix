@@ -190,11 +190,6 @@ tvbparse_wanted_t* tvbparse_char(const int id,
  * at the current offset does not match one of the needles.
  */
 
-tvbparse_wanted_t* tvbparse_not_char(const int id,
-                                     const char* needle,
-                                     const void* private_data,
-                                     tvbparse_action_t before_cb,
-                                     tvbparse_action_t after_cb);
 
 /*
  * a chars element
@@ -251,11 +246,6 @@ tvbparse_wanted_t* tvbparse_string(const int id,
  * the current offset
  */
 
-tvbparse_wanted_t* tvbparse_casestring(const int id,
-                                       const char* str,
-                                       const void* data,
-                                       tvbparse_action_t before_cb,
-                                       tvbparse_action_t after_cb);
 
 /*
  * until
@@ -274,12 +264,6 @@ tvbparse_wanted_t* tvbparse_casestring(const int id,
  * of the parser are handled
  */
 
-tvbparse_wanted_t* tvbparse_until(const int id,
-                                  const void* private_data,
-                                  tvbparse_action_t before_cb,
-                                  tvbparse_action_t after_cb,
-                                  const tvbparse_wanted_t* ending,
-                                  until_mode_t until_mode);
 
 /*
  * one_of
@@ -301,16 +285,6 @@ tvbparse_wanted_t* tvbparse_set_oneof(const int id,
  * hashed
  */
 
-tvbparse_wanted_t* tvbparse_hashed(const int id,
-                                   const void* data,
-                                   tvbparse_action_t before_cb,
-                                   tvbparse_action_t after_cb,
-                                   tvbparse_wanted_t* key,
-                                   tvbparse_wanted_t* other,
-                                   ...);
-
-
-void tvbparse_hashed_add(tvbparse_wanted_t* w, ...);
 
 /*
  * sequence
@@ -346,9 +320,6 @@ tvbparse_wanted_t* tvbparse_some(const int id,
                                  tvbparse_action_t after_cb,
                                  const tvbparse_wanted_t* wanted);
 
-#define tvbparse_one_or_more(id, private_data, before_cb, after_cb, wanted)\
-    tvbparse_some(id, 1, INT_MAX, private_data, before_cb, after_cb, wanted)
-
 
 /*
  * handle
@@ -357,7 +328,6 @@ tvbparse_wanted_t* tvbparse_some(const int id,
  * been initialized yet) so that recursive structures
  */
 
-tvbparse_wanted_t* tvbparse_handle(tvbparse_wanted_t** handle);
 
 /*  quoted
  *  this is a composed candidate, that will try to match a quoted string
@@ -366,23 +336,11 @@ tvbparse_wanted_t* tvbparse_handle(tvbparse_wanted_t** handle);
  *  C strings are matched with tvbparse_quoted(-1,NULL,NULL,NULL,"\"","\\")
  */
 
-tvbparse_wanted_t* tvbparse_quoted(const int id,
-                                   const void* data,
-                                   tvbparse_action_t before_cb,
-                                   tvbparse_action_t after_cb,
-                                   const char quote,
-                                   const char escape);
 
 /*
  * a helper callback for quoted strings that will shrink the token to contain
  * only the string andnot the quotes
  */
-
-void tvbparse_shrink_token_cb(void* tvbparse_data,
-                              const void* wanted_data,
-                              tvbparse_elem_t* tok);
-
-
 
 
 /* initialize the parser (at every packet)
@@ -403,12 +361,8 @@ tvbparse_t* tvbparse_init(wmem_allocator_t *scope,
 
 /* reset the parser */
 
-bool tvbparse_reset(tvbparse_t* tt, const int offset, int len);
-
 
 unsigned tvbparse_curr_offset(tvbparse_t* tt);
-unsigned tvbparse_len_left(tvbparse_t* tt);
-
 
 
 /*
@@ -418,8 +372,6 @@ unsigned tvbparse_len_left(tvbparse_t* tt);
  * The parser will be left in its original state and no callbacks will be called.
  */
 
-bool tvbparse_peek(tvbparse_t* tt,
-                       const tvbparse_wanted_t* wanted);
 
 /*
  * This will look for the wanted token at the current offset or after any given
@@ -437,11 +389,5 @@ tvbparse_elem_t* tvbparse_get(tvbparse_t* tt,
  * This function is slow.
  */
 
-tvbparse_elem_t* tvbparse_find(tvbparse_t* tt,
-                               const tvbparse_wanted_t* wanted);
-
-
-
-void tvbparse_tree_add_elem(proto_tree* tree, tvbparse_elem_t* curr);
 
 #endif

@@ -28,7 +28,7 @@ report() {
   local out
   out=$(grep -rniE "\b(${pat})\b" ${DOCS} \
         --include=*.rst --include=*.md --include=*.html \
-        --exclude-dir=build_user --exclude-dir=build_dev 2>/dev/null \
+        --exclude-dir=build-user --exclude-dir=build-dev 2>/dev/null \
         | grep -F -v -f ${HERE}/check_doc_words_allow.txt || true)
   if [ -n "${out}" ]; then
     echo "${kind}:"

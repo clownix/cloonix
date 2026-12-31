@@ -246,16 +246,3 @@ wmem_block_fast_allocator_init(wmem_allocator_t *allocator)
     block_allocator->block_list = NULL;
     block_allocator->jumbo_list = NULL;
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

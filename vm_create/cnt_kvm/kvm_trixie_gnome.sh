@@ -1,6 +1,5 @@
 #!/bin/bash
 # Build a Debian trixie GNOME desktop VM from trixie.qcow2.
-NET="nemo"
 VMNAME="pod"
 SRC="trixie.qcow2"
 QCOW2="trixie_gnome.qcow2"

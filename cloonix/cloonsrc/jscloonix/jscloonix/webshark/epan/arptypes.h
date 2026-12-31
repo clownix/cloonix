@@ -12,9 +12,6 @@
 #ifndef __ARPTYPES_H__
 #define __ARPTYPES_H__
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /* Definitions taken from Linux "linux/if_arp.h" header file, and from
 
@@ -86,8 +83,6 @@ extern "C" {
  */
 /*#define ARPHRD_SLIP			256*/
 /*#define ARPHRD_CSLIP			257 */
-#define ARPHRD_SLIP6			258
-#define ARPHRD_CSLIP6			259
 #define ARPHRD_RSRVD			260	/* Notional KISS type		*/
 #define ARPHRD_ADAPT			264
 #define ARPHRD_ROSE			270
@@ -141,8 +136,5 @@ extern "C" {
 #define ARPHRD_VOID			0xFFFF	/* Void type, nothing is known	*/
 #define ARPHRD_NONE			0xFFFE	/* zero header length		*/
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* arptypes.h */

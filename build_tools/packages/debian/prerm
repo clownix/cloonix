@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+  sh /usr/libexec/cloonix/setup/pre.sh
+  sh /usr/libexec/cloonix/setup/remove.sh
+fi
+#DEBHELPER#

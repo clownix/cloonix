@@ -68,6 +68,7 @@ routers behind it with VRRP or one of its cousins.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("macvlan",)
 
 R1, R2, H = "r1", "r2", "h"
 ALL = (R1, R2, H)
@@ -133,7 +134,7 @@ def reach():
     return pings(H, VIP4) and pings(H, VIP6)
 
 def main():
-    opening("macvlan")
+    opening(*HOST_MODULES)
     ssh(H, "ip addr add 2001:db8::100/64 dev eth0")
 
     step("act 1: r1 is Master, r2 is Backup, h reaches the virtual addresses")
@@ -177,10 +178,10 @@ def main():
 the network is left up. Things to try:
 
   the macvlan of the Backup, held in protodown:
-    cloonix cli %s ssh r2 "ip -d link show vrrp4-2-1"
+cloonix cli %s ssh r2 "ip -d link show vrrp4-2-1"
 
   the advertisements:
-    cloonix cli %s sniff h eth0 --dump "ip proto 112"
+cloonix cli %s sniff h eth0 --dump "ip proto 112"
 """ % (NET, NET))
 
 main()

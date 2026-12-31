@@ -46,21 +46,17 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, erase_net, grab_on, hold, place,
-    put, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, erase_net, failed, grab_on,
+    guarded, hold, place, put, ssh, step, story, tools_present)
 
 HISTORY = """\
-SSL was written at Netscape in 1994 by Taher Elgamal and his team so that a
-card number could be typed into a browser; SSL 3.0, by Paul Kocher, Phil
-Karlton and Alan Freier in 1996, is the design everything after it kept.
-The IETF renamed it TLS in 1999. Eric Young and Tim Hudson wrote SSLeay in
-Australia from 1995, a free implementation outside the export rules of the
-United States; in 1998 it became OpenSSL. TLS 1.3, RFC 8446 by Eric Rescorla
-in 2018, removed every old cipher and encrypts the certificate itself.
+Taher Elgamal and his team wrote SSL at Netscape in 1994, so that a card
+number could be typed in a browser. The IETF named it TLS in 1999. Eric Young
+and Tim Hudson wrote SSLeay from 1995, which became OpenSSL in 1998. TLS 1.3,
+by Eric Rescorla in 2018, removed the old ciphers.
 
-Today: OpenSSL is in nearly every server of the internet, and more than
-nine pages out of ten load over https, a share that Let's Encrypt, giving
-certificates for free since 2015, took from under a half.
+Today: more than nine pages out of ten load over https; Let's Encrypt has
+given the certificates for free since 2015.
 """
 
 ROOTFS_CHOICES = ("openvpn_trixie",)
@@ -115,7 +111,7 @@ def web_start():
     if out.strip():
         raise RuntimeError("the page server did not survive being written:\n%s"
                            % out)
-    ssh(WEB, "pkill -f /tmp/page.py 2>/dev/null; true", check=False)
+    ssh(WEB, "pkill -f '/tmp/[p]age.py' 2>/dev/null; true", check=False)
     ssh(WEB, "python3 /tmp/page.py 8080 </dev/null >/tmp/http.log 2>&1 &")
     ssh(WEB, "python3 /tmp/page.py 8443 tls </dev/null >/tmp/https.log 2>&1 &")
     for _ in range(20):
@@ -211,25 +207,25 @@ def main():
 
     wanted = NEEDLE.decode()
     if page != wanted or page_tls != wanted:
-        sys.exit("the page did not arrive: http=%r https=%r" % (page, page_tls))
+        failed("the page did not arrive: http=%r https=%r" % (page, page_tls))
     if plain_seen is not True or tls_seen is not False or not refused:
-        sys.exit("a check failed: string on 8080=%s, on 8443=%s, refused=%s"
-                 % (plain_seen, tls_seen, refused))
+        failed("a check failed: string on 8080=%s, on 8443=%s, refused=%s"
+               % (plain_seen, tls_seen, refused))
 
     story("""
 the network is left up. Things to try:
 
   the handshake, certificate and ciphers, as openssl sees them:
-    cloonix cli %s ssh client "openssl s_client -connect 10.0.0.2:8443 </dev/null"
+cloonix cli %s ssh client "openssl s_client -connect 10.0.0.2:8443 </dev/null"
 
   the bytes of both fetches, side by side in two terminals:
-    cloonix cli %s sniff web eth0 --dump tcp port 8080
-    cloonix cli %s sniff web eth0 --dump tcp port 8443
-    cloonix cli %s ssh client "curl -s http://10.0.0.2:8080/"
-    cloonix cli %s ssh client "curl -s --cacert /tmp/web.pem https://10.0.0.2:8443/"
+cloonix cli %s sniff web eth0 --dump tcp port 8080
+cloonix cli %s sniff web eth0 --dump tcp port 8443
+cloonix cli %s ssh client "curl -s http://10.0.0.2:8080/"
+cloonix cli %s ssh client "curl -s --cacert /tmp/web.pem https://10.0.0.2:8443/"
 
   an old protocol version, refused:
-    cloonix cli %s ssh client "curl -sS --tls-max 1.1 --cacert /tmp/web.pem https://10.0.0.2:8443/"
+cloonix cli %s ssh client "curl -sS --tls-max 1.1 --cacert /tmp/web.pem https://10.0.0.2:8443/"
 """ % (NET, NET, NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

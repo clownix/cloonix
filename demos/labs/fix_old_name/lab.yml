@@ -1,0 +1,30 @@
+name: fix_old_name
+about: |
+    exercise, find the fault: srv is reached by its address, not by its name
+
+    pc1   pc2   srv
+     |     |     |
+    ---------------   10.0.1.0/24
+
+    One lan. pc2 pings srv.lab and is answered, pc1 is not. srv has been moved
+    to another address last week, 10.0.1.40, and pc1 pings that address.
+
+nodes:
+    pc1:
+    pc2: {run: echo 10.0.1.40 srv.lab >> /etc/hosts}
+    srv:
+
+links:
+    office: [pc1 10.0.1.10/24, pc2 10.0.1.20/24, srv 10.0.1.40/24]
+
+tests:
+    - pc2  ping -c 1 -W 1 srv.lab     within 5
+    - pc1  ping -c 1 -W 1 10.0.1.40   within 5
+    - pc1  ping -c 1 -W 1 srv.lab     within 5
+
+try:
+    "whom pc1 asks for, when it pings srv.lab": sniff pc1 eth0 --dump arp or icmp
+    "what pc1 makes of the name":
+        - ssh pc1 getent hosts srv.lab
+        - ssh pc1 cat /etc/hosts
+    "the answer, when you have searched": ssh pc1 cat /answer

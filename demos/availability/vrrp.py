@@ -21,26 +21,28 @@ priority for a virtual router id, the highest being in charge.
 
   ACT 1  keepalived starts on both: the advertisements appear on the wire,
          the virtual addresses on rt1 alone.
-  ACT 2  a ping from client to server, and rt1 killed under it: its last
-         advertisement, priority 0, then rt2 taking over, then the
+  ACT 2  a ping from client to server, and the two cables of rt1 cut
+         under it, cnf rt1 eth0 link=down: no resignation, rt2 waits for
+         three advertisements that do not come, takes over, then the
          gratuitous arp telling the lan the address moved to another mac;
-         the ping counts the outage.
-  ACT 3  rt1 comes back and takes the address again, its priority being
-         higher: the same three things in reverse.
+         the time to converge is read on the wire, the ping counts the
+         outage.
+  ACT 3  the cables of rt1 mended: it takes the address again, its
+         priority being higher.
 
 Image: vrrp_trixie (keepalived)
 Size:  4 containers, 2 lans
 
 THE PACKET TO CATCH
 -------------------
-  VRRP is IP protocol 112 to a multicast group, reached by exclusion:
+  VRRP is IP protocol 112, to a multicast group:
 
     cloonix cli nemo cnf client eth0 sniff=on
-    cloonix cli nemo sniff client eth0 --dump "ip and not udp and not tcp and not icmp"
+    cloonix cli nemo sniff client eth0 --dump ip proto 112
 
   One advertisement a second from the master, silence from the backup. The
-  packet to catch is the last one before the master is killed, then the
-  first from the other router: the gap is the failover time. The frame
+  packet to catch is the last one before the cables of the master are cut,
+  then the first from the other router: the gap is the failover time. The frame
   that moves the traffic is a gratuitous arp for 10.1.0.254 with a new mac,
   nothing on the client reconfigured:
 
@@ -64,26 +66,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, create_cnt, erase_net,
-    in_parallel, net_answers, parse_bytes_line, show, step, story, trace,
-    trace_ssh, wait_ready, unavailable)
+    ACK_FAST, CLOONIX, NET, capturable, cli, create_cnt, erase_net, failed,
+    guarded, in_parallel, net_answers, parse_bytes_line, put, ssh, step,
+    story, trace, unavailable, wait_ready)
 
 ROOTFS_CHOICES = ("vrrp_trixie",)
 
 HISTORY = """\
-Cisco patented the idea of two routers sharing one address as HSRP in
-1994, published as RFC 2281; the IETF wrote the open equivalent, VRRP,
-as RFC 2338 in 1998, RFC 3768 in 2004 and version 3 for IPv6 in RFC
-5798 in 2010. The master sends an advertisement every second to
-224.0.0.18, protocol 112; when the backups stop hearing it, the highest
-priority takes the address and announces the move with a gratuitous
-ARP. Keepalived was written by Alexandre Cassen in 2000, first as a
-health checker for the Linux Virtual Server, and carries the VRRP
-implementation most linux routers use.
+Cisco had two routers share one address by HSRP in 1994; the IETF wrote the
+open form, VRRP, in 1998. The master tells every second that it lives; when
+the others stop hearing it, the one of highest priority takes the address and
+tells the lan. Alexandre Cassen wrote Keepalived in 2000.
 
-Today: the default gateway of most data-centre racks and many office lans is a
-VRRP address; keepalived is also the usual front of linux load balancers,
-holding the service address of an haproxy or nginx pair.
+Today: the gateway of most racks of data centres is such an address, and that
+of many pairs of load balancers.
 """
 
 CLI, RT1, RT2, SRV = "client", "rt1", "rt2", "server"
@@ -102,51 +98,6 @@ VIP_A, VIP_B = "10.1.0.254", "10.2.0.254"
 VRID_A, VRID_B = 10, 20
 GATEWAY = {CLI: VIP_A, SRV: VIP_B}
 PRIORITY = {RT1: 200, RT2: 100}
-
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
 
 def choose_rootfs():
     up, why = net_answers()
@@ -168,12 +119,9 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "vrrp_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get vrrp_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_vrrp_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_vrrp_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing"))
 
 def tools_present(node, *tools):
@@ -184,12 +132,9 @@ def tools_present(node, *tools):
         if r.returncode:
             unavailable("%s has no %s: this is not the vrrp image.\n"
                      "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "vrrp_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
+                     "cloonix get vrrp_trixie\n"
                      "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_vrrp_trixie.sh"
+                     "cd vm_create/cnt_kvm_demo && ./cnt_vrrp_trixie.sh"
                      % (node, t))
 
 def address(node):
@@ -516,21 +461,33 @@ def ping_start(node, target, count, interval=0.2):
               "</dev/null >/tmp/ping.log 2>&1 &" % (interval, count, target))
 
 def ping_gap(sink, lock, label):
-    """The longest silence between consecutive echo requests on one lan.
+    """The longest silence between consecutive echo replies on one lan.
 
     This is the outage, measured on the wire rather than inferred from a
-    count. Losing nothing at 200 ms intervals only says the failover was
-    quicker than 200 ms; the gap says how much quicker.
+    count: the client goes on asking through the failover, the answers are
+    what stop.
     """
     with lock:
         seqs = sorted((r["when"] for r in sink
                        if r["msg"]["kind"] == "ICMP"
-                       and r["msg"]["what"] == "echo request"
+                       and r["msg"]["what"] == "echo reply"
                        and r["where"] == label))
     if len(seqs) < 2:
         return None, 0
     gaps = [(seqs[i + 1] - seqs[i]) for i in range(len(seqs) - 1)]
     return max(gaps), len(seqs)
+
+def converge_gap(sink, lock, label):
+    """Seconds on one lan between the last advertisement of rt1 and the first
+    of rt2 after it: the time to converge, read on the wire alone."""
+    with lock:
+        adv = sorted((r["when"], r["msg"]["src"]) for r in sink
+                     if r["msg"]["kind"] == "VRRP" and r["where"] == label)
+    last = [w for w, src in adv if src == "10.1.0.1"]
+    if not last:
+        return None
+    first = [w for w, src in adv if src == "10.1.0.2" and w > last[-1]]
+    return (first[0] - last[-1]) if first else None
 
 def ping_result(node):
     out = ssh(node, "cat /tmp/ping.log", check=False)
@@ -613,7 +570,7 @@ def main():
     step("act 1: who holds the addresses, and what the lans hear")
     story()
     if not (wait_for_holder(VIP_A, RT1) and wait_for_holder(VIP_B, RT1)):
-        sys.exit("rt1 never became master, see /var/log/keepalived on it")
+        failed("rt1 never became master, see /var/log/keepalived on it")
     story("  the addresses, as the routers themselves see them:")
     for n in ROUTERS:
         for line in ssh(n, "ip -4 -brief addr show",
@@ -634,24 +591,28 @@ def main():
         story("    than its own, and stays quiet.")
         story()
 
-        step("act 2: kill rt1 while a ping is in flight")
+        step("act 2: the cables of rt1 cut while a ping is in flight")
         story()
         with lock:
             sink.clear()
-        ping_start(CLI, "10.2.0.10", 60)     # 12 seconds at 0.2s intervals
+        ping_start(CLI, "10.2.0.10", 75)     # 15 seconds at 0.2s intervals
         time.sleep(3)
-        trace("killing keepalived on rt1 now")
-        ssh(RT1, "pkill -x keepalived", check=False)
-        time.sleep(6)
+        story("    The cut is made on the side of the switch: rt1 and its")
+        story("    keepalived are left running, its two interfaces lose their")
+        story("    carrier, as when the power of a router fails.")
+        cli("cnf", RT1, "eth0", "link=down")
+        cli("cnf", RT1, "eth1", "link=down")
+        time.sleep(8)
         show_packets(sink, lock,
              "what the two lans heard around the failover "
              "(vrrp and arp only, the ping is counted below):",
              kinds=("VRRP", "ARP"))
         story("    The order is the lesson:")
-        story("      * rt1 sends one last advertisement with priority 0.")
-        story("        That is not a timeout, it is a resignation: keepalived")
-        story("        says so on the way out, and the backup does not have")
-        story("        to wait three seconds to work it out.")
+        story("      * rt1 says nothing more: no last advertisement of")
+        story("        priority 0, the resignation keepalived sends when it")
+        story("        stops, since no cable carries it.")
+        story("      * silence: rt2 counts three advertisements that do not")
+        story("        come, three seconds and a skew of its priority.")
         story("      * rt2 starts advertising, priority %d, same vrid."
               % PRIORITY[RT2])
         story("      * rt2 sends a GRATUITOUS arp for each virtual address.")
@@ -659,49 +620,38 @@ def main():
         story("        client had %s cached against rt1's mac, and this is"
               % VIP_A)
         story("        what corrects it. Without it the ping would keep going")
-        story("        to a machine that is no longer listening.")
+        story("        to a mac no cable leads to any more.")
         story()
         if not (wait_for_holder(VIP_A, RT2) and wait_for_holder(VIP_B, RT2)):
-            sys.exit("rt2 never took over")
+            failed("rt2 never took over")
 
-        time.sleep(7)
+        time.sleep(5)
         sent, recv, _ = ping_result(CLI)
         lost = sent - recv
-        story("  the ping across the failover: %d sent, %d received, %d lost"
+        story("  the ping across the failover: %d sent, %d received, %d lost,"
               % (sent, recv, lost))
+        story("  about %.1f s of outage" % (lost * 0.2))
+        took = converge_gap(sink, lock, "client eth0  lanA")
+        if took is not None:
+            story("  on lanA, %.1f s between the last advertisement of rt1"
+                  % took)
+            story("  and the first of rt2: the time to converge.")
         gap, n = ping_gap(sink, lock, "client eth0  lanA")
         if gap is not None:
-            story("  on the wire: %d echo requests on lanA, and the longest"
+            story("  on the wire: %d echo replies on lanA, and the longest"
                   % n)
-            story("  silence between two of them was %.0f ms." % (gap * 1000))
+            story("  silence between two of them was %.1f s." % gap)
         story()
-        if lost == 0 and gap is not None and gap < 0.5:
-            story("    The ping did not notice, and the reason matters more")
-            story("    than the number does.")
-            story()
-            story("    Killing keepalived took the virtual address off rt1.")
-            story("    It did NOT stop rt1: the machine is still up, its")
-            story("    interfaces are still up, and it still forwards. The")
-            story("    client went on sending to the mac it had cached, that")
-            story("    mac still belonged to a running router, and the")
-            story("    packets went through as before.")
-            story()
-            story("    So this act shows the protocol changing hands cleanly")
-            story("    and proves nothing about outage. To measure a real")
-            story("    one the router has to go -- take the link")
-            story("    down instead, which is the first suggestion at the")
-            story("    end, and the backup then waits for three missed")
-            story("    advertisements with nothing forwarding in between.")
-        elif lost:
-            story("    %d packets went missing, about %.1f s of outage."
-                  % (lost, lost * 0.2))
+        story("    A router that dies costs the backup's wait: nothing tells")
+        story("    rt2 that rt1 is gone, it finds out by counting.")
         story()
 
-        step("act 3: rt1 comes back and takes the address again")
+        step("act 3: the cables of rt1 mended, it takes the address again")
         story()
         with lock:
             sink.clear()
-        keepalived_start(RT1)
+        cli("cnf", RT1, "eth0", "link=up")
+        cli("cnf", RT1, "eth1", "link=up")
         time.sleep(5)
         show_packets(sink, lock, "what the lans heard when the master returned:",
              kinds=("VRRP", "ARP"))
@@ -717,32 +667,31 @@ def main():
         for t in taps:
             t.stop()
 
-    ok_ping = recv > 0 and lost < sent
+    ok_ping = recv > 0 and 0 < lost < sent
     if not (ok_back and ok_ping):
-        sys.exit("\nsomething did not work,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+        failed("\nsomething did not work,"
+               " see the history"
+               "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
 
     story("""
 the network is left up. Things to try:
 
   watch the advertisements go past, live and decoded:
-    cloonix cli %s sniff client eth0 --dump
+cloonix cli %s sniff client eth0 --dump
 
   see which router holds the address at any moment:
-    cloonix cli %s ssh rt1 "ip -4 -brief addr show"
-    cloonix cli %s ssh rt2 "ip -4 -brief addr show"
+cloonix cli %s ssh rt1 "ip -4 -brief addr show"
+cloonix cli %s ssh rt2 "ip -4 -brief addr show"
 
-  cause a REAL outage, which killing the daemon does not: take rt1 off the
-  lan entirely. There is no resignation then, so the backup waits for three
-  missed advertisements, and nothing forwards in the meantime. Run a ping
-  from the client first and watch it stop:
-    cloonix cli %s ssh client "ping -i 0.2 10.2.0.10"
-    cloonix cli %s ssh rt1 "ip link set eth0 down; ip link set eth1 down"
+  see the resignation a cut does not give: stop keepalived on rt1. Its last
+  advertisement says priority 0 and rt2 takes over at once, while rt1,
+  still up, forwards what the client sent to its mac:
+cloonix cli %s ssh client "ping -i 0.2 10.2.0.10"
+cloonix cli %s ssh rt1 "pkill -x keepalived"
 
   and watch what a split brain looks like: stop rt2 hearing rt1 while both
   are alive, and both will hold the same address at once
-    cloonix cli %s ssh rt2 "ip link set eth0 down"
+cloonix cli %s ssh rt2 "ip link set eth0 down"
 """ % (NET, NET, NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

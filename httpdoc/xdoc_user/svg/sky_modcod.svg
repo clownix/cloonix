@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.up{stroke:#0f3460;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#a)}
+.ax{stroke:#7a8695;stroke-width:1;fill:none}
+</style>
+<rect width="900" height="400" fill="#ffffff"/>
+<text x="20" y="22" class="t">A modcod: the points of a constellation, and a code that corrects errors</text>
+<path class="ax" d="M52,115 L168,115 M110,57 L110,173"/>
+<circle cx="110" cy="115" r="40" fill="none" stroke="#c9ced6" stroke-dasharray="2 3"/>
+<circle cx="138.3" cy="86.7" r="4" fill="#0f3460"/>
+<circle cx="81.7" cy="86.7" r="4" fill="#0f3460"/>
+<circle cx="81.7" cy="143.3" r="4" fill="#0f3460"/>
+<circle cx="138.3" cy="143.3" r="4" fill="#0f3460"/>
+<text x="110" y="195" class="b" text-anchor="middle">QPSK</text>
+<text x="110" y="211" class="s" text-anchor="middle">4 points: 2 bits a symbol</text>
+<text x="110" y="225" class="ms" text-anchor="middle">QPSK-1/4 to 9/10</text>
+<text x="110" y="239" class="s" text-anchor="middle">c/n needed: -2.35 to 6.42 dB</text>
+<path class="ax" d="M252,115 L368,115 M310,57 L310,173"/>
+<circle cx="310" cy="115" r="40" fill="none" stroke="#c9ced6" stroke-dasharray="2 3"/>
+<circle cx="350.0" cy="115.0" r="4" fill="#0f3460"/>
+<circle cx="338.3" cy="86.7" r="4" fill="#0f3460"/>
+<circle cx="310.0" cy="75.0" r="4" fill="#0f3460"/>
+<circle cx="281.7" cy="86.7" r="4" fill="#0f3460"/>
+<circle cx="270.0" cy="115.0" r="4" fill="#0f3460"/>
+<circle cx="281.7" cy="143.3" r="4" fill="#0f3460"/>
+<circle cx="310.0" cy="155.0" r="4" fill="#0f3460"/>
+<circle cx="338.3" cy="143.3" r="4" fill="#0f3460"/>
+<text x="310" y="195" class="b" text-anchor="middle">8PSK</text>
+<text x="310" y="211" class="s" text-anchor="middle">8 points: 3 bits a symbol</text>
+<text x="310" y="225" class="ms" text-anchor="middle">8PSK-3/5 to 9/10</text>
+<text x="310" y="239" class="s" text-anchor="middle">c/n needed: 5.50 to 10.98 dB</text>
+<path class="ax" d="M452,115 L568,115 M510,57 L510,173"/>
+<circle cx="510" cy="115" r="18" fill="none" stroke="#c9ced6" stroke-dasharray="2 3"/>
+<circle cx="522.7" cy="102.3" r="4" fill="#0f3460"/>
+<circle cx="497.3" cy="102.3" r="4" fill="#0f3460"/>
+<circle cx="497.3" cy="127.7" r="4" fill="#0f3460"/>
+<circle cx="522.7" cy="127.7" r="4" fill="#0f3460"/>
+<circle cx="510" cy="115" r="42" fill="none" stroke="#c9ced6" stroke-dasharray="2 3"/>
+<circle cx="550.6" cy="104.1" r="4" fill="#0f3460"/>
+<circle cx="539.7" cy="85.3" r="4" fill="#0f3460"/>
+<circle cx="520.9" cy="74.4" r="4" fill="#0f3460"/>
+<circle cx="499.1" cy="74.4" r="4" fill="#0f3460"/>
+<circle cx="480.3" cy="85.3" r="4" fill="#0f3460"/>
+<circle cx="469.4" cy="104.1" r="4" fill="#0f3460"/>
+<circle cx="469.4" cy="125.9" r="4" fill="#0f3460"/>
+<circle cx="480.3" cy="144.7" r="4" fill="#0f3460"/>
+<circle cx="499.1" cy="155.6" r="4" fill="#0f3460"/>
+<circle cx="520.9" cy="155.6" r="4" fill="#0f3460"/>
+<circle cx="539.7" cy="144.7" r="4" fill="#0f3460"/>
+<circle cx="550.6" cy="125.9" r="4" fill="#0f3460"/>
+<text x="510" y="195" class="b" text-anchor="middle">16APSK</text>
+<text x="510" y="211" class="s" text-anchor="middle">16 points: 4 bits a symbol</text>
+<text x="510" y="225" class="ms" text-anchor="middle">16APSK-2/3 to 9/10</text>
+<text x="510" y="239" class="s" text-anchor="middle">c/n needed: 8.97 to 13.13 dB</text>
+<path class="ax" d="M652,115 L768,115 M710,57 L710,173"/>
+<circle cx="710" cy="115" r="14" fill="none" stroke="#c9ced6" stroke-dasharray="2 3"/>
+<circle cx="719.9" cy="105.1" r="4" fill="#0f3460"/>
+<circle cx="700.1" cy="105.1" r="4" fill="#0f3460"/>
+<circle cx="700.1" cy="124.9" r="4" fill="#0f3460"/>
+<circle cx="719.9" cy="124.9" r="4" fill="#0f3460"/>
+<circle cx="710" cy="115" r="30" fill="none" stroke="#c9ced6" stroke-dasharray="2 3"/>
+<circle cx="739.0" cy="107.2" r="4" fill="#0f3460"/>
+<circle cx="731.2" cy="93.8" r="4" fill="#0f3460"/>
+<circle cx="717.8" cy="86.0" r="4" fill="#0f3460"/>
+<circle cx="702.2" cy="86.0" r="4" fill="#0f3460"/>
+<circle cx="688.8" cy="93.8" r="4" fill="#0f3460"/>
+<circle cx="681.0" cy="107.2" r="4" fill="#0f3460"/>
+<circle cx="681.0" cy="122.8" r="4" fill="#0f3460"/>
+<circle cx="688.8" cy="136.2" r="4" fill="#0f3460"/>
+<circle cx="702.2" cy="144.0" r="4" fill="#0f3460"/>
+<circle cx="717.8" cy="144.0" r="4" fill="#0f3460"/>
+<circle cx="731.2" cy="136.2" r="4" fill="#0f3460"/>
+<circle cx="739.0" cy="122.8" r="4" fill="#0f3460"/>
+<circle cx="710" cy="115" r="46" fill="none" stroke="#c9ced6" stroke-dasharray="2 3"/>
+<circle cx="756.0" cy="115.0" r="4" fill="#0f3460"/>
+<circle cx="752.5" cy="97.4" r="4" fill="#0f3460"/>
+<circle cx="742.5" cy="82.5" r="4" fill="#0f3460"/>
+<circle cx="727.6" cy="72.5" r="4" fill="#0f3460"/>
+<circle cx="710.0" cy="69.0" r="4" fill="#0f3460"/>
+<circle cx="692.4" cy="72.5" r="4" fill="#0f3460"/>
+<circle cx="677.5" cy="82.5" r="4" fill="#0f3460"/>
+<circle cx="667.5" cy="97.4" r="4" fill="#0f3460"/>
+<circle cx="664.0" cy="115.0" r="4" fill="#0f3460"/>
+<circle cx="667.5" cy="132.6" r="4" fill="#0f3460"/>
+<circle cx="677.5" cy="147.5" r="4" fill="#0f3460"/>
+<circle cx="692.4" cy="157.5" r="4" fill="#0f3460"/>
+<circle cx="710.0" cy="161.0" r="4" fill="#0f3460"/>
+<circle cx="727.6" cy="157.5" r="4" fill="#0f3460"/>
+<circle cx="742.5" cy="147.5" r="4" fill="#0f3460"/>
+<circle cx="752.5" cy="132.6" r="4" fill="#0f3460"/>
+<text x="710" y="195" class="b" text-anchor="middle">32APSK</text>
+<text x="710" y="211" class="s" text-anchor="middle">32 points: 5 bits a symbol</text>
+<text x="710" y="225" class="ms" text-anchor="middle">32APSK-3/4 to 9/10</text>
+<text x="710" y="239" class="s" text-anchor="middle">c/n needed: 12.73 to 16.05 dB</text>
+<path class="up" d="M60,258 L840,258"/>
+<text x="450" y="274" class="s" text-anchor="middle">more points: more bits in each symbol, the points closer, a higher c/n needed to tell them apart</text>
+<text x="20" y="300" class="b">the code: of n bits sent, k carry data, the rest correct the errors</text>
+<text x="30" y="326" class="m">rate 1/4</text>
+<rect x="100.0" y="315" width="50.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="150.0" y="315" width="50.0" height="14" fill="#e94560" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="200.0" y="315" width="50.0" height="14" fill="#e94560" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="250.0" y="315" width="50.0" height="14" fill="#e94560" fill-opacity="0.5" stroke="#ffffff"/>
+<text x="320" y="326" class="m">rate 1/2</text>
+<rect x="390.0" y="315" width="100.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="490.0" y="315" width="100.0" height="14" fill="#e94560" fill-opacity="0.5" stroke="#ffffff"/>
+<text x="610" y="326" class="m">rate 9/10</text>
+<rect x="680.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="700.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="720.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="740.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="760.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="780.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="800.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="820.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="840.0" y="315" width="20.0" height="14" fill="#3498db" fill-opacity="0.5" stroke="#ffffff"/>
+<rect x="860.0" y="315" width="20.0" height="14" fill="#e94560" fill-opacity="0.5" stroke="#ffffff"/>
+<text x="30" y="356" class="s">blue: data; red: correction. A modcod is the pair: QPSK-1/4 carries 0.49 bit a symbol and is decoded at -2.35 dB,</text>
+<text x="30" y="370" class="s">32APSK-9/10 carries 4.45 bits a symbol and needs 16.05 dB: on a carrier of 40 Msymbol/s, 20 or 178 Mbit/s.</text>
+<text x="30" y="386" class="m">fwd_mc= the modcods a gateway may use, ids 1 to 66; modcod= in show, the one a terminal gets now</text>
+</svg>

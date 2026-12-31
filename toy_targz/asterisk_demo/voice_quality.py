@@ -82,7 +82,7 @@ exten => 101,1,Set(JITTERBUFFER(fixed)=default)
 
 
 def impair(cmd, val):
-    run("cloonix cli %s cnf %s A2B %s=%d" % (NET, CABLE, cmd, val))
+    run("cloonix cli %s cnf %s A2B %s=%d" % (NET, CABLE, cmd, val), check=False)
 
 
 def echo_call(exten):
@@ -94,6 +94,8 @@ def echo_call(exten):
     out = ssh(PHONE, "timeout 8 tcpdump -tt -nn -c 200 -i eth0 'udp and src host "
                      "%s and portrange 10000-20000' 2>/dev/null" % ip_of(PBX),
               check=False)
+    # the jitter is known with the first RTCP report, 5 s into the call
+    until(lambda: rxmax(channelstats(PBX), "rx") > 270, 10, 0.5)
     stats = channelstats(PBX)
     phone_cmd(PHONE, "hangup")
     until(lambda: "terminated" in phone_log(PHONE), 10, 1)

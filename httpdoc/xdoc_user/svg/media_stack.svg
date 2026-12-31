@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+.zoney{fill:#fffbef;stroke:#c8a24a;stroke-width:1.5;stroke-dasharray:7 4}
+.zonegr{fill:#f4fbf6;stroke:#27ae60;stroke-width:1.5;stroke-dasharray:7 4}
+.zonep{fill:#faf5fd;stroke:#8e44ad;stroke-width:1.5;stroke-dasharray:7 4}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+</style>
+<rect width="900" height="400" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">One IP over every medium</text>
+<rect class="box" x="160" y="60" width="640" height="38" rx="6"/>
+<text x="480" y="84" text-anchor="middle" class="b">applications: the web, mail, voice, video, names (DNS), files</text>
+<rect class="box" x="250" y="110" width="460" height="38" rx="6"/>
+<text x="480" y="134" text-anchor="middle" class="b">transport: TCP, UDP, QUIC</text>
+<rect class="acc" x="360" y="160" width="240" height="38" rx="6"/>
+<text x="480" y="184" text-anchor="middle" class="b">IP: IPv4, IPv6</text>
+<rect class="zone" x="140" y="250" width="170" height="44" rx="6"/>
+<text x="225" y="277" text-anchor="middle" class="b">Ethernet</text>
+<path class="lin" d="M480,198 C480,225 225,225 225,248"/>
+<rect class="grn" x="160" y="306" width="130" height="26" rx="4"/>
+<text x="225" y="323" text-anchor="middle" class="m">cloonix: lan</text>
+<rect class="zonegr" x="326" y="250" width="170" height="44" rx="6"/>
+<text x="411" y="277" text-anchor="middle" class="b">Wifi 802.11</text>
+<path class="lin" d="M480,198 C480,225 411,225 411,248"/>
+<rect class="grn" x="346" y="306" width="130" height="26" rx="4"/>
+<text x="411" y="323" text-anchor="middle" class="m">cloonix: air</text>
+<rect class="zoney" x="512" y="250" width="170" height="44" rx="6"/>
+<text x="597" y="277" text-anchor="middle" class="b">DVB-S2, DVB-RCS2</text>
+<path class="lin" d="M480,198 C480,225 597,225 597,248"/>
+<rect class="grn" x="532" y="306" width="130" height="26" rx="4"/>
+<text x="597" y="323" text-anchor="middle" class="m">cloonix: sat</text>
+<rect class="zonep" x="698" y="250" width="170" height="44" rx="6"/>
+<text x="783" y="277" text-anchor="middle" class="b">LTE, 5G NR</text>
+<path class="lin" d="M480,198 C480,225 783,225 783,248"/>
+<rect class="grn" x="718" y="306" width="130" height="26" rx="4"/>
+<text x="783" y="323" text-anchor="middle" class="m">cloonix: lte, nr</text>
+<text x="20" y="82" class="s">what the user sees</text>
+<text x="20" y="132" class="s">a conversation</text>
+<text x="20" y="176" class="s">the way across</text>
+<text x="20" y="189" class="s">the world</text>
+<text x="20" y="270" class="s">the medium</text>
+<text x="20" y="283" class="s">of one hop</text>
+<text x="450" y="356" text-anchor="middle" class="s">a router joins two media: the frame changes at every hop, the IP packet inside stays the same;</text>
+<text x="450" y="370" text-anchor="middle" class="s">this is why a network of cables, radios, satellites and cells is one internet</text>
+</svg>

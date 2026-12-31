@@ -1,9 +1,9 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 
-/* webshark.c - Wireshark engine with a WebSocket/HTTP frontend (GET / page,
- * /ws). Text frames of JSON. Client: filter{expr}, select{frame},
- * bytes{frame}, stop, save, save_where. Server: packet_list, proto_tree,
- * bytes, status, error, stopped, saved. SPDX-License-Identifier: GPL-2.0-or-later */
+/* webshark.c - Wireshark engine behind a WebSocket, GET /save.pcap its pcap;
+ * the gui server serves the page. Text frames of JSON. Client: filter{expr}, select{frame},
+ * bytes{frame}, stop, save. Server: packet_list, proto_tree, bytes, status,
+ * error, stopped, saved. SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "config.h"
 
@@ -25,40 +25,28 @@
 #include <poll.h>
 #include <time.h>
 #include <limits.h>
-#include <pwd.h>
 #include <pthread.h>
 #include <sys/un.h>
 
 #include <glib.h>
 
-#include <wsutil/privileges.h>
-#include <wsutil/report_message.h>
-#include <wsutil/version_info.h>
 #include <wsutil/str_util.h>
 
 #include <wiretap/wtap.h>
 #include <wiretap/libpcap.h>
-#include <wiretap/pcap-encap.h>
 #include <wsutil/buffer.h>
 #include <epan/epan.h>
 #include <epan/epan_dissect.h>
-#include <epan/prefs.h>
+#include <epan/exceptions.h>
 #include <epan/column.h>
 #include <epan/column-info.h>
 #include <epan/column-utils.h>
 #include <epan/proto.h>
 #include <epan/frame_data.h>
 #include <epan/frame_data_sequence.h>
-#include <epan/tap.h>
-#include <epan/timestamp.h>
-#include <epan/disabled_protos.h>
 #include <epan/tvbuff.h>
 
 #include <epan/dfilter/dfilter.h>
-#include "ui/alert_box.h"
-#include "cfile.h"
-#include "file.h"
-#include "frame_tvbuff.h"
 
 /* Configuration */
 
@@ -80,6 +68,7 @@
 #define TX_CHUNK        65536
 #define TX_COMPACT      (1024 * 1024)   /* sent bytes given back past this */
 #define TX_STALL_SEC    30      /* a client accepting nothing this long is cut */
+#define RX_HEADER_SEC   10      /* the request header comes whole within this */
 
 /* Rows replayed to a client that (re)connects. */
 #define REPLAY_MAX_ROWS 5000
@@ -90,51 +79,6 @@
 /* Room for the packet pipe, so a burst waits rather than being dropped. */
 #define PKT_PIPE_BYTES  (4 * 1024 * 1024)
 
-/* -Wl,--wrap guards: the capture dissector framework crashes on cpinfo->counts == NULL. */
-#include <epan/capture_dissectors.h>
-
-extern void __real_capture_dissector_increment_count(capture_packet_info_t *cpinfo, int proto);
-void __wrap_capture_dissector_increment_count(capture_packet_info_t *cpinfo, int proto)
-{
-    if (cpinfo == NULL || cpinfo->counts == NULL) return;
-    __real_capture_dissector_increment_count(cpinfo, proto);
-}
-
-extern bool __real_try_capture_dissector(const char *name, uint32_t pattern,
-        const uint8_t *pd, int offset, int len,
-        capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header);
-bool __wrap_try_capture_dissector(const char *name, uint32_t pattern,
-        const uint8_t *pd, int offset, int len,
-        capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header)
-{
-    if (cpinfo == NULL || cpinfo->counts == NULL) return false;
-    return __real_try_capture_dissector(name, pattern, pd, offset, len, cpinfo, pseudo_header);
-}
-
-extern bool __real_call_capture_dissector(capture_dissector_handle_t handle,
-        const uint8_t *pd, int offset, int len,
-        capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header);
-bool __wrap_call_capture_dissector(capture_dissector_handle_t handle,
-        const uint8_t *pd, int offset, int len,
-        capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header)
-{
-    if (cpinfo == NULL || cpinfo->counts == NULL) return false;
-    return __real_call_capture_dissector(handle, pd, offset, len, cpinfo, pseudo_header);
-}
-
-/* Global state */
-
-static capture_file  g_cf;
-static bool          g_epan_ready = false;
-static int           g_server_fd  = -1;
-static const char   *g_sock_path  = NULL;
-static const char   *g_start_file  = NULL;  /* snf socket path */
-static const char   *g_dumpcap_bin = NULL; /* resolved at startup */
-
-/* Packet queue: capture_thread writes raw packets here,
-   main thread reads and dissects them (epan is not thread-safe for TRY/CATCH). */
-static int g_pkt_pipe[2] = {-1, -1};  /* [0]=read end (main), [1]=write end (capture) */
-
 typedef struct {
     uint32_t caplen;
     uint32_t origlen;
@@ -143,29 +87,34 @@ typedef struct {
     /* followed by caplen bytes of packet data */
 } pkt_header_t;
 
-/* Resolve dumpcap path: prefer binary alongside webshark, then cloonix install */
-static void resolve_dumpcap_path(void)
-{
-    if (g_dumpcap_bin) return; /* already set by -d flag */
+/* what the dissection of a capture keeps from a frame to the next */
+struct packet_provider_data {
+    const frame_data    *ref;
+    frame_data          *prev_dis;
+    frame_data_sequence *frames;
+};
 
-    /* Try to find dumpcap next to this binary */
-    char self[4096] = {0};
-    ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
-    if (n > 0) {
-        char *slash = strrchr(self, '/');
-        if (slash) {
-            *(slash + 1) = '\0';
-            char *candidate = g_strdup_printf("%scloonix-dumpcap", self);
-            if (access(candidate, X_OK) == 0) {
-                g_dumpcap_bin = candidate;
-                return;
-            }
-            g_free(candidate);
-        }
-    }
-    /* Fall back to cloonix install location */
-    g_dumpcap_bin = "/usr/libexec/cloonix/cloonfs/bin/cloonix-dumpcap";
-}
+typedef struct {
+    epan_t                     *epan;
+    int                         cd_t;           /* WTAP_ENCAP_ of the link */
+    uint32_t                    count;
+    uint32_t                    cum_bytes;
+    nstime_t                    elapsed_time;
+    struct packet_provider_data provider;
+    column_info                 cinfo;
+} capture_file;
+
+/* Global state */
+
+static capture_file  g_cf;
+static bool          g_epan_ready = false;
+static int           g_server_fd  = -1;
+static const char   *g_sock_path  = NULL;
+static const char   *g_start_file  = NULL;  /* snf socket path */
+
+/* Packet queue: capture_thread writes raw packets here,
+   main thread reads and dissects them (epan is not thread-safe for TRY/CATCH). */
+static int g_pkt_pipe[2] = {-1, -1};  /* [0]=read end (main), [1]=write end (capture) */
 
 /* Mutex protecting g_cf — dissection happens on the main thread,
    but WebSocket clients can request data from their threads.         */
@@ -179,11 +128,9 @@ static GHashTable *g_live_pkts = NULL;  /* guint -> GByteArray* */
 static pthread_t       g_capture_thread;
 static bool            g_capture_running = false;
 static uint32_t        g_frame_count     = 0;  /* total frames so far */
-static pid_t           g_dumpcap_pid     = -1; /* dumpcap child, for clean stop */
+static int             g_capture_fd      = -1; /* shut down to stop its read */
 static uint32_t        g_pcap_network    = 1;  /* pcap linktype of the capture (EN10MB default) */
 static bool            g_link_known      = false; /* g_pcap_network read from the capture */
-static char            g_save_path[512]  = ""; /* temp .pcap written by cmd_save, served via /save.pcap */
-static pthread_mutex_t g_save_mutex      = PTHREAD_MUTEX_INITIALIZER;
 
 /* Live filter, under g_cf_mutex: a non matching packet is stored and counted, never sent. */
 static dfilter_t      *g_live_dfcode     = NULL;
@@ -222,51 +169,94 @@ static pthread_mutex_t g_clients_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /* Lock order: g_clients_mutex -> tx_lock; g_cf_mutex released before either. */
 
-/* SHA1 for WebSocket handshake — uses GLib */
+static uint32_t rol(uint32_t v, int nb) { return (v << nb) | (v >> (32 - nb)); }
+
+/* A sha1 of its own: that of libcrypto makes 2 MB of it present. */
+static void sha1(const char *txt, uint8_t out[20])
+{
+    uint32_t h[5] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0 };
+    uint32_t w[80], a, b, c, d, e, f;
+    size_t len = strlen(txt), end = (len + 8) / 64 * 64 + 64;
+    uint8_t m[256] = "";
+    memcpy(m, txt, len);
+    m[len] = 0x80;
+    for (int i = 0; i < 4; i++)
+        m[end - 4 + i] = (len * 8) >> (24 - 8 * i);
+    for (size_t at = 0; at < end; at += 64) {
+        for (int i = 0; i < 16; i++)
+            w[i] = (uint32_t)m[at + 4 * i] << 24 | m[at + 4 * i + 1] << 16 |
+                   m[at + 4 * i + 2] << 8 | m[at + 4 * i + 3];
+        for (int i = 16; i < 80; i++)
+            w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4];
+        for (int i = 0; i < 80; i++) {
+            f = (i < 20) ? ((b & c) | (~b & d)) + 0x5a827999 :
+                (i < 40) ? (b ^ c ^ d) + 0x6ed9eba1 :
+                (i < 60) ? ((b & c) | (b & d) | (c & d)) + 0x8f1bbcdc :
+                           (b ^ c ^ d) + 0xca62c1d6;
+            f += rol(a, 5) + e + w[i];
+            e = d; d = c; c = rol(b, 30); b = a; a = f;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+    }
+    for (int i = 0; i < 20; i++)
+        out[i] = h[i / 4] >> (24 - 8 * (i % 4));
+}
+
+/* the answer to the key of a websocket */
 static void ws_accept_key(const char *client_key, char *out60)
 {
-    char concat[128];
+    char concat[128], *b64;
+    uint8_t digest[20];
     g_snprintf(concat, sizeof(concat), "%s%s", client_key, WS_MAGIC);
-
-    GChecksum *cs = g_checksum_new(G_CHECKSUM_SHA1);
-    g_checksum_update(cs, (const guchar *)concat, strlen(concat));
-
-    guchar digest[20];
-    gsize  dlen = 20;
-    g_checksum_get_digest(cs, digest, &dlen);
-    g_checksum_free(cs);
-
-    gchar *b64 = g_base64_encode(digest, 20);
+    sha1(concat, digest);
+    b64 = g_base64_encode(digest, sizeof(digest));
     g_strlcpy(out60, b64, 60);
     g_free(b64);
 }
 
 /* Write all of it through the send timeout: a short send over a network cut
- * the download below its Content-Length. */
-static bool send_all(int fd, const void *buf, size_t len)
+ * the download below its Content-Length. Nothing taken for TX_STALL_SEC or
+ * an error: false, with a KERR naming what. */
+static bool send_all(int fd, const void *buf, size_t len, const char *what)
 {
     size_t done = 0;
+    gint64 stall = 0;
     while (done < len) {
         ssize_t w = send(fd, (const char *)buf + done, len - done, MSG_NOSIGNAL);
         if (w > 0) {
             done += w;
+            stall = 0;
             continue;
         }
-        if ((w < 0) && ((errno == EINTR) || (errno == EAGAIN) ||
-                        (errno == EWOULDBLOCK)))
+        if ((w < 0) && (errno == EINTR))
             continue;
+        if ((w < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK))) {
+            if (!stall)
+                stall = g_get_monotonic_time();
+            else if (g_get_monotonic_time() - stall >=
+                     (gint64) TX_STALL_SEC * G_USEC_PER_SEC) {
+                KERR("WARNING client %d: %s cut at %zu of %zu bytes, nothing "
+                     "taken for %d s", fd, what, done, len, TX_STALL_SEC);
+                return false;
+            }
+            continue;
+        }
+        KERR("WARNING client %d: %s cut at %zu of %zu bytes: %s", fd, what,
+             done, len, strerror(errno));
         return false;
     }
     return true;
 }
 
 /* Append one complete text frame (header then payload) to a byte queue. */
-static void ws_frame_append(GByteArray *out, const char *payload, size_t plen)
+static void ws_frame_append_op(GByteArray *out, uint8_t op,
+                               const char *payload, size_t plen)
 {
     uint8_t header[10];
     size_t  hlen;
 
-    header[0] = 0x81; /* FIN + opcode=text */
+    header[0] = 0x80 | op; /* FIN + opcode */
     if (plen <= 125) {
         header[1] = (uint8_t)plen;
         hlen = 2;
@@ -283,6 +273,11 @@ static void ws_frame_append(GByteArray *out, const char *payload, size_t plen)
     }
     g_byte_array_append(out, header, hlen);
     g_byte_array_append(out, (const uint8_t *)payload, plen);
+}
+
+static void ws_frame_append(GByteArray *out, const char *payload, size_t plen)
+{
+    ws_frame_append_op(out, 0x01, payload, plen);
 }
 
 /* Bytes owed to a client, drained from an offset (no memmove per chunk). */
@@ -323,8 +318,8 @@ static void ws_xon_locked(ws_client_t *c)
         "{\"type\":\"flow\",\"state\":\"xon\",\"dropped\":%u,\"total\":%llu}",
         c->dropped, (unsigned long long)c->dropped_total);
     ws_frame_append(c->tx, note, len);
-    fprintf(stderr, "flow: client %d served again, %u rows lost while behind "
-                    "(%llu total)\n",
+    KERR("WARNING flow: client %d served again, %u rows lost while behind "
+                    "(%llu total)",
             c->fd, c->dropped, (unsigned long long)c->dropped_total);
     c->xoff   = false;
     c->dropped = 0;
@@ -349,8 +344,8 @@ static void ws_enqueue(ws_client_t *c, const char *json, size_t len,
             ws_frame_append(c->tx, note, nlen);
             pthread_cond_signal(&c->tx_cond);
             if (warn_due(&c->warn_time))
-                fprintf(stderr, "flow: client %d is behind, %u bytes queued, "
-                                "dropping rows\n",
+                KERR("WARNING flow: client %d is behind, %u bytes queued, "
+                                "dropping rows",
                         c->fd, (unsigned)tx_queued(c));
         }
         c->dropped       += rows;
@@ -363,14 +358,23 @@ static void ws_enqueue(ws_client_t *c, const char *json, size_t len,
         c->dropped       += rows;
         c->dropped_total += rows;
         if (warn_due(&c->warn_time))
-            fprintf(stderr, "ERROR flow: client %d queue full at %u bytes, "
-                            "a message was dropped\n",
+            KERR("ERROR flow: client %d queue full at %u bytes, "
+                            "a message was dropped",
                     c->fd, (unsigned)tx_queued(c));
         pthread_mutex_unlock(&c->tx_lock);
         return;
     }
 
     ws_frame_append(c->tx, json, len);
+    pthread_cond_signal(&c->tx_cond);
+    pthread_mutex_unlock(&c->tx_lock);
+}
+
+/* The answer to a ping, its payload echoed, 125 bytes at most. */
+static void ws_pong(ws_client_t *c, const char *payload, size_t plen)
+{
+    pthread_mutex_lock(&c->tx_lock);
+    ws_frame_append_op(c->tx, 0x0A, payload, (plen > 125) ? 125 : plen);
     pthread_cond_signal(&c->tx_cond);
     pthread_mutex_unlock(&c->tx_lock);
 }
@@ -417,7 +421,7 @@ static void *tx_thread(void *arg)
 {
     ws_client_t *c = (ws_client_t *)arg;
     uint8_t chunk[TX_CHUNK];
-    time_t  stall = 0;
+    gint64  stall = 0;   /* monotonic us of the first send refused */
     size_t  n, done;
     ssize_t w;
 
@@ -450,10 +454,11 @@ static void *tx_thread(void *arg)
             /* SO_SNDTIMEO: keep and retry (a half frame is unreadable); cut only after TX_STALL_SEC of nothing. */
             if ((w < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK))) {
                 if (!stall)
-                    stall = time(NULL);
-                else if (time(NULL) - stall >= TX_STALL_SEC) {
-                    fprintf(stderr, "ERROR flow: client %d took nothing for "
-                                    "%d seconds, closing it\n",
+                    stall = g_get_monotonic_time();
+                else if (g_get_monotonic_time() - stall >=
+                         (gint64) TX_STALL_SEC * G_USEC_PER_SEC) {
+                    KERR("ERROR flow: client %d took nothing for "
+                                    "%d seconds, closing it",
                             c->fd, TX_STALL_SEC);
                     goto dead;
                 }
@@ -470,8 +475,11 @@ dead:
     return NULL;
 }
 
-/* Decode a received WebSocket frame into text (unmask, single frame assumed) */
-static int ws_decode_frame(const uint8_t *buf, int buflen, char *out, int outmax)
+/* One received frame, unmasked into out (RX_BUFSIZE bytes). >0: bytes used,
+   its payload length in *plen; -1: not all there yet; -2: a frame rx cannot
+   hold, its declared payload length in *plen. */
+static int ws_decode_frame(const uint8_t *buf, int buflen, char *out,
+                           uint64_t *plen_out)
 {
     if (buflen < 2) return -1;
     bool masked   = (buf[1] & 0x80) != 0;
@@ -488,6 +496,10 @@ static int ws_decode_frame(const uint8_t *buf, int buflen, char *out, int outmax
         for (int i = 0; i < 8; i++) plen = (plen << 8) | buf[2+i];
         off = 10;
     }
+    *plen_out = plen;
+    if ((plen >= RX_BUFSIZE) ||
+        ((uint64_t)off + (masked ? 4 : 0) + plen > RX_BUFSIZE - 1))
+        return -2;
 
     uint8_t mask[4] = {0,0,0,0};
     if (masked) {
@@ -495,45 +507,81 @@ static int ws_decode_frame(const uint8_t *buf, int buflen, char *out, int outmax
         memcpy(mask, buf + off, 4);
         off += 4;
     }
+    if (off + (int)plen > buflen) return -1;
 
-    if ((int)(off + plen) > buflen) return -1;
-    if ((int)plen >= outmax) plen = outmax - 1;
-
-    for (uint64_t i = 0; i < plen; i++)
-        out[i] = (char)(buf[off + i] ^ (masked ? mask[i % 4] : 0));
+    for (int i = 0; i < (int)plen; i++)
+        out[i] = (char)(buf[off + i] ^ mask[i % 4]);
     out[plen] = '\0';
-    return (int)(off + plen);
+    return off + (int)plen;
 }
-
-/* Embedded HTML frontend (served at GET /) */
-
-/* The actual HTML content is in webshark.html, compiled in as a string.
-   For the build we embed it here as a long literal.                   */
-extern const char g_webshark_html[];  /* defined in webshark_html.c */
-extern size_t     g_webshark_html_len;
 
 /* JSON helpers */
 
 /* Escape a C string for JSON — returns newly allocated string */
-static char *json_escape(const char *s)
+/* a string of json, null when there is none */
+static void json_text(GString *gs, const char *s)
 {
-    if (!s) return g_strdup("null");
-    GString *gs = g_string_new("\"");
-    for (const char *p = s; *p; p++) {
-        unsigned char c = (unsigned char)*p;
-        if      (c == '"')  g_string_append(gs, "\\\"");
-        else if (c == '\\') g_string_append(gs, "\\\\");
-        else if (c == '\n') g_string_append(gs, "\\n");
-        else if (c == '\r') g_string_append(gs, "\\r");
-        else if (c == '\t') g_string_append(gs, "\\t");
-        else if (c < 0x20)  g_string_append_printf(gs, "\\u%04x", c);
-        else                g_string_append_c(gs, (char)c);
+    size_t len;
+    if (!s) {
+        g_string_append(gs, "null");
+        return;
     }
     g_string_append_c(gs, '"');
-    return g_string_free(gs, FALSE);
+    for (; *s; s++) {
+        for (len = 0; ((unsigned char)s[len] >= 0x20) && (s[len] != '"') &&
+                      (s[len] != '\\'); len++)
+            ;
+        g_string_append_len(gs, s, len);
+        s += len;
+        if (!*s)
+            break;
+        g_string_append_c(gs, '\\');
+        if      (*s == '\n') g_string_append_c(gs, 'n');
+        else if (*s == '\r') g_string_append_c(gs, 'r');
+        else if (*s == '\t') g_string_append_c(gs, 't');
+        else if (*s & 0xe0)  g_string_append_c(gs, *s);
+        else                 g_string_append_printf(gs, "u%04x", *s);
+    }
+    g_string_append_c(gs, '"');
+}
+
+/* the titles of the columns, then their text for a frame */
+static void json_titles(GString *gs)
+{
+    for (int i = 0; i < g_cf.cinfo.num_cols; i++) {
+        g_string_append_c(gs, i ? ',' : '[');
+        json_text(gs, g_cf.cinfo.columns[i].col_title);
+    }
+    g_string_append_c(gs, ']');
+}
+
+static void json_row(GString *gs, uint32_t num)
+{
+    g_string_append_printf(gs, "{\"num\":%u,\"cols\":", num);
+    for (int i = 0; i < g_cf.cinfo.num_cols; i++) {
+        const char *text = get_column_text(&g_cf.cinfo, i);
+        g_string_append_c(gs, i ? ',' : '[');
+        json_text(gs, text ? text : "");
+    }
+    g_string_append(gs, "]}");
 }
 
 /* Proto-tree → JSON */
+
+/* outside the dissection nothing else catches what epan throws */
+static void field_label(field_info *fi, char *filled)
+{
+    filled[0] = '\0';
+    TRY {
+        proto_item_fill_label(fi, filled);
+    }
+    CATCH_ALL {
+        KERR("WARNING no text for the field %s: %s", fi->hfinfo->abbrev,
+             GET_MESSAGE ? GET_MESSAGE : "no reason given");
+        g_strlcpy(filled, fi->hfinfo->name, ITEM_LABEL_LENGTH);
+    }
+    ENDTRY;
+}
 
 static void proto_node_to_json(proto_node *node, GString *gs, int depth)
 {
@@ -549,23 +597,17 @@ static void proto_node_to_json(proto_node *node, GString *gs, int depth)
     if (fi->rep)
         label_str = fi->rep->representation;
     else if (fi->hfinfo) {
-        filled[0] = '\0';
-        proto_item_fill_label(fi, filled);
+        field_label(fi, filled);
         label_str = filled;
     }
     const char *abbrev_str = (fi->hfinfo) ? fi->hfinfo->abbrev : NULL;
 
-    char *jlabel  = json_escape(label_str);
-    char *jabbrev = json_escape(abbrev_str);
-
-    g_string_append_printf(gs,
-        "{\"label\":%s,\"abbrev\":%s,"
-        "\"start\":%d,\"length\":%d",
-        jlabel, jabbrev,
-        fi->start, fi->length);
-
-    g_free(jlabel);
-    g_free(jabbrev);
+    g_string_append(gs, "{\"label\":");
+    json_text(gs, label_str);
+    g_string_append(gs, ",\"abbrev\":");
+    json_text(gs, abbrev_str);
+    g_string_append_printf(gs, ",\"start\":%d,\"length\":%d", fi->start,
+                           fi->length);
 
     /* Children */
     if (node->first_child) {
@@ -584,82 +626,64 @@ static void proto_node_to_json(proto_node *node, GString *gs, int depth)
 
 /* Packet-list summary → JSON */
 
-/* Build the standard 6-column display: No, Time, Source, Dest, Proto, Info */
-/* Column setup uses prefs (loaded before calling this). */
-static void build_column_format(column_info *cinfo)
+
+static tvbuff_t *frame_tvb(const frame_data *fd, Buffer *buf)
 {
-    build_column_format_array(cinfo, prefs.num_cols, true);
+    return tvb_new_real_data(ws_buffer_start_ptr(buf), fd->cap_len,
+                             fd->pkt_len > INT_MAX ? INT_MAX : fd->pkt_len);
 }
 
-/* JSON row of one packet, NULL once its bytes left KEEP_RAW. Caller g_frees. */
-static char *packet_to_json_row(capture_file *cf, frame_data *fdata,
-                                GByteArray *live_ba)
+/* the row of a frame dissected again, its bytes in ba */
+static void row_again(GString *gs, frame_data *fdata, GByteArray *ba)
 {
     wtap_rec rec;
     Buffer   buf;
-
-    wtap_rec_init(&rec);
-    ws_buffer_init(&buf, 1514);
-
-    if (live_ba) {
-        rec.rec_type                           = REC_TYPE_PACKET;
-        rec.presence_flags                     = WTAP_HAS_TS | WTAP_HAS_CAP_LEN;
-        rec.rec_header.packet_header.caplen    = live_ba->len;
-        rec.rec_header.packet_header.len       = live_ba->len;
-        rec.rec_header.packet_header.pkt_encap = cf->cd_t;
-        ws_buffer_append(&buf, live_ba->data, live_ba->len);
-    } else {
-        wtap_rec_cleanup(&rec);
-        ws_buffer_free(&buf);
-        return NULL;
-    }
-
     epan_dissect_t edt;
-    epan_dissect_init(&edt, cf->epan, false, false);
-    epan_dissect_run(&edt, cf->cd_t, &rec,
-                     frame_tvbuff_new_buffer(&g_cf.provider, fdata, &buf),
-                     fdata, &cf->cinfo);
-    epan_dissect_fill_in_columns(&edt, false, true);
 
-    GString *gs = g_string_new(NULL);
-    g_string_append_printf(gs, "{\"num\":%u,\"cols\":[", fdata->num);
-    for (int i = 0; i < cf->cinfo.num_cols; i++) {
-        const char *text = cf->cinfo.columns[i].col_data;
-        char *jt = json_escape(text ? text : "");
-        if (i) g_string_append_c(gs, ',');
-        g_string_append(gs, jt);
-        g_free(jt);
-    }
-    g_string_append(gs, "]}");
-
+    memset(&rec, 0, sizeof(rec));
+    ws_buffer_init(&buf, 1514);
+    rec.rec_type                           = REC_TYPE_PACKET;
+    rec.presence_flags                     = WTAP_HAS_TS | WTAP_HAS_CAP_LEN;
+    rec.rec_header.packet_header.caplen    = ba->len;
+    rec.rec_header.packet_header.len       = ba->len;
+    rec.rec_header.packet_header.pkt_encap = g_cf.cd_t;
+    ws_buffer_append(&buf, ba->data, ba->len);
+    epan_dissect_init(&edt, g_cf.epan, false, false);
+    epan_dissect_run(&edt, &rec, frame_tvb(fdata, &buf), fdata, &g_cf.cinfo);
+    epan_dissect_fill_in_columns(&edt, true);
+    json_row(gs, fdata->num);
     epan_dissect_cleanup(&edt);
-    wtap_rec_cleanup(&rec);
     ws_buffer_free(&buf);
-
-    return g_string_free(gs, FALSE);
 }
 
 /* Command handlers */
 
-static void send_status(int fd, const char *msg)
-{
-    char *jmsg = json_escape(msg);
-    char *json = g_strdup_printf("{\"type\":\"status\",\"msg\":%s}", jmsg);
-    g_free(jmsg);
-    ws_send_text(fd, json, strlen(json));
-    g_free(json);
-}
-
 static void send_error(int fd, const char *msg)
 {
-    char *jmsg = json_escape(msg);
-    char *json = g_strdup_printf("{\"type\":\"error\",\"msg\":%s}", jmsg);
-    g_free(jmsg);
-    ws_send_text(fd, json, strlen(json));
-    g_free(json);
+    KERR("WARNING client %d: sent the error: %s", fd, msg);
+    GString *gs = g_string_new("{\"type\":\"error\",\"msg\":");
+    json_text(gs, msg);
+    g_string_append_c(gs, '}');
+    ws_send_text(fd, gs->str, gs->len);
+    g_string_free(gs, TRUE);
 }
 
 /* Live capture from Unix-socket pcap stream */
+
+/* {"type":"stopped"}, reason NULL when asked: capacity, or ended when the
+   capture ended by itself, its snf gone or never there. */
+static char *stopped_json(const char *reason)
+{
+    return g_strdup_printf("{\"type\":\"stopped\",\"frames\":%u%s%s%s}",
+                           g_frame_count, reason ? ",\"reason\":\"" : "",
+                           reason ? reason : "", reason ? "\"" : "");
+}
+
+/* the dissection thread takes what waits, then tells the end */
+static void capture_ended(void)
+{
+    close(g_pkt_pipe[1]);
+}
 
 /* Read exactly n bytes from fd, retrying on short reads. Returns false on EOF/error. */
 static bool read_exact(int fd, void *buf, size_t n)
@@ -695,10 +719,13 @@ static int write_blocking(int fd, const void *buf, size_t n)
    without it, so g_cf_mutex and g_clients_mutex are never held together. */
 static GString *g_batch      = NULL;
 static uint32_t g_batch_rows = 0;
-static gint64   g_batch_us   = 0;    /* when the batch took its first row */
+static uint32_t g_batch_first = 0;   /* the frame of its first row */
+static uint32_t g_list_last  = 0;     /* the last frame a list went up to */
+static gint64   g_flush_us   = 0;    /* when the last batch left */
 static bool     g_cols_sent  = false;
 /* A filter change makes the rows gathered before it stale: the replay of the
-   filter holds them. g_order keeps a flush and a replay from crossing. */
+   filter holds them. g_order keeps a flush and a replay from crossing: each
+   row goes to a client by one of them, once. */
 static uint32_t g_filter_gen = 0;
 static uint32_t g_batch_gen  = 0;
 static pthread_mutex_t g_order = PTHREAD_MUTEX_INITIALIZER;
@@ -713,17 +740,9 @@ static void batch_open(void)
     if (g_batch->len)
         return;
     g_batch_gen = g_filter_gen;
-    g_batch_us = g_get_monotonic_time();
     g_string_append(g_batch, "{\"type\":\"packet_list\",\"cols\":");
     if (!g_cols_sent) {
-        g_string_append_c(g_batch, '[');
-        for (int i = 0; i < g_cf.cinfo.num_cols; i++) {
-            char *jt = json_escape(g_cf.cinfo.columns[i].col_title);
-            if (i) g_string_append_c(g_batch, ',');
-            g_string_append(g_batch, jt);
-            g_free(jt);
-        }
-        g_string_append_c(g_batch, ']');
+        json_titles(g_batch);
         g_cols_sent = true;
     }
     else
@@ -739,14 +758,19 @@ static void batch_flush(void)
         g_string_truncate(g_batch, 0);
         return;
     }
+    g_flush_us = g_get_monotonic_time();
     g_string_append_printf(g_batch, "],\"total\":%u}", g_frame_count);
     json = g_strdup(g_batch->str);
     g_string_truncate(g_batch, 0);
     pthread_mutex_lock(&g_order);
-    if (g_batch_gen == g_filter_gen)
+    if (g_batch_gen == g_filter_gen) {
+        if (g_batch_first <= g_list_last)
+            KERR("ERROR rows of the frames %u to %u told twice, in a list and "
+                 "in a batch", g_batch_first, g_list_last);
         ws_broadcast_rows(json, g_batch_rows);
-    pthread_mutex_unlock(&g_order);
+    }
     g_batch_rows = 0;
+    pthread_mutex_unlock(&g_order);
     g_free(json);
 }
 
@@ -766,6 +790,7 @@ static void live_dissect_and_queue(const uint8_t *data, uint32_t caplen,
     rec.presence_flags     = WTAP_HAS_TS | WTAP_HAS_CAP_LEN;
     rec.ts.secs            = ts_sec;
     rec.ts.nsecs           = ts_usec * 1000;
+    rec.tsprec             = WS_TSPREC_USEC;
     rec.rec_header.packet_header.caplen    = caplen;
     rec.rec_header.packet_header.len       = origlen;
     rec.rec_header.packet_header.pkt_encap = g_cf.cd_t;
@@ -805,9 +830,8 @@ static void live_dissect_and_queue(const uint8_t *data, uint32_t caplen,
     epan_dissect_t *edt = epan_dissect_new(g_cf.epan, want_tree, false);
     if (g_live_dfcode)
         epan_dissect_prime_with_dfilter(edt, g_live_dfcode);
-    epan_dissect_run(edt, g_cf.cd_t,
-                     &rec,
-                     frame_tvbuff_new_buffer(&g_cf.provider, fdata, &buf_holder),
+    epan_dissect_run(edt, &rec,
+                     frame_tvb(fdata, &buf_holder),
                      fdata, &g_cf.cinfo);
 
     if (g_live_dfcode && !dfilter_apply_edt(g_live_dfcode, edt)) {
@@ -819,21 +843,16 @@ static void live_dissect_and_queue(const uint8_t *data, uint32_t caplen,
     }
 
     fdata->passed_dfilter = 1;
-    epan_dissect_fill_in_columns(edt, false, true);
+    epan_dissect_fill_in_columns(edt, true);
     frame_data_set_after_dissect(fdata, &g_cf.cum_bytes);
     g_cf.provider.prev_dis = fdata;
 
     batch_open();
     if (g_batch_rows)
         g_string_append_c(g_batch, ',');
-    g_string_append_printf(g_batch, "{\"num\":%u,\"cols\":[", fn);
-    for (int i = 0; i < g_cf.cinfo.num_cols; i++) {
-        char *jv = json_escape(get_column_text(&g_cf.cinfo, i));
-        if (i) g_string_append_c(g_batch, ',');
-        g_string_append(g_batch, jv);
-        g_free(jv);
-    }
-    g_string_append(g_batch, "]}");
+    else
+        g_batch_first = fn;
+    json_row(g_batch, fn);
     g_batch_rows++;
 
     epan_dissect_free(edt);
@@ -841,20 +860,25 @@ static void live_dissect_and_queue(const uint8_t *data, uint32_t caplen,
     /* fdata is owned by the sequence; fdlocal is on the stack — no cleanup needed */
 }
 
-/* A subscriber of <snf_path>_pcap_sock, the socket of the dumpcap the switch
- * runs for this snf (ovs_snf.c): a stream of its own, its own pcap file
- * header first. Returns a read fd, or -1 with errno. */
+/* A subscriber of <snf_path>_pcap_sock, the socket of the capture: a stream of
+ * its own, its own pcap file header first. Returns a read fd, or -1 with
+ * errno. */
 #define SNF_SOCK_WAIT_S 15
 static int open_fanout_sock(const char *snf_path)
 {
     struct sockaddr_un sa = {0};
     int err, fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0)
+    if (fd < 0) {
+        KERR("ERROR socket: %s", strerror(errno));
         return -1;
+    }
     sa.sun_family = AF_UNIX;
     snprintf(sa.sun_path, sizeof(sa.sun_path), "%s_pcap_sock", snf_path);
     if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
         err = errno;
+        /* ENOENT, ECONNREFUSED: the snf not up yet, the caller waits */
+        if ((err != ENOENT) && (err != ECONNREFUSED))
+            KERR("ERROR connect %s: %s", sa.sun_path, strerror(err));
         close(fd);
         errno = err;
         return -1;
@@ -862,93 +886,52 @@ static int open_fanout_sock(const char *snf_path)
     return fd;
 }
 
-/* Fallback when no dumpcap runs for this snf: spawn one of our own. */
-static int spawn_dumpcap(const char *snf_path, pid_t *out_pid)
+static pthread_mutex_t g_capture_fd_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void capture_close(int fd)
 {
-    int pfd[2];
-    if (pipe(pfd) < 0) {
-        fprintf(stderr, "spawn_dumpcap: pipe failed: %s\n", strerror(errno));
-        return -1;
-    }
-    pid_t pid = fork();
-    if (pid < 0) {
-        fprintf(stderr, "spawn_dumpcap: fork failed: %s\n", strerror(errno));
-        close(pfd[0]); close(pfd[1]);
-        return -1;
-    }
-    if (pid == 0) {
-        /* child: stdout -> pipe, stderr -> /dev/null, exec dumpcap */
-        dup2(pfd[1], 1);
-        int devnull = open("/dev/null", O_WRONLY);
-        if (devnull >= 0) { dup2(devnull, 2); close(devnull); }
-        close(pfd[0]); close(pfd[1]);
-        execl(g_dumpcap_bin, g_dumpcap_bin, "-i", snf_path, "-Z", "none",
-              (char *)NULL);
-        _exit(127);
-    }
-    /* parent */
-    close(pfd[1]);
-    *out_pid = pid;
-    return pfd[0];
+    pthread_mutex_lock(&g_capture_fd_mutex);
+    g_capture_fd = -1;
+    close(fd);
+    pthread_mutex_unlock(&g_capture_fd_mutex);
 }
 
-/* Close the source; reap the child only if we spawned one (g_dumpcap_pid != -1). */
-static void reap_dumpcap(int fd)
+/* its blocking read returns at once */
+static void capture_wake(void)
 {
-    if (fd >= 0) close(fd);
-    if (g_dumpcap_pid > 0) {
-        kill(g_dumpcap_pid, SIGTERM);
-        int st;
-        /* brief wait, then SIGKILL fallback so we never leak a dumpcap */
-        for (int i = 0; i < 20; i++) {
-            if (waitpid(g_dumpcap_pid, &st, WNOHANG) == g_dumpcap_pid) { g_dumpcap_pid = -1; break; }
-            usleep(10000);
-        }
-        if (g_dumpcap_pid > 0) {
-            kill(g_dumpcap_pid, SIGKILL);
-            waitpid(g_dumpcap_pid, &st, 0);
-            g_dumpcap_pid = -1;
-        }
-    }
+    pthread_mutex_lock(&g_capture_fd_mutex);
+    if (g_capture_fd >= 0)
+        shutdown(g_capture_fd, SHUT_RDWR);
+    pthread_mutex_unlock(&g_capture_fd_mutex);
 }
 
-/* Background thread: the pcap of the switch's dumpcap, as a subscriber of its
- * socket, or of a dumpcap of our own */
+/* Background thread: the pcap of the capture, as a subscriber of its socket */
 static void *capture_thread(void *arg)
 {
     const char *snf_path = (const char *)arg;
-    pid_t pid = -1;
     int fd = -1;
 
-    /* Wait up to SNF_SOCK_WAIT_S for the socket of the switch's dumpcap (it
-     * is still coming up right after the interface is made; a second dumpcap
-     * on the snf fifo split the stream in two). Spawn our own only after. */
+    /* it may still be coming up, right after the interface is made */
     for (int i = 0; (i < SNF_SOCK_WAIT_S * 10) && (fd < 0); i++) {
         fd = open_fanout_sock(snf_path);
         if (fd < 0)
             usleep(100000);
     }
-    if (fd >= 0)
-        fprintf(stderr, "capture_thread: subscriber of %s_pcap_sock\n",
-                snf_path);
-    else {
-        fprintf(stderr, "capture_thread: no %s_pcap_sock (%s), spawning: "
-                "%s -i %s\n", snf_path, strerror(errno), g_dumpcap_bin,
-                snf_path);
-        fd = spawn_dumpcap(snf_path, &pid);
-    }
     if (fd < 0) {
-        fprintf(stderr, "capture_thread: no capture source\n");
-        g_capture_running = false;
+        KERR("ERROR nothing serves %s_pcap_sock after %d s: %s", snf_path,
+             SNF_SOCK_WAIT_S, strerror(errno));
+        capture_ended();
         return NULL;
     }
-    g_dumpcap_pid = pid;
+    fprintf(stderr, "capture_thread: subscriber of %s_pcap_sock\n",
+            snf_path);
+    g_capture_fd = fd;
 
     /* Read pcap magic */
     uint32_t magic = 0;
     if (!read_exact(fd, &magic, 4)) {
-        fprintf(stderr, "capture_thread: cannot read magic from dumpcap stdout\n");
-        reap_dumpcap(fd); g_capture_running = false; return NULL;
+        KERR("ERROR cannot read the magic of the capture");
+        capture_close(fd); capture_ended(); return NULL;
     }
 
     bool byte_swapped = false;
@@ -958,19 +941,19 @@ static void *capture_thread(void *arg)
     else if (magic == PCAP_NSEC_MAGIC)    { nsec = true; }
     else if (magic == PCAP_SWAPPED_NSEC_MAGIC) { byte_swapped = true; nsec = true; }
     else {
-        fprintf(stderr, "capture_thread: unexpected magic 0x%08x from dumpcap\n", magic);
-        reap_dumpcap(fd); g_capture_running = false; return NULL;
+        KERR("ERROR unexpected magic 0x%08x of the capture", magic);
+        capture_close(fd); capture_ended(); return NULL;
     }
 
     /* Read global header */
     struct pcap_hdr ghdr;
     if (!read_exact(fd, &ghdr, sizeof(ghdr))) {
-        fprintf(stderr, "capture_thread: cannot read global header\n");
-        reap_dumpcap(fd); g_capture_running = false; return NULL;
+        KERR("ERROR cannot read global header");
+        capture_close(fd); capture_ended(); return NULL;
     }
     if (byte_swapped) {
-        ghdr.snaplen = GUINT32_SWAP_LE_BE(ghdr.snaplen);
-        ghdr.network = GUINT32_SWAP_LE_BE(ghdr.network);
+        ghdr.snaplen = __builtin_bswap32(ghdr.snaplen);
+        ghdr.network = __builtin_bswap32(ghdr.network);
     }
 
     pthread_mutex_lock(&g_cf_mutex);
@@ -1009,15 +992,15 @@ static void *capture_thread(void *arg)
         if (!read_exact(fd, &rhdr, sizeof(rhdr))) break;
 
         if (byte_swapped) {
-            rhdr.ts_sec   = GUINT32_SWAP_LE_BE(rhdr.ts_sec);
-            rhdr.ts_usec  = GUINT32_SWAP_LE_BE(rhdr.ts_usec);
-            rhdr.incl_len = GUINT32_SWAP_LE_BE(rhdr.incl_len);
-            rhdr.orig_len = GUINT32_SWAP_LE_BE(rhdr.orig_len);
+            rhdr.ts_sec   = __builtin_bswap32(rhdr.ts_sec);
+            rhdr.ts_usec  = __builtin_bswap32(rhdr.ts_usec);
+            rhdr.incl_len = __builtin_bswap32(rhdr.incl_len);
+            rhdr.orig_len = __builtin_bswap32(rhdr.orig_len);
         }
         if (nsec) rhdr.ts_usec /= 1000;
 
         if (rhdr.incl_len > snaplen + 16) {
-            fprintf(stderr, "capture_thread: insane incl_len %u\n", rhdr.incl_len);
+            KERR("ERROR insane incl_len %u", rhdr.incl_len);
             break;
         }
 
@@ -1041,8 +1024,8 @@ static void *capture_thread(void *arg)
             if ((w < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK))) {
                 g_src_dropped++;
                 if (warn_due(&src_warn))
-                    fprintf(stderr, "flow: dissection is behind, %llu of %llu "
-                                    "packets dropped at the input\n",
+                    KERR("WARNING flow: dissection is behind, %llu of %llu "
+                                    "packets dropped at the input",
                             (unsigned long long)g_src_dropped,
                             (unsigned long long)g_src_seen);
                 continue;
@@ -1058,25 +1041,10 @@ static void *capture_thread(void *arg)
     }
 
     g_free(pkt_buf);
-    reap_dumpcap(fd);
-    g_capture_running = false;
+    capture_close(fd);
+    capture_ended();
     fprintf(stderr, "capture_thread: stopped after %u packets\n", g_frame_count);
     return NULL;
-}
-
-/* The capture stopped itself: tell the panel, once. */
-static void capture_full(void)
-{
-    char msg[160];
-    g_capture_running = false;
-    if (g_dumpcap_pid > 0)
-        kill(g_dumpcap_pid, SIGTERM);
-    fprintf(stderr, "ERROR capacity: %d packets held, the capture is stopped\n",
-            MAX_PACKETS);
-    g_snprintf(msg, sizeof(msg),
-        "{\"type\":\"stopped\",\"frames\":%u,\"reason\":\"capacity\"}",
-        g_frame_count);
-    ws_broadcast(msg);
 }
 
 /* What was lost at the input, reported to the panel when it changes. */
@@ -1095,20 +1063,29 @@ static void report_source_drops(void)
     ws_broadcast(msg);
 }
 
-/* Dissection thread, big stack for deep dissector chains. The poll timeout
-   flushes a half full batch on a quiet link. */
+/* the milliseconds to the next batch, 0 when it may leave: a row after a
+   silence leaves at once, those of a stream gather */
+static int batch_wait_ms(void)
+{
+    gint64 gone = (g_get_monotonic_time() - g_flush_us) / 1000;
+    return (g_batch_rows && (gone < BATCH_MAX_MS)) ? BATCH_MAX_MS - gone :
+           g_batch_rows ? 0 : BATCH_MAX_MS;
+}
+
+/* Dissection thread, big stack for deep dissector chains. */
 static void *dissect_thread(void *arg)
 {
     (void)arg;
     uint8_t buf[65536];
     struct pollfd pfd = { .fd = g_pkt_pipe[0], .events = POLLIN };
     bool full = false;
+    char *msg;
 
     while (g_capture_running) {
         pkt_header_t ph;
         ssize_t r;
 
-        int pr = poll(&pfd, 1, BATCH_MAX_MS);
+        int pr = poll(&pfd, 1, batch_wait_ms());
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
@@ -1138,23 +1115,27 @@ static void *dissect_thread(void *arg)
                                    ph.ts_sec, ph.ts_usec);
         pthread_mutex_unlock(&g_cf_mutex);
 
-        /* Both of these take g_clients_mutex, so neither may run above. */
         if (full) {
-            batch_flush();
-            capture_full();
+            g_capture_running = false;
+            capture_wake();
+            KERR("ERROR capacity: %d packets held, the capture is stopped",
+                    MAX_PACKETS);
             break;
         }
-        /* a steady stream never lets the poll time out: a row waits
-           BATCH_MAX_MS at most all the same */
-        if ((g_batch_rows >= BATCH_MAX_ROWS) ||
-            (g_batch_rows && (g_get_monotonic_time() - g_batch_us >=
-                              BATCH_MAX_MS * 1000))) {
+        /* Both of these take g_clients_mutex, so neither may run above. */
+        /* a steady stream never lets the poll time out */
+        if ((g_batch_rows >= BATCH_MAX_ROWS) || !batch_wait_ms()) {
             batch_flush();
             report_source_drops();
         }
     }
 done:
     batch_flush();
+    /* its last row gone: the end told to every panel, once */
+    msg = stopped_json(full ? "capacity" : g_capture_running ? "ended" : NULL);
+    g_capture_running = false;
+    ws_broadcast(msg);
+    g_free(msg);
     return NULL;
 }
 
@@ -1162,7 +1143,8 @@ static void start_live_capture(const char *path)
 {
     if (g_capture_running) return;
     if (pipe(g_pkt_pipe) < 0) {
-        perror("pipe"); return;
+        KERR("ERROR pipe: %s", strerror(errno));
+        return;
     }
     /* Room for a burst, and a write side that reports a full pipe instead of
        waiting on it. */
@@ -1178,7 +1160,7 @@ static void start_live_capture(const char *path)
         if (maxsz > 0 && maxsz < want)
             want = maxsz;
         if (fcntl(g_pkt_pipe[1], F_SETPIPE_SZ, want) < 0)
-            fprintf(stderr, "ERROR packet pipe stays at %ld bytes, %ld refused: %s\n",
+            KERR("ERROR packet pipe stays at %ld bytes, %ld refused: %s",
                     (long)fcntl(g_pkt_pipe[1], F_GETPIPE_SZ), want, strerror(errno));
     }
     fcntl(g_pkt_pipe[1], F_SETFL,
@@ -1188,7 +1170,7 @@ static void start_live_capture(const char *path)
         g_batch = g_string_new(NULL);
     g_capture_running = true;
 
-    /* Capture thread: reads from dumpcap, writes raw packets to pipe */
+    /* Capture thread: reads the pcap, writes raw packets to pipe */
     pthread_create(&g_capture_thread, NULL, capture_thread, (void *)path);
     pthread_detach(g_capture_thread);
 
@@ -1218,7 +1200,7 @@ static void cmd_select(int fd, uint32_t frame_num)
 
     wtap_rec rec;
     Buffer   buf;
-    wtap_rec_init(&rec);
+    memset(&rec, 0, sizeof(rec));
     ws_buffer_init(&buf, 1514);
 
     /* For live captures use the in-memory store; for file captures seek via wtap. */
@@ -1236,7 +1218,6 @@ static void cmd_select(int fd, uint32_t frame_num)
     } else {
         /* No wtap file behind a live capture: bytes past KEEP_RAW are gone. */
         pthread_mutex_unlock(&g_cf_mutex);
-        wtap_rec_cleanup(&rec);
         ws_buffer_free(&buf);
         send_error(fd, "Frame bytes no longer kept");
         return;
@@ -1244,8 +1225,8 @@ static void cmd_select(int fd, uint32_t frame_num)
 
     epan_dissect_t edt;
     epan_dissect_init(&edt, g_cf.epan, true, true);
-    epan_dissect_run(&edt, g_cf.cd_t, &rec,
-                     frame_tvbuff_new_buffer(&g_cf.provider, fdata, &buf),
+    epan_dissect_run(&edt, &rec,
+                     frame_tvb(fdata, &buf),
                      fdata, &g_cf.cinfo);
 
     /* Build JSON tree */
@@ -1262,7 +1243,6 @@ static void cmd_select(int fd, uint32_t frame_num)
     g_string_append(gs, "]}");
 
     epan_dissect_cleanup(&edt);
-    wtap_rec_cleanup(&rec);
     ws_buffer_free(&buf);
     pthread_mutex_unlock(&g_cf_mutex);
 
@@ -1285,7 +1265,7 @@ static void cmd_bytes(int fd, uint32_t frame_num)
 
     wtap_rec rec;
     Buffer   buf;
-    wtap_rec_init(&rec);
+    memset(&rec, 0, sizeof(rec));
     ws_buffer_init(&buf, 65536);
 
     GByteArray *live_ba = g_live_pkts
@@ -1296,7 +1276,6 @@ static void cmd_bytes(int fd, uint32_t frame_num)
         ws_buffer_append(&buf, live_ba->data, live_ba->len);
     } else {
         pthread_mutex_unlock(&g_cf_mutex);
-        wtap_rec_cleanup(&rec);
         ws_buffer_free(&buf);
         send_error(fd, "Frame bytes no longer kept");
         return;
@@ -1316,7 +1295,6 @@ static void cmd_bytes(int fd, uint32_t frame_num)
     }
 
     pthread_mutex_unlock(&g_cf_mutex);
-    wtap_rec_cleanup(&rec);
     ws_buffer_free(&buf);
 
     char *json = g_strdup_printf(
@@ -1347,8 +1325,7 @@ static void cmd_filter(int fd, const char *expr)
 static void cmd_filter_ordered(int fd, const char *expr)
 {
     pthread_mutex_lock(&g_cf_mutex);
-    g_filter_gen += 1;
-    if (g_cf.state == FILE_CLOSED) {
+    if (!g_cf.provider.frames) {
         pthread_mutex_unlock(&g_cf_mutex);
         send_error(fd, "No file open");
         return;
@@ -1360,16 +1337,15 @@ static void cmd_filter_ordered(int fd, const char *expr)
     if (expr && *expr) {
         if (!dfilter_compile(expr, &dfcode, &df_err)) {
             pthread_mutex_unlock(&g_cf_mutex);
-            char *jmsg = json_escape(df_err ? df_err->msg : "Filter error");
-            char *json = g_strdup_printf("{\"type\":\"error\",\"msg\":%s}", jmsg);
-            g_free(jmsg);
-            ws_send_text(fd, json, strlen(json));
-            g_free(json);
+            send_error(fd, df_err ? df_err->msg : "Filter error");
             if (df_err) df_error_free(&df_err);
             return;
         }
     }
 
+    /* Taken: the rows gathered before it are in its replay. A refused one
+       changes nothing. */
+    g_filter_gen += 1;
     if (g_live_dfcode)
         dfilter_free(g_live_dfcode);
     g_live_dfcode = dfcode;
@@ -1392,7 +1368,7 @@ static void cmd_filter_ordered(int fd, const char *expr)
 
         wtap_rec rec2;
         Buffer   buf2;
-        wtap_rec_init(&rec2);
+        memset(&rec2, 0, sizeof(rec2));
         ws_buffer_init(&buf2, 1514);
 
         GByteArray *live_ba = g_live_pkts
@@ -1407,7 +1383,6 @@ static void cmd_filter_ordered(int fd, const char *expr)
             rec2.rec_header.packet_header.pkt_encap = g_cf.cd_t;
             ws_buffer_append(&buf2, live_ba->data, live_ba->len);
         } else {
-            wtap_rec_cleanup(&rec2);
             ws_buffer_free(&buf2);
             fdata->passed_dfilter = 0;
             continue;
@@ -1416,12 +1391,11 @@ static void cmd_filter_ordered(int fd, const char *expr)
         epan_dissect_t fedt;
         epan_dissect_init(&fedt, g_cf.epan, true, false);
         epan_dissect_prime_with_dfilter(&fedt, dfcode);
-        epan_dissect_run(&fedt, g_cf.cd_t, &rec2,
-                         frame_tvbuff_new_buffer(&g_cf.provider, fdata, &buf2),
+        epan_dissect_run(&fedt, &rec2,
+                         frame_tvb(fdata, &buf2),
                          fdata, NULL);
         fdata->passed_dfilter = dfilter_apply_edt(dfcode, &fedt) ? 1 : 0;
         epan_dissect_cleanup(&fedt);
-        wtap_rec_cleanup(&rec2);
         ws_buffer_free(&buf2);
     }
 
@@ -1474,179 +1448,57 @@ static bool json_get_uint(const char *json, const char *key, uint32_t *out)
 }
 
 /* cmd: stop  — halt the live capture, leaving captured packets intact */
-/* so they can be browsed and saved. Replies {"type":"stopped",...}. */
+/* so they can be browsed and saved. The dissection thread answers, to all. */
 static void cmd_stop(int fd)
 {
     if (g_capture_running) {
-        /* Stop the loop, then kill dumpcap so the blocking read returns at once. */
         g_capture_running = false;
-        if (g_dumpcap_pid > 0) {
-            kill(g_dumpcap_pid, SIGTERM);
-        }
+        capture_wake();
+        return;
     }
-    char msg[128];
-    g_snprintf(msg, sizeof(msg),
-               "{\"type\":\"stopped\",\"frames\":%u}", g_frame_count);
+    char *msg = stopped_json(NULL);
     ws_send_text(fd, msg, strlen(msg));
+    g_free(msg);
 }
 
-/* cmd: save - pcap rebuilt from g_live_pkts and the frame_data sequence,
-   original linktype. Replies saved{url} or error. */
-static bool write_u32(int fd, uint32_t v)
+/* g_cf_mutex held: how many frames a save has, the bytes of their records */
+static uint32_t save_size(uint64_t *size)
 {
-    return write(fd, &v, 4) == 4;
+    GHashTableIter it;
+    gpointer ba;
+    *size = 0;
+    if (!g_live_pkts)
+        return 0;
+    g_hash_table_iter_init(&it, g_live_pkts);
+    while (g_hash_table_iter_next(&it, NULL, &ba))
+        *size += 4 * sizeof(uint32_t) + ((GByteArray *) ba)->len;
+    return g_hash_table_size(g_live_pkts);
 }
 
-/* Home of the user running the net, from getpwuid: $HOME of this process
-   chain is not trusted. */
-static const char *save_home(void)
+/* cmd: save - what GET /save.pcap would send: saved{frames} or error. No
+   file is written here, the gui server writes one the user named. */
+static void cmd_save(int fd)
 {
-    static char home[512];
-    if (!home[0]) {
-        struct passwd *pw = getpwuid(getuid());
-        if (pw && pw->pw_dir && pw->pw_dir[0])
-            g_snprintf(home, sizeof(home), "%s", pw->pw_dir);
-        else
-            g_snprintf(home, sizeof(home), "/tmp");
-    }
-    return home;
-}
-
-static void save_default_path(char *out, int len)
-{
-    g_snprintf(out, len, "%s/capture.pcap", save_home());
-}
-
-/* A save path must stay inside that home; ".." is refused, not resolved.
- * Returns NULL when fine, else the reason. */
-static const char *save_path_refused(const char *path)
-{
-    const char *home = save_home();
-    size_t hlen = strlen(home);
-    if (!path || path[0] != '/')
-        return "The path has to be absolute";
-    if (strstr(path, ".."))
-        return "The path may not contain ..";
-    if (strncmp(path, home, hlen) || (path[hlen] != '/'))
-        return "The path has to be inside your home directory";
-    if (path[hlen + 1] == '\0')
-        return "That is the directory itself, not a file";
-    return NULL;
-}
-static void cmd_save(int fd, const char *want_path)
-{
-    char dest[512];
-    const char *refused;
-
-    /* No path: temp file served over http (works for a remote browser). A path: written there. */
-    if (want_path && want_path[0]) {
-        refused = save_path_refused(want_path);
-        if (refused) {
-            char e[512];
-            g_snprintf(e, sizeof(e),
-                       "{\"type\":\"error\",\"msg\":\"%s\"}", refused);
-            ws_send_text(fd, e, strlen(e));
-            return;
-        }
-        g_snprintf(dest, sizeof(dest), "%s", want_path);
-    }
-    else
-        dest[0] = 0;
-
+    char msg[64];
+    uint64_t size;
     pthread_mutex_lock(&g_cf_mutex);
-    uint32_t nframes = g_frame_count;
-    uint32_t network = g_pcap_network;
-    if (nframes == 0 || !g_live_pkts) {
-        pthread_mutex_unlock(&g_cf_mutex);
-        const char *e = "{\"type\":\"error\",\"msg\":\"No packets to save\"}";
-        ws_send_text(fd, e, strlen(e));
-        return;
-    }
-
-    char tmp[512];
-    if (dest[0])
-        g_snprintf(tmp, sizeof(tmp), "%s", dest);
-    else
-        g_snprintf(tmp, sizeof(tmp), "/tmp/webshark_save_%d.pcap", (int)getpid());
-    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (out < 0) {
-        pthread_mutex_unlock(&g_cf_mutex);
-        char e[640];
-        g_snprintf(e, sizeof(e),
-                   "{\"type\":\"error\",\"msg\":\"Cannot write %s: %s\"}",
-                   tmp, g_strerror(errno));
-        ws_send_text(fd, e, strlen(e));
-        return;
-    }
-
-    /* pcap global header: magic + version 2.4 + zone/sigfigs 0 + snaplen + net */
-    bool ok = true;
-    ok = ok && write_u32(out, PCAP_MAGIC);
-    uint16_t vmaj = 2, vmin = 4;
-    ok = ok && (write(out, &vmaj, 2) == 2);
-    ok = ok && (write(out, &vmin, 2) == 2);
-    ok = ok && write_u32(out, 0);          /* thiszone */
-    ok = ok && write_u32(out, 0);          /* sigfigs */
-    ok = ok && write_u32(out, 262144);     /* snaplen */
-    ok = ok && write_u32(out, network);    /* linktype */
-
-    uint32_t written = 0;
-    for (uint32_t fn = 1; ok && fn <= nframes; fn++) {
-        GByteArray *ba = g_hash_table_lookup(g_live_pkts, GUINT_TO_POINTER(fn));
-        if (!ba) continue;   /* should not happen, but skip gaps safely */
-        frame_data *fdata = frame_data_sequence_find(g_cf.provider.frames, fn);
-
-        uint32_t ts_sec  = 0, ts_usec = 0, orig_len = ba->len;
-        if (fdata) {
-            ts_sec   = (uint32_t)fdata->abs_ts.secs;
-            ts_usec  = (uint32_t)(fdata->abs_ts.nsecs / 1000);
-            orig_len = fdata->pkt_len ? fdata->pkt_len : ba->len;
-        }
-        ok = ok && write_u32(out, ts_sec);
-        ok = ok && write_u32(out, ts_usec);
-        ok = ok && write_u32(out, ba->len);   /* incl_len (caplen) */
-        ok = ok && write_u32(out, orig_len);  /* orig_len */
-        ok = ok && (write(out, ba->data, ba->len) == (ssize_t)ba->len);
-        if (ok) written++;
-    }
-    close(out);
+    uint32_t frames = save_size(&size);
     pthread_mutex_unlock(&g_cf_mutex);
-
-    if (!ok) {
-        unlink(tmp);
-        const char *e = "{\"type\":\"error\",\"msg\":\"Write error while saving\"}";
-        ws_send_text(fd, e, strlen(e));
+    if (!frames) {
+        send_error(fd, "No packets to save");
         return;
     }
-
-    if (dest[0]) {
-        /* Saved where it was asked for; there is nothing to download. */
-        char msg2[700];
-        g_snprintf(msg2, sizeof(msg2),
-            "{\"type\":\"saved\",\"path\":\"%s\",\"frames\":%u}",
-            dest, written);
-        ws_send_text(fd, msg2, strlen(msg2));
-        return;
-    }
-
-    /* Publish the path so the HTTP handler can serve /save.pcap. */
-    pthread_mutex_lock(&g_save_mutex);
-    g_snprintf(g_save_path, sizeof(g_save_path), "%s", tmp);
-    pthread_mutex_unlock(&g_save_mutex);
-
-    /* RELATIVE url: the page is served under /ws-<sock>/ by the gui server,
-     * an absolute one would hit the gui server root and 404. */
-    char msg[256];
-    g_snprintf(msg, sizeof(msg),
-        "{\"type\":\"saved\",\"url\":\"save.pcap\",\"name\":\"capture.pcap\",\"frames\":%u}",
-        written);
+    g_snprintf(msg, sizeof(msg), "{\"type\":\"saved\",\"frames\":%u}", frames);
     ws_send_text(fd, msg, strlen(msg));
 }
 
 static void dispatch_command(int fd, const char *json)
 {
     char *cmd = json_get_str(json, "cmd");
-    if (!cmd) return;
+    if (!cmd) {
+        send_error(fd, "No cmd in the message");
+        return;
+    }
 
     if (strcmp(cmd, "select") == 0) {
         uint32_t frame = 0;
@@ -1667,16 +1519,7 @@ static void dispatch_command(int fd, const char *json)
     } else if (strcmp(cmd, "stop") == 0) {
         cmd_stop(fd);
     } else if (strcmp(cmd, "save") == 0) {
-        char *path = json_get_str(json, "path");
-        cmd_save(fd, path);
-        g_free(path);
-    } else if (strcmp(cmd, "save_where") == 0) {
-        /* What to put in the box before the user types anything. */
-        char def[512], m[640];
-        save_default_path(def, sizeof(def));
-        g_snprintf(m, sizeof(m),
-                   "{\"type\":\"save_where\",\"path\":\"%s\"}", def);
-        ws_send_text(fd, m, strlen(m));
+        cmd_save(fd);
     } else {
         send_error(fd, "Unknown command");
     }
@@ -1684,12 +1527,84 @@ static void dispatch_command(int fd, const char *json)
     g_free(cmd);
 }
 
-/* HTTP request handler (serves the single-page frontend) */
+/* HTTP request handler, of the saved pcap: the page is the gui server's */
+
+static void http_404(int fd)
+{
+    const char *r404 = "HTTP/1.1 404 Not Found\r\n"
+                       "Content-Length: 13\r\n\r\n"
+                       "404 Not Found";
+    send(fd, r404, strlen(r404), MSG_NOSIGNAL);
+}
+
+/* The frames held, a pcap of the original linktype, X-Frames of them. The
+   lock is let go between two chunks, the capture may go on. */
+#define SAVE_CHUNK (1 << 20)
+static void http_save(int fd)
+{
+    struct { uint32_t magic; uint16_t vmaj, vmin;
+             uint32_t zone, sigfigs, snaplen, network; }
+        head = { PCAP_MAGIC, 2, 4, 0, 0, 262144, 0 };
+    uint64_t size, sent = sizeof(head);
+    uint32_t fn = 1, last, frames;
+    char header[320];
+
+    pthread_mutex_lock(&g_cf_mutex);
+    frames = save_size(&size);
+    last = g_frame_count;
+    head.network = g_pcap_network;
+    pthread_mutex_unlock(&g_cf_mutex);
+    if (!frames) {
+        KERR("WARNING client %d: http answer 404 to /save.pcap: no packet", fd);
+        http_404(fd);
+        return;
+    }
+    size += sizeof(head);
+    g_snprintf(header, sizeof(header),
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/vnd.tcpdump.pcap\r\n"
+        "Content-Disposition: attachment; filename=\"capture.pcap\"\r\n"
+        "Content-Length: %" PRIu64 "\r\n"
+        "X-Frames: %u\r\n"
+        "Connection: close\r\n\r\n", size, frames);
+    if (!send_all(fd, header, strlen(header), "the download"))
+        return;
+    GByteArray *out = g_byte_array_new();
+    g_byte_array_append(out, (const uint8_t *) &head, sizeof(head));
+    while (out->len && send_all(fd, out->data, out->len, "the download")) {
+        g_byte_array_set_size(out, 0);
+        pthread_mutex_lock(&g_cf_mutex);
+        for (; (fn <= last) && (out->len < SAVE_CHUNK); fn++) {
+            GByteArray *ba = g_hash_table_lookup(g_live_pkts,
+                                                 GUINT_TO_POINTER(fn));
+            if (!ba)
+                continue;
+            frame_data *fd1 = frame_data_sequence_find(g_cf.provider.frames, fn);
+            uint32_t rec[4] = { 0, 0, ba->len, ba->len };
+            if (fd1) {
+                rec[0] = (uint32_t) fd1->abs_ts.secs;
+                rec[1] = (uint32_t) (fd1->abs_ts.nsecs / 1000);
+                rec[3] = fd1->pkt_len ? fd1->pkt_len : ba->len;
+            }
+            g_byte_array_append(out, (const uint8_t *) rec, sizeof(rec));
+            g_byte_array_append(out, ba->data, ba->len);
+        }
+        pthread_mutex_unlock(&g_cf_mutex);
+        sent += out->len;
+    }
+    if ((fn > last) && (sent != size))
+        KERR("WARNING client %d: the save has %" PRIu64 " of %"
+             PRIu64 " bytes, the oldest packets left meanwhile", fd,
+             sent, size);
+    g_byte_array_free(out, TRUE);
+}
 
 static void handle_http(int fd, const char *request)
 {
-    /* Only handle GET / */
     if (strncmp(request, "GET ", 4) != 0) {
+        int rl = (int) strcspn(request, "\r\n");
+        KERR("WARNING client %d: http answer 405 to %.*s", fd,
+             (rl < 60) ? rl : 60, request);
         const char *r405 =
             "HTTP/1.1 405 Method Not Allowed\r\n"
             "Content-Length: 0\r\n\r\n";
@@ -1701,12 +1616,16 @@ static void handle_http(int fd, const char *request)
     const char *path_start = request + 4;
     const char *path_end   = strchr(path_start, ' ');
     if (!path_end) path_end = path_start + strlen(path_start);
-    char path[256] = "/";
+    char path[256];
     int plen = (int)(path_end - path_start);
-    if (plen < (int)sizeof(path)) {
-        memcpy(path, path_start, plen);
-        path[plen] = '\0';
+    if (plen >= (int)sizeof(path)) {
+        KERR("WARNING client %d: http answer 404 to a path of %d chars, %d "
+             "at most", fd, plen, (int)sizeof(path) - 1);
+        http_404(fd);
+        return;
     }
+    memcpy(path, path_start, plen);
+    path[plen] = '\0';
 
     /* Drop the query string: routes are exact strcmp and the download comes as save.pcap?t=<epoch>. */
     {
@@ -1714,60 +1633,11 @@ static void handle_http(int fd, const char *request)
         if (q) *q = '\0';
     }
 
-    if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0) {
-        char header[256];
-        g_snprintf(header, sizeof(header),
-            "HTTP/1.1 200 OK\r\n"
-            "Content-Type: text/html; charset=utf-8\r\n"
-            "Content-Length: %zu\r\n"
-            "Connection: close\r\n\r\n",
-            g_webshark_html_len);
-        if (send_all(fd, header, strlen(header)))
-            send_all(fd, g_webshark_html, g_webshark_html_len);
-    } else if (strcmp(path, "/save.pcap") == 0) {
-        /* Serve the temp .pcap written by cmd_save as a file download. */
-        char spath[512];
-        pthread_mutex_lock(&g_save_mutex);
-        g_snprintf(spath, sizeof(spath), "%s", g_save_path);
-        pthread_mutex_unlock(&g_save_mutex);
-
-        int pf = (spath[0]) ? open(spath, O_RDONLY) : -1;
-        if (pf < 0) {
-            const char *r404 =
-                "HTTP/1.1 404 Not Found\r\n"
-                "Content-Length: 13\r\n\r\n"
-                "404 Not Found";
-            send(fd, r404, strlen(r404), MSG_NOSIGNAL);
-        } else {
-            struct stat st;
-            fstat(pf, &st);
-            char header[320];
-            g_snprintf(header, sizeof(header),
-                "HTTP/1.1 200 OK\r\n"
-                "Content-Type: application/vnd.tcpdump.pcap\r\n"
-                "Content-Disposition: attachment; filename=\"capture.pcap\"\r\n"
-                "Content-Length: %lld\r\n"
-                "Connection: close\r\n\r\n",
-                (long long)st.st_size);
-            char buf[65536];
-            ssize_t n;
-            if (send_all(fd, header, strlen(header))) {
-                while ((n = read(pf, buf, sizeof(buf))) > 0) {
-                    if (!send_all(fd, buf, n)) {
-                        fprintf(stderr, "ERROR http: the download of %s was "
-                                        "cut, errno=%d\n", spath, errno);
-                        break;
-                    }
-                }
-            }
-            close(pf);
-        }
+    if (strcmp(path, "/save.pcap") == 0) {
+        http_save(fd);
     } else {
-        const char *r404 =
-            "HTTP/1.1 404 Not Found\r\n"
-            "Content-Length: 13\r\n\r\n"
-            "404 Not Found";
-        send(fd, r404, strlen(r404), MSG_NOSIGNAL);
+        KERR("WARNING client %d: http answer 404 to %s", fd, path);
+        http_404(fd);
     }
 }
 
@@ -1776,17 +1646,20 @@ static void handle_http(int fd, const char *request)
 typedef struct { ws_client_t *cli; } client_thread_arg_t;
 
 /* History for a (re)connecting client: the last REPLAY_MAX_ROWS rows passing
- * the filter, sent with replay:true (the client replaces its table).
- * Returns a string to free, or NULL. Takes and releases g_cf_mutex. */
+ * the filter, sent with replay:true (the client replaces its table), less
+ * those of the batch about to leave. g_order and g_cf_mutex held.
+ * Returns a string to free, or NULL. */
 static char *build_list_json_locked(void)
 {
-    if (g_cf.state == FILE_CLOSED || g_cf.count == 0)
+    if (!g_cf.provider.frames || g_cf.count == 0)
         return NULL;
 
     /* Walk back to the first of the last REPLAY_MAX_ROWS rows that pass the filter. */
-    uint32_t first = g_cf.count, kept = 0;
+    uint32_t last = (g_batch_rows && (g_batch_gen == g_filter_gen)) ? g_batch_first - 1 : g_cf.count;
+    uint32_t first = last, kept = 0;
+    g_list_last = last;
     uint32_t oldest = (g_cf.count > KEEP_RAW) ? g_cf.count - KEEP_RAW + 1 : 1;
-    for (uint32_t fn = g_cf.count; fn >= oldest; fn--) {
+    for (uint32_t fn = last; fn >= oldest; fn--) {
         frame_data *fdata = frame_data_sequence_find(g_cf.provider.frames, fn);
         if (fdata && (!g_live_dfcode || fdata->passed_dfilter)) {
             first = fn;
@@ -1797,17 +1670,12 @@ static char *build_list_json_locked(void)
             break;
     }
 
-    GString *gs = g_string_new("{\"type\":\"packet_list\",\"cols\":[");
-    for (int i = 0; i < g_cf.cinfo.num_cols; i++) {
-        char *jt = json_escape(g_cf.cinfo.columns[i].col_title);
-        if (i) g_string_append_c(gs, ',');
-        g_string_append(gs, jt);
-        g_free(jt);
-    }
-    g_string_append(gs, "],\"packets\":[");
+    GString *gs = g_string_new("{\"type\":\"packet_list\",\"cols\":");
+    json_titles(gs);
+    g_string_append(gs, ",\"packets\":[");
 
     uint32_t count = 0;
-    for (uint32_t fn = first; fn <= g_cf.count; fn++) {
+    for (uint32_t fn = first; fn <= last; fn++) {
         frame_data *fdata = frame_data_sequence_find(g_cf.provider.frames, fn);
         if (!fdata) continue;
         if (g_live_dfcode && !fdata->passed_dfilter) continue;
@@ -1816,20 +1684,17 @@ static char *build_list_json_locked(void)
             : NULL;
         if (!row_ba)
             continue;
-        char *row = packet_to_json_row(&g_cf, fdata, row_ba);
-        if (!row) continue;
-        if (count) g_string_append_c(gs, ',');
-        g_string_append(gs, row);
-        g_free(row);
-        count++;
+        if (count++)
+            g_string_append_c(gs, ',');
+        row_again(gs, fdata, row_ba);
     }
 
     /* total is what the server holds, never the rows of this message. */
-    char *jf = json_escape(g_live_filter_expr ? g_live_filter_expr : "");
     g_string_append_printf(gs,
-        "],\"total\":%u,\"replay\":true,\"shown\":%u,\"from\":%u,\"filter\":%s}",
-        g_cf.count, count, first, jf);
-    g_free(jf);
+        "],\"total\":%u,\"replay\":true,\"shown\":%u,\"from\":%u,\"filter\":",
+        g_cf.count, count, first);
+    json_text(gs, g_live_filter_expr ? g_live_filter_expr : "");
+    g_string_append_c(gs, '}');
 
     return g_string_free(gs, FALSE);
 }
@@ -1843,127 +1708,10 @@ static char *build_replay_json(void)
     return json;
 }
 
-static void *client_thread(void *arg_v)
+/* Out of the broadcast first, so nothing can reach it while it is taken
+   apart, then its tx thread stopped and joined, then freed. */
+static void client_teardown(ws_client_t *c)
 {
-    client_thread_arg_t *arg = (client_thread_arg_t *)arg_v;
-    ws_client_t *c = arg->cli;
-    int fd  = c->fd;
-    g_free(arg);
-
-    uint8_t rx[RX_BUFSIZE];
-    int     rx_len = 0;
-    bool    ws_mode = false;
-
-    while (1) {
-        int n = recv(fd, rx + rx_len, sizeof(rx) - rx_len - 1, 0);
-        if (n <= 0) break;
-        rx_len += n;
-        rx[rx_len] = '\0';
-
-        if (!ws_mode) {
-            /* Check if this is a WebSocket upgrade */
-            if (strstr((char *)rx, "Upgrade: websocket") ||
-                strstr((char *)rx, "Upgrade: WebSocket")) {
-                /* Find Sec-WebSocket-Key */
-                const char *key_hdr = strstr((char *)rx, "Sec-WebSocket-Key: ");
-                if (!key_hdr) break;
-                key_hdr += 19;
-                char key[64] = {0};
-                const char *eol = strchr(key_hdr, '\r');
-                if (!eol) eol = strchr(key_hdr, '\n');
-                if (!eol) break;
-                int klen = (int)(eol - key_hdr);
-                if (klen >= (int)sizeof(key)) break;
-                memcpy(key, key_hdr, klen);
-                /* Trim */
-                while (klen > 0 && (key[klen-1]==' '||key[klen-1]=='\r'||key[klen-1]=='\n'))
-                    key[--klen] = '\0';
-
-                char accept[64];
-                ws_accept_key(key, accept);
-
-                char resp[512];
-                g_snprintf(resp, sizeof(resp),
-                    "HTTP/1.1 101 Switching Protocols\r\n"
-                    "Upgrade: websocket\r\n"
-                    "Connection: Upgrade\r\n"
-                    "Sec-WebSocket-Accept: %s\r\n\r\n",
-                    accept);
-                send(fd, resp, strlen(resp), MSG_NOSIGNAL);
-
-                /* History built, queued and client made visible in one go: no live batch may overtake the replay. */
-                char *hist = build_replay_json();
-                pthread_mutex_lock(&g_clients_mutex);
-                if (hist)
-                    ws_enqueue(c, hist, strlen(hist), 0, false);
-                if (g_link_known) {
-                    char link[64];
-                    g_snprintf(link, sizeof(link),
-                               "{\"type\":\"link\",\"linktype\":%u}",
-                               g_pcap_network);
-                    ws_enqueue(c, link, strlen(link), 0, false);
-                }
-                c->handshake_done = true;
-                pthread_mutex_unlock(&g_clients_mutex);
-                g_free(hist);
-
-                ws_mode = true;
-                rx_len = 0;
-                continue;
-            } else if (strstr((char *)rx, "\r\n\r\n") ||
-                       strstr((char *)rx, "\n\n")) {
-                /* Plain HTTP request */
-                handle_http(fd, (char *)rx);
-                break;
-            }
-            /* Keep buffering for more of the HTTP request */
-            if (rx_len >= (int)sizeof(rx) - 1) break;
-            continue;
-        }
-
-        /* WebSocket frame processing */
-        int consumed = 0;
-        while (consumed < rx_len) {
-            uint8_t *frame = rx + consumed;
-            int remaining  = rx_len - consumed;
-
-            if (remaining < 2) break;
-
-            uint8_t opcode = frame[0] & 0x0F;
-
-            /* Connection close */
-            if (opcode == 0x08) goto disconnect;
-            /* Ping → Pong */
-            if (opcode == 0x09) {
-                uint8_t pong[2] = {0x8A, 0x00};
-                send(fd, pong, 2, MSG_NOSIGNAL);
-                consumed += 2;
-                continue;
-            }
-
-            char text[RX_BUFSIZE];
-            int frame_len = ws_decode_frame(frame, remaining, text, sizeof(text));
-            if (frame_len < 0) break; /* incomplete frame, wait for more */
-
-            consumed += frame_len;
-
-            if (opcode == 0x01 || opcode == 0x02) { /* text or binary */
-                dispatch_command(fd, text);
-            }
-        }
-
-        /* Shift remaining data */
-        if (consumed > 0 && consumed < rx_len) {
-            memmove(rx, rx + consumed, rx_len - consumed);
-            rx_len -= consumed;
-        } else if (consumed >= rx_len) {
-            rx_len = 0;
-        }
-    }
-
-disconnect:
-    /* Out of the broadcast first, so nothing can reach it while it is being
-       taken apart, then the tx thread is stopped and joined, then freed. */
     pthread_mutex_lock(&g_clients_mutex);
     for (int i = 0; i < g_client_count; i++) {
         if (g_clients[i] == c) {
@@ -1984,28 +1732,172 @@ disconnect:
     pthread_mutex_destroy(&c->tx_lock);
     pthread_cond_destroy(&c->tx_cond);
     g_free(c);
+}
+
+/* The upgrade of a complete request header: 0, or -1 with a KERR. */
+static int ws_upgrade(ws_client_t *c, const char *req)
+{
+    int fd = c->fd;
+    const char *key_hdr = strstr(req, "Sec-WebSocket-Key: ");
+    if (!key_hdr) {
+        KERR("WARNING client %d: a websocket upgrade with no "
+             "Sec-WebSocket-Key, closed", fd);
+        return -1;
+    }
+    key_hdr += 19;
+    char key[64] = {0};
+    const char *eol = strpbrk(key_hdr, "\r\n");
+    int klen = eol ? (int)(eol - key_hdr) : (int)strlen(key_hdr);
+    if (klen >= (int)sizeof(key)) {
+        KERR("WARNING client %d: a Sec-WebSocket-Key of %d chars, %d at "
+             "most, closed", fd, klen, (int)sizeof(key) - 1);
+        return -1;
+    }
+    memcpy(key, key_hdr, klen);
+    while (klen > 0 && (key[klen-1] == ' ' || key[klen-1] == '\t'))
+        key[--klen] = '\0';
+
+    char accept[64];
+    ws_accept_key(key, accept);
+
+    char resp[512];
+    g_snprintf(resp, sizeof(resp),
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Accept: %s\r\n\r\n",
+        accept);
+    send(fd, resp, strlen(resp), MSG_NOSIGNAL);
+
+    /* History built, queued and client made visible in one go: no live batch may overtake the replay. */
+    pthread_mutex_lock(&g_order);
+    char *hist = build_replay_json();
+    pthread_mutex_lock(&g_clients_mutex);
+    if (hist)
+        ws_enqueue(c, hist, strlen(hist), 0, false);
+    if (g_link_known) {
+        char link[64];
+        g_snprintf(link, sizeof(link),
+                   "{\"type\":\"link\",\"linktype\":%u}",
+                   g_pcap_network);
+        ws_enqueue(c, link, strlen(link), 0, false);
+    }
+    /* a page loaded again, in a tab of its own: the capture is over */
+    if (!g_capture_running) {
+        char *msg = stopped_json(NULL);
+        ws_enqueue(c, msg, strlen(msg), 0, false);
+        g_free(msg);
+    }
+    c->handshake_done = true;
+    pthread_mutex_unlock(&g_clients_mutex);
+    pthread_mutex_unlock(&g_order);
+    g_free(hist);
+    return 0;
+}
+
+static void *client_thread(void *arg_v)
+{
+    client_thread_arg_t *arg = (client_thread_arg_t *)arg_v;
+    ws_client_t *c = arg->cli;
+    int fd  = c->fd;
+    g_free(arg);
+
+    uint8_t rx[RX_BUFSIZE];
+    char    text[RX_BUFSIZE];
+    int     rx_len = 0;
+    bool    ws_mode = false;
+
+    while (1) {
+        if (rx_len >= (int)sizeof(rx) - 1) {
+            KERR("WARNING client %d: %d bytes and no %s, closed", fd, rx_len,
+                 ws_mode ? "whole frame" : "end of the request header");
+            break;
+        }
+        int n = recv(fd, rx + rx_len, sizeof(rx) - rx_len - 1, 0);
+        if (n <= 0) {
+            if ((n < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK)))
+                KERR("WARNING client %d: %d bytes and no end of the request "
+                     "header in %d s, closed", fd, rx_len, RX_HEADER_SEC);
+            else if (rx_len)
+                KERR("WARNING client %d: gone after %d bytes of a %s not "
+                     "complete", fd, rx_len,
+                     ws_mode ? "frame" : "request header");
+            break;
+        }
+        rx_len += n;
+        rx[rx_len] = '\0';
+
+        if (!ws_mode) {
+            if (!strstr((char *)rx, "\r\n\r\n") && !strstr((char *)rx, "\n\n"))
+                continue;
+            if (strcasestr((char *)rx, "Upgrade: websocket")) {
+                if (ws_upgrade(c, (char *)rx))
+                    break;
+                /* a websocket may stay silent */
+                struct timeval tv0 = { 0, 0 };
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv0, sizeof(tv0));
+                ws_mode = true;
+                rx_len = 0;
+                continue;
+            }
+            handle_http(fd, (char *)rx);
+            break;
+        }
+
+        /* WebSocket frame processing */
+        int consumed = 0;
+        while (consumed < rx_len) {
+            uint8_t *frame = rx + consumed;
+            uint8_t opcode = frame[0] & 0x0F;
+            uint64_t plen = 0;
+            int frame_len = ws_decode_frame(frame, rx_len - consumed, text,
+                                            &plen);
+            if (frame_len == -2) {
+                KERR("WARNING client %d: a frame of %llu bytes, over the %d "
+                     "bytes rx holds with its header, closed", fd,
+                     (unsigned long long)plen, RX_BUFSIZE - 1);
+                goto disconnect;
+            }
+            if (frame_len < 0)
+                break;
+            consumed += frame_len;
+
+            if (opcode == 0x08)
+                goto disconnect;
+            if (opcode == 0x09)
+                ws_pong(c, text, plen);
+            else if (opcode == 0x01 || opcode == 0x02)
+                dispatch_command(fd, text);
+        }
+
+        /* Shift remaining data */
+        if (consumed > 0 && consumed < rx_len) {
+            memmove(rx, rx + consumed, rx_len - consumed);
+            rx_len -= consumed;
+        } else if (consumed >= rx_len) {
+            rx_len = 0;
+        }
+    }
+
+disconnect:
+    client_teardown(c);
     return NULL;
 }
 
 /* epan plumbing */
 
-/* Report routines — all provided by ui/alert_box.c */
-static const struct report_message_routines g_report_routines = {
-    vfailure_alert_box,
-    vwarning_alert_box,
-    open_failure_alert_box,
-    read_failure_alert_box,
-    write_failure_alert_box,
-    cfile_open_failure_alert_box,
-    cfile_dump_open_failure_alert_box,
-    cfile_read_failure_alert_box,
-    cfile_write_failure_alert_box,
-    cfile_close_failure_alert_box,
-};
-
-static void ws_register_cb(register_action_e action, const char *message, void *u)
+static const nstime_t *provider_get_frame_ts(struct packet_provider_data *prov,
+                                             uint32_t frame_num)
 {
-    (void)action; (void)message; (void)u;
+    const frame_data *fd = NULL;
+
+    if (prov->ref && prov->ref->num == frame_num)
+        fd = prov->ref;
+    else if (prov->prev_dis && prov->prev_dis->num == frame_num)
+        fd = prov->prev_dis;
+    else if (prov->frames)
+        fd = frame_data_sequence_find(prov->frames, frame_num);
+    return (fd && fd->has_ts) ? &fd->abs_ts : NULL;
 }
 
 /* main */
@@ -2018,14 +1910,18 @@ static void sighandler(int sig)
     exit(0);
 }
 
+#ifdef __GLIBC__
 #include <execinfo.h>
+#endif
 
 static void sigsegv_handler(int sig)
 {
-    void *bt[32];
-    int n = backtrace(bt, 32);
+    KERR("ERROR SIGSEGV (signal %d), backtrace in the log of this capture", sig);
     fprintf(stderr, "\n=== SIGSEGV (signal %d) ===\n", sig);
-    backtrace_symbols_fd(bt, n, STDERR_FILENO);
+#ifdef __GLIBC__
+    void *bt[32];
+    backtrace_symbols_fd(bt, backtrace(bt, 32), STDERR_FILENO);
+#endif
     fprintf(stderr, "===========================\n");
     fflush(stderr);
     _exit(1);
@@ -2037,25 +1933,18 @@ static void print_usage(const char *prog)
         "Usage: %s -f SOCK_PATH SNF_PATH\n"
         "\n"
         "  -f SOCK_PATH  Unix socket to create (cloonix_gui_server connects here)\n"
-        "  -d DUMPCAP    Path to cloonix-dumpcap (default: %s)\n"
-        "  SNF_PATH      Cloonix snf socket for live capture\n",
-        prog, g_dumpcap_bin);
+        "  SNF_PATH      the capture, served on SNF_PATH_pcap_sock\n",
+        prog);
 }
 
 int main(int argc, char *argv[])
 {
     const char *sock_path = NULL;
 
-    /* Initialise the capture_file */
-    cap_file_init(&g_cf);
-    resolve_dumpcap_path();
-
     /* Parse args */
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-f") == 0 && i+1 < argc) {
             sock_path = argv[++i];
-        } else if (strcmp(argv[i], "-d") == 0 && i+1 < argc) {
-            g_dumpcap_bin = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0) {
             print_usage(argv[0]);
             return 0;
@@ -2065,7 +1954,7 @@ int main(int argc, char *argv[])
     }
 
     if (!sock_path) {
-        fprintf(stderr, "Error: -f SOCK_PATH is required\n");
+        KERR("ERROR -f SOCK_PATH is required");
         print_usage(argv[0]);
         return 1;
     }
@@ -2077,33 +1966,20 @@ int main(int argc, char *argv[])
     signal(SIGSEGV, sigsegv_handler);
 
     /* Init wireshark core */
-    init_process_policies();
     openlog("webshark", LOG_PID | LOG_NDELAY, LOG_USER);
-    relinquish_special_privs_perm();
-    init_report_message("webshark", &g_report_routines);
 
-    timestamp_set_type(TS_RELATIVE);
-    timestamp_set_precision(TS_PREC_AUTO);
-    timestamp_set_seconds_type(TS_SECONDS_DEFAULT);
 
-    wtap_init(true);
-
-    if (!epan_init(ws_register_cb, NULL, true)) {
-        fprintf(stderr, "epan_init failed\n");
+    if (!epan_init()) {
+        KERR("ERROR epan_init failed");
         return 1;
     }
 
-    /* Load prefs (sets up dissector defaults) */
-    epan_load_settings();
-    prefs_apply_all();
-    build_column_format(&g_cf.cinfo);
+    column_register_fields();
+    build_column_format_array(&g_cf.cinfo);
     g_epan_ready = true;
 
     static const struct packet_provider_funcs provider_funcs = {
-        cap_file_provider_get_frame_ts,
-        cap_file_provider_get_interface_name,
-        cap_file_provider_get_interface_description,
-        cap_file_provider_get_modified_block
+        provider_get_frame_ts
     };
 
     g_cf.epan = epan_new(&g_cf.provider, &provider_funcs);
@@ -2111,7 +1987,6 @@ int main(int argc, char *argv[])
     /* Start live capture */
     if (g_start_file) {
         g_cf.provider.frames = new_frame_data_sequence();
-        g_cf.state = FILE_READ_IN_PROGRESS;
         fprintf(stdout, "webshark: starting live capture from %s\n", g_start_file);
         fflush(stdout);
         start_live_capture(g_start_file);
@@ -2119,23 +1994,28 @@ int main(int argc, char *argv[])
 
     /* Unix domain socket server */
     g_server_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (g_server_fd < 0) { perror("socket"); return 1; }
+    if (g_server_fd < 0) {
+        KERR("ERROR socket: %s", strerror(errno));
+        return 1;
+    }
 
     unlink(sock_path);
 
     struct sockaddr_un addr_un = {0};
     addr_un.sun_family = AF_UNIX;
     if (strlen(sock_path) >= sizeof(addr_un.sun_path)) {
-        fprintf(stderr, "Socket path too long: %s\n", sock_path);
+        KERR("ERROR Socket path too long: %s", sock_path);
         return 1;
     }
     strncpy(addr_un.sun_path, sock_path, sizeof(addr_un.sun_path) - 1);
 
     if (bind(g_server_fd, (struct sockaddr *)&addr_un, sizeof(addr_un)) < 0) {
-        perror("bind"); return 1;
+        KERR("ERROR bind %s: %s", sock_path, strerror(errno));
+        return 1;
     }
     if (listen(g_server_fd, 8) < 0) {
-        perror("listen"); return 1;
+        KERR("ERROR listen %s: %s", sock_path, strerror(errno));
+        return 1;
     }
 
     fprintf(stdout, "webshark listening on unix:%s [build %s %s]\n",
@@ -2147,12 +2027,22 @@ int main(int argc, char *argv[])
         int cfd = accept(g_server_fd, NULL, NULL);
         if (cfd < 0) {
             if (errno == EINTR) continue;
+            /* out of descriptors or memory: wait, the listener must live */
+            if ((errno == EMFILE) || (errno == ENFILE) ||
+                (errno == ENOBUFS) || (errno == ENOMEM)) {
+                KERR("WARNING accept: %s, retrying", strerror(errno));
+                usleep(100000);
+                continue;
+            }
+            KERR("ERROR accept: %s, webshark stops", strerror(errno));
             break;
         }
 
         pthread_mutex_lock(&g_clients_mutex);
         if (g_client_count >= MAX_CLIENTS) {
             pthread_mutex_unlock(&g_clients_mutex);
+            KERR("WARNING %d clients, the most: a new one refused, 503",
+                 MAX_CLIENTS);
             const char *busy = "HTTP/1.1 503 Service Unavailable\r\n"
                                "Content-Length: 0\r\n\r\n";
             send(cfd, busy, strlen(busy), MSG_NOSIGNAL);
@@ -2163,6 +2053,8 @@ int main(int argc, char *argv[])
         /* A send blocking longer than this returns to the tx thread, which keeps the bytes. */
         struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
         setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        struct timeval th = { .tv_sec = RX_HEADER_SEC, .tv_usec = 0 };
+        setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &th, sizeof(th));
 
         ws_client_t *c = g_new0(ws_client_t, 1);
         c->fd = cfd;
@@ -2175,7 +2067,7 @@ int main(int argc, char *argv[])
         if (pthread_create(&c->tx_tid, NULL, tx_thread, c)) {
             /* Without it nothing would ever leave, and the join at teardown
                would be given a thread id that was never a thread. */
-            fprintf(stderr, "ERROR no tx thread for client %d, dropping it\n",
+            KERR("ERROR no tx thread for client %d, dropping it",
                     cfd);
             pthread_mutex_lock(&g_clients_mutex);
             for (int i = 0; i < g_client_count; i++)
@@ -2196,12 +2088,14 @@ int main(int argc, char *argv[])
         arg->cli = c;
 
         pthread_t tid;
-        pthread_create(&tid, NULL, client_thread, arg);
+        if (pthread_create(&tid, NULL, client_thread, arg)) {
+            KERR("ERROR no thread for client %d, dropping it", cfd);
+            g_free(arg);
+            client_teardown(c);
+            continue;
+        }
         pthread_detach(tid);
     }
 
-    epan_free(g_cf.epan);
-    epan_cleanup();
-    wtap_cleanup();
     return 0;
 }

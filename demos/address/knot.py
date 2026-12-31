@@ -49,19 +49,16 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold, place,
-    put, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, place, put, ssh, step, story, tools_present)
 
 HISTORY = """\
-Knot DNS is made by CZ.NIC, the Czech domain registry, the same house as the
-BIRD routing daemon, with a first release around 2011. It is an
-authoritative-only server: its job is to hold zones and answer for them, not
-to resolve on a client's behalf, and CZ.NIC runs it for the .cz top-level
-domain.
+CZ.NIC, the Czech domain registry, has made Knot DNS since around 2011. It
+holds zones and answers for them, and does not ask for clients.
 
-Today: Knot DNS serves the .cz zone and several other top-level domains and
-runs on some root server instances; notify and transfer, shown here, are how
-any zone with more than one server stays identical on all of them.
+Today: it serves the .cz zone, several other top-level domains and some root
+servers. The notify and the transfer shown here keep all the servers of a zone
+alike.
 """
 
 ROOTFS_CHOICES = ("knot_trixie",)
@@ -194,7 +191,7 @@ def main():
     story()
     knot_start(KS, SECONDARY_CONF)
     if not transferred():
-        sys.exit("ks never obtained the zone from kp")
+        failed("ks never obtained the zone from kp")
     r = kdig("10.0.0.3", "www.shop.test", "+short")
     story("    cl asked ks (never given the zone by hand):")
     story("      %s" % (r.strip() or "(nothing)"))
@@ -209,23 +206,24 @@ def main():
     if got is not None:
         story("    %d TCP/53 packet(s) crossed kp eth0 for the transfer"
               % got["count"])
-    story("    A lookup is one small UDP exchange; moving a whole zone is")
-    story("    TCP, which is why a transfer looks different on the wire.")
-    story()
 
     if not (ok_primary and ok_secondary):
-        sys.exit("a check failed: primary=%s secondary=%s"
-                 % (ok_primary, ok_secondary))
+        failed("a check failed: primary=%s secondary=%s"
+               % (ok_primary, ok_secondary))
+    else:
+        story("    A lookup is one small UDP exchange; moving a whole zone is")
+        story("    TCP, which is why a transfer looks different on the wire.")
+        story()
 
     story("""
 the network is left up. Things to try:
 
   ask each server and compare:
-    cloonix cli %s ssh cl "kdig @10.0.0.2 shop.shop.test"
-    cloonix cli %s ssh cl "kdig @10.0.0.3 shop.shop.test"
+cloonix cli %s ssh cl "kdig @10.0.0.2 shop.shop.test"
+cloonix cli %s ssh cl "kdig @10.0.0.3 shop.shop.test"
 
   the zone status on the secondary:
-    cloonix cli %s ssh ks "knotc zone-status"
+cloonix cli %s ssh ks "knotc zone-status"
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

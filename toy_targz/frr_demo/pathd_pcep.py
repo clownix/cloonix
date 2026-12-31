@@ -52,12 +52,11 @@ THE PACKET TO CATCH
   the two SIDs, the path the controller chose.
 
 Important
-  polad and pola 1.3.0 and their configuration live in the pce container,
-  /etc/pola. The policy is sent with --no-link-state: no topology
-  database, pola is told the labels, as in its example. Pola 1.3.2 and
-  1.3.3 cannot do that (their client drops what the server needs).
+  polad and pola 1.4.1 and their configuration live in the pce container,
+  /etc/pola. The policy is sent with --no-sid-validate: the labels are
+  given, and polad has no topology database (TED) to check them with.
   No removal by the PCE: pola finds a policy by its color, and pathd
-  reports the color 0 back. The name of the policy stays short: frr 10.2.1
+  reports none back. The name of the policy stays short: frr 10.2.1
   writes one byte past the copy of the name it receives (fixed later).
 """
 import os
@@ -71,8 +70,8 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import NET, count_on, frr_setup, hold, in_parallel, reached, \
     ssh, step, story
-from frrlib import forwarding, has, mpls_on, opening, ping, proof, until, \
-    verdict, vtysh
+from frrlib import forwarding, has, mpls_on, opening, ping, pings, proof, \
+    until, verdict, vtysh
 from toylib import put_any
 
 HISTORY = """\
@@ -92,6 +91,7 @@ Crosswork, Juniper Paragon, Nokia NSP, or open source ones such as Pola.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("mpls_router", "mpls_iptunnel")
 
 H1, H4, PCE = "h1", "h4", "pce"
 R1, R2, R3, R4, R5 = "r1", "r2", "r3", "r4", "r5"
@@ -175,7 +175,7 @@ global:
   pcep:
     address: "10.0.255.254"
     port: 4189
-  grpc-server:
+  grpcServer:
     address: "127.0.0.1"
     port: 50051
   log:
@@ -188,13 +188,15 @@ global:
 POLICY_YAML = """\
 srPolicy:
   pcepSessionAddr: 10.0.255.1
-  srcAddr: 1.1.1.1
-  dstAddr: 4.4.4.4
+  headend: 1.1.1.1
+  endpoint: 4.4.4.4
   name: by-pola
   color: 1
-  segmentList:
-    - sid: 16003
-    - sid: 16004
+  candidatePath:
+    explicit:
+      segmentList:
+        - sid: 16003
+        - sid: 16004
 """
 
 LAYOUT = {
@@ -256,11 +258,11 @@ def count(node, num, filt):
     return got["count"] > 0, got["out"]
 
 def main():
-    opening("mpls_router", "mpls_iptunnel")
-    if not ssh(PCE, "command -v polad pola", check=False).strip():
-        sys.exit("the pce has no polad: this frr_trixie image is older "
-                 "than the Pola PCE.\n  rebuild it:\n"
-                 "    cd vm_create/cnt_kvm_demo && ./cnt_frr_trixie.sh")
+    opening(*HOST_MODULES)
+    if "--no-sid-validate" not in pola("sr-policy add --help"):
+        sys.exit("the pce has no Pola 1.4: this frr_trixie image is older "
+                 "than this demo.\n  rebuild it:\n"
+                 "cd vm_create/cnt_kvm_demo && ./cnt_frr_trixie.sh")
 
     step("act 1: the PCEP session comes up, no policy yet")
     polad_start()
@@ -268,7 +270,7 @@ def main():
     ok_session = until(lambda: has(R1, "show sr-te pcep session",
                                    ["Session Status UP"]), 90)
     proof("r1, its PCEP session:", vtysh(R1, "show sr-te pcep session"))
-    proof("pce, its sessions:", pola("session"))
+    proof("pce, its sessions:", pola("session | head -7"))
     ok_bgp = until(lambda: has(R1, "show ip route 10.10.4.0/24", ["bgp"]),
                    120)
     ok_short = until(route_via("10.0.12.2"), 60)
@@ -278,7 +280,8 @@ def main():
     hold()
 
     step("act 2: the PCE initiates the policy, 16003 16004")
-    said = pola("sr-policy add -f /etc/pola/policy1.yaml --no-link-state")
+    said = pola("sr-policy add -f /etc/pola/policy1.yaml "
+                "--no-sid-validate")
     proof("pce, pola sr-policy add:", said)
     ok_added = "success" in said
     ok_active = until(lambda: has(R1, "show sr-te policy detail",
@@ -289,6 +292,8 @@ def main():
     ok_long = until(route_via("10.0.15.5", "16003/16004"), 30)
     proof("r1, its route to h4, through the policy:",
           vtysh(R1, "show ip route 10.10.4.0/24"))
+    # r1 r5 r3 r4 never carried a packet: a first echo before the count
+    until(lambda: pings(H1, "10.10.4.10"), 30)
     ok_stack, out = count(R5, 0, "mpls 16003 and mpls 16004")
     proof("h1 -> h4, the way the PCE chose:", out)
     ok_ping2 = reached(out)
@@ -308,13 +313,13 @@ def main():
 the network is left up, with the policy of the PCE. Things to try:
 
   the policies the controller holds:
-    cloonix cli %s ssh pce "pola sr-policy list"
+cloonix cli %s ssh pce "pola sr-policy list"
 
   the PCEP messages counted by r1:
-    cloonix cli %s ssh r1 "vtysh -c 'show sr-te pcep counters'"
+cloonix cli %s ssh r1 "vtysh -c 'show sr-te pcep counters'"
 
   the PCEP exchange on the wire:
-    cloonix cli %s sniff r1 eth3 --dump "tcp port 4189"
+cloonix cli %s sniff r1 eth3 --dump "tcp port 4189"
 """ % (NET, NET, NET))
 
 main()

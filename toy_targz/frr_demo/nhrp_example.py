@@ -77,6 +77,7 @@ over plain internet links.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("ip_gre",)
 
 HUB, S1, S2, H1, H2 = "hub", "spoke1", "spoke2", "h1", "h2"
 ALL = (HUB, S1, S2, H1, H2)
@@ -176,7 +177,7 @@ def bgp_up(node, peer):
                ["BGP state = Established"])
 
 def main():
-    opening("ip_gre")
+    opening(*HOST_MODULES)
 
     step("act 1: the spokes register with the hub")
     got = count_on(HUB, 0, "ip proto 47", lambda: (
@@ -215,10 +216,10 @@ def main():
 the network is left up. Things to try:
 
   the next hop servers of a spoke:
-    cloonix cli %s ssh spoke1 "vtysh -c 'show ip nhrp nhs'"
+cloonix cli %s ssh spoke1 "vtysh -c 'show ip nhrp nhs'"
 
   the routes nhrpd installed:
-    cloonix cli %s ssh hub "vtysh -c 'show ip route nhrp'"
+cloonix cli %s ssh hub "vtysh -c 'show ip route nhrp'"
 """ % (NET, NET))
 
 main()

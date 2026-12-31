@@ -125,9 +125,7 @@ df_func_string(GSList *stack, uint32_t arg_count , df_cell_t *retval)
         case FT_INT8:
         case FT_INT16:
         case FT_INT32:
-        case FT_INT40:
         case FT_INT48:
-        case FT_INT56:
         case FT_INT64:
         case FT_IPv4:
         case FT_IPv6:
@@ -140,12 +138,7 @@ df_func_string(GSList *stack, uint32_t arg_count , df_cell_t *retval)
         case FT_GUID:
         case FT_OID:
         case FT_EUI64:
-        case FT_VINES:
-        case FT_REL_OID:
         case FT_SYSTEM_ID:
-        case FT_FCWWN:
-        case FT_IEEE_11073_SFLOAT:
-        case FT_IEEE_11073_FLOAT:
             s = fvalue_to_string_repr(NULL, arg_fvalue, FTREPR_DFILTER, BASE_NONE);
             /* Ensure we have an allocated string here */
             if (!s)
@@ -215,17 +208,6 @@ df_func_dec(GSList *stack, uint32_t arg_count , df_cell_t *retval)
     return df_func_base(stack, arg_count, retval, BASE_DEC);
 }
 
-#if 0
-// XXX - BASE_OCT isn't handled by fvalue_to_string_repr; it probably
-// should at least for FTREPR_DISPLAY (the filter language doesn't
-// support it due to possible notation confusion, I assume.)
-// Add that first before offering it.
-static bool
-df_func_oct(GSList *stack, uint32_t arg_count , df_cell_t *retval)
-{
-    return df_func_base(stack, arg_count, retval, BASE_OCT);
-}
-#endif
 
 static bool
 df_func_compare(GSList *stack, uint32_t arg_count, df_cell_t *retval,
@@ -439,9 +421,7 @@ ul_semcheck_string(dfwork_t *dfw, const char *func_name, ftenum_t logical_ftype 
             case FT_INT8:
             case FT_INT16:
             case FT_INT32:
-            case FT_INT40:
             case FT_INT48:
-            case FT_INT56:
             case FT_INT64:
             case FT_IPv4:
             case FT_IPv6:
@@ -454,12 +434,7 @@ ul_semcheck_string(dfwork_t *dfw, const char *func_name, ftenum_t logical_ftype 
             case FT_GUID:
             case FT_OID:
             case FT_EUI64:
-            case FT_VINES:
-            case FT_REL_OID:
             case FT_SYSTEM_ID:
-            case FT_FCWWN:
-            case FT_IEEE_11073_SFLOAT:
-            case FT_IEEE_11073_FLOAT:
                 return FT_STRING;
             default:
                 break;
@@ -635,22 +610,6 @@ df_func_register(df_func_def_t *func)
     return g_hash_table_insert(registered_functions, (gpointer)func->name, func);
 }
 
-bool
-df_func_deregister(df_func_def_t *func)
-{
-    ws_assert(registered_functions);
-    df_func_def_t *value;
-
-    value = g_hash_table_lookup(registered_functions, func->name);
-    if (value != func) {
-        ws_critical("Trying to deregister display filter function name \"%s\" but "
-                    "it doesn't match the existing function", func->name);
-        return false;
-    }
-
-    g_ptr_array_remove_fast(registered_names, (void *)func->name);
-    return g_hash_table_remove(registered_functions, func->name);
-}
 
 /* Lookup a display filter function record by name */
 df_func_def_t*
@@ -659,30 +618,4 @@ df_func_lookup(const char *name)
     return g_hash_table_lookup(registered_functions, name);
 }
 
-GPtrArray *
-df_func_name_list(void)
-{
-    return g_ptr_array_ref(registered_names);
-}
 
-void
-df_func_cleanup(void)
-{
-    g_hash_table_destroy(registered_functions);
-    registered_functions = NULL;
-    g_ptr_array_unref(registered_names);
-    registered_names = NULL;
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

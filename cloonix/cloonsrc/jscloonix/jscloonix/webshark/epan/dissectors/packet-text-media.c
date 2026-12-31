@@ -125,6 +125,20 @@ dissect_text_lines(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* da
 	return length;
 }
 
+/* Text on a tcp port: no media info, the tcp data is not for us. */
+static int
+dissect_text_lines_port(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void *data)
+{
+	const char *save = pinfo->match_string;
+	int ret;
+
+	(void) data;
+	pinfo->match_string = NULL;
+	ret = dissect_text_lines(tvb, pinfo, tree, NULL);
+	pinfo->match_string = save;
+	return ret;
+}
+
 void
 proto_register_text_lines(void)
 {
@@ -166,18 +180,7 @@ proto_reg_handoff_text_lines(void)
 
 	dissector_add_string("media_type", "application/x-wms-logplaystats", text_lines_handle);
 	dissector_add_string("media_type", "application/x-rtsp-udp-packetpair", text_lines_handle);
+	dissector_add_uint("tcp.port", 5038, /* asterisk AMI, plain text */
+	    create_dissector_handle(dissect_text_lines_port, proto_text_lines));
 	xml_handle = find_dissector_add_dependency("xml", proto_text_lines);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

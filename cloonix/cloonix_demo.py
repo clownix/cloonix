@@ -1,19 +1,17 @@
-#!/usr/bin/env python3
 # cloonix_demo.py -- "cloonix cli <net> demo [name]": list the demos, play
 # one.
 import os
-import subprocess
+import re
 import sys
 
-DEMO_DIR = os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos")
+# those of a toy are in it, whatever this machine has
+TOY_DEMOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
+    __file__))), "rootfs/cloonix/cloonfs/share/cloonix/demos")
+DEMO_DIR = os.environ.get("CLOONIX_DEMO_DIR") or (
+    TOY_DEMOS if os.path.isdir(TOY_DEMOS) else "/usr/share/cloonix/demos")
 
 def demo_files(sub):
-    """The playable files of one directory: a python programme, nothing else.
-
-    Python only. A demo is read as much as it is run, and one language is
-    one thing to read; a shell demo was also a second player to keep in
-    step, for the one form that was already the less used.
-    """
+    """The playable files of one directory."""
     try:
         return sorted(f for f in os.listdir(sub)
                       if not f.startswith(".")
@@ -22,45 +20,23 @@ def demo_files(sub):
     except OSError:
         return []
 
-DEMO_MAX_DEPTH = 1
-
 def demo_list():
-    """What can be played, as the names that play it.
-
-    A bare listing of DEMO_DIR would print areas, which are not names a demo
-    can be asked for. What is printed is what works: "routing/frrmix.py",
-    and the short "frrmix.py" resolves to it as well.
-    """
-    out = []
-
-    def walk(sub, depth):
-        full = os.path.join(DEMO_DIR, sub) if sub else DEMO_DIR
-        out.extend(os.path.join(sub, f) for f in demo_files(full))
-        if depth >= DEMO_MAX_DEPTH:
-            return
-        try:
-            entries = sorted(os.listdir(full))
-        except OSError:
-            return
-        for name in entries:
-            if name.startswith(".") or ((depth == 0) and (name == "lib")):
-                continue
-            if os.path.isdir(os.path.join(full, name)):
-                walk(os.path.join(sub, name), depth + 1)
-
-    walk("", 0)
-    return out
+    """What can be played: all.py, then <area>/<demo>.py"""
+    try:
+        areas = sorted(n for n in os.listdir(DEMO_DIR)
+                       if not n.startswith(".") and n != "lib")
+    except OSError:
+        return []
+    return demo_files(DEMO_DIR) + [
+        os.path.join(a, f) for a in areas
+        for f in demo_files(os.path.join(DEMO_DIR, a))]
 
 # The ways a docstring can open, longest first.
 QUOTES = ['r"""', "r'''", 'r"', '"""', "'''", '"', "'"]
 
 def demo_summary(path):
-    """The one line a demo says about itself: the head of its docstring.
-
-    Line two of every demo, the shebang being line one. What follows
-    "<name> - " there is the summary; a demo written another way gives its
-    whole first line instead.
-    """
+    """The one line a demo says about itself, after "<name> - " in the head of
+    its docstring."""
     try:
         with open(path) as f:
             f.readline()
@@ -78,21 +54,14 @@ def demo_summary(path):
     return head
 
 def demo_target(rest):
-    """The demo name a command line asks for: the words of the guide, routing
-    frr frrmix.py, joined with slashes, as a line typed by hand carries it
-    in one word.
-    """
+    """The demo name of the words of the guide, joined with slashes."""
     return "/".join(w for w in rest if w)
 
 # What the next word of a demo name is called, one per level of demos/.
 DEMO_PLACES = ("<area>", "<demo>")
 
 def demo_place(prefix):
-    """What to call the place reached, so each step names what it asks for.
-
-    By depth, except at the top, where a guest demo, windows.py, sits
-    beside the areas: a word ending in .py there is a demo.
-    """
+    """What to call the place reached."""
     depth = len([w for w in prefix.split("/") if w])
     under = demo_level(prefix)
     if under and all(w.endswith(".py") for w in under):
@@ -100,11 +69,8 @@ def demo_place(prefix):
     return DEMO_PLACES[min(depth, len(DEMO_PLACES) - 1)]
 
 def demo_level(prefix):
-    """What lies directly under one place of demos/, as {word: its line}: the
-    areas, then the programmes of an area, a directory as a bare word. A
-    level holding a single directory is walked through, its name in front of
-    the words, so no place offers one word.
-    """
+    """What lies directly under one place of demos/, as {word: its line}; a
+    level holding a single directory is walked through."""
     prefix = prefix.strip("/")
     prefix = (prefix + "/") if prefix else ""
     depth = prefix.count("/")
@@ -131,10 +97,8 @@ def demo_level(prefix):
     return out
 
 def demo_find(want):
-    """The file a name asks for, or None, quietly, line_is_command asking this
-    of every line: routing/frrmix.py the path, routing an area holding one
-    programme, frrmix or frrmix.py looked for in every area.
-    """
+    """The file a name asks for, or None: routing/frrmix.py, frrmix.py, frrmix,
+    or an area that holds one."""
     for ext in ("", ".py"):
         cand = os.path.join(DEMO_DIR, want + ext)
         if os.path.isfile(cand):
@@ -150,12 +114,36 @@ def demo_find(want):
             return os.path.join(DEMO_DIR, name)
     return None
 
+def demo_course():
+    """[(demo, its line)] of the list, those written for this toy alone when it
+    is a toy of one subject."""
+    try:
+        with open(os.path.join(DEMO_DIR, "packages"), encoding="utf-8") as f:
+            rows = re.findall(r"^(\w+/\S+\.py) +(.*)", f.read(), re.M)
+    except OSError:
+        return []
+    return [r for r in rows if "_demo/" in r[0]] or rows
+
 def demo_under(want):
     """The demos a directory holds, empty when the name is not one."""
     if not want:
         return []
     return [n for n in demo_list()
             if n == want or n.startswith(want.rstrip("/") + "/")]
+
+def demo_about(word):
+    """The demos whose docstring holds a word that begins so."""
+    found, rx = [], re.compile(r"\b" + re.escape(word), re.I)
+    for name in demo_list() if len(word) > 2 else ():
+        try:
+            with open(os.path.join(DEMO_DIR, name), encoding="utf-8") as f:
+                doc = f.read().split('"""')[1:2]
+        except (OSError, ValueError):
+            continue
+        if doc and rx.search(doc[0]):
+            found.append(name)
+    return found
+
 
 def demo_resolve(want):
     """demo_find, and a word about why when it comes back empty."""
@@ -169,13 +157,13 @@ def demo_resolve(want):
             sys.stderr.write("  %s\n" % f)
     return None
 
-def do_demo(client, net, argv):
-    """Play a demo: list them with no name, run one with a name.
-
-    client is the client module, for the path it was started from. The demo
-    runs on this machine and drives the server across the network, as the
-    client does; the server needs nothing.
-    """
+def run(net, argv):
+    """Play a demo, or list them with no name."""
+    import shutil
+    import signal
+    import subprocess
+    # beside this file, on the path of the client
+    from cloonix_apply import labs
     if not argv:
         found = demo_list()
         if not found:
@@ -184,15 +172,32 @@ def do_demo(client, net, argv):
         print("demos in %s:" % DEMO_DIR)
         for f in found:
             print("  %s" % f)
+        if labs():
+            print("labs, a net each and its tests:")
+            for name in labs():
+                print("  cloonix cli %s apply %s --only --test" % (net, name))
         return 0
 
     want = demo_target(argv)
     path = want
     if not os.path.isfile(path):
         path = demo_resolve(want)
+        if not path and want in labs():
+            sys.stderr.write("%s is a lab, not a demo:\ncloonix cli %s apply "
+                             "%s --only --test\n" % (want, net, want))
+            return 1
         if not path:
             if not demo_under(want):
-                sys.stderr.write("no demo called '%s'\n" % want)
+                import difflib
+                about = demo_about(want)
+                near = difflib.get_close_matches(want, [
+                    os.path.basename(n)[:-3] for n in demo_list()], 1)
+                sys.stderr.write("no demo called '%s'%s\n" % (
+                    want, ", it is a subject of:" if about else
+                    ", %s meant?" % near[0] if near else ""))
+                for name in about:
+                    sys.stderr.write("  %-28s %s\n" % (name, demo_summary(
+                        os.path.join(DEMO_DIR, name))))
             return 1
     with open(path) as f:
         first = f.readline()
@@ -203,20 +208,21 @@ def do_demo(client, net, argv):
                          "#!/usr/bin/env python3\n" % path)
         return 1
     # Run through this interpreter: no shebang or execute bit needed.
-    print(">>> %s %s" % (path, net))
+    print(">>> %s %s" % (path, net), flush=True)
     cmd = [sys.executable, path, net]
-    # Windows CreateProcess only appends .exe: the demos get the client path in CLOONIX_CLIENT.
-    env = dict(os.environ)
-    if os.name == "nt":
-        env["CLOONIX_CLIENT"] = os.path.abspath(client.__file__)
+    # its lines of cloonix by this client, that of a toy is not in the PATH
+    own = os.path.join(os.path.dirname(os.path.realpath(__file__)), "cloonix")
+    if os.path.realpath(shutil.which("cloonix") or "") != own:
+        os.environ.setdefault("CLOONIX_CLIENT", own)
+    # a ctrl-c is the demo's, which has things to put back: subprocess.call
+    # would kill it a quarter of a second after
+    was = signal.signal(signal.SIGINT, lambda *_: None)
     try:
-        rc = subprocess.call(cmd, env=env)
+        rc = subprocess.call(cmd)
     except OSError as err:
         sys.stderr.write("cannot run %s: %s\n" % (path, err))
         rc = 1
+    finally:
+        signal.signal(signal.SIGINT, was)
     print("[DONE ok=%d ko=%d]" % (0 if rc else 1, 1 if rc else 0))
     return rc
-
-def run(client, net, argv):
-    """The one entry point, called by the demo verb of the client."""
-    return do_demo(client, net, argv)

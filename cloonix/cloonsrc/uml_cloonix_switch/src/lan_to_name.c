@@ -1,31 +1,20 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <string.h>
-#include <stdlib.h>
-#include <time.h>
 #include "io_clownix.h"
 #include "rpc_clownix.h"
 #include "commun_daemon.h"
 #include "msg.h"
 #include "lan_to_name.h"
-
-typedef struct t_item_el
-{
-  int item_type;
-  char item_name[MAX_NAME_LEN];
-  int item_num;
-  struct t_item_el *prev;
-  struct t_item_el *next;
-} t_item_el;
+#include "event_subscriber.h"
 
 typedef struct t_bij_elem
 {
   char name[MAX_NAME_LEN];
   int idx;
   int nb_users;
-  /* rstp on, for dump commands; gone with the lan */
-  int rstp;
-  t_item_el *head_item;
+  /* stp on, for dump commands; gone with the lan */
+  int stp;
 } t_bij_elem;
 static int glob_total_elems;
 static t_bij_elem *tab_elems[MAX_LAN];
@@ -38,7 +27,7 @@ static int get_hash_of_id(int len, void *ident)
   short last;
   short hash = 0;
   if (len < 1)
-    KOUT(" ");
+    KOUT("ERROR lan hash of an empty name");
   else if (len == 1)
     {
     char_ident = (char *) ident;
@@ -74,7 +63,7 @@ static int find_elem_with_name(char *name)
         index = 1;
       }
     if ((index<=0) || (index>=MAX_LAN))
-      KOUT(" ");
+      KOUT("ERROR lan index %d out of range", index);
     if ((tab_elems[index]) &&
         (!strcmp(tab_elems[index]->name, name)))
       {
@@ -89,13 +78,13 @@ static int find_free_idx_for_name(char *name)
 {
   int idx, count = 0;
   if ((!name) || (!name[0]) || (strlen(name) >= MAX_NAME_LEN))
-    KOUT(" ");
+    KOUT("ERROR lan index asked for a bad name");
   idx = get_hash_of_id(strlen(name), (void *)name);
   while(tab_elems[idx])
     {
     count++;
     if (count == MAX_LAN)
-      KOUT(" ");
+      KOUT("ERROR lan table full: %d lans", MAX_LAN);
     idx++;
     if (idx == MAX_LAN)
       idx = 1;
@@ -103,26 +92,12 @@ static int find_free_idx_for_name(char *name)
   return idx;
 }
 
-static void add_item_el(t_bij_elem *target, int item_type,
-                        char *item_name, int item_num)
-{
-  t_item_el *cur = (t_item_el *) malloc(sizeof(t_item_el));
-  memset(cur, 0, sizeof(t_item_el));
-  cur->item_type = item_type;
-  strncpy(cur->item_name, item_name, MAX_NAME_LEN-1); 
-  cur->item_num = item_num;
-  if (target->head_item)
-    target->head_item->prev = cur;
-  cur->next = target->head_item;
-  target->head_item = cur;
-}
-
 #define NB_LAN_HISTORY 64
 
 typedef struct t_lan_event
 {
   char name[MAX_NAME_LEN];
-  char what[24];
+  char what[MAX_NAME_LEN+16];
   int users;
   unsigned long at_ms;
 } t_lan_event;
@@ -137,62 +112,65 @@ static void lan_history_add(char *name, char *what, int nb_users)
   strncpy(ev->name, name, MAX_NAME_LEN-1);
   strncpy(ev->what, what, sizeof(ev->what)-1);
   ev->users = nb_users;
-  ev->at_ms = cloonix_now_ms();
+  ev->at_ms = cloonix_get_msec();
   g_lan_history_idx = (g_lan_history_idx + 1) % NB_LAN_HISTORY;
+  if (!strcmp(what, "BORN"))
+    event_trace_fmt(trace_kind_lan, name, "made");
+  else if (!strcmp(what, "DIED"))
+    event_trace_fmt(trace_kind_lan, name, "gone");
+  else
+    event_trace_fmt(trace_kind_lan, name, "%s, %d now", what, nb_users);
 }
 
-int lan_history_state(char *name)
+static int lan_history_match(int i, char *name)
 {
-  int i, idx, result = LAN_HISTORY_NOTHING;
-  for (i=0; i<NB_LAN_HISTORY; i++)
-    {
-    idx = (g_lan_history_idx + i) % NB_LAN_HISTORY;
-    if (!g_lan_history[idx].name[0])
-      continue;
-    if (strcmp(g_lan_history[idx].name, name))
-      continue;
-    if (!strcmp(g_lan_history[idx].what, "DIED"))
-      result = LAN_HISTORY_DIED;
-    else if ((result == LAN_HISTORY_DIED) &&
-             (!strcmp(g_lan_history[idx].what, "BORN")))
-      result = LAN_HISTORY_REUSED;
-    }
-  return result;
+  int idx = (g_lan_history_idx + i) % NB_LAN_HISTORY;
+  return (g_lan_history[idx].name[0] &&
+          !strcmp(g_lan_history[idx].name, name));
 }
 
+/* the last NB_LAN_DUMP events of the lan */
+#define NB_LAN_DUMP 8
 void lan_history_dump(char *name)
 {
-  unsigned long now = cloonix_now_ms();
-  int i, idx, passed = 0, nb = 0;
+  unsigned long now = cloonix_get_msec();
+  int i, idx, passed = 0, nb = 0, skip = 0;
+  t_lan_event *ev;
+  for (i=0; i<NB_LAN_HISTORY; i++)
+    skip += lan_history_match(i, name);
+  if (!skip)
+    KERR("WARNING lan %s history: nothing in the last %d lan events",
+         name, NB_LAN_HISTORY);
+  skip = (skip > NB_LAN_DUMP) ? (skip - NB_LAN_DUMP) : 0;
   for (i=0; i<NB_LAN_HISTORY; i++)
     {
+    if (!lan_history_match(i, name))
+      continue;
+    if (skip)
+      {
+      skip -= 1;
+      continue;
+      }
     idx = (g_lan_history_idx + i) % NB_LAN_HISTORY;
-    if (!g_lan_history[idx].name[0])
-      continue;
-    if (strcmp(g_lan_history[idx].name, name))
-      continue;
+    ev = &(g_lan_history[idx]);
     /* one block: the first line is gated, the others follow it */
     if (nb == 0)
       KERR_HEAD(passed, "WARNING lan %s history: %s (users=%d) %lu ms ago",
-                name, g_lan_history[idx].what, g_lan_history[idx].users,
-                now - g_lan_history[idx].at_ms);
+                name, ev->what, ev->users, now - ev->at_ms);
     else
       KERR_MORE(passed, "WARNING lan %s history: %s (users=%d) %lu ms ago",
-                name, g_lan_history[idx].what, g_lan_history[idx].users,
-                now - g_lan_history[idx].at_ms);
+                name, ev->what, ev->users, now - ev->at_ms);
     nb += 1;
     }
-  if (!nb)
-    KERR("WARNING lan %s history: nothing in the last %d lan events",
-         name, NB_LAN_HISTORY);
 }
 
-int lan_add_name(char *name, int item_type, char *item_name, int item_num)
+int lan_add_name(char *name, char *item_name, int item_num)
 {
   int idx;
   t_bij_elem *target;
+  char what[MAX_NAME_LEN+16];
   if ((!name) || (!name[0]) || (strlen(name) >= MAX_NAME_LEN))
-    KOUT(" ");
+    KOUT("ERROR lan add of a bad name");
   idx = find_elem_with_name(name);
   if (!idx)
     {
@@ -204,33 +182,33 @@ int lan_add_name(char *name, int item_type, char *item_name, int item_num)
     tab_elems[idx] = target;
     glob_total_elems++;
     if (glob_total_elems >= MAX_LAN)
-      KOUT(" ");
+      KOUT("ERROR lan table full: %d lans", MAX_LAN);
     msg_lan_add_name(name);
     lan_history_add(name, "BORN", 0);
-    add_item_el(target, item_type, item_name, item_num);
     }
   else
-    {
     target = tab_elems[idx];
-    add_item_el(target, item_type, item_name, item_num);
-    }
   target->nb_users += 1;
-  lan_history_add(name, "gained a user", target->nb_users);
+  snprintf(what, sizeof(what), "%s %d joined", item_name, item_num);
+  lan_history_add(name, what, target->nb_users);
   return idx;
 }
 
-int lan_del_name(char *name, int item_type, char *item_name, int item_num)
+void lan_del_name(char *name, char *item_name, int item_num)
 {
   int target_idx;
+  char what[MAX_NAME_LEN+16];
   if ((!name) || (!name[0]) || (strlen(name) >= MAX_NAME_LEN))
-    KOUT(" ");
+    KOUT("ERROR lan del of a bad name");
   target_idx = find_elem_with_name(name);
   if (target_idx)
     {
     if (tab_elems[target_idx]->nb_users <= 0)
-      KOUT(" ");
+      KOUT("ERROR lan %s del with %d users", name,
+           tab_elems[target_idx]->nb_users);
     tab_elems[target_idx]->nb_users -= 1;
-    lan_history_add(name, "lost a user", tab_elems[target_idx]->nb_users);
+    snprintf(what, sizeof(what), "%s %d left", item_name, item_num);
+    lan_history_add(name, what, tab_elems[target_idx]->nb_users);
     if (tab_elems[target_idx]->nb_users == 0)
       {
       lan_history_add(name, "DIED", 0);
@@ -238,36 +216,33 @@ int lan_del_name(char *name, int item_type, char *item_name, int item_num)
       tab_elems[target_idx] = NULL;
       glob_total_elems--;
       if (glob_total_elems < 0)
-        KOUT(" ");
+        KOUT("ERROR lan count below zero");
       msg_lan_del_name(name);
-      target_idx = 2*MAX_LAN;
       }
     }
-  return target_idx;
 }
 
+/* a name as a client gives it: empty or too long, no lan has it */
 int lan_get_with_name(char *name)
 {
-  int target_idx;
-  if ((!name) || (!name[0]) || (strlen(name) >= MAX_NAME_LEN))
-    KOUT("%p", name);
-  target_idx = find_elem_with_name(name);
-  return target_idx;
+  if ((!name[0]) || (strlen(name) >= MAX_NAME_LEN))
+    return 0;
+  return find_elem_with_name(name);
 }
 
-void lan_rstp_set(char *name, int val)
+void lan_stp_set(char *name, int val)
 {
   int idx = find_elem_with_name(name);
   if (idx)
-    tab_elems[idx]->rstp = val;
+    tab_elems[idx]->stp = val;
 }
 
-/* the lans running rstp */
-int lan_rstp_names(char names[][MAX_NAME_LEN], int max)
+/* the lans with a spanning tree */
+int lan_stp_names(char names[][MAX_NAME_LEN], int max)
 {
   int i, nb = 0;
   for (i = 0; (i < MAX_LAN) && (nb < max); i++)
-    if ((tab_elems[i]) && (tab_elems[i]->rstp))
+    if ((tab_elems[i]) && (tab_elems[i]->stp))
       {
       memset(names[nb], 0, MAX_NAME_LEN);
       strncpy(names[nb], tab_elems[i]->name, MAX_NAME_LEN-1);

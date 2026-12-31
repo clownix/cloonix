@@ -16,9 +16,8 @@ https://bind9.readthedocs.io/en/stable/chapter6.html#dynamic-update
 
   ns1 runs the base named.conf of the ARM, recursion no added, with the
   base zone example.com, its zone statement given update-policy local:
-  updates are accepted
-  signed with the key local-ddns, which named makes at its start and
-  nsupdate -l reads.
+  updates are accepted signed with the key local-ddns, which named makes at
+  its start and nsupdate -l reads.
 
   ACT 1  ns1 starts: printer.example.com does not exist.
   ACT 2  nsupdate -l on ns1 adds printer: pc resolves it at once, the

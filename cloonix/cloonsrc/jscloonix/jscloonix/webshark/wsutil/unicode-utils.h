@@ -13,15 +13,6 @@
 
 #include <wireshark.h>
 
-#ifdef	__cplusplus
-extern "C" {
-#endif
-
-#ifdef WS_DEBUG_UTF_8
-#define DEBUG_UTF_8_ENABLED true
-#else
-#define DEBUG_UTF_8_ENABLED false
-#endif
 
 extern const int ws_utf8_seqlen[256];
 
@@ -56,8 +47,5 @@ ws_utf8_make_valid_strbuf(wmem_allocator_t *scope, const uint8_t *ptr, ssize_t l
 #define SURROGATE_VALUE(lead, trail) \
     (((((lead) - 0xd800) << 10) | ((trail) - 0xdc00)) + 0x10000)
 
-#ifdef	__cplusplus
-}
-#endif
 
 #endif /* __UNICODEUTIL_H__ */

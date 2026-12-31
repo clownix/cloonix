@@ -15,20 +15,29 @@
     <a href="{{ pathto('../index.html', 1) }}">Overview</a>
     <a href="{{ pathto('../learn.html', 1) }}">Learn</a>
     <a href="{{ pathto('../demos.html', 1) }}">Demos</a>
+    <a href="{{ pathto('../build-toy/toy.html', 1) }}"{% if master_doc == 'toy' %} class="on"{% endif %}>Toy demos</a>
     <a href="{{ pathto('../start.html', 1) }}">Get started</a>
     <a href="{{ pathto('../downloads.html', 1) }}">Downloads</a>
-    <a href="{{ pathto('../build_user/user.html', 1) }}"{% if master_doc == 'user' %} class="on"{% endif %}>Documentation</a>
-    <a href="{{ pathto('../build_dev/dev.html', 1) }}"{% if master_doc == 'dev' %} class="on"{% endif %}>Developers</a>
-    <a href="https://github.com/clownix/cloonix">Source</a>
+    <a href="{{ pathto('../build-user/user.html', 1) }}"{% if master_doc == 'user' %} class="on"{% endif %}>Documentation</a>
+    <a href="{{ pathto('../build-dev/dev.html', 1) }}"{% if master_doc == 'dev' %} class="on"{% endif %}>Developers</a>
   </nav>
 </header>
 
+{#- previous, contents, next; the contents are not a previous page too #}
 {%- macro booknav() %}
-<p class="booknav">
-  <a href="{{ pathto(master_doc) }}">{{ docstitle|e }}</a>
-  {%- if prev %} &nbsp;&lsaquo; <a href="{{ prev.link|e }}">{{ prev.title|striptags|e }}</a>{% endif %}
-  {%- if next %} &nbsp;&rsaquo; <a href="{{ next.link|e }}">{{ next.title|striptags|e }}</a>{% endif %}
-</p>
+<div class="booknav">
+  {%- if prev and prev.link != pathto(master_doc) %}
+  <a class="prev" href="{{ prev.link|e }}"><small>previous</small>{{ prev.title|striptags|e }}</a>
+  {%- else %}
+  <span class="prev"></span>
+  {%- endif %}
+  <a class="toc" href="{{ pathto(master_doc) }}"><small>contents</small>{{ docstitle|e }}</a>
+  {%- if next %}
+  <a class="next" href="{{ next.link|e }}"><small>next</small>{{ next.title|striptags|e }}</a>
+  {%- else %}
+  <span class="next"></span>
+  {%- endif %}
+</div>
 {%- endmacro %}
 
 <section class="wrap top book">
@@ -39,6 +48,11 @@
 
 <footer>
   <div class="wrap">
+    <div class="cols">
+      <div><b>Discover</b><a href="{{ pathto('../index.html', 1) }}">Overview</a><a href="{{ pathto('../learn.html', 1) }}">Learn</a><a href="{{ pathto('../demos.html', 1) }}">Demos</a><a href="{{ pathto('../build-toy/toy.html', 1) }}">Toy demos</a></div>
+      <div><b>Use</b><a href="{{ pathto('../start.html', 1) }}">Get started</a><a href="{{ pathto('../downloads.html', 1) }}">Downloads</a><a href="{{ pathto('../build-user/user.html', 1) }}">Documentation</a><a href="{{ pathto('../build-user/doc/glossary.html', 1) }}">The words</a><a href="{{ pathto('../build-user/doc/troubleshooting.html', 1) }}">When something goes wrong</a><a href="{{ pathto('../build-user/doc/troubleshooting.html#telling-about-a-problem', 1) }}">Report a problem</a></div>
+      <div><b>Inside</b><a href="{{ pathto('../build-dev/dev.html', 1) }}">Developers</a><a href="https://github.com/clownix/cloonix">Source on GitHub</a></div>
+    </div>
     <p>Cloonix is free software under the AGPLv3.
     <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a></p>
   </div>

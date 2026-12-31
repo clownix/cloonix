@@ -1,0 +1,7 @@
+# needs - what the demos of the lte toy take from trixie besides the
+# commands they run, read by lib/special_needs.py: packages taken whole
+# (dpkg names, globs), "!word" for a word of a configuration that is not a
+# command. The demos kept from the bundle run ping, ip, cat, sysctl, and
+# for cellular/phone.py hostapd and wpa_supplicant: commands.
+# a key of the state of the ground station of the drone, not a command
+!link

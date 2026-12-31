@@ -26,7 +26,6 @@
  * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
-#define _GNU_SOURCE
 #include "config.h"
 #include "ws_strptime.h"
 #include <time.h>
@@ -40,38 +39,14 @@ static const unsigned char *find_string(const unsigned char *, int *, const char
 #define SECSPERMIN	60
 #define MINSPERHOUR	60
 #define HOURSPERDAY	24
-#define DAYSPERWEEK	7
-#define DAYSPERNYEAR	365
-#define DAYSPERLYEAR	366
 #define SECSPERHOUR	(SECSPERMIN * MINSPERHOUR)
-#define SECSPERDAY	((int_fast32_t) SECSPERHOUR * HOURSPERDAY)
-#define MONSPERYEAR	12
 
 #define TM_SUNDAY	0
 #define TM_MONDAY	1
-#define TM_TUESDAY	2
-#define TM_WEDNESDAY	3
-#define TM_THURSDAY	4
-#define TM_FRIDAY	5
-#define TM_SATURDAY	6
 
-#define TM_JANUARY	0
-#define TM_FEBRUARY	1
-#define TM_MARCH	2
-#define TM_APRIL	3
-#define TM_MAY		4
-#define TM_JUNE		5
-#define TM_JULY		6
-#define TM_AUGUST	7
-#define TM_SEPTEMBER	8
-#define TM_OCTOBER	9
-#define TM_NOVEMBER	10
-#define TM_DECEMBER	11
 
 #define TM_YEAR_BASE	1900
 
-#define EPOCH_YEAR	1970
-#define EPOCH_WDAY	TM_THURSDAY
 
 #define isleap(y) (((y) % 4) == 0 && (((y) % 100) != 0 || ((y) % 400) == 0))
 
@@ -218,85 +193,9 @@ first_wday_of(int yr)
 static long
 utc_offset(void)
 {
-#if defined(__FreeBSD__)
-	/*
-	 * We only calculate the standard time UTC offset once, under the
-	 * assumption that we won't change what time zone we're in.
-	 *
-	 * XXX - that assumption is violated if:
-	 *
-	 *   you're running on an OS where you can set the current
-	 *   time zone and that will affect all running programs,
-	 *   or where the OS tries to determine where you're located
-	 *   and changes the time zone to match (for example, macOS,
-	 *   in which both of those are the case);
-	 *
-	 *   you're in a location that has moved between time zones
-	 *   since 1970-01-01 00:00:00 UTC (there are some, and the
-	 *   IANA time zone database, at least, takes that into
-	 *   account);
-	 *
-	 *   we add support for the if_iana_tzname Interface
-	 *   Description Block option, so that, when looking
-	 *   at a file with that option for one or more
-	 *   interfaces, and using the timezone from that
-	 *   option rather than the local timezone, the
-	 *   offset from UTC may change from file to file.
-	 *
-	 * This *probably* won't make much of a difference, as
-	 * we have to do this sort of hackery only when parsing
-	 * a date that doesn't use the "Obsolete Date and Time",
-	 * as it's called in RFC 2822.
-	 */
-	static bool got_utcoffset = false;
-	static struct tm *gtm;
-	time_t then = 0;
-
-	if (got_utcoffset) {
-		if (gtm != NULL)
-			return gtm->tm_gmtoff;
-		else
-			return 0;	/* localtime() failed on us */
-	}
-
-	gtm = localtime(&then);
-	got_utcoffset = true;
-	if (gtm == NULL) {
-		/*
-		 * Oh, heck, it can't convert the Epoch.  Just
-		 * return 0 and say to hell with it.
-		 */
-		return 0;
-	}
-	if (gtm->tm_isdst > 0) {
-		/*
-		 * Sorry, we were in Daylight Saving Time on
-		 * 1970-01-01 at 00:00:00 UTC.  Try the middle
-		 * of the year.  (We don't bother making sure
-		 * we weren't in DST then.)
-		 */
-		then = 86400*(365/2);
-		gtm = localtime(&then);
-		if (gtm == NULL) {
-			/* See above. */
-			return 0;
-		}
-	}
-	return gtm->tm_gmtoff;
-#else
 	return timezone;
-#endif
 }
 
-char *
-ws_strptime_p(const char *buf, const char *format, struct tm *tm)
-{
-#ifdef HAVE_STRPTIME
-    return strptime(buf, format, tm);
-#else
-    return ws_strptime(buf, format, tm, NULL);
-#endif
-}
 
 char *
 ws_strptime(const char *buf, const char *fmt, struct tm *tm, struct ws_timezone *zonep)

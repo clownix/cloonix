@@ -1,0 +1,36 @@
+name: nr_phones
+about: |
+    a cell of 5G, two phones, a server
+
+    srv -- core ))) cell ((( phone 1 -- pc1
+                         ((( phone 2 -- pc2
+
+    nr1 is the cell, the phones and the core: a phone registers, takes its
+    address and carries the packets of the machine behind it, its pc. From
+    pc1 to srv a packet goes up the radio and through the core.
+
+items:
+    nr1: nr gnbs=1 dns=1 ues=2
+
+nodes:
+    srv:
+    pc1:
+    pc2:
+
+links:
+    lan_dn: [srv 172.17.0.2/24, nr1 dn1]
+    lan_ue1: [pc1 172.16.0.2/24 gw 172.16.0.1, nr1 ue1]
+    lan_ue2: [pc2 172.16.0.3/24 gw 172.16.0.1, nr1 ue2]
+
+tests:
+    - pc1  ping -c 1 -W 4 172.17.0.2   within 20
+    - pc2  ping -c 1 -W 4 172.17.0.2   within 20
+    - pc1  ping -c 1 -W 4 172.16.0.3   within 20
+
+try:
+    "the registration of the phones, message by message": cnf nr1 show events
+    "the air of the cell": sniff nr1 --dump
+    "phone 1 goes away, 1500 m: a slower code, the pings go on":
+        - cnf nr1 ue1 x=1500 y=0
+        - ssh pc1 ping -c 5 172.17.0.2
+        - cnf nr1 show

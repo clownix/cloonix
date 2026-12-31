@@ -9,58 +9,64 @@ exec > "${CLOONIX_INIT_LOG}" 2>&1
 echo "STARTING cloonixsbininit"
 echo "log is ${CLOONIX_INIT_LOG}"
 # A /var that comes empty (the tmpfs of a self_rootfs container) gets the
-# skeleton of a normal system before anything runs: /var/run, /var/log...
+# skeleton of a normal system before anything runs: /var/run, /var/log, the
+# work directory of rsyslog.conf...
 if [ -z "$(ls -A /var 2>/dev/null)" ]; then
-  mkdir -p /var/log /var/lib /var/cache /var/spool /var/tmp /var/opt \
+  mkdir -p /var/log /var/lib /var/cache /var/spool/rsyslog /var/tmp /var/opt \
            /var/local /var/mail /var/backups /run/lock
   chmod 1777 /var/tmp
   ln -s ../run /var/run
   ln -s ../run/lock /var/lock
   echo "empty /var: skeleton made"
 fi
-/cloonixmnt/cnf_fs/cloonix-agent
-echo "/cloonixmnt/cnf_fs/cloonix-agent"
+# A root with no /root (self_rootfs): the home of root, as on any system.
+if [ ! -d /root ]; then
+  mkdir -p /root
+  chmod 700 /root
+  echo "no /root: made"
+fi
+# An image with no ip (most images of docker): the small one of the agent.
+if [ ! -x /sbin/ip ] && [ ! -x /usr/sbin/ip ] && \
+   [ ! -x /bin/ip ] && [ ! -x /usr/bin/ip ]; then
+  mkdir -p /usr/bin
+  ln -sf /cloonixmnt/cnf_fs/cloonix-agent /usr/bin/ip
+  echo "no ip in the image: /usr/bin/ip is the small one of cloonix"
+fi
+# Its own name with no server of names, as docker does: python3 -m http.server
+# asks it before it listens, and waits 12 s for servers that are not there.
+read -r NAME < /proc/sys/kernel/hostname
+case "$(cat /etc/hosts 2>/dev/null) " in
+  *[[:space:]]"${NAME}"[[:space:]]*) ;;
+  *) printf '\n127.0.1.1 %s\n' "${NAME}" >> /etc/hosts ;;
+esac
+# it listens before the agent tells that this machine is there
 /cloonixmnt/cnf_fs/cloonix-cxp-srv
 echo "/cloonixmnt/cnf_fs/cloonix-cxp-srv"
+/cloonixmnt/cnf_fs/cloonix-agent
+echo "/cloonixmnt/cnf_fs/cloonix-agent"
 
 # Keep the two agents alive on every path, systemd or not: backgrounded, it
 # survives the exec of init; a container has no other relaunch.
 cloonix_keep_agents_alive() {
   while true; do
     sleep 5
+    # read, a builtin: no process made for each process looked at
+    RUNNING=" "
+    for pp in /proc/[0-9]*; do
+      c=""
+      read -r c < $pp/comm
+      RUNNING="${RUNNING}${c} "
+    done 2>/dev/null
     for a in cloonix-agent cloonix-cxp-srv; do
-      found=0
-      for pp in /proc/[0-9]*; do
-        if [ "$(cat $pp/comm 2>/dev/null)" = "$a" ]; then
-          found=1
-          break
-        fi
-      done
-      if [ $found = 0 ]; then
-        echo "RESTARTING $a"
-        /cloonixmnt/cnf_fs/$a
-      fi
+      case "${RUNNING}" in
+        *" $a "*) ;;
+        *) echo "RESTARTING $a"; /cloonixmnt/cnf_fs/$a ;;
+      esac
     done
   done
 }
 cloonix_keep_agents_alive &
 CLOONIX_KEEP_PID=$!
-if [ -e "/cloonixmnt/cnf_fs/startup_nb_eth" ]; then
-  NB_ETH=$(cat /cloonixmnt/cnf_fs/startup_nb_eth)
-  echo "startup_nb_eth = ${NB_ETH}"
-  NB_ETH=$((NB_ETH-1))
-  for i in $(seq 0 $NB_ETH); do
-    LIST="${LIST} eth$i"
-  done
-  for eth in $LIST; do
-    while [ $(ip link show | egrep -c ": ${eth}") = 0 ]; do
-      sleep 1
-    done
-  done
-fi
-sleep 1
-echo $$ > /run/cloonix_startup.pid
-echo "startup pid $$"
 STARTUP_ENV=""
 if [ -e "/cloonixmnt/cnf_fs/startup_env" ]; then
   STARTUP_ENV=$(cat /cloonixmnt/cnf_fs/startup_env)
@@ -69,6 +75,14 @@ WANT_SYSTEMD=0
 case "${STARTUP_ENV}" in
   *CLOONIX_WITH_SYSTEMD=1*) WANT_SYSTEMD=1 ;;
 esac
+# An image whose own init is its first program: cloonix get init=<script>.
+OWN_INIT=""
+if [ -x /etc/cloonix_init ]; then
+  case " ${STARTUP_ENV} " in
+    *" CLOONIX_START=0 "*) echo "CLOONIX_START=0, /etc/cloonix_init not started" ;;
+    *) OWN_INIT=/etc/cloonix_init; WANT_SYSTEMD=1 ;;
+  esac
+fi
 echo "startup_env = '${STARTUP_ENV}', systemd wanted = ${WANT_SYSTEMD}"
 # systemd as pid 1 needs cgroups of its own: a toy without them comes up
 # without systemd, saying why.
@@ -95,6 +109,24 @@ if [ "${WANT_SYSTEMD}" = "0" ]; then
       break
     fi
   done
+  # The program of an image of docker, started once. Its output goes by a pipe:
+  # what it opens again as /dev/stdout would cut or overwrite a file.
+  START_LOG=/var/log/cloonix_start.log
+  if [ -x /etc/cloonix_start ]; then
+    mkdir -p /var/log
+    case " ${STARTUP_ENV} " in
+      *" CLOONIX_START=0 "*)
+        echo "cloonix: CLOONIX_START=0, /etc/cloonix_start not started" \
+             >> ${START_LOG} ;;
+      *)
+        echo "LAUNCHING /etc/cloonix_start"
+        (
+        echo 0 > /proc/self/oom_score_adj
+        /etc/cloonix_start < /dev/null
+        echo "cloonix: /etc/cloonix_start ended, exit code $?"
+        ) 2>&1 | /cloonixmnt/cnf_fs/cloonix-agent log ${START_LOG} & ;;
+    esac
+  fi
   # The keep-alive is already running in the background from the top of this
   # script; on the no-systemd path there is no init to hand over to, so wait
   # on it here rather than exiting pid 1.
@@ -114,9 +146,31 @@ for f in /proc/sys/fs/inotify/max_user_instances \
   fi
 done
 echo "inotify instances already held by uid $(id -u): $(ls -l /proc/*/fd/ 2>/dev/null | grep -c inotify)"
+# debugfs, tracefs and configfs do not mount in a user namespace, and
+# systemd tries them holding CAP_SYS_RAWIO there: masked for this boot.
+SYSD="$(readlink -f /sbin/init 2>/dev/null)"
+if [ ! -x /sbin/init ] && [ -x /lib/systemd/systemd ]; then
+  SYSD=/lib/systemd/systemd
+fi
+[ "${WANT_SYSTEMD}" = "1" ] || SYSD=""
+case "${SYSD}" in
+  */systemd)
+    if ! grep -qE "^ *0 +0 +4294967295" /proc/self/uid_map; then
+      mkdir -p /run/systemd/system
+      for u in sys-kernel-config sys-kernel-debug sys-kernel-tracing; do
+        ln -sf /dev/null /run/systemd/system/${u}.mount
+      done
+      echo "user namespace: the kernel config, debug and tracing mounts masked"
+    fi
+    ;;
+esac
 # An init that does not know it is protected from the oom killer would hand
 # that to everything it starts: under a ram cap nothing could be killed.
 echo 0 > /proc/self/oom_score_adj
+if [ -n "${OWN_INIT}" ]; then
+  echo "${OWN_INIT} will be launched"
+  exec ${OWN_INIT}
+fi
 if [ -x /sbin/init ]; then
   echo "/sbin/init will be launched"
   exec /sbin/init

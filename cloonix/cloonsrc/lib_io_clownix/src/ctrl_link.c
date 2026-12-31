@@ -1,26 +1,26 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Ovs satellite ctrl link: one unix connection, pid_req watchdog (grace,
-   then each beat), kil_req stops; every stop is one KERR then exit(0). */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* The ctrl link of a helper: one unix connection, its close and kil_req stop,
+   and the grace of the first pid_req; any other stop is one KERR then
+   exit(0). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <signal.h>
 #include <errno.h>
 
 #include "io_clownix.h"
+#include "glob_common.h"
 #include "stall_detect.h"
 
-/* 10 ms beats, monotonic. A busy host delays the server for seconds: 20 s
-   silent means gone. */
+/* 10 ms beats, monotonic. A server that ends closes the link: one silent for
+   20 s is waited for. */
 #define CTRL_LINK_BEAT_MS  20000
 #define CTRL_LINK_POLL_BEATS 20
-#define CTRL_LINK_MAX_PATH 4
-#define CTRL_LINK_MAX_CHILD 4
+#define CTRL_LINK_MAX_PATH 6
 
-static char g_net[MAX_NAME_LEN];
-static char g_kind[MAX_NAME_LEN];
 static char g_name[MAX_NAME_LEN];
+/* what its lines name: "<kind> <name>" or the label given before init */
+static char g_who[3 * MAX_NAME_LEN];
 static int g_type_hop;
 static int g_llid;
 static long long g_fed_ms;
@@ -28,8 +28,6 @@ static unsigned long g_nb_pid_req;
 static t_stall g_stall;
 static int g_nb_path;
 static char g_path[CTRL_LINK_MAX_PATH][MAX_PATH_LEN];
-static int g_nb_child;
-static int g_child[CTRL_LINK_MAX_CHILD];
 static int g_said_killed;
 
 int ctrl_link_llid(void)
@@ -42,11 +40,6 @@ void ctrl_link_stop(void)
   int i;
   for (i=0; i<g_nb_path; i++)
     unlink(g_path[i]);
-  for (i=0; i<g_nb_child; i++)
-    {
-    if (g_child[i] > 0)
-      kill(g_child[i], SIGKILL);
-    }
   exit(0);
 }
 
@@ -54,12 +47,13 @@ void ctrl_link_stop(void)
 void ctrl_link_add_path(char *path)
 {
   if (g_nb_path >= CTRL_LINK_MAX_PATH)
-    KOUT("ERROR %s %s too many paths", g_kind, g_name);
+    KOUT("ERROR %s: too many paths", g_who);
   if (!access(path, R_OK))
     {
-    KERR("WARNING %s %s: the previous one left %s behind, so it was "
-         "killed rather than stopped. Erasing and carrying on",
-         g_kind, g_name, path);
+    if (!g_said_killed)
+      KERR("WARNING %s: the previous one left %s behind, so it was "
+           "killed rather than stopped. Erasing and carrying on",
+           g_who, path);
     g_said_killed = 1;
     unlink(path);
     }
@@ -68,37 +62,16 @@ void ctrl_link_add_path(char *path)
   g_nb_path += 1;
 }
 
-/* a fifo left behind is kept: a reader may hold it already */
-void ctrl_link_keep_path(char *path)
-{
-  if (g_nb_path >= CTRL_LINK_MAX_PATH)
-    KOUT("ERROR %s %s too many paths", g_kind, g_name);
-  /* the kill is said once, by ctrl_link_add_path */
-  if ((!access(path, R_OK)) && (!g_said_killed))
-    KERR("WARNING %s %s: the previous one left %s behind, so it was "
-         "killed rather than stopped. Kept, its reader may be waiting "
-         "on it", g_kind, g_name, path);
-  memset(g_path[g_nb_path], 0, MAX_PATH_LEN);
-  strncpy(g_path[g_nb_path], path, MAX_PATH_LEN-1);
-  g_nb_path += 1;
-}
-
-void ctrl_link_add_child(int pid)
-{
-  if (g_nb_child >= CTRL_LINK_MAX_CHILD)
-    KOUT("ERROR %s %s too many children", g_kind, g_name);
-  g_child[g_nb_child] = pid;
-  g_nb_child += 1;
-}
-
 void ctrl_link_pid_req(int llid, int tid, char *name, int num)
 {
   if (llid != g_llid)
-    KERR("ERROR %s %s %d %d", g_kind, name, llid, g_llid);
+    KERR("ERROR %s: a pid_req on llid %d, its control link is %d", g_who,
+         llid, g_llid);
   if (tid != g_type_hop)
-    KERR("ERROR %s %s %d %d", g_kind, name, tid, g_type_hop);
+    KERR("ERROR %s: a pid_req of type %d, %d expected", g_who, tid,
+         g_type_hop);
   if (strcmp(g_name, name))
-    KERR("ERROR %s %s %s", g_kind, name, g_name);
+    KERR("ERROR %s: a pid_req for %s", g_who, name);
   rpct_send_pid_resp(llid, tid, name, num, cloonix_get_pid(), getpid());
   g_fed_ms = stall_now_ms();
   stall_answered(&g_stall);
@@ -107,15 +80,16 @@ void ctrl_link_pid_req(int llid, int tid, char *name, int num)
 
 static void err_ctrl_cb(int llid, int err, int from)
 {
-  KERR("WARNING %s %s: the ctrl connection to the main server closed, "
-       "stopping", g_kind, g_name);
+  KERR("WARNING %s: the ctrl connection to the main server closed, "
+       "stopping", g_who);
   ctrl_link_stop();
 }
 
 static void rx_ctrl_cb(int llid, int len, char *buf)
 {
   if (rpct_decoder(llid, len, buf))
-    KOUT("ERROR %s %s %s", g_kind, g_name, buf);
+    KOUT("ERROR %s: a message of the main server it cannot decode: %s",
+         g_who, buf);
 }
 
 /* listener kept, a second connection replaces the first */
@@ -123,8 +97,8 @@ static void connect_from_ctrl_client(int llid, int llid_new)
 {
   if ((g_llid) && (g_llid != llid_new) && (msg_exist_channel(g_llid)))
     {
-    KERR("WARNING %s %s: a new connection from the main server replaces "
-         "the previous one", g_kind, g_name);
+    KERR("WARNING %s: a new connection from the main server replaces "
+         "the previous one", g_who);
     msg_delete_channel(g_llid);
     }
   msg_mngt_set_callbacks(llid_new, err_ctrl_cb, rx_ctrl_cb);
@@ -137,48 +111,42 @@ static void timeout_watchdog(void *data)
   long long silence = stall_now_ms() - g_fed_ms;
   int limit = (g_nb_pid_req == 0) ? CTRL_LINK_GRACE_MS : CTRL_LINK_BEAT_MS;
   int gap = stall_beat(&g_stall);
-  int i;
-  /* the child holds the tap side: gone, this process goes too */
-  for (i=0; i<g_nb_child; i++)
-    {
-    if ((g_child[i] > 0) && (kill(g_child[i], 0)) && (errno == ESRCH))
-      {
-      KERR("ERROR %s %s: its child process %d is gone, stopping", g_kind,
-           g_name, g_child[i]);
-      g_child[i] = 0;
-      ctrl_link_stop();
-      }
-    }
   if (gap > 0)
-    KERR("WARNING %s %s: this loop did not beat for %d ms (%s), not "
-         "counted against the main server", g_kind, g_name, gap,
+    KERR("WARNING %s: this loop did not beat for %d ms (%s), not "
+         "counted against the main server", g_who, gap,
          stall_why(&g_stall));
   limit += stall_credit_ms(&g_stall);
   if (silence > limit)
     {
     if (g_nb_pid_req == 0)
-      KERR("WARNING %s %s: never heard from the main server within %d ms, "
+      {
+      KERR("WARNING %s: never heard from the main server within %d ms, "
            "so it was deleted while still starting, stopping",
-           g_kind, g_name, limit);
-    else
-      KERR("WARNING %s %s: the main server said nothing for %d ms after "
-           "%lu pid_req, stopping", g_kind, g_name, limit,
-           g_nb_pid_req);
-    ctrl_link_stop();
+           g_who, limit);
+      ctrl_link_stop();
+      }
+    KERR("WARNING %s: the main server said nothing for %d ms after "
+         "%lu pid_req, waited for", g_who, limit, g_nb_pid_req);
+    g_fed_ms = stall_now_ms();
     }
-  clownix_timeout_add(CTRL_LINK_POLL_BEATS, timeout_watchdog,
-                      NULL, NULL, NULL);
+  clownix_timeout_every(CTRL_LINK_POLL_BEATS, timeout_watchdog, NULL);
+}
+
+/* Before ctrl_link_init: its lines name the object as label rather than */
+/* as "<kind> <name>". */
+void ctrl_link_who(char *label)
+{
+  memset(g_who, 0, sizeof(g_who));
+  strncpy(g_who, label, sizeof(g_who)-1);
 }
 
 void ctrl_link_init(char *net, char *kind, char *name, int type_hop,
                     char *ctrl_path)
 {
-  memset(g_net, 0, MAX_NAME_LEN);
-  memset(g_kind, 0, MAX_NAME_LEN);
   memset(g_name, 0, MAX_NAME_LEN);
-  strncpy(g_net, net, MAX_NAME_LEN-1);
-  strncpy(g_kind, kind, MAX_NAME_LEN-1);
   strncpy(g_name, name, MAX_NAME_LEN-1);
+  if (!g_who[0])
+    snprintf(g_who, sizeof(g_who), "%s %s", kind, name);
   g_type_hop = type_hop;
   g_llid = 0;
   g_fed_ms = stall_now_ms();
@@ -186,6 +154,5 @@ void ctrl_link_init(char *net, char *kind, char *name, int type_hop,
   stall_init(&g_stall, CTRL_LINK_POLL_BEATS * 10, CTRL_LINK_BEAT_MS);
   ctrl_link_add_path(ctrl_path);
   string_server_unix(ctrl_path, connect_from_ctrl_client, "ctrl");
-  clownix_timeout_add(CTRL_LINK_POLL_BEATS, timeout_watchdog,
-                      NULL, NULL, NULL);
+  clownix_timeout_every(CTRL_LINK_POLL_BEATS, timeout_watchdog, NULL);
 }

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """sub_ftopo_consistency - dump json holds exactly what was built and nothing
 else: the object arrays, the interface count, the lans under each endpoint,
-and dump ovs-vsctl list-ports shows the ports each endpoint puts on the
-bridge: a cnt eth of kind s is a _k_ port and its s_k_ sniff port, a nat and
-a tap are one _k_ port each, and nothing else.
+and the lan itself shows one port for each endpoint, sniffed or not, and
+nothing else.
 """
 from sublib import *
 
@@ -20,16 +19,12 @@ def lans_of(t):
 
 
 def ports(lan, cnt_eth, others):
-    """The bridge holds exactly the ports of these endpoints."""
-    out = must(cli("dump", "ovs-vsctl", "list-ports", "_b_" + lan),
-               "list-ports")
-    names = [l.strip() for l in out.splitlines() if l.strip()]
-    k = [n for n in names if n.startswith("_k_")]
-    sk = [n for n in names if n.startswith("s_k_")]
-    if len(k) != cnt_eth + others or len(sk) != cnt_eth or \
-            len(names) != len(k) + len(sk):
-        raise Fail("ports of _b_%s: %s, for %d cnt eth and %d nat or tap"
-                   % (lan, names, cnt_eth, others))
+    """The lan holds exactly the ports of these endpoints."""
+    got = ti.lan_ports(lan) or []
+    if len(got) != cnt_eth + others or \
+            len([p for p, isolated in got if isolated]) != others:
+        raise Fail("ports of %s: %s, for %d cnt eth and %d nat or tap, those "
+                   "isolated" % (lan, got, cnt_eth, others))
 
 
 def sub_ftopo_consistency():
@@ -48,10 +43,10 @@ def sub_ftopo_consistency():
         must(cli("plug", N, L2), "plug")
         t = ftopo()
         names = {}
-        for kind in ("cnt", "kvm", "c2c", "tap", "nat", "a2b", "phy"):
+        for kind in ("cnt", "kvm", "c2c", "tap", "nat", "a2b", "sat", "phy"):
             names[kind] = sorted(o.get("name") for o in t.get(kind, []) or [])
         want = {"cnt": [A, B], "kvm": [], "c2c": [], "tap": [T], "nat": [N],
-                "a2b": [], "phy": []}
+                "a2b": [], "sat": [], "phy": []}
         if names != want:
             raise Fail("objects in ftopo %s, built %s" % (names, want))
         eth = dict((o["name"], o.get("nb_tot_eth")) for o in t["cnt"])

@@ -146,44 +146,12 @@ tm_is_valid(struct tm *tm)
 	return true;
 }
 
-static double last_user_time = 0.0;
-static double last_sys_time = 0.0;
-
-uint64_t
-create_timestamp(void) {
-	uint64_t timestamp;
-	struct timeval now;
-	gettimeofday(&now, NULL);
-	timestamp = (uint64_t)(now.tv_sec) * 1000000 + (uint64_t)(now.tv_usec);
-	return timestamp;
-}
-
-struct timespec *
-ws_clock_get_realtime(struct timespec *ts)
-{
-#if defined(HAVE_CLOCK_GETTIME)
-	if (clock_gettime(CLOCK_REALTIME, ts) == 0)
-		return ts;
-#elif defined(HAVE_TIMESPEC_GET)
-	if (timespec_get(ts, TIME_UTC) == TIME_UTC)
-		return ts;
-#endif
-
-	ts->tv_sec = time(NULL);
-	ts->tv_nsec = 0;
-	return ts;
-}
 
 struct tm *
 ws_localtime_r(const time_t *timep, struct tm *result)
 {
 #if defined(HAVE_LOCALTIME_R)
 	return localtime_r(timep, result);
-#elif defined(_MSC_VER)
-	errno_t err = localtime_s(result, timep);
-	if (err == 0)
-		return result;
-	return NULL;
 #else
 	struct tm *aux = localtime(timep);
 	if (aux == NULL)
@@ -193,41 +161,4 @@ ws_localtime_r(const time_t *timep, struct tm *result)
 #endif
 }
 
-void ws_tzset(void)
-{
-#ifdef HAVE_TZSET
-	tzset();
-#endif
-}
 
-struct tm *
-ws_gmtime_r(const time_t *timep, struct tm *result)
-{
-#if defined(HAVE_GMTIME_R)
-	return gmtime_r(timep, result);
-#elif defined(_MSC_VER)
-	errno_t err = gmtime_s(result, timep);
-	if (err == 0)
-		return result;
-	return NULL;
-#else
-	struct tm *aux = gmtime(timep);
-	if (aux == NULL)
-		return NULL;
-	*result = *aux;
-	return result;
-#endif
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

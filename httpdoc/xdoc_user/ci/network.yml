@@ -1,0 +1,14 @@
+name: network
+on: [push, pull_request]
+
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: clownix/cloonix@master
+        with: {lab: my_lab}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: lab.tap, path: lab.tap}

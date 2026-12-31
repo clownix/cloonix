@@ -14,15 +14,6 @@
 #include <wireshark.h>
 #include <wsutil/wmem/wmem.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
-
-char *
-wmem_strconcat(wmem_allocator_t *allocator, const char *first, ...)
-G_GNUC_MALLOC G_GNUC_NULL_TERMINATED;
-
 
 char *
 wmem_strjoin(wmem_allocator_t *allocator,
@@ -43,10 +34,6 @@ G_GNUC_MALLOC G_GNUC_NULL_TERMINATED;
  * NULL as a separator is equivalent to the empty string.
  */
 
-char *
-wmem_strjoinv(wmem_allocator_t *allocator,
-              const char *separator, char **str_array)
-G_GNUC_MALLOC;
 
 /**
  * Splits a string into a maximum of max_tokens pieces, using the given
@@ -117,7 +104,6 @@ char *ascii_strdown_inplace(char *str);
  * @return    ptr to the string
  */
 
-char *ascii_strup_inplace(char *str);
 
 /** Check if an entire string consists of printable characters
  *
@@ -162,7 +148,6 @@ bool isprint_utf8_string(const char *str, const unsigned length);
  * @return       true if the entire string is digits, otherwise false
  */
 
-bool isdigit_string(const unsigned char *str);
 
 /** Finds the first occurrence of string 'needle' in string 'haystack'.
  *  The matching is done ignoring the case of ASCII characters in a
@@ -180,7 +165,6 @@ bool isdigit_string(const unsigned char *str);
  *   Otherwise it returns NULL.
  */
 
-const char *ws_ascii_strcasestr(const char *haystack, const char *needle);
 
 /** Like the memchr() function, except it scans backwards from the end.
  *
@@ -190,11 +174,6 @@ const char *ws_ascii_strcasestr(const char *haystack, const char *needle);
  * @return A pointer to the last occurrence of "ch" in "haystack".
  * If "ch" isn't found or "n" is 0, returns NULL.
  */
-
-const uint8_t *ws_memrchr(const void *haystack, int ch, size_t n);
-
-
-char *ws_escape_string(wmem_allocator_t *alloc, const char *string, bool add_quotes);
 
 
 char *ws_escape_string_len(wmem_allocator_t *alloc, const char *string, ssize_t len, bool add_quotes);
@@ -223,35 +202,6 @@ char *ws_escape_null(wmem_allocator_t *alloc, const char *string, size_t len, bo
  * the string is not being quoted.).
  */
 
-char *ws_escape_csv(wmem_allocator_t *alloc, const char *string, bool add_quotes, char quote_char, bool double_quote, bool escape_whitespace);
-
-
-int ws_xton(char ch);
-
-typedef enum {
-    FORMAT_SIZE_UNIT_NONE,          /**< No unit will be appended. You must supply your own. */
-    /* XXX - This does not append a trailing space if there is no prefix.
-     * That's good if you intend to list the unit somewhere else, e.g. in a
-     * legend, header, or other column, but doesn't work well if intending
-     * to append your own unit. You can test whether there's a prefix or
-     * not with g_ascii_isdigit() (plus special handling for inf and NaN).
-     */
-    FORMAT_SIZE_UNIT_BYTES,         /**< "bytes" for un-prefixed sizes, "B" otherwise. */
-    FORMAT_SIZE_UNIT_BITS,          /**< "bits" for un-prefixed sizes, "b" otherwise. */
-    FORMAT_SIZE_UNIT_BITS_S,        /**< "bits/s" for un-prefixed sizes, "bps" otherwise. */
-    FORMAT_SIZE_UNIT_BYTES_S,       /**< "bytes/s" for un-prefixed sizes, "Bps" otherwise. */
-    FORMAT_SIZE_UNIT_PACKETS,       /**< "packets" */
-    FORMAT_SIZE_UNIT_PACKETS_S,     /**< "packets/s" */
-    FORMAT_SIZE_UNIT_EVENTS,        /**< "events" */
-    FORMAT_SIZE_UNIT_EVENTS_S,      /**< "events/s" */
-    FORMAT_SIZE_UNIT_FIELDS,        /**< "fields" */
-    /* These next two aren't really for format_size (which takes an int) */
-    FORMAT_SIZE_UNIT_SECONDS,       /**< "seconds" for un-prefixed sizes, "s" otherwise. */
-    FORMAT_SIZE_UNIT_ERLANGS,       /**< "erlangs" for un-prefixed sizes, "E" otherwise. */
-} format_size_units_e;
-
-#define FORMAT_SIZE_PREFIX_SI   (1 << 0)    /**< SI (power of 1000) prefixes will be used. */
-#define FORMAT_SIZE_PREFIX_IEC  (1 << 1)    /**< IEC (power of 1024) prefixes will be used. */
 
 /** Given a floating point value, return it in a human-readable format
  *
@@ -268,9 +218,6 @@ typedef enum {
  * @return A newly-allocated string representing the value.
  */
 
-char *format_units(wmem_allocator_t *allocator, double size,
-                   format_size_units_e unit, uint16_t flags,
-                   int precision);
 
 /** Given a size, return its value in a human-readable format
  *
@@ -282,20 +229,12 @@ char *format_units(wmem_allocator_t *allocator, double size,
  * @return A newly-allocated string representing the value.
  */
 
-char *format_size_wmem(wmem_allocator_t *allocator, int64_t size,
-                        format_size_units_e unit, uint16_t flags);
-
-#define format_size(size, unit, flags) \
-    format_size_wmem(NULL, size, unit, flags)
-
 
 char printable_char_or_period(char c);
 
  
 const char *ws_strerrorname_r(int errnum, char *buf, size_t buf_size);
 
-
-char *ws_strdup_underline(wmem_allocator_t *allocator, long offset, size_t len);
 
 /** Given a wmem scope, a not-necessarily-null-terminated string,
  *  expected to be in UTF-8 but possibly containing invalid sequences
@@ -348,7 +287,6 @@ char *format_text_string(wmem_allocator_t* allocator, const char *string);
  *
  */
 
-char *format_text_wsp(wmem_allocator_t* allocator, const char *line, size_t len);
 
 /**
  * Given a string, generate a string from it that shows non-printable
@@ -369,8 +307,6 @@ char *format_text_wsp(wmem_allocator_t* allocator, const char *line, size_t len)
  *
  */
 
-char *format_text_chr(wmem_allocator_t *allocator,
-                        const char *string, size_t len, char chr);
 
 /** Given a wmem scope and an 8-bit character
  *  generate a valid UTF-8 string from it, allocated in the specified
@@ -414,43 +350,13 @@ char *format_char(wmem_allocator_t *allocator, char c);
 char* ws_utf8_truncate(char *string, size_t len);
 
 
-void EBCDIC_to_ASCII(uint8_t *buf, unsigned bytes);
-
-
-uint8_t EBCDIC_to_ASCII1(uint8_t c);
-
-/* Types of character encodings */
-typedef enum {
-    HEXDUMP_ENC_ASCII     = 0, /* ASCII */
-    HEXDUMP_ENC_EBCDIC    = 1  /* EBCDIC */
-} hex_dump_enc;
-
 /*
  * Hexdump options for ASCII:
  */
 
-#define HEXDUMP_ASCII_MASK            (0x0003U)
-#define HEXDUMP_ASCII_OPTION(option)  ((option) & HEXDUMP_ASCII_MASK)
-
-#define HEXDUMP_ASCII_INCLUDE         (0x0000U) /* include ASCII section no delimiters (legacy tshark behavior) */
-#define HEXDUMP_ASCII_DELIMIT         (0x0001U) /* include ASCII section with delimiters, useful for reliable detection of last hexdata */
-#define HEXDUMP_ASCII_EXCLUDE         (0x0002U) /* exclude ASCII section from hexdump reports, if we really don't want or need it */
-
-
-bool hex_dump_buffer(bool (*print_line)(void *, const char *), void *fp,
-                                    const unsigned char *cp, unsigned length,
-                                    hex_dump_enc encoding,
-                                    unsigned ascii_option);
 
 /* To pass one of two strings, singular or plural */
 #define plurality(d,s,p) ((d) == 1 ? (s) : (p))
 
-#define true_or_false(val) ((val) ? "TRUE" : "FALSE")
-
-#define string_or_null(val) ((val) ? (val) : "[NULL]")
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __STR_UTIL_H__ */

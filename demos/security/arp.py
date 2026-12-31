@@ -49,23 +49,17 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold, place,
-    ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, place, ssh, step, story, tools_present)
 
 HISTORY = """\
-ARP was written by David Plummer in 1982, RFC 826, one page: a machine that
-needs the mac behind an IP shouts the question on the wire, the owner
-answers. It has no notion of who may answer, and a host takes the newest
-reply, so a machine on the lan can claim any address by saying so. The
-attack was folklore for years; Dug Song made it a command in 1999 with
-dsniff, whose arpspoof is used here. The defence, dynamic ARP inspection on
-the switch, checking arp against the DHCP leases, came much later and lives
-in the switch, not in the protocol.
+David Plummer wrote ARP in 1982. Who needs the mac of an address asks
+everybody, and the owner answers; but the protocol does not say who may
+answer, and a host believes the last one. Dug Song made the attack a command
+in 1999, arpspoof.
 
-Today: arp is unchanged and still trusted on every IPv4 lan; the poisoning
-is a standard step of a man-in-the-middle on a local network, and the reason
-a network pins its gateway and inspects arp at the switch. IPv6 replaces arp
-with neighbour discovery, protected by SEND, rarely deployed.
+Today: ARP is unchanged. The defence is in the switch, which checks the
+answers against the addresses DHCP gave, or in a fixed entry for the gateway.
 """
 
 ROOTFS_CHOICES = ("arp_trixie",)
@@ -149,7 +143,7 @@ def main():
     step("act 2: the attacker forges an arp, and the entry moves to it")
     story()
     ssh(ATT, "sysctl -w net.ipv4.ip_forward=1 >/dev/null")
-    ssh(ATT, "pkill -f arpspoof 2>/dev/null; true", check=False)
+    ssh(ATT, "pkill -f '[a]rpspoof' 2>/dev/null; true", check=False)
     # arpspoof tells the victim that the gateway is at the attacker's mac.
     got = count_on(VICTIM, 0, "arp",
                    lambda: (ssh(ATT,
@@ -178,7 +172,7 @@ def main():
     pinned = gw_mac_in_victim()
     story("    victim's arp entry for 10.0.0.1, with the spoof still running:")
     story("      %s" % (pinned or "(none)"))
-    ssh(ATT, "pkill -f arpspoof 2>/dev/null; true", check=False)
+    ssh(ATT, "pkill -f '[a]rpspoof' 2>/dev/null; true", check=False)
     ok_pinned = (pinned == real_gw)
     story()
     story("    A static entry ignores the forged replies. On a real network")
@@ -187,19 +181,19 @@ def main():
     hold()
 
     if not (ok_honest and ok_poisoned and ok_pinned):
-        sys.exit("a check failed: honest=%s poisoned=%s pinned=%s"
-                 % (ok_honest, ok_poisoned, ok_pinned))
+        failed("a check failed: honest=%s poisoned=%s pinned=%s"
+               % (ok_honest, ok_poisoned, ok_pinned))
 
     story("""
 the network is left up. Things to try:
 
   watch the forged replies arrive, two a second:
-    cloonix cli %s sniff victim eth0 --dump arp
-    cloonix cli %s ssh attacker "arpspoof -i eth0 -t 10.0.0.10 10.0.0.1"
+cloonix cli %s sniff victim eth0 --dump arp
+cloonix cli %s ssh attacker "arpspoof -i eth0 -t 10.0.0.10 10.0.0.1"
 
   the victim's table moving under it, then pinned:
-    cloonix cli %s ssh victim "ip neigh show dev eth0"
-    cloonix cli %s ssh victim "ip neigh replace 10.0.0.1 lladdr %s dev eth0 nud permanent"
+cloonix cli %s ssh victim "ip neigh show dev eth0"
+cloonix cli %s ssh victim "ip neigh replace 10.0.0.1 lladdr %s dev eth0 nud permanent"
 """ % (NET, NET, NET, NET, real_gw))
 
-main()
+guarded(main, ALL)

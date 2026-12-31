@@ -146,10 +146,10 @@ def main():
 the network is left up, bird stopped on r. Things to try:
 
   bird started again, it takes its routes back:
-    cloonix cli %s ssh r "bird -c /etc/bird/bird.conf"
+cloonix cli %s ssh r "bird -c /etc/bird/bird.conf"
 
   the routes of table 100:
-    cloonix cli %s ssh r "ip route show table 100"
+cloonix cli %s ssh r "ip route show table 100"
 """ % (NET, NET))
 
 main()

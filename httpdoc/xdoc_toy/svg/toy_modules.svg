@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 494" width="900" height="494" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.s{font-size:11px;fill:#45525f}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+.w{font-size:12px;font-weight:bold;fill:#ffffff}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">The kernel modules the demos of a toy ask of the host</text>
+<rect x="20" y="50" width="150" height="38" rx="8" fill="#1b63c6"/>
+<text x="95" y="74" class="w" text-anchor="middle">frr</text>
+<rect x="184" y="54" width="35.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="201.5" y="71.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">vrf</text>
+<rect x="229.0" y="54" width="91.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="274.5" y="71.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">mpls_router</text>
+<rect x="330.0" y="54" width="105.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="382.5" y="71.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">mpls_iptunnel</text>
+<rect x="445.0" y="54" width="49.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="469.5" y="71.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">vxlan</text>
+<rect x="504.0" y="54" width="56.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="532.0" y="71.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">bridge</text>
+<rect x="570.0" y="54" width="56.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="598.0" y="71.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">ip_gre</text>
+<rect x="636.0" y="54" width="63.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="667.5" y="71.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">macvlan</text>
+<text x="713.0" y="72" class="s">several demos</text>
+<rect x="20" y="96" width="150" height="38" rx="8" fill="#1b63c6"/>
+<text x="95" y="120" class="w" text-anchor="middle">bird</text>
+<rect x="184" y="100" width="35.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="201.5" y="117.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">vrf</text>
+<rect x="229.0" y="100" width="91.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="274.5" y="117.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">mpls_router</text>
+<rect x="330.0" y="100" width="105.0" height="26" rx="13.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="382.5" y="117.5" class="m" text-anchor="middle" style="fill:#0f3f86;font-size:10.6px">mpls_iptunnel</text>
+<rect x="20" y="142" width="150" height="38" rx="8" fill="#d62d45"/>
+<text x="95" y="166" class="w" text-anchor="middle">strongswan</text>
+<rect x="184" y="146" width="112.0" height="26" rx="13.0" fill="#fdeaed" stroke="#d62d45" stroke-width="1.2"/>
+<text x="240.0" y="163.5" class="m" text-anchor="middle" style="fill:#a3182c;font-size:10.6px">xfrm_interface</text>
+<text x="240.0" y="186" class="s" text-anchor="middle" style="font-size:9.6px">route_based.py</text>
+<rect x="306.0" y="146" width="203.0" height="26" rx="13.0" fill="#fdeaed" stroke="#d62d45" stroke-width="1.2"/>
+<text x="407.5" y="163.5" class="m" text-anchor="middle" style="fill:#a3182c;font-size:10.6px">ipcomp xfrm4_tunnel deflate</text>
+<text x="407.5" y="186" class="s" text-anchor="middle" style="font-size:9.6px">ipcomp.py</text>
+<rect x="20" y="194" width="150" height="38" rx="8" fill="#0f8fa3"/>
+<text x="95" y="218" class="w" text-anchor="middle">ovs</text>
+<rect x="184" y="198" width="91.0" height="26" rx="13.0" fill="#e0f5f8" stroke="#0f8fa3" stroke-width="1.2"/>
+<text x="229.5" y="215.5" class="m" text-anchor="middle" style="fill:#0b6676;font-size:10.6px">openvswitch</text>
+<rect x="285.0" y="198" width="122.10000000000001" height="26" rx="13.0" fill="#e0f5f8" stroke="#0f8fa3" stroke-width="1.2"/>
+<text x="346.05" y="215.5" class="m" text-anchor="middle" style="fill:#0b6676;font-size:10.6px">bonding</text>
+<text x="346.05" y="238" class="s" text-anchor="middle" style="font-size:9.6px">link_aggregation.py</text>
+<rect x="417.1" y="198" width="63.0" height="26" rx="13.0" fill="#e0f5f8" stroke="#0f8fa3" stroke-width="1.2"/>
+<text x="448.6" y="215.5" class="m" text-anchor="middle" style="fill:#0b6676;font-size:10.6px">sch_htb</text>
+<text x="448.6" y="238" class="s" text-anchor="middle" style="font-size:9.6px">qos.py</text>
+<rect x="20" y="246" width="150" height="38" rx="8" fill="#0f8fa3"/>
+<text x="95" y="270" class="w" text-anchor="middle">transport</text>
+<rect x="184" y="250" width="187.0" height="26" rx="13.0" fill="#e0f5f8" stroke="#0f8fa3" stroke-width="1.2"/>
+<text x="277.5" y="267.5" class="m" text-anchor="middle" style="fill:#0b6676;font-size:10.6px">sctp</text>
+<text x="277.5" y="290" class="s" text-anchor="middle" style="font-size:9.6px">sctp_multihoming, sctp_streams</text>
+<rect x="381.0" y="250" width="145.70000000000002" height="26" rx="13.0" fill="#e0f5f8" stroke="#0f8fa3" stroke-width="1.2"/>
+<text x="453.85" y="267.5" class="m" text-anchor="middle" style="fill:#0b6676;font-size:10.6px">tcp_bbr</text>
+<text x="453.85" y="290" class="s" text-anchor="middle" style="font-size:9.6px">cc_loss, cc_bufferbloat</text>
+<rect x="20" y="298" width="150" height="38" rx="8" fill="#13915a"/>
+<text x="95" y="322" class="w" text-anchor="middle">housekeeping</text>
+<rect x="184" y="302" width="74.9" height="26" rx="13.0" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<text x="221.45" y="319.5" class="m" text-anchor="middle" style="fill:#0c6e44;font-size:10.6px">bridge</text>
+<text x="221.45" y="342" class="s" text-anchor="middle" style="font-size:9.6px">lldp_map.py</text>
+<rect x="20" y="350" width="150" height="38" rx="8" fill="#13915a"/>
+<text x="95" y="374" class="w" text-anchor="middle">wifi</text>
+<rect x="184" y="354" width="175.0" height="26" rx="13.0" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<text x="271.5" y="371.5" class="m" text-anchor="middle" style="fill:#0c6e44;font-size:10.6px">mac80211_hwsim radios=0</text>
+<text x="271.5" y="394" class="s" text-anchor="middle" style="font-size:9.6px">every demo</text>
+<rect x="369.0" y="354" width="145.70000000000002" height="26" rx="13.0" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<text x="441.85" y="371.5" class="m" text-anchor="middle" style="fill:#0c6e44;font-size:10.6px">bridge</text>
+<text x="441.85" y="394" class="s" text-anchor="middle" style="font-size:9.6px">cnt_bridge, cnt_roaming</text>
+<rect x="20" y="402" width="150" height="38" rx="8" fill="#8a3fb0"/>
+<text x="95" y="426" class="w" text-anchor="middle">lte</text>
+<rect x="184" y="406" width="175.0" height="26" rx="13.0" fill="#f4eafa" stroke="#8a3fb0" stroke-width="1.2"/>
+<text x="271.5" y="423.5" class="m" text-anchor="middle" style="fill:#5e2a79;font-size:10.6px">mac80211_hwsim radios=0</text>
+<text x="271.5" y="446" class="s" text-anchor="middle" style="font-size:9.6px">phone.py</text>
+<text x="450" y="462" class="s" text-anchor="middle">on the host, once per boot: sudo modprobe &lt;module&gt;; all.py names the missing ones before its first demo</text>
+<text x="450" y="478" class="s" text-anchor="middle">suricata, bind, asterisk, sat: none</text>
+</svg>

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+.pan{fill:#dce8f7;stroke:#0f3460;stroke-width:1.2}
+.up{stroke:#0f3460;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#a)}
+.dn{stroke:#e94560;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#ar)}
+.rt{stroke:#27ae60;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#ag)}
+.soft{fill:#f7f8fa;stroke:#c9ced6;stroke-width:1}
+.gnd{fill:#eef4ea;stroke:#8fb08a;stroke-width:1.2}
+.beam{fill:#fff4c8;fill-opacity:0.55;stroke:#c8a24a;stroke-width:1;stroke-dasharray:4 3}
+.cloud{fill:#e3e6ea;stroke:#7a8695;stroke-width:1.2}
+</style>
+<rect width="900" height="470" fill="#ffffff"/>
+<text x="20" y="22" class="t">A satellite system: a gateway, terminals, the satellite between them</text>
+<rect x="0" y="330" width="900" height="140" class="gnd"/>
+<path class="beam" d="M478,94 L505,330 L880,330 Z"/>
+<text x="500" y="290" class="s" text-anchor="end">a beam, a spot</text>
+<rect class="pan" x="418" y="71" width="34" height="18"/>
+<rect class="pan" x="488" y="71" width="34" height="18"/>
+<rect class="sat" x="452" y="66" width="36" height="28" rx="3"/>
+<text x="470" y="58" class="b" text-anchor="middle">the satellite</text>
+<path class="up" d="M20,48 L58,48"/>
+<text x="66" y="52" class="s">forward, the gateway up to the satellite</text>
+<path class="dn" d="M20,64 L58,64"/>
+<text x="66" y="68" class="s">forward, the satellite down to every terminal</text>
+<path class="rt" d="M20,80 L58,80"/>
+<text x="66" y="84" class="s">return, a terminal up, then down to the gateway</text>
+<rect x="95" y="294" width="50" height="36" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<text x="120" y="316" class="s" text-anchor="middle">hub</text>
+<path d="M190,330 L190,314" stroke="#5a6472" stroke-width="2"/>
+<path d="M167.6,300.56 A22.4,17.92 0 0 0 212.4,300.56 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="160" y="348" class="s" text-anchor="middle">the gateway, a dish of several metres</text>
+<path d="M95,320 L50,320" stroke="#c8a24a" stroke-width="3"/>
+<ellipse cx="44" cy="290" rx="34" ry="16" class="cloud"/>
+<text x="44" y="294" class="s" text-anchor="middle">internet</text>
+<text x="56" y="316" class="s">fibre</text>
+<rect x="543" y="308" width="34" height="22" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<path d="M539,308 L560,292 L581,308 Z" fill="#e8d5c4" stroke="#0f3460" stroke-width="1.2"/>
+<path d="M570,300 L570,294.5" stroke="#5a6472" stroke-width="2"/>
+<path d="M562.3,289.88 A7.7,6.16 0 0 0 577.7,289.88 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M654,320 L706,320 L698,332 L662,332 Z" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<rect x="674" y="310" width="14" height="10" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<path d="M648,336 q8,-4 16,0 t16,0 t16,0 t16,0" stroke="#3498db" stroke-width="1.2" fill="none"/>
+<path d="M682,310 L682,305" stroke="#5a6472" stroke-width="2"/>
+<path d="M675,300.8 A7,5.6 0 0 0 689,300.8 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M788,330 L800,300 L812,330 Z" fill="none" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M770,330 L830,330" stroke="#c8a24a" stroke-width="4"/>
+<path d="M820,330 L820,325" stroke="#5a6472" stroke-width="2"/>
+<path d="M813,320.8 A7,5.6 0 0 0 827,320.8 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M610,205 L662,202 L670,205 L662,208 L610,208 L610,205 Z" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<path d="M636,205 L626,219 L646,206 Z" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<circle cx="644" cy="200" r="3" fill="#dce8f7" stroke="#0f3460"/>
+<text x="560" y="348" class="s" text-anchor="middle">a home</text>
+<text x="680" y="348" class="s" text-anchor="middle">a ship</text>
+<text x="810" y="348" class="s" text-anchor="middle">a sensor</text>
+<text x="640" y="232" class="s" text-anchor="middle">a plane</text>
+<path class="up" d="M196,294 L418,88"/>
+<path class="dn" d="M474,96 L556,282"/>
+<path class="dn" d="M482,96 L670,292"/>
+<path class="dn" d="M472,96 L630,192"/>
+<path class="rt" d="M812,308 L524,86"/>
+<path class="rt" d="M430,94 L212,296"/>
+<text x="190" y="150" class="b" text-anchor="middle">feeder link</text>
+<text x="190" y="166" class="s" text-anchor="middle">the gateway and the satellite</text>
+<text x="190" y="182" class="s" text-anchor="middle">a large dish, a high c/n</text>
+<text x="760" y="140" class="b" text-anchor="middle">user link</text>
+<text x="760" y="156" class="s" text-anchor="middle">the satellite and the terminals</text>
+<text x="760" y="172" class="s" text-anchor="middle">small dishes, a lower c/n</text>
+<text x="640" y="48" class="m">forward link: DVB-S2</text>
+<text x="640" y="62" class="s">one carrier, every terminal of the beam</text>
+<text x="640" y="74" class="s">receives every BBFrame</text>
+<text x="640" y="94" class="m">return link: DVB-RCS2</text>
+<text x="640" y="108" class="s">a burst in each slot the gateway gives</text>
+<rect x="20" y="364" width="860" height="66" rx="6" class="soft"/>
+<text x="30" y="382" class="b">in cloonix</text>
+<text x="30" y="400" class="m">add sat sat1 gateways=1 terminals=4</text>
+<text x="30" y="416" class="m">gw1, st1 to st4: its attachments, each on a lan</text>
+<text x="470" y="400" class="m">delay=  the ms of each crossing</text>
+<text x="470" y="416" class="m">up= down=  the c/n of each link of a station</text>
+</svg>

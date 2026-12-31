@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.hd{font-size:13px;font-weight:bold;fill:#ffffff}
+.t{font-size:12px;fill:#16202a}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">Answering a client: ok when it is true, never on acceptance</text>
+<rect x="20" y="50" width="420" height="180" rx="10" fill="#fff" stroke="#1b63c6" stroke-width="1.6"/>
+<path d="M30,50 h400 a10,10 0 0 1 10,10 v16 h-420 v-16 a10,10 0 0 1 10,-10 z" fill="#1b63c6"/>
+<g transform="translate(28,54.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></g>
+<text x="52" y="68.0" class="hd">a reply arrives on a message</text>
+<text x="34" y="98" class="t" style="font-size:12px">the record holds cli_llid and cli_tid;</text>
+<text x="34" y="116" class="t" style="font-size:12px">the handler of the reply calls</text>
+<text x="34" y="134" class="t" style="font-size:12px">utils_send_status_ok or _ko;</text>
+<text x="34" y="152" class="t" style="font-size:12px">a heartbeat counter turns a reply</text>
+<text x="34" y="170" class="t" style="font-size:12px">that never comes into a ko</text>
+<rect x="460" y="50" width="420" height="180" rx="10" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+<path d="M470,50 h400 a10,10 0 0 1 10,10 v16 h-420 v-16 a10,10 0 0 1 10,-10 z" fill="#8a3fb0"/>
+<g transform="translate(468,54.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g>
+<text x="492" y="68.0" class="hd">no message says it: ack_pending()</text>
+<text x="474" y="98" class="t" style="font-size:12px">a test, at each message, each 20 ms, until:</text>
+<rect x="474" y="112" width="62" height="22" rx="11.0" fill="#13915a"/>
+<text x="505.0" y="127.5" class="m" text-anchor="middle" style="fill:#fff;font-size:11px">1</text>
+<text x="546" y="128" class="t" style="font-size:11.5px">ok</text>
+<rect x="474" y="140" width="62" height="22" rx="11.0" fill="#d62d45"/>
+<text x="505.0" y="155.5" class="m" text-anchor="middle" style="fill:#fff;font-size:11px">-1</text>
+<text x="546" y="156" class="t" style="font-size:11.5px">ko: an ERROR, its reason</text>
+<rect x="474" y="168" width="62" height="22" rx="11.0" fill="#b9790a"/>
+<text x="505.0" y="183.5" class="m" text-anchor="middle" style="fill:#fff;font-size:11px">-2</text>
+<text x="546" y="184" class="t" style="font-size:11.5px">ko: a WARNING, a delete came</text>
+<rect x="474" y="196" width="62" height="22" rx="11.0" fill="#56626f"/>
+<text x="505.0" y="211.5" class="m" text-anchor="middle" style="fill:#fff;font-size:11px">limit</text>
+<text x="546" y="212" class="t" style="font-size:11.5px">ko: TIMEOUT &lt;verb&gt;</text>
+<rect x="20" y="246" width="860" height="64" rx="10" fill="#fdeaed" stroke="#d62d45" stroke-width="1.3"/>
+<g transform="translate(34,262) scale(0.9167)" fill="none" stroke="#d62d45" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></g>
+<text x="66" y="270" class="t" style="font-size:12px">an ok sent when the request was taken reaches the client before the refusal</text>
+<text x="66" y="290" class="t" style="font-size:12px">that follows and hides it: the demos then wait for a machine that never existed</text>
+</svg>

@@ -21,7 +21,6 @@
 #include <time.h>
 
 #include "packet.h"
-#include "timestamp.h"
 
 #include "osi-utils.h"
 #include "to_str.h"
@@ -35,7 +34,6 @@
 #include <epan/exceptions.h>
 #include <epan/reassemble.h>
 #include <epan/expert.h>
-#include <epan/prefs.h>
 #include <epan/range.h>
 
 #include <wsutil/str_util.h>
@@ -63,12 +61,6 @@ struct data_source {
  * a "struct dtbl_entry"; it records what dissector is assigned to
  * that uint or string value in that table.
  *
- * "dissector_handles" is a list of all dissectors that *could* be
- * used in that table; not all of them are necessarily in the table,
- * as they may be for protocols that don't have a fixed uint value,
- * e.g. for TCP or UDP port number tables and protocols with no fixed
- * port number.
- *
  * "ui_name" is the name the dissector table has in the user interface.
  *
  * "type" is a field type giving the width of the uint value for that
@@ -83,20 +75,17 @@ struct data_source {
  */
 struct dissector_table {
 	GHashTable	*hash_table;
-	GSList		*dissector_handles;
 	const char	*ui_name;
 	ftenum_t	type;
 	int		param;
 	protocol_t	*protocol;
 	GHashFunc	hash_func;
-	bool	supports_decode_as;
 };
 
 /*
  * Dissector tables. const char * -> dissector_table *
  */
 static GHashTable *dissector_tables;
-static bool all_tables_handles_sorted = false;
 
 /*
  * Dissector table aliases. const char * -> const char *
@@ -118,30 +107,10 @@ struct depend_dissector_list {
 /* Maps char *dissector_name to depend_dissector_list_t */
 static GHashTable *depend_dissector_lists;
 
-/* Allow protocols to register a "cleanup" routine to be
- * run after the initial sequential run through the packets.
- * Note that the file can still be open after this; this is not
- * the final cleanup. */
-static GSList *postseq_cleanup_routines;
-
-/*
- * Post-dissector information - handle for the dissector and a list
- * of hfids for the fields the post-dissector wants.
- */
-typedef struct {
-	dissector_handle_t handle;
-	GArray *wanted_hfids;
-} postdissector;
-
-/*
- * Array of all postdissectors.
- */
-static GArray *postdissectors;
 
 /*
  * i-th element of that array.
  */
-#define POSTDISSECTORS(i)	g_array_index(postdissectors, postdissector, i)
 
 static void
 destroy_depend_dissector_list(void *data)
@@ -192,7 +161,6 @@ destroy_dissector_table(void *data)
 	struct dissector_table *table = (struct dissector_table *)data;
 
 	g_hash_table_destroy(table->hash_table);
-	g_slist_free(table->dissector_handles);
 	g_slice_free(struct dissector_table, data);
 }
 
@@ -201,7 +169,6 @@ packet_init(void)
 {
 	dissector_tables = g_hash_table_new_full(g_str_hash, g_str_equal,
 			NULL, destroy_dissector_table);
-	all_tables_handles_sorted = false;
 
 	dissector_table_aliases = g_hash_table_new_full(g_str_hash, g_str_equal,
 			NULL, NULL);
@@ -254,13 +221,6 @@ static GSList *init_routines;
  */
 static GSList *cleanup_routines;
 
-/*
- * List of "shutdown" routines, which are called once, just before
- * program exit.
- *
- * See register_shutdown_routine().
- */
-static GSList *shutdown_routines;
 
 typedef void (*void_func_t)(void);
 
@@ -272,29 +232,6 @@ call_routine(void *routine, void *dummy )
 	(*func)();
 }
 
-void
-packet_cleanup(void)
-{
-	g_slist_free(init_routines);
-	g_slist_free(cleanup_routines);
-	g_slist_free(postseq_cleanup_routines);
-	g_hash_table_destroy(dissector_tables);
-	g_hash_table_destroy(dissector_table_aliases);
-	g_hash_table_destroy(registered_dissectors);
-	g_hash_table_destroy(depend_dissector_lists);
-	g_hash_table_destroy(heur_dissector_lists);
-	g_hash_table_destroy(heuristic_short_names);
-	g_slist_foreach(shutdown_routines, &call_routine, NULL);
-	g_slist_free(shutdown_routines);
-	if (postdissectors) {
-		for (unsigned i = 0; i < postdissectors->len; i++) {
-			if (POSTDISSECTORS(i).wanted_hfids) {
-				g_array_free(POSTDISSECTORS(i).wanted_hfids, true);
-			}
-		}
-		g_array_free(postdissectors, true);
-	}
-}
 
 /*
  * Given a tvbuff, and a length from a packet header, adjust the length
@@ -326,12 +263,6 @@ register_cleanup_routine(void (*func)(void))
 	cleanup_routines = g_slist_prepend(cleanup_routines, (void *)func);
 }
 
-/* register a new shutdown routine */
-void
-register_shutdown_routine(void (*func)(void))
-{
-	shutdown_routines = g_slist_prepend(shutdown_routines, (void *)func);
-}
 
 /* Initialize all data structures used for dissection. */
 void
@@ -349,39 +280,6 @@ init_dissection(void)
 	expert_packet_init();
 }
 
-void
-cleanup_dissection(void)
-{
-	/* Cleanup protocol-specific variables. */
-	g_slist_foreach(cleanup_routines, &call_routine, NULL);
-
-	/* Cleanup the expert infos */
-	expert_packet_cleanup();
-
-	wmem_leave_file_scope();
-
-	/*
-	 * Keep the name resolution info around until we start the next
-	 * dissection. Lua scripts may potentially do name resolution at
-	 * any time, even if we're not dissecting and have no capture
-	 * file open.
-	 */
-}
-
-void
-register_postseq_cleanup_routine(void_func_t func)
-{
-	postseq_cleanup_routines = g_slist_prepend(postseq_cleanup_routines,
-			(void *)func);
-}
-
-/* Call all the registered "postseq_cleanup" routines. */
-void
-postseq_cleanup_all_protocols(void)
-{
-	g_slist_foreach(postseq_cleanup_routines,
-			&call_routine, NULL);
-}
 
 /*
  * Add a new data source to the list of data sources for a frame, given
@@ -398,46 +296,6 @@ add_new_data_source(packet_info *pinfo, tvbuff_t *tvb, const char *name)
 	/* This could end up slow, but we should never have that many data
 	 * sources so it probably doesn't matter */
 	pinfo->data_src = g_slist_append(pinfo->data_src, src);
-}
-
-void
-remove_last_data_source(packet_info *pinfo)
-{
-	GSList *last;
-
-	last = g_slist_last(pinfo->data_src);
-	pinfo->data_src = g_slist_delete_link(pinfo->data_src, last);
-}
-
-char*
-get_data_source_name(const struct data_source *src)
-{
-	unsigned length = tvb_captured_length(src->tvb);
-
-	return wmem_strdup_printf(NULL, "%s (%u byte%s)", src->name, length,
-				plurality(length, "", "s"));
-}
-
-tvbuff_t *
-get_data_source_tvb(const struct data_source *src)
-{
-	return src->tvb;
-}
-
-/*
- * Find and return the tvb associated with the given data source name
- */
-tvbuff_t *
-get_data_source_tvb_by_name(packet_info *pinfo, const char *name)
-{
-	GSList *source;
-	for (source = pinfo->data_src; source; source = source->next) {
-		struct data_source *this_source = (struct data_source *)source->data;
-		if (this_source->name && strcmp(this_source->name, name) == 0) {
-			return this_source->tvb;
-		}
-	}
-	return NULL;
 }
 
 
@@ -477,12 +335,6 @@ mark_frame_as_depended_upon(frame_data *fd, uint32_t frame_num)
  * have registered themselves. */
 static GSList *final_registration_routines;
 
-void
-register_final_registration_routine(void (*func)(void))
-{
-	final_registration_routines = g_slist_prepend(final_registration_routines,
-			(void *)func);
-}
 
 /* Call all the registered "final_registration" routines. */
 void
@@ -495,56 +347,9 @@ final_registration_all_protocols(void)
 
 /* Creates the top-most tvbuff and calls dissect_frame() */
 void
-dissect_record(epan_dissect_t *edt, int file_type_subtype,
+dissect_record(epan_dissect_t *edt,
     wtap_rec *rec, tvbuff_t *tvb, frame_data *fd, column_info *cinfo)
 {
-	const char *volatile record_type;
-	frame_data_t frame_dissector_data;
-
-	switch (rec->rec_type) {
-
-	case REC_TYPE_PACKET:
-		record_type = "Frame";
-		break;
-
-	case REC_TYPE_FT_SPECIFIC_EVENT:
-		record_type = "Event";
-		break;
-
-	case REC_TYPE_FT_SPECIFIC_REPORT:
-		record_type = "Report";
-		break;
-
-	case REC_TYPE_SYSCALL:
-		record_type = "System Call";
-		break;
-
-	case REC_TYPE_SYSTEMD_JOURNAL_EXPORT:
-		record_type = "Systemd Journal Entry";
-		break;
-
-	case REC_TYPE_CUSTOM_BLOCK:
-		switch (rec->rec_header.custom_block_header.pen) {
-		case PEN_NFLX:
-			record_type = "Black Box Log Block";
-			break;
-		default:
-			record_type = "PCAPNG Custom Block";
-			break;
-		}
-		break;
-
-	default:
-		/*
-		 * XXX - if we add record types that shouldn't be
-		 * dissected and displayed, but that need to at
-		 * least be processed somewhere, we need to somehow
-		 * indicate that to our caller.
-		 */
-		ws_assert_not_reached();
-		break;
-	}
-
 	if (cinfo != NULL)
 		col_init(cinfo, edt->session);
 	edt->pi.epan = edt->session;
@@ -563,38 +368,7 @@ dissect_record(epan_dissect_t *edt, int file_type_subtype,
 		edt->pi.presence_flags |= PINFO_HAS_TS;
 		edt->pi.abs_ts = fd->abs_ts;
 	}
-	switch (rec->rec_type) {
-
-	case REC_TYPE_PACKET:
-		edt->pi.pseudo_header = &rec->rec_header.packet_header.pseudo_header;
-		break;
-
-	case REC_TYPE_FT_SPECIFIC_EVENT:
-	case REC_TYPE_FT_SPECIFIC_REPORT:
-		edt->pi.pseudo_header = NULL;
-		break;
-
-	case REC_TYPE_SYSCALL:
-		edt->pi.pseudo_header = NULL;
-		break;
-
-	case REC_TYPE_SYSTEMD_JOURNAL_EXPORT:
-		edt->pi.pseudo_header = NULL;
-		break;
-
-	case REC_TYPE_CUSTOM_BLOCK:
-		switch (rec->rec_header.custom_block_header.pen) {
-		case PEN_NFLX:
-			edt->pi.pseudo_header = NULL;
-			break;
-		default:
-			edt->pi.pseudo_header = NULL;
-			break;
-		}
-		break;
-
-	}
-
+	edt->pi.pseudo_header = &rec->rec_header.packet_header.pseudo_header;
 	edt->pi.fd            = fd;
 	edt->pi.rec           = rec;
 	clear_address(&edt->pi.dl_src);
@@ -617,45 +391,24 @@ dissect_record(epan_dissect_t *edt, int file_type_subtype,
 
 	frame_delta_abs_time(edt->session, fd, fd->frame_ref_num, &edt->pi.rel_ts);
 
-	if (rec->ts_rel_cap_valid) {
-		nstime_copy(&edt->pi.rel_cap_ts, &rec->ts_rel_cap);
-		edt->pi.rel_cap_ts_present = true;
-	}
-
-	/*
-	 * If the block has been modified, use the modified block,
-	 * otherwise use the block from the file.
-	 */
-	if (fd->has_modified_block) {
-		frame_dissector_data.pkt_block = epan_get_modified_block(edt->session, fd);
-	}
-	else {
-		frame_dissector_data.pkt_block = rec->block;
-	}
-	frame_dissector_data.file_type_subtype = file_type_subtype;
-	frame_dissector_data.color_edt = edt; /* Used strictly for "coloring rules" */
-
 	TRY {
 		/* Add this tvbuffer into the data_src list */
-		add_new_data_source(&edt->pi, edt->tvb, record_type);
+		add_new_data_source(&edt->pi, edt->tvb, "Frame");
 
 		/* Even though dissect_frame() catches all the exceptions a
 		 * sub-dissector can throw, dissect_frame() itself may throw
 		 * a ReportedBoundsError in bizarre cases. Thus, we catch the exception
 		 * in this function. */
-		call_dissector_with_data(frame_handle, edt->tvb, &edt->pi, edt->tree, &frame_dissector_data);
+		call_dissector_with_data(frame_handle, edt->tvb, &edt->pi, edt->tree, NULL);
 	}
 	CATCH(BoundsError) {
 		ws_assert_not_reached();
 	}
 	CATCH2(FragmentBoundsError, ReportedBoundsError) {
 		proto_tree_add_protocol_format(edt->tree, proto_malformed, edt->tvb, 0, 0,
-					       "[Malformed %s: Packet Length]",
-					       record_type);
+					       "[Malformed Frame: Packet Length]");
 	}
 	ENDTRY;
-	wtap_block_unref(rec->block);
-	rec->block = NULL;
 
 	fd->visited = 1;
 }
@@ -829,7 +582,7 @@ call_dissector_work(dissector_handle_t handle, tvbuff_t *tvb, packet_info *pinfo
 	saved_proto = pinfo->current_proto;
 	saved_can_desegment = pinfo->can_desegment;
 	saved_layers_len = wmem_list_count(pinfo->layers);
-	DISSECTOR_ASSERT(saved_layers_len < prefs.gui_max_tree_depth);
+	DISSECTOR_ASSERT(saved_layers_len < MAX_TREE_DEPTH);
 
 	/*
 	 * can_desegment is set to 2 by anyone which offers the
@@ -1068,25 +821,6 @@ find_uint_dtbl_entry(dissector_table_t sub_dissectors, const uint32_t pattern)
 				   GUINT_TO_POINTER(pattern));
 }
 
-#if 0
-static void
-dissector_add_uint_sanity_check(const char *name, uint32_t pattern, dissector_handle_t handle, dissector_table_t sub_dissectors)
-{
-	dtbl_entry_t *dtbl_entry;
-
-	if (pattern == 0) {
-		ws_warning("%s: %s registering using a pattern of 0",
-			  name, proto_get_protocol_filter_name(proto_get_id(handle->protocol)));
-	}
-
-	dtbl_entry = g_hash_table_lookup(sub_dissectors->hash_table, GUINT_TO_POINTER(pattern));
-	if (dtbl_entry != NULL) {
-		ws_warning("%s: %s registering using pattern %d already registered by %s",
-			  name, proto_get_protocol_filter_name(proto_get_id(handle->protocol)),
-			  pattern, proto_get_protocol_filter_name(proto_get_id(dtbl_entry->initial->protocol)));
-	}
-}
-#endif
 
 /* Add an entry to a uint dissector table. */
 void
@@ -1101,13 +835,11 @@ dissector_add_uint(const char *name, const uint32_t pattern, dissector_handle_t 
 	 * Make sure the handle and the dissector table exist.
 	 */
 	if (handle == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
+		KERR("ERROR %s: no handle", name);
 		return;
 	}
 	if (sub_dissectors == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
+		KERR("ERROR %s: no table", name);
 		return;
 	}
 
@@ -1130,9 +862,6 @@ dissector_add_uint(const char *name, const uint32_t pattern, dissector_handle_t 
 		ws_assert_not_reached();
 	}
 
-#if 0
-	dissector_add_uint_sanity_check(name, pattern, handle, sub_dissectors);
-#endif
 
 	dtbl_entry = g_new(dtbl_entry_t, 1);
 	dtbl_entry->current = handle;
@@ -1141,135 +870,28 @@ dissector_add_uint(const char *name, const uint32_t pattern, dissector_handle_t 
 	/* do the table insertion */
 	g_hash_table_insert(sub_dissectors->hash_table,
 			     GUINT_TO_POINTER(pattern), (void *)dtbl_entry);
-
-	/*
-	 * Now, if this table supports "Decode As", add this handle
-	 * to the list of handles that could be used for "Decode As"
-	 * with this table, because it *is* being used with this table.
-	 */
-	if (sub_dissectors->supports_decode_as)
-		dissector_add_for_decode_as(name, handle);
 }
-
 
 
 void dissector_add_uint_range(const char *name, range_t *range,
 			      dissector_handle_t handle)
 {
-	dissector_table_t  sub_dissectors;
 	uint32_t i, j;
 
         if (handle == NULL) {
+            KERR("ERROR %s: no handle", name);
             return;
         }
 
 	if (range) {
-		if (range->nranges == 0) {
-			/*
-			 * Even an empty range would want a chance for
-			 * Decode As, if the dissector table supports
-			 * it.
-			 */
-			sub_dissectors = find_dissector_table(name);
-			if (sub_dissectors->supports_decode_as)
-				dissector_add_for_decode_as(name, handle);
-		}
-		else {
-			for (i = 0; i < range->nranges; i++) {
-				for (j = range->ranges[i].low; j < range->ranges[i].high; j++)
-					dissector_add_uint(name, j, handle);
-				dissector_add_uint(name, range->ranges[i].high, handle);
-			}
+		for (i = 0; i < range->nranges; i++) {
+			for (j = range->ranges[i].low; j < range->ranges[i].high; j++)
+				dissector_add_uint(name, j, handle);
+			dissector_add_uint(name, range->ranges[i].high, handle);
 		}
 	}
 }
 
-static range_t*
-dissector_add_range_preference(const char *name, dissector_handle_t handle, const char* range_str)
-{
-	range_t** range;
-	module_t *module;
-	char *description, *title;
-	dissector_table_t  pref_dissector_table = find_dissector_table(name);
-	int proto_id = proto_get_id(handle->protocol);
-	uint32_t max_value = 0;
-
-        if (handle == NULL) {
-            return NULL;
-        }
-
-        if (pref_dissector_table == NULL) {
-            return NULL;
-        }
-	range = wmem_new0(wmem_epan_scope(), range_t*);
-
-	const char* module_name = proto_get_protocol_filter_name(proto_id);
-	module = prefs_find_module(module_name);
-	if (module == NULL) {
-return NULL;
-	}
-
-	const char *fullname = wmem_strdup_printf(wmem_epan_scope(), "%s%s", name, dissector_handle_get_pref_suffix(handle));
-
-	/* Some preference callback functions use the proto_reg_handoff_
-		routine to apply preferences, which could duplicate the
-		registration of a preference.  Check for that here */
-	if (prefs_find_preference(module, fullname) == NULL) {
-		const char *handle_desc = dissector_handle_get_description(handle);
-if (handle_desc  == NULL)
-return NULL;
-
-		if (g_strcmp0(range_str, "") > 0) {
-			description = wmem_strdup_printf(wmem_epan_scope(), "%s %s(s) (default: %s)",
-									    handle_desc, pref_dissector_table->ui_name, range_str);
-		} else {
-			description = wmem_strdup_printf(wmem_epan_scope(), "%s %s(s)",
-									    handle_desc, pref_dissector_table->ui_name);
-		}
-		title = wmem_strdup_printf(wmem_epan_scope(), "%s %s(s)", handle_desc, pref_dissector_table->ui_name);
-
-		/* Max value is based on datatype of dissector table */
-		switch (pref_dissector_table->type) {
-
-		case FT_UINT8:
-			max_value = 0xFF;
-			break;
-		case FT_UINT16:
-			max_value = 0xFFFF;
-			break;
-		case FT_UINT24:
-			max_value = 0xFFFFFF;
-			break;
-		case FT_UINT32:
-			max_value = 0xFFFFFFFF;
-			break;
-
-		default:
-			ws_error("The dissector table %s (%s) is not an integer type - are you using a buggy plugin?", name, pref_dissector_table->ui_name);
-			ws_assert_not_reached();
-		}
-
-		range_convert_str(wmem_epan_scope(), range, range_str, max_value);
-		prefs_register_decode_as_range_preference(module, fullname, title, description, range, max_value, name, handle_desc);
-	}
-
-	return *range;
-}
-
-void dissector_add_uint_with_preference(const char *name, const uint32_t pattern,
-    dissector_handle_t handle)
-{
-	char* range_str;
-
-        if (handle == NULL) {
-            return;
-        }
-
-	range_str = wmem_strdup_printf(NULL, "%d", pattern);
-	dissector_add_range_preference(name, handle, range_str);
-	wmem_free(NULL, range_str);
-	dissector_add_uint(name, pattern, handle);
-}
 
 void dissector_add_uint_range_with_preference(const char *name, const char* range_str,
     dissector_handle_t handle)
@@ -1277,10 +899,12 @@ void dissector_add_uint_range_with_preference(const char *name, const char* rang
 	range_t* range;
 
         if (handle == NULL) {
+            KERR("ERROR %s: no handle", name);
             return;
         }
 
-	range = dissector_add_range_preference(name, handle, range_str);
+	if (range_convert_str(wmem_epan_scope(), &range, range_str, 0xFFFFFFFF) != CVT_NO_ERROR)
+		KERR("ERROR %s: bad range %s", name, range_str);
 	dissector_add_uint_range(name, range, handle);
 }
 
@@ -1316,189 +940,6 @@ dissector_delete_uint(const char *name, const uint32_t pattern,
 	}
 }
 
-void dissector_delete_uint_range(const char *name, range_t *range,
-				 dissector_handle_t handle)
-{
-	uint32_t i, j;
-
-        if (handle == NULL) {
-            return;
-        }
-
-	if (range) {
-		for (i = 0; i < range->nranges; i++) {
-			for (j = range->ranges[i].low; j < range->ranges[i].high; j++)
-				dissector_delete_uint(name, j, handle);
-			dissector_delete_uint(name, range->ranges[i].high, handle);
-		}
-	}
-}
-
-/* Remove an entry from a guid dissector table. */
-void dissector_delete_guid(const char *name, guid_key* guid_val, dissector_handle_t handle)
-{
-	dissector_table_t  sub_dissectors;
-	dtbl_entry_t      *dtbl_entry;
-
-        if (handle == NULL) {
-            return;
-        }
-
-	sub_dissectors = find_dissector_table(name);
-
-	/* sanity check */
-	ws_assert(sub_dissectors);
-
-	/* Find the table entry */
-	dtbl_entry = (dtbl_entry_t *)g_hash_table_lookup(sub_dissectors->hash_table, guid_val);
-
-	if (dtbl_entry == NULL) {
-		return;
-	}
-
-	/* Make sure the handles match */
-	if (dtbl_entry->current != handle) {
-		return;
-	}
-
-	/* Remove the table entry */
-	g_hash_table_remove(sub_dissectors->hash_table, guid_val);
-}
-
-
-static gboolean
-dissector_delete_all_check (void *key , void *value, void *user_data)
-{
-	dtbl_entry_t *dtbl_entry = (dtbl_entry_t *) value;
-	dissector_handle_t handle = (dissector_handle_t) user_data;
-
-        if (handle == NULL) {
-            return FALSE;
-        }
-
-	if (!dtbl_entry->current->protocol) {
-		/*
-		 * Not all dissectors are registered with a protocol, so we need this
-		 * check when running from dissector_delete_from_all_tables.
-		 */
-		return FALSE;
-	}
-
-	return (proto_get_id (dtbl_entry->current->protocol) == proto_get_id (handle->protocol));
-}
-
-/* Delete all entries from a dissector table. */
-void dissector_delete_all(const char *name, dissector_handle_t handle)
-{
-        if (handle == NULL) {
-            return;
-        }
-
-	dissector_table_t sub_dissectors = find_dissector_table(name);
-	ws_assert (sub_dissectors);
-
-	g_hash_table_foreach_remove (sub_dissectors->hash_table, dissector_delete_all_check, handle);
-}
-
-static void
-dissector_delete_from_table(gpointer key , gpointer value, gpointer user_data)
-{
-	dissector_table_t sub_dissectors = (dissector_table_t) value;
-	ws_assert (sub_dissectors);
-
-	g_hash_table_foreach_remove(sub_dissectors->hash_table, dissector_delete_all_check, user_data);
-	sub_dissectors->dissector_handles = g_slist_remove(sub_dissectors->dissector_handles, user_data);
-}
-
-/* Delete handle from all tables and dissector_handles lists */
-static void
-dissector_delete_from_all_tables(dissector_handle_t handle)
-{
-        if (handle == NULL) {
-            return;
-        }
-
-	g_hash_table_foreach(dissector_tables, dissector_delete_from_table, handle);
-}
-
-/* Change the entry for a dissector in a uint dissector table
-   with a particular pattern to use a new dissector handle. */
-void
-dissector_change_uint(const char *name, const uint32_t pattern, dissector_handle_t handle)
-{
-	dissector_table_t sub_dissectors = find_dissector_table(name);
-	dtbl_entry_t *dtbl_entry;
-
-        if (handle == NULL) {
-            return;
-        }
-
-	/* sanity check */
-	ws_assert(sub_dissectors);
-
-	/*
-	 * See if the entry already exists. If so, reuse it.
-	 */
-	dtbl_entry = find_uint_dtbl_entry(sub_dissectors, pattern);
-	if (dtbl_entry != NULL) {
-		/*
-		 * If there's no initial value, and the user said not
-		 * to decode it, just remove the entry to save memory.
-		 */
-		if (handle == NULL && dtbl_entry->initial == NULL) {
-			g_hash_table_remove(sub_dissectors->hash_table,
-					    GUINT_TO_POINTER(pattern));
-			return;
-		}
-		dtbl_entry->current = handle;
-		return;
-	}
-
-	/*
-	 * Don't create an entry if there is no dissector handle - I.E. the
-	 * user said not to decode something that wasn't being decoded
-	 * in the first place.
-	 */
-	if (handle == NULL)
-		return;
-
-	dtbl_entry = g_new(dtbl_entry_t, 1);
-	dtbl_entry->initial = NULL;
-	dtbl_entry->current = handle;
-
-	/* do the table insertion */
-	g_hash_table_insert(sub_dissectors->hash_table,
-			     GUINT_TO_POINTER(pattern), (void *)dtbl_entry);
-}
-
-/* Reset an entry in a uint dissector table to its initial value. */
-void
-dissector_reset_uint(const char *name, const uint32_t pattern)
-{
-	dissector_table_t  sub_dissectors = find_dissector_table(name);
-	dtbl_entry_t      *dtbl_entry;
-
-	/* sanity check */
-	ws_assert(sub_dissectors);
-
-	/*
-	 * Find the entry.
-	 */
-	dtbl_entry = find_uint_dtbl_entry(sub_dissectors, pattern);
-
-	if (dtbl_entry == NULL)
-		return;
-
-	/*
-	 * Found - is there an initial value?
-	 */
-	if (dtbl_entry->initial != NULL) {
-		dtbl_entry->current = dtbl_entry->initial;
-	} else {
-		g_hash_table_remove(sub_dissectors->hash_table,
-				    GUINT_TO_POINTER(pattern));
-	}
-}
 
 /* Return true if an entry in a uint dissector table is found and has been
  * changed (i.e. dissector_change_uint() has been called, such as from
@@ -1600,18 +1041,6 @@ dissector_get_uint_handle(dissector_table_t const sub_dissectors, const uint32_t
         }
 }
 
-dissector_handle_t
-dissector_get_default_uint_handle(const char *name, const uint32_t uint_val)
-{
-	dissector_table_t sub_dissectors = find_dissector_table(name);
-
-	if (sub_dissectors != NULL) {
-		dtbl_entry_t *dtbl_entry = find_uint_dtbl_entry(sub_dissectors, uint_val);
-		if (dtbl_entry != NULL)
-			return dtbl_entry->initial;
-	}
-	return NULL;
-}
 
 /* Find an entry in a string dissector table. */
 static dtbl_entry_t *
@@ -1625,7 +1054,6 @@ find_string_dtbl_entry(dissector_table_t const sub_dissectors, const char *patte
 	case FT_STRING:
 	case FT_STRINGZ:
 	case FT_STRINGZPAD:
-	case FT_STRINGZTRUNC:
 		/*
 		 * You can do a string lookup in these tables.
 		 */
@@ -1668,13 +1096,11 @@ dissector_add_string(const char *name, const char *pattern,
 	 * Make sure the handle and the dissector table exist.
 	 */
 	if (handle == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
+		KERR("ERROR %s: no handle", name);
 		return;
 	}
 	if (sub_dissectors == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
+		KERR("ERROR %s: no table", name);
 		return;
 	}
 
@@ -1683,7 +1109,6 @@ dissector_add_string(const char *name, const char *pattern,
 	case FT_STRING:
 	case FT_STRINGZ:
 	case FT_STRINGZPAD:
-	case FT_STRINGZTRUNC:
 		/*
 		 * You can do a string lookup in these tables.
 		 */
@@ -1710,14 +1135,6 @@ dissector_add_string(const char *name, const char *pattern,
 	/* do the table insertion */
 	g_hash_table_insert(sub_dissectors->hash_table, (void *)key,
 			     (void *)dtbl_entry);
-
-	/*
-	 * Now, if this table supports "Decode As", add this handle
-	 * to the list of handles that could be used for "Decode As"
-	 * with this table, because it *is* being used with this table.
-	 */
-	if (sub_dissectors->supports_decode_as)
-		dissector_add_for_decode_as(name, handle);
 }
 
 /* Delete the entry for a dissector in a string dissector table
@@ -1728,124 +1145,7 @@ dissector_add_string(const char *name, const char *pattern,
 /*      be used if the technique of adding a temporary dissector is */
 /*      implemented.  */
 /*	If temporary dissectors are deleted, then the original dissector must */
-/*	be available. */
-void
-dissector_delete_string(const char *name, const char *pattern,
-	dissector_handle_t handle )
-{
-	dissector_table_t  sub_dissectors = find_dissector_table(name);
-	dtbl_entry_t      *dtbl_entry;
 
-	/* sanity check */
-	ws_assert(sub_dissectors);
-
-	/*
-	 * Find the entry.
-	 */
-	dtbl_entry = find_string_dtbl_entry(sub_dissectors, pattern);
-
-	if (dtbl_entry != NULL) {
-		/*
-		 * Found - remove it.
-		 */
-		g_hash_table_remove(sub_dissectors->hash_table, pattern);
-	}
-}
-
-/* Change the entry for a dissector in a string dissector table
-   with a particular pattern to use a new dissector handle. */
-void
-dissector_change_string(const char *name, const char *pattern,
-			dissector_handle_t handle)
-{
-	dissector_table_t  sub_dissectors = find_dissector_table(name);
-	dtbl_entry_t      *dtbl_entry;
-
-        if (handle == NULL) {
-            return;
-        }
-
-	/* sanity check */
-	ws_assert(sub_dissectors);
-
-	/*
-	 * See if the entry already exists. If so, reuse it.
-	 */
-	dtbl_entry = find_string_dtbl_entry(sub_dissectors, pattern);
-	if (dtbl_entry != NULL) {
-		/*
-		 * If there's no initial value, and the user said not
-		 * to decode it, just remove the entry to save memory.
-		 */
-		if (handle == NULL && dtbl_entry->initial == NULL) {
-			g_hash_table_remove(sub_dissectors->hash_table,
-					    pattern);
-			return;
-		}
-		dtbl_entry->current = handle;
-		return;
-	}
-
-	/*
-	 * Don't create an entry if there is no dissector handle - I.E. the
-	 * user said not to decode something that wasn't being decoded
-	 * in the first place.
-	 */
-	if (handle == NULL)
-		return;
-
-	dtbl_entry = g_new(dtbl_entry_t, 1);
-	dtbl_entry->initial = NULL;
-	dtbl_entry->current = handle;
-
-	/* do the table insertion */
-	g_hash_table_insert(sub_dissectors->hash_table, (void *)g_strdup(pattern),
-			     (void *)dtbl_entry);
-}
-
-/* Reset an entry in a string sub-dissector table to its initial value. */
-void
-dissector_reset_string(const char *name, const char *pattern)
-{
-	dissector_table_t  sub_dissectors = find_dissector_table(name);
-	dtbl_entry_t      *dtbl_entry;
-
-	/* sanity check */
-	ws_assert(sub_dissectors);
-
-	/*
-	 * Find the entry.
-	 */
-	dtbl_entry = find_string_dtbl_entry(sub_dissectors, pattern);
-
-	if (dtbl_entry == NULL)
-		return;
-
-	/*
-	 * Found - is there an initial value?
-	 */
-	if (dtbl_entry->initial != NULL) {
-		dtbl_entry->current = dtbl_entry->initial;
-	} else {
-		g_hash_table_remove(sub_dissectors->hash_table, pattern);
-	}
-}
-
-/* Return true if an entry in a uint dissector table is found and has been
- * changed (i.e. dissector_change_uint() has been called, such as from
- * Decode As, prefs registered via dissector_add_uint_[range_]with_preference),
- * etc.), otherwise return false.
- */
-bool
-dissector_is_string_changed(dissector_table_t const sub_dissectors, const char *string)
-{
-	if (sub_dissectors != NULL) {
-		dtbl_entry_t *dtbl_entry = find_string_dtbl_entry(sub_dissectors, string);
-		if (dtbl_entry != NULL)
-			return (dtbl_entry->current != dtbl_entry->initial);
-	}
-	return false;
-}
 
 /* Look for a given string in a given dissector table and, if found, call
    the dissector with the arguments supplied, and return length of dissected data,
@@ -1929,196 +1229,6 @@ dissector_get_string_handle(dissector_table_t sub_dissectors,
         }
 }
 
-dissector_handle_t
-dissector_get_default_string_handle(const char *name, const char *string)
-{
-	dissector_table_t sub_dissectors;
-
-	/* XXX ASSERT instead ? */
-	if (!string) return NULL;
-	sub_dissectors = find_dissector_table(name);
-	if (sub_dissectors != NULL) {
-		dtbl_entry_t *dtbl_entry = find_string_dtbl_entry(sub_dissectors, string);
-		if (dtbl_entry != NULL)
-			return dtbl_entry->initial;
-	}
-	return NULL;
-}
-
-/* Add an entry to a "custom" dissector table. */
-void dissector_add_custom_table_handle(const char *name, void *pattern, dissector_handle_t handle)
-{
-	dissector_table_t  sub_dissectors = find_dissector_table(name);
-	dtbl_entry_t      *dtbl_entry;
-
-	/*
-	 * Make sure the handle and the dissector table exist.
-	 */
-	if (handle == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
-		return;
-	}
-	if (sub_dissectors == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
-		return;
-	}
-
-	ws_assert(sub_dissectors->type == FT_BYTES);
-
-	dtbl_entry = g_new(dtbl_entry_t, 1);
-	dtbl_entry->current = handle;
-	dtbl_entry->initial = dtbl_entry->current;
-
-	/* do the table insertion */
-	g_hash_table_insert(sub_dissectors->hash_table, (void *)pattern,
-			     (void *)dtbl_entry);
-
-	/*
-	 * Now, if this table supports "Decode As", add this handle
-	 * to the list of handles that could be used for "Decode As"
-	 * with this table, because it *is* being used with this table.
-	 */
-	if (sub_dissectors->supports_decode_as)
-		dissector_add_for_decode_as(name, handle);
-}
-
-dissector_handle_t dissector_get_custom_table_handle(dissector_table_t sub_dissectors, void *key)
-{
-	dtbl_entry_t *dtbl_entry = (dtbl_entry_t *)g_hash_table_lookup(sub_dissectors->hash_table, key);
-
-	if (dtbl_entry != NULL)
-		return dtbl_entry->current;
-
-	return NULL;
-}
-/* Add an entry to a guid dissector table. */
-void dissector_add_guid(const char *name, guid_key* guid_val, dissector_handle_t handle)
-{
-	dissector_table_t  sub_dissectors;
-	dtbl_entry_t      *dtbl_entry;
-
-	sub_dissectors = find_dissector_table(name);
-
-	/*
-	 * Make sure the handle and the dissector table exist.
-	 */
-	if (handle == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
-		return;
-	}
-	if (sub_dissectors == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
-		return;
-	}
-
-	if (sub_dissectors->type != FT_GUID) {
-		ws_assert_not_reached();
-	}
-
-	dtbl_entry = g_new(dtbl_entry_t, 1);
-	dtbl_entry->current = handle;
-	dtbl_entry->initial = dtbl_entry->current;
-
-	/* do the table insertion */
-	g_hash_table_insert(sub_dissectors->hash_table,
-			     guid_val, (void *)dtbl_entry);
-
-	/*
-	 * Now, if this table supports "Decode As", add this handle
-	 * to the list of handles that could be used for "Decode As"
-	 * with this table, because it *is* being used with this table.
-	 */
-	if (sub_dissectors->supports_decode_as)
-		dissector_add_for_decode_as(name, handle);
-}
-
-/* Look for a given value in a given guid dissector table and, if found,
-   call the dissector with the arguments supplied, and return true,
-   otherwise return false. */
-int dissector_try_guid_new(dissector_table_t sub_dissectors,
-    guid_key* guid_val, tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, const bool add_proto_name, void *data)
-{
-	dtbl_entry_t            *dtbl_entry;
-	struct dissector_handle *handle;
-	int len;
-
-	dtbl_entry = (dtbl_entry_t *)g_hash_table_lookup(sub_dissectors->hash_table, guid_val);
-	if (dtbl_entry != NULL) {
-		/*
-		 * Is there currently a dissector handle for this entry?
-		 */
-		handle = dtbl_entry->current;
-		if (handle == NULL) {
-			/*
-			 * No - pretend this dissector didn't exist,
-			 * so that other dissectors might have a chance
-			 * to dissect this packet.
-			 */
-			return 0;
-		}
-
-		/*
-		 * Save the current value of "pinfo->match_uint",
-		 * set it to the uint_val that matched, call the
-		 * dissector, and restore "pinfo->match_uint".
-		 */
-		len = call_dissector_work(handle, tvb, pinfo, tree, add_proto_name, data);
-
-		/*
-		 * If a new-style dissector returned 0, it means that
-		 * it didn't think this tvbuff represented a packet for
-		 * its protocol, and didn't dissect anything.
-		 *
-		 * Old-style dissectors can't reject the packet.
-		 *
-		 * 0 is also returned if the protocol wasn't enabled.
-		 *
-		 * If the packet was rejected, we return 0, so that
-		 * other dissectors might have a chance to dissect this
-		 * packet, otherwise we return the dissected length.
-		 */
-		return len;
-	}
-	return 0;
-}
-
-int dissector_try_guid(dissector_table_t sub_dissectors,
-    guid_key* guid_val, tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree)
-{
-	return dissector_try_guid_new(sub_dissectors, guid_val, tvb, pinfo, tree, true, NULL);
-}
-
-/** Look for a given value in a given guid dissector table and, if found,
- * return the current dissector handle for that value.
- *
- * @param[in] sub_dissectors Dissector table to search.
- * @param[in] guid_val Value to match.
- * @return The matching dissector handle on success, NULL if no match is found.
- */
-dissector_handle_t dissector_get_guid_handle(
-    dissector_table_t const sub_dissectors, guid_key* guid_val)
-{
-	dtbl_entry_t *dtbl_entry;
-
-	dtbl_entry = (dtbl_entry_t *)g_hash_table_lookup(sub_dissectors->hash_table, guid_val);
-	if (dtbl_entry != NULL)
-		return dtbl_entry->current;
-	else
-		return NULL;
-}
-
-/* Use the currently assigned payload dissector for the dissector table and,
-   if any, call the dissector with the arguments supplied, and return the
-   number of bytes consumed, otherwise return 0. */
-int dissector_try_payload(dissector_table_t sub_dissectors,
-    tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree)
-{
-	return dissector_try_uint(sub_dissectors, 0, tvb, pinfo, tree);
-}
 
 /* Use the currently assigned payload dissector for the dissector table and,
    if any, call the dissector with the arguments supplied, and return the
@@ -2129,294 +1239,10 @@ int dissector_try_payload_new(dissector_table_t sub_dissectors,
 	return dissector_try_uint_new(sub_dissectors, 0, tvb, pinfo, tree, add_proto_name, data);
 }
 
-/* Change the entry for a dissector in a payload (FT_NONE) dissector table
-   with a particular pattern to use a new dissector handle. */
-void dissector_change_payload(const char *name, dissector_handle_t handle)
-{
-        if (handle == NULL) {
-            return;
-        }
-	dissector_change_uint(name, 0, handle);
-}
-
-/* Reset payload (FT_NONE) dissector table to its initial value. */
-void dissector_reset_payload(const char *name)
-{
-	dissector_reset_uint(name, 0);
-}
-
-/* Given a payload dissector table (type FT_NONE), return the handle of
-   the dissector that is currently active, i.e. that was selected via
-   Decode As. */
-dissector_handle_t
-dissector_get_payload_handle(dissector_table_t const dissector_table)
-{
-	return dissector_get_uint_handle(dissector_table, 0);
-}
-
-dissector_handle_t
-dtbl_entry_get_handle (dtbl_entry_t *dtbl_entry)
-{
-	return dtbl_entry->current;
-}
-
-static int
-dissector_compare_filter_name(const void *dissector_a, const void *dissector_b)
-{
-	const struct dissector_handle *a = (const struct dissector_handle *)dissector_a;
-	const struct dissector_handle *b = (const struct dissector_handle *)dissector_b;
-	const char *a_name, *b_name;
-	int ret;
-
-	if (a->protocol == NULL)
-		a_name = "";
-	else
-		a_name = proto_get_protocol_filter_name(proto_get_id(a->protocol));
-
-	if (b->protocol == NULL)
-		b_name = "";
-	else
-		b_name = proto_get_protocol_filter_name(proto_get_id(b->protocol));
-
-	ret = strcmp(a_name, b_name);
-	return ret;
-}
-
-void
-packet_all_tables_sort_handles(void)
-{
-	GHashTableIter iter;
-	g_hash_table_iter_init(&iter, dissector_tables);
-	void *key, *value;
-	dissector_table_t table;
-	while (g_hash_table_iter_next(&iter, &key, &value)) {
-		table = (dissector_table_t)value;
-		table->dissector_handles = g_slist_sort(table->dissector_handles, (GCompareFunc)dissector_compare_filter_name);
-	}
-	/* Any handles added to a table after this (e.g., by a Lua dissector,
-	 * by reloading Lua dissectors, by a UAT or other preference) will
-	 * be added using g_slist_insert_sorted. */
-	all_tables_handles_sorted = true;
-}
 
 /* Add a handle to the list of handles that *could* be used with this
    table.  That list is used by the "Decode As"/"-d" code in the UI. */
-void
-dissector_add_for_decode_as(const char *name, dissector_handle_t handle)
-{
-	dissector_table_t  sub_dissectors = find_dissector_table(name);
-	GSList            *entry;
-	dissector_handle_t dup_handle;
 
-        if (handle == NULL) {
-            return;
-        }
-
-	/*
-	 * Make sure the dissector table exists.
-	 */
-	if (sub_dissectors == NULL) {
-		if (wireshark_abort_on_dissector_bug)
-			abort();
-		return;
-	}
-
-	/*
-	 * Make sure it supports Decode As.
-	 */
-	if (!sub_dissectors->supports_decode_as) {
-		const char *dissector_name;
-
-		dissector_name = dissector_handle_get_dissector_name(handle);
-		if (dissector_name == NULL)
-			dissector_name = "(anonymous)";
-		fprintf(stderr, "Registering dissector %s for protocol %s in dissector table %s, which doesn't support Decode As\n",
-				    dissector_name,
-				    proto_get_protocol_short_name(handle->protocol),
-				    name);
-		if (wireshark_abort_on_dissector_bug)
-			abort();
-		return;
-	}
-
-	/* Add the dissector as a dependency
-	  (some dissector tables don't have protocol association, so there is
-	  the need for the NULL check */
-	if (sub_dissectors->protocol != NULL)
-		register_depend_dissector(proto_get_protocol_short_name(sub_dissectors->protocol), proto_get_protocol_short_name(handle->protocol));
-
-	/* Is it already in this list? */
-	entry = g_slist_find(sub_dissectors->dissector_handles, (void *)handle);
-	if (entry != NULL) {
-		/*
-		 * Yes - don't insert it again.
-		 */
-		return;
-	}
-
-	/* Ensure the dissector's description is unique.  This prevents
-	   confusion when using Decode As; duplicate descriptions would
-	   make it impossible to distinguish between the dissectors
-	   with the same descriptions.
-
-	   FT_STRING can at least show the string value in the dialog,
-	   so we don't do the check for them. XXX - It can show the
-	   string value the dissector is being set to if there's a custom
-	   populate function (like BER uses) but the GUI model still uses
-	   the description.
-
-	 */
-	const char *dissector_name;
-	dissector_name = dissector_handle_get_dissector_name(handle);
-
-	if (sub_dissectors->type != FT_STRING)
-	{
-		for (entry = sub_dissectors->dissector_handles; entry != NULL; entry = g_slist_next(entry))
-		{
-			dup_handle = (dissector_handle_t)entry->data;
-			if (dup_handle->description != NULL &&
-			    strcmp(dup_handle->description, handle->description) == 0)
-			{
-				const char *dup_dissector_name;
-
-				dup_dissector_name = dissector_handle_get_dissector_name(dup_handle);
-				if (dup_dissector_name == NULL)
-					dup_dissector_name = "(anonymous)";
-				fprintf(stderr, "Dissectors %s and %s in dissector table %s have the same description %s\n",
-				    dissector_name ? dissector_name : "(anonymous)",
-				    dup_dissector_name,
-				    name, handle->description);
-				if (wireshark_abort_on_dissector_bug)
-					abort();
-			}
-		}
-	}
-
-	/* We support adding automatic Decode As preferences on 32-bit
-	 * integer tables. Make sure that the preference we would generate has
-	 * a unique name. That means that for a given table's entries, each
-	 * dissector handle for the same protocol must have a unique pref suffix.
-	 */
-	if (FT_IS_UINT32(sub_dissectors->type)) {
-		const char* pref_suffix = dissector_handle_get_pref_suffix(handle);
-		for (entry = sub_dissectors->dissector_handles; entry != NULL; entry = g_slist_next(entry))
-		{
-			dup_handle = (dissector_handle_t)entry->data;
-			if (handle->protocol != dup_handle->protocol) {
-				continue;
-			}
-			if (g_strcmp0(pref_suffix, dissector_handle_get_pref_suffix(dup_handle)) == 0)
-			{
-				const char *dup_dissector_name;
-				dup_dissector_name = dissector_handle_get_dissector_name(dup_handle);
-				if (dup_dissector_name == NULL) {
-					dup_dissector_name = "(anonymous)";
-					fprintf(stderr, "Dissector for %s is anonymous", proto_get_protocol_short_name(dup_handle->protocol));
-				}
-				fprintf(stderr, "Dissectors %s and %s in dissector table %s would have the same Decode As preference\n",
-				    dissector_name ? dissector_name : "(anonymous)",
-				    dup_dissector_name,
-				    name);
-				if (wireshark_abort_on_dissector_bug)
-					abort();
-			}
-		}
-	}
-
-	/* Add it to the list. */
-	if (all_tables_handles_sorted) {
-		sub_dissectors->dissector_handles =
-			g_slist_insert_sorted(sub_dissectors->dissector_handles, (void *)handle, (GCompareFunc)dissector_compare_filter_name);
-	} else {
-		sub_dissectors->dissector_handles =
-			g_slist_prepend(sub_dissectors->dissector_handles, (void *)handle);
-	}
-}
-
-void dissector_add_for_decode_as_with_preference(const char *name,
-    dissector_handle_t handle)
-{
-	/* If a dissector is added for Decode As only, it's dissector
-	   table value would default to 0.
-	   Set up a preference value with that information
-	 */
-        if (handle == NULL) {
-            return;
-        }
-	dissector_add_range_preference(name, handle, "");
-
-	dissector_add_for_decode_as(name, handle);
-}
-
-dissector_handle_t
-dtbl_entry_get_initial_handle (dtbl_entry_t *dtbl_entry)
-{
-	return dtbl_entry->initial;
-}
-
-GSList *
-dissector_table_get_dissector_handles(dissector_table_t dissector_table) {
-	if (!dissector_table)
-		return NULL;
-
-	return dissector_table->dissector_handles;
-}
-
-/*
- * Data structure used as user data when iterating dissector handles
- */
-typedef struct lookup_entry {
-	const char* dissector_description;
-	dissector_handle_t handle;
-} lookup_entry_t;
-
-/*
- * A callback function to changed a dissector_handle if matched
- * This is used when iterating a dissector table
- */
-static void
-find_dissector_in_table(void *item, void *user_data)
-{
-	dissector_handle_t handle = (dissector_handle_t)item;
-	lookup_entry_t * lookup = (lookup_entry_t *)user_data;
-	const char *description;
-        if (handle == NULL) {
-            return;
-        }
-	description = dissector_handle_get_description(handle);
-	if (description && strcmp(lookup->dissector_description, description) == 0) {
-		lookup->handle = handle;
-	}
-}
-
-dissector_handle_t dissector_table_get_dissector_handle(dissector_table_t dissector_table, const char* description)
-{
-	lookup_entry_t lookup;
-
-	lookup.dissector_description = description;
-	lookup.handle = NULL;
-
-	g_slist_foreach(dissector_table->dissector_handles, find_dissector_in_table, &lookup);
-	return lookup.handle;
-}
-
-ftenum_t
-dissector_table_get_type(dissector_table_t dissector_table) {
-	if (!dissector_table) return FT_NONE;
-	return dissector_table->type;
-}
-
-void
-dissector_table_allow_decode_as(dissector_table_t dissector_table)
-{
-	dissector_table->supports_decode_as = true;
-}
-
-bool
-dissector_table_supports_decode_as(dissector_table_t dissector_table)
-{
-	return dissector_table->supports_decode_as;
-}
 
 static int
 uuid_equal(const void *k1, const void *k2)
@@ -2441,239 +1267,6 @@ uuid_hash(const void *k)
 /*                                                */
 /**************************************************/
 
-typedef struct dissector_foreach_info {
-	void *        caller_data;
-	DATFunc       caller_func;
-	GHFunc        next_func;
-	const char   *table_name;
-	ftenum_t      selector_type;
-} dissector_foreach_info_t;
-
-/*
- * Called for each entry in a dissector table.
- */
-static void
-dissector_table_foreach_func (void *key, void *value, void *user_data)
-{
-	dissector_foreach_info_t *info;
-	dtbl_entry_t             *dtbl_entry;
-
-	ws_assert(value);
-	ws_assert(user_data);
-
-	dtbl_entry = (dtbl_entry_t *)value;
-	if (dtbl_entry->current == NULL ||
-	    dtbl_entry->current->protocol == NULL) {
-		/*
-		 * Either there is no dissector for this entry, or
-		 * the dissector doesn't have a protocol associated
-		 * with it.
-		 *
-		 * XXX - should the latter check be done?
-		 */
-		return;
-	}
-
-	info = (dissector_foreach_info_t *)user_data;
-	info->caller_func(info->table_name, info->selector_type, key, value,
-			  info->caller_data);
-}
-
-/*
- * Called for each entry in the table of all dissector tables.
- */
-static void
-dissector_all_tables_foreach_func (void *key, void *value, void *user_data)
-{
-	dissector_table_t         sub_dissectors;
-	dissector_foreach_info_t *info;
-
-	ws_assert(value);
-	ws_assert(user_data);
-
-	sub_dissectors = (dissector_table_t)value;
-	info = (dissector_foreach_info_t *)user_data;
-	info->table_name = (char*) key;
-	info->selector_type = get_dissector_table_selector_type(info->table_name);
-	g_hash_table_foreach(sub_dissectors->hash_table, info->next_func, info);
-}
-
-#if 0
-/*
- * Walk all dissector tables calling a user supplied function on each
- * entry.
- */
-static void
-dissector_all_tables_foreach (DATFunc func,
-			      void *user_data)
-{
-	dissector_foreach_info_t info;
-
-	info.caller_data = user_data;
-	info.caller_func = func;
-	info.next_func   = dissector_table_foreach_func;
-	g_hash_table_foreach(dissector_tables, dissector_all_tables_foreach_func, &info);
-}
-#endif
-
-/*
- * Walk one dissector table's hash table calling a user supplied function
- * on each entry.
- */
-void
-dissector_table_foreach (const char *table_name,
-			 DATFunc     func,
-			 void *      user_data)
-{
-	dissector_foreach_info_t info;
-	dissector_table_t        sub_dissectors = find_dissector_table(table_name);
-
-	info.table_name    = table_name;
-	info.selector_type = sub_dissectors->type;
-	info.caller_func   = func;
-	info.caller_data   = user_data;
-	g_hash_table_foreach(sub_dissectors->hash_table, dissector_table_foreach_func, &info);
-}
-
-/*
- * Walk one dissector table's list of handles calling a user supplied
- * function on each entry.
- */
-void
-dissector_table_foreach_handle(const char     *table_name,
-			       DATFunc_handle  func,
-			       void *          user_data)
-{
-	dissector_table_t sub_dissectors = find_dissector_table(table_name);
-	GSList *tmp;
-
-	for (tmp = sub_dissectors->dissector_handles; tmp != NULL;
-	     tmp = g_slist_next(tmp))
-		func(table_name, tmp->data, user_data);
-}
-
-/*
- * Called for each entry in a dissector table.
- */
-static void
-dissector_table_foreach_changed_func (void *key, void *value, void *user_data)
-{
-	dtbl_entry_t             *dtbl_entry;
-	dissector_foreach_info_t *info;
-
-	ws_assert(value);
-	ws_assert(user_data);
-
-	dtbl_entry = (dtbl_entry_t *)value;
-	if (dtbl_entry->initial == dtbl_entry->current) {
-		/*
-		 * Entry hasn't changed - don't call the function.
-		 */
-		return;
-	}
-
-	info = (dissector_foreach_info_t *)user_data;
-	info->caller_func(info->table_name, info->selector_type, key, value,
-			  info->caller_data);
-}
-
-/*
- * Walk all dissector tables calling a user supplied function only on
- * any entry that has been changed from its original state.
- */
-void
-dissector_all_tables_foreach_changed (DATFunc  func,
-				      void *user_data)
-{
-	dissector_foreach_info_t info;
-
-	info.caller_data = user_data;
-	info.caller_func = func;
-	info.next_func   = dissector_table_foreach_changed_func;
-	g_hash_table_foreach(dissector_tables, dissector_all_tables_foreach_func, &info);
-}
-
-/*
- * Walk one dissector table calling a user supplied function only on
- * any entry that has been changed from its original state.
- */
-void
-dissector_table_foreach_changed (const char *table_name,
-				 DATFunc     func,
-				 void *      user_data)
-{
-	dissector_foreach_info_t info;
-	dissector_table_t sub_dissectors = find_dissector_table(table_name);
-
-	info.table_name    = table_name;
-	info.selector_type = sub_dissectors->type;
-	info.caller_func   = func;
-	info.caller_data   = user_data;
-	g_hash_table_foreach(sub_dissectors->hash_table,
-			     dissector_table_foreach_changed_func, &info);
-}
-
-typedef struct dissector_foreach_table_info {
-	void *        caller_data;
-	DATFunc_table caller_func;
-} dissector_foreach_table_info_t;
-
-/*
- * Called for each entry in the table of all dissector tables.
- * This is used if we directly process the hash table.
- */
-static void
-dissector_all_tables_foreach_table_func (void *key, void *value, void *user_data)
-{
-	dissector_table_t               table;
-	dissector_foreach_table_info_t *info;
-
-	table = (dissector_table_t)value;
-	info  = (dissector_foreach_table_info_t *)user_data;
-	(*info->caller_func)((char *)key, table->ui_name, info->caller_data);
-}
-
-/*
- * Called for each key in the table of all dissector tables.
- * This is used if we get a list of table names, sort it, and process the list.
- */
-static void
-dissector_all_tables_foreach_list_func (void *key, void *user_data)
-{
-	dissector_table_t               table;
-	dissector_foreach_table_info_t *info;
-
-	table = (dissector_table_t)g_hash_table_lookup(dissector_tables, key);
-	info  = (dissector_foreach_table_info_t *)user_data;
-	(*info->caller_func)((char*)key, table->ui_name, info->caller_data);
-}
-
-/*
- * Walk all dissector tables calling a user supplied function on each
- * table.
- */
-void
-dissector_all_tables_foreach_table (DATFunc_table func,
-				    void *        user_data,
-				    GCompareFunc  compare_key_func)
-{
-	dissector_foreach_table_info_t info;
-	GList *list;
-
-	info.caller_data = user_data;
-	info.caller_func = func;
-	if (compare_key_func != NULL)
-	{
-		list = g_hash_table_get_keys(dissector_tables);
-		list = g_list_sort(list, compare_key_func);
-		g_list_foreach(list, dissector_all_tables_foreach_list_func, &info);
-		g_list_free(list);
-	}
-	else
-	{
-		g_hash_table_foreach(dissector_tables, dissector_all_tables_foreach_table_func, &info);
-	}
-}
 
 dissector_table_t
 register_dissector_table(const char *name, const char *ui_name, const int proto, const ftenum_t type,
@@ -2709,7 +1302,6 @@ register_dissector_table(const char *name, const char *ui_name, const int proto,
 	case FT_STRING:
 	case FT_STRINGZ:
 	case FT_STRINGZPAD:
-	case FT_STRINGZTRUNC:
 		sub_dissectors->hash_func = g_str_hash;
 		sub_dissectors->hash_table = g_hash_table_new_full(g_str_hash,
 							       g_str_equal,
@@ -2738,108 +1330,14 @@ register_dissector_table(const char *name, const char *ui_name, const int proto,
 		ws_error("The dissector table %s (%s) is registering an unsupported type - are you using a buggy plugin?", name, ui_name);
 		ws_assert_not_reached();
 	}
-	sub_dissectors->dissector_handles = NULL;
 	sub_dissectors->ui_name = ui_name;
 	sub_dissectors->type    = type;
 	sub_dissectors->param   = param;
 	sub_dissectors->protocol  = (proto == -1) ? NULL : find_protocol_by_id(proto);
-	sub_dissectors->supports_decode_as = false;
 	g_hash_table_insert(dissector_tables, (void *)name, (void *) sub_dissectors);
 	return sub_dissectors;
 }
 
-dissector_table_t register_custom_dissector_table(const char *name,
-	const char *ui_name, const int proto, GHashFunc hash_func, GEqualFunc key_equal_func,
-	GDestroyNotify key_destroy_func)
-{
-	dissector_table_t	sub_dissectors;
-
-	/* Make sure the registration is unique */
-	if (g_hash_table_lookup(dissector_tables, name)) {
-		ws_error("The dissector table %s (%s) is already registered - are you using a buggy plugin?", name, ui_name);
-	}
-
-	/* Create and register the dissector table for this name; returns */
-	/* a pointer to the dissector table. */
-	sub_dissectors = g_slice_new(struct dissector_table);
-	sub_dissectors->hash_func = hash_func;
-	sub_dissectors->hash_table = g_hash_table_new_full(hash_func,
-							       key_equal_func,
-							       key_destroy_func,
-							       &g_free);
-
-	sub_dissectors->dissector_handles = NULL;
-	sub_dissectors->ui_name = ui_name;
-	sub_dissectors->type    = FT_BYTES; /* Consider key a "blob" of data, no need to really create new type */
-	sub_dissectors->param   = BASE_NONE;
-	sub_dissectors->protocol  = (proto == -1) ? NULL : find_protocol_by_id(proto);
-	sub_dissectors->supports_decode_as = false;
-	g_hash_table_insert(dissector_tables, (void *)name, (void *) sub_dissectors);
-	return sub_dissectors;
-}
-
-void
-register_dissector_table_alias(dissector_table_t dissector_table, const char *alias_name) {
-	if (!dissector_table || !alias_name) return;
-
-	const char *name = NULL;
-	GList *list = g_hash_table_get_keys(dissector_tables);
-	for (GList *cur = list; cur; cur = cur->next) {
-		if (g_hash_table_lookup(dissector_tables, cur->data) == dissector_table) {
-			name = (const char *) cur->data;
-			break;
-		}
-	}
-	g_list_free(list);
-	if (!name) return;
-
-	g_hash_table_insert(dissector_table_aliases, (void *) alias_name, (void *) name);
-}
-
-void
-deregister_dissector_table(const char *name)
-{
-	dissector_table_t sub_dissectors = (dissector_table_t) g_hash_table_lookup(dissector_tables, name);
-	if (!sub_dissectors) return;
-
-	g_hash_table_remove(dissector_tables, name);
-
-	GList *list = g_hash_table_get_keys(dissector_table_aliases);
-	for (GList *cur = list; cur; cur = cur->next) {
-		void *alias_name = cur->data;
-		if (g_hash_table_lookup(dissector_table_aliases, alias_name) == name) {
-			g_hash_table_remove(dissector_table_aliases, alias_name);
-		}
-	}
-	g_list_free(list);
-}
-
-const char *
-get_dissector_table_ui_name(const char *name)
-{
-	dissector_table_t sub_dissectors = find_dissector_table(name);
-	if (!sub_dissectors) return NULL;
-
-	return sub_dissectors->ui_name;
-}
-
-ftenum_t
-get_dissector_table_selector_type(const char *name)
-{
-	dissector_table_t sub_dissectors = find_dissector_table(name);
-	if (!sub_dissectors) return FT_NONE;
-
-	return sub_dissectors->type;
-}
-
-int
-get_dissector_table_param(const char *name)
-{
-	dissector_table_t sub_dissectors = find_dissector_table(name);
-	if (!sub_dissectors) return 0;
-
-	return sub_dissectors->param;
-}
 
 static void
 check_valid_heur_name_or_fail(const char *heur_name)
@@ -2858,15 +1356,6 @@ find_heur_dissector_list(const char *name)
 	return (heur_dissector_list_t)g_hash_table_lookup(heur_dissector_lists, name);
 }
 
-bool
-has_heur_dissector_list(const char *name) {
-	return (find_heur_dissector_list(name) != NULL);
-}
-
-heur_dtbl_entry_t* find_heur_dissector_by_unique_short_name(const char *short_name)
-{
-	return (heur_dtbl_entry_t*)g_hash_table_lookup(heuristic_short_names, short_name);
-}
 
 void
 heur_dissector_add(const char *name, heur_dissector_t dissector, const char *display_name, const char *internal_name, const int proto, heuristic_enable_e enable)
@@ -2882,10 +1371,8 @@ heur_dissector_add(const char *name, heur_dissector_t dissector, const char *dis
 	 */
 	if (sub_dissectors == NULL) {
 		proto_name = proto_get_protocol_name(proto);
-		if (proto_name != NULL) {
-		}
-		if (wireshark_abort_on_dissector_bug)
-			abort();
+		KERR("ERROR %s: no list for %s", name,
+		     proto_name ? proto_name : "?");
 		return;
 	}
 
@@ -2900,11 +1387,9 @@ heur_dissector_add(const char *name, heur_dissector_t dissector, const char *dis
 		{
 			proto_name = proto_get_protocol_name(proto);
 			if (proto_name != NULL) {
-				fprintf(stderr, "Protocol %s is already registered in \"%s\" table\n",
+				KERR("ERROR Protocol %s is already registered in \"%s\" table",
 				    proto_name, name);
 			}
-			if (wireshark_abort_on_dissector_bug)
-				abort();
 			return;
 		}
 	}
@@ -2934,7 +1419,6 @@ heur_dissector_add(const char *name, heur_dissector_t dissector, const char *dis
 	    (void *)hdtbl_entry);
 
 	/* XXX - could be optimized to pass hdtbl_entry directly */
-	proto_add_heuristic_dissector(hdtbl_entry->protocol, hdtbl_entry->short_name);
 
 	/* Add the dissector as a dependency
 	  (some heuristic tables don't have protocol association, so there is
@@ -2943,42 +1427,6 @@ heur_dissector_add(const char *name, heur_dissector_t dissector, const char *dis
 		register_depend_dissector(proto_get_protocol_short_name(sub_dissectors->protocol), proto_get_protocol_short_name(hdtbl_entry->protocol));
 }
 
-
-
-static int
-find_matching_heur_dissector(const void *a, const void *b) {
-	const heur_dtbl_entry_t *hdtbl_entry_a = (const heur_dtbl_entry_t *) a;
-	const heur_dtbl_entry_t *hdtbl_entry_b = (const heur_dtbl_entry_t *) b;
-
-	return (hdtbl_entry_a->dissector == hdtbl_entry_b->dissector) &&
-		(hdtbl_entry_a->protocol == hdtbl_entry_b->protocol) ? 0 : 1;
-}
-
-void
-heur_dissector_delete(const char *name, heur_dissector_t dissector, const int proto) {
-	heur_dissector_list_t  sub_dissectors = find_heur_dissector_list(name);
-	heur_dtbl_entry_t      hdtbl_entry;
-	GSList                *found_entry;
-
-	/* sanity check */
-	ws_assert(sub_dissectors != NULL);
-
-	hdtbl_entry.dissector = dissector;
-	hdtbl_entry.protocol  = find_protocol_by_id(proto);
-
-	found_entry = g_slist_find_custom(sub_dissectors->dissectors,
-	    (void *) &hdtbl_entry, find_matching_heur_dissector);
-
-	if (found_entry) {
-		heur_dtbl_entry_t *found_hdtbl_entry = (heur_dtbl_entry_t *)(found_entry->data);
-		proto_add_deregistered_data(found_hdtbl_entry->list_name);
-		g_hash_table_remove(heuristic_short_names, found_hdtbl_entry->short_name);
-		proto_add_deregistered_data(found_hdtbl_entry->short_name);
-		proto_add_deregistered_slice(sizeof(heur_dtbl_entry_t), found_hdtbl_entry);
-		sub_dissectors->dissectors = g_slist_delete_link(sub_dissectors->dissectors,
-		    found_entry);
-	}
-}
 
 bool
 dissector_try_heuristic(heur_dissector_list_t sub_dissectors, tvbuff_t *tvb,
@@ -3018,7 +1466,7 @@ dissector_try_heuristic(heur_dissector_list_t sub_dissectors, tvbuff_t *tvb,
 	saved_layers_len = wmem_list_count(pinfo->layers);
 	*heur_dtbl_entry = NULL;
 
-	DISSECTOR_ASSERT(saved_layers_len < prefs.gui_max_tree_depth);
+	DISSECTOR_ASSERT(saved_layers_len < MAX_TREE_DEPTH);
 
 	for (entry = sub_dissectors->dissectors; entry != NULL;
 	    entry = g_slist_next(entry)) {
@@ -3089,142 +1537,6 @@ dissector_try_heuristic(heur_dissector_list_t sub_dissectors, tvbuff_t *tvb,
 	return status;
 }
 
-typedef struct heur_dissector_foreach_info {
-	void *        caller_data;
-	DATFunc_heur  caller_func;
-	GHFunc        next_func;
-	const char   *table_name;
-} heur_dissector_foreach_info_t;
-
-/*
- * Called for each entry in a heuristic dissector table.
- */
-static void
-heur_dissector_table_foreach_func (void *data, void *user_data)
-{
-	heur_dissector_foreach_info_t *info;
-
-	ws_assert(data);
-	ws_assert(user_data);
-
-	info = (heur_dissector_foreach_info_t *)user_data;
-	info->caller_func(info->table_name, (heur_dtbl_entry_t *)data,
-			  info->caller_data);
-}
-
-/*
- * Walk one heuristic dissector table's list calling a user supplied function
- * on each entry.
- */
-void
-heur_dissector_table_foreach (const char  *table_name,
-			      DATFunc_heur func,
-			      void *       user_data)
-{
-	heur_dissector_foreach_info_t info;
-	heur_dissector_list_t         sub_dissectors = find_heur_dissector_list(table_name);
-	DISSECTOR_ASSERT(sub_dissectors != NULL);
-
-	info.table_name    = table_name;
-	info.caller_func   = func;
-	info.caller_data   = user_data;
-	g_slist_foreach(sub_dissectors->dissectors,
-			heur_dissector_table_foreach_func, &info);
-}
-
-/*
- * Called for each entry in the table of all heuristic dissector tables.
- */
-typedef struct heur_dissector_foreach_table_info {
-	void *             caller_data;
-	DATFunc_heur_table caller_func;
-} heur_dissector_foreach_table_info_t;
-
-/*
- * Called for each entry in the table of all heuristic dissector tables.
- * This is used if we directly process the hash table.
- */
-static void
-dissector_all_heur_tables_foreach_table_func (void *key, void *value, void *user_data)
-{
-	heur_dissector_foreach_table_info_t *info;
-
-	info = (heur_dissector_foreach_table_info_t *)user_data;
-	(*info->caller_func)((char *)key, (struct heur_dissector_list *)value, info->caller_data);
-}
-
-/*
- * Called for each key in the table of all dissector tables.
- * This is used if we get a list of table names, sort it, and process the list.
- */
-static void
-dissector_all_heur_tables_foreach_list_func (void *key, void *user_data)
-{
-	struct heur_dissector_list          *list;
-	heur_dissector_foreach_table_info_t *info;
-
-	list = (struct heur_dissector_list *)g_hash_table_lookup(heur_dissector_lists, key);
-	info = (heur_dissector_foreach_table_info_t *)user_data;
-	(*info->caller_func)((char*)key, list, info->caller_data);
-}
-
-/*
- * Walk all heuristic dissector tables calling a user supplied function on each
- * table.
- */
-void
-dissector_all_heur_tables_foreach_table (DATFunc_heur_table func,
-					 void *             user_data,
-					 GCompareFunc       compare_key_func)
-{
-	heur_dissector_foreach_table_info_t info;
-	GList *list;
-
-	info.caller_data = user_data;
-	info.caller_func = func;
-	if (compare_key_func != NULL)
-	{
-		list = g_hash_table_get_keys(dissector_tables);
-		list = g_list_sort(list, compare_key_func);
-		g_list_foreach(list, dissector_all_heur_tables_foreach_list_func, &info);
-		g_list_free(list);
-	}
-	else
-	{
-		g_hash_table_foreach(heur_dissector_lists, dissector_all_heur_tables_foreach_table_func, &info);
-	}
-}
-
-static void
-display_heur_dissector_table_entries(const char *table_name,
-    heur_dtbl_entry_t *hdtbl_entry, void *user_data )
-{
-	if (hdtbl_entry->protocol != NULL) {
-		printf("%s\t%s\t%c\t%c\t%s\t%s\n",
-		       table_name,
-		       proto_get_protocol_filter_name(proto_get_id(hdtbl_entry->protocol)),
-		       (proto_is_protocol_enabled(hdtbl_entry->protocol) && hdtbl_entry->enabled) ? 'T' : 'F',
-		       (proto_is_protocol_enabled_by_default(hdtbl_entry->protocol) && hdtbl_entry->enabled_by_default) ? 'T' : 'F',
-		       hdtbl_entry->short_name,
-		       hdtbl_entry->display_name);
-	}
-}
-
-static void
-dissector_dump_heur_decodes_display(const char *table_name, struct heur_dissector_list *listptr , void *user_data )
-{
-	heur_dissector_table_foreach(table_name, display_heur_dissector_table_entries, NULL);
-}
-
-/*
- * For each heuristic dissector table, dump list of dissectors (filter_names) for that table
- */
-void
-dissector_dump_heur_decodes(void)
-{
-	dissector_all_heur_tables_foreach_table(dissector_dump_heur_decodes_display, NULL, NULL);
-}
-
 
 heur_dissector_list_t
 register_heur_dissector_list_with_description(const char *name, const char *ui_name, const int proto)
@@ -3247,28 +1559,6 @@ register_heur_dissector_list_with_description(const char *name, const char *ui_n
 	return sub_dissectors;
 }
 
-heur_dissector_list_t
-register_heur_dissector_list(const char *name, const int proto)
-{
-	return register_heur_dissector_list_with_description(name, NULL, proto);
-}
-
-void
-deregister_heur_dissector_list(const char *name)
-{
-	heur_dissector_list_t sub_dissectors = find_heur_dissector_list(name);
-	if (sub_dissectors == NULL) {
-		return;
-	}
-
-	g_hash_table_remove(heur_dissector_lists, name);
-}
-
-const char *
-heur_dissector_list_get_description(heur_dissector_list_t list)
-{
-	return list ? list->ui_name : NULL;
-}
 
 /*
  * Register dissectors by name; used if one dissector always calls a
@@ -3277,16 +1567,6 @@ heur_dissector_list_get_description(heur_dissector_list_t list)
  * of dissectors until one likes the packet".
  */
 
-/* Get the long name of the protocol for a dissector handle, if it has
-   a protocol. */
-const char *
-dissector_handle_get_protocol_long_name(const dissector_handle_t handle)
-{
-	if (handle == NULL || handle->protocol == NULL) {
-		return NULL;
-	}
-	return proto_get_protocol_long_name(handle->protocol);
-}
 
 /* Get the short name of the protocol for a dissector handle, if it has
    a protocol. */
@@ -3299,59 +1579,6 @@ dissector_handle_get_protocol_short_name(const dissector_handle_t handle)
 	return proto_get_protocol_short_name(handle->protocol);
 }
 
-/* For backwards source and binary compatibility */
-const char *
-dissector_handle_get_short_name(const dissector_handle_t handle)
-{
-        if (handle == NULL) {
-            return NULL;
-        }
-	return dissector_handle_get_protocol_short_name(handle);
-}
-
-/* Get the description for what the dissector in the dissector handle
-   dissects, if it has one. */
-const char *
-dissector_handle_get_description(const dissector_handle_t handle)
-{
-        if (handle == NULL) {
-            return NULL;
-        }
-	return handle->description;
-}
-
-/* Get the index of the protocol for a dissector handle, if it has
-   a protocol. */
-int
-dissector_handle_get_protocol_index(const dissector_handle_t handle)
-{
-        if (handle == NULL) {
-            return 0;
-        }
-	if (handle->protocol == NULL) {
-		/*
-		 * No protocol (see, for example, the handle for
-		 * dissecting the set of protocols where the first
-		 * octet of the payload is an OSI network layer protocol
-		 * ID).
-		 */
-		return -1;
-	}
-	return proto_get_id(handle->protocol);
-}
-
-/* Get a GList of all registered dissector names. The content of the list
-   is owned by the hash table and should not be modified or freed.
-   Use g_list_free() when done using the list. */
-GList*
-get_dissector_names(void)
-{
-	if (!registered_dissectors) {
-		return NULL;
-	}
-
-	return g_hash_table_get_keys(registered_dissectors);
-}
 
 /* Find a registered dissector by name. */
 dissector_handle_t
@@ -3368,31 +1595,10 @@ dissector_handle_t find_dissector_add_dependency(const char *name, const int par
 	{
 		register_depend_dissector(proto_get_protocol_short_name(find_protocol_by_id(parent_proto)), dissector_handle_get_protocol_short_name(handle));
 	}
-        if (handle == NULL) {
-        }
 
 	return handle;
 }
 
-/* Get a dissector name from handle. */
-const char *
-dissector_handle_get_dissector_name(const dissector_handle_t handle)
-{
-        if (handle == NULL) {
-	    return "";
-        }
-
-	return handle->name;
-}
-
-const char *
-dissector_handle_get_pref_suffix(const dissector_handle_t handle)
-{
-        if (handle == NULL) {
-	    return "";
-        }
-	return handle->pref_suffix ? handle->pref_suffix : "";
-}
 
 static void
 check_valid_dissector_name_or_fail(const char *name)
@@ -3497,47 +1703,6 @@ create_dissector_handle(dissector_t dissector, const int proto)
     return handle;
 }
 
-static dissector_handle_t
-create_dissector_handle_with_name_and_data(dissector_cb_t dissector, const int proto, const char *name, void* cb_data)
-{
-	dissector_handle_t handle;
-
-	handle = new_dissector_handle(proto, name, NULL);
-    if (handle == NULL) {
-        return NULL;
-        }
-	handle->dissector_type = DISSECTOR_TYPE_CALLBACK;
-	handle->dissector_func.dissector_type_callback = dissector;
-	handle->dissector_data = cb_data;
-	return handle;
-}
-
-dissector_handle_t
-create_dissector_handle_with_data(dissector_cb_t dissector, const int proto, void* cb_data)
-{
-    dissector_handle_t handle;
-    handle = create_dissector_handle_with_name_and_data(dissector, proto, NULL, cb_data);
-    if (handle == NULL) {
-        return NULL;
-        }
-    return handle;
-}
-
-/* Destroy an anonymous handle for a dissector. */
-static void
-destroy_dissector_handle(dissector_handle_t handle)
-{
-    if (handle == NULL) {
-        return;
-        }
-
-	dissector_delete_from_all_tables(handle);
-	deregister_postdissector(handle);
-	if (handle->pref_suffix) {
-		wmem_free(wmem_epan_scope(), handle->pref_suffix);
-	}
-	wmem_free(wmem_epan_scope(), handle);
-}
 
 static dissector_handle_t
 register_dissector_handle(const char *name, dissector_handle_t handle)
@@ -3577,71 +1742,6 @@ register_dissector(const char *name, dissector_t dissector, const int proto)
 	return register_dissector_handle(name, handle);
 }
 
-dissector_handle_t
-register_dissector_with_description(const char *name, const char *description, dissector_t dissector, const int proto)
-{
-	dissector_handle_t handle;
-
-	handle = create_dissector_handle_with_name_and_description(dissector, proto, name, description);
-    if (handle == NULL) {
-        return NULL;
-        }
-
-	return register_dissector_handle(name, handle);
-}
-
-dissector_handle_t
-register_dissector_with_data(const char *name, dissector_cb_t dissector, const int proto, void *cb_data)
-{
-	dissector_handle_t handle;
-
-	handle = create_dissector_handle_with_name_and_data(dissector, proto, name, cb_data);
-    if (handle == NULL) {
-        return NULL;
-        }
-
-	return register_dissector_handle(name, handle);
-}
-
-static bool
-remove_depend_dissector_from_list(depend_dissector_list_t sub_dissectors, const char *dependent)
-{
-	GSList *found_entry;
-
-	found_entry = g_slist_find_custom(sub_dissectors->dissectors,
-		dependent, (GCompareFunc)strcmp);
-
-	if (found_entry) {
-		g_free(found_entry->data);
-		sub_dissectors->dissectors = g_slist_delete_link(sub_dissectors->dissectors, found_entry);
-		return true;
-	}
-
-	return false;
-}
-
-static void
-remove_depend_dissector_ghfunc(void *key , void *value, void *user_data)
-{
-	depend_dissector_list_t sub_dissectors = (depend_dissector_list_t) value;
-	const char *dependent = (const char *)user_data;
-
-	remove_depend_dissector_from_list(sub_dissectors, dependent);
-}
-
-/* Deregister a dissector by name. */
-void
-deregister_dissector(const char *name)
-{
-	dissector_handle_t handle = find_dissector(name);
-	if (handle == NULL) return;
-
-	g_hash_table_remove(registered_dissectors, name);
-	g_hash_table_remove(depend_dissector_lists, name);
-	g_hash_table_foreach(depend_dissector_lists, remove_depend_dissector_ghfunc, (void *)name);
-
-	destroy_dissector_handle(handle);
-}
 
 /* Call a dissector through a handle but if the dissector rejected it
  * return 0.
@@ -3810,15 +1910,6 @@ bool register_depend_dissector(const char* parent, const char* dependent)
 	return true;
 }
 
-bool deregister_depend_dissector(const char* parent, const char* dependent)
-{
-	depend_dissector_list_t  sub_dissectors = find_depend_dissector_list(parent);
-
-	/* sanity check */
-	ws_assert(sub_dissectors != NULL);
-
-	return remove_depend_dissector_from_list(sub_dissectors, dependent);
-}
 
 depend_dissector_list_t find_depend_dissector_list(const char* name)
 {
@@ -3847,124 +1938,6 @@ depend_dissector_list_t find_depend_dissector_list(const char* name)
  */
 
 
-static void
-dissector_dump_decodes_display(const char *table_name,
-			       ftenum_t selector_type , void *key, void *value)
-{
-	dissector_table_t   sub_dissectors = find_dissector_table(table_name);
-	dtbl_entry_t       *dtbl_entry;
-	dissector_handle_t  handle;
-	int                 proto_id;
-	const char         *decode_as;
-
-	ws_assert(sub_dissectors);
-
-	dtbl_entry = (dtbl_entry_t *)value;
-	ws_assert(dtbl_entry);
-
-	handle   = dtbl_entry->current;
-	ws_assert(handle);
-
-	proto_id = dissector_handle_get_protocol_index(handle);
-
-	if (proto_id != -1) {
-		decode_as = proto_get_protocol_filter_name(proto_id);
-		ws_assert(decode_as != NULL);
-		switch (sub_dissectors->type) {
-			case FT_UINT8:
-			case FT_UINT16:
-			case FT_UINT24:
-			case FT_UINT32:
-				printf("%s\t%u\t%s\n", table_name, GPOINTER_TO_UINT(key), decode_as);
-				break;
-
-			case FT_STRING:
-				printf("%s\t%s\t%s\n", table_name, (char*)key, decode_as);
-				break;
-
-			case FT_NONE:
-				printf("%s\t\t%s\n", table_name, decode_as);
-				break;
-
-			case FT_GUID:
-				// We could output something here with the guid_key
-				break;
-
-			case FT_BYTES:
-				// View->Internals->Dissector Tables uses the description,
-				// but that doesn't tell anything about how the table is
-				// configured. (This isn't a list of all possible handles.)
-				// Is it useful to output?
-				break;
-
-			default:
-				break;
-		}
-	}
-}
-
-static int compare_ints(const void *a, const void *b)
-{
-	uint32_t inta, intb;
-
-	inta = GPOINTER_TO_UINT(a);
-	intb = GPOINTER_TO_UINT(b);
-
-	if (inta < intb)
-		return -1;
-	if (inta > intb)
-		return 1;
-	return 0;
-}
-
-static void
-dissector_dump_table_decodes(const char *table_name, const char *ui_name , void *user_data )
-{
-	dissector_table_t   sub_dissectors = find_dissector_table(table_name);
-	GList *keys;
-
-	ws_assert(sub_dissectors);
-	keys = g_hash_table_get_keys(sub_dissectors->hash_table);
-
-	switch (sub_dissectors->type) {
-		case FT_UINT8:
-		case FT_UINT16:
-		case FT_UINT24:
-		case FT_UINT32:
-			keys = g_list_sort(keys, compare_ints);
-			break;
-
-		case FT_STRING:
-		case FT_STRINGZ:
-		case FT_UINT_STRING:
-		case FT_STRINGZPAD:
-		case FT_STRINGZTRUNC:
-			keys = g_list_sort(keys, (GCompareFunc)strcmp);
-			break;
-
-		/* FT_NONE we don't need to sort. We could do something for
-		 * FT_GUID and FT_BYTES (Custom) if we were to output them,
-		 * possibly with g_list_sort_with_data.
-		 */
-		default:
-			break;
-	}
-
-	for (GList *entry = g_list_first(keys); entry; entry = entry->next) {
-		void *key = entry->data;
-		void *value = g_hash_table_lookup(sub_dissectors->hash_table, key);
-		dissector_dump_decodes_display(table_name, sub_dissectors->type, key, value);
-	}
-
-	g_list_free(keys);
-}
-
-void
-dissector_dump_decodes(void)
-{
-	dissector_all_tables_foreach_table(dissector_dump_table_decodes, NULL, (GCompareFunc)strcmp);
-}
-
 /*
  * Dumps information about dissector tables to stdout.
  *
@@ -3982,60 +1955,6 @@ dissector_dump_decodes(void)
  * of the key in the dissector table.
  */
 
-static void
-dissector_dump_dissector_tables_display (void *key, void *user_data )
-{
-	const char		*table_name = (const char *)key;
-	dissector_table_t	table;
-
-	table = (dissector_table_t)g_hash_table_lookup(dissector_tables, key);
-	printf("%s\t%s\t%s", table_name, table->ui_name, ftype_name(table->type));
-	switch (table->type) {
-
-	case FT_UINT8:
-	case FT_UINT16:
-	case FT_UINT24:
-	case FT_UINT32:
-		switch(table->param) {
-
-		case BASE_NONE:
-			printf("\tBASE_NONE");
-			break;
-
-		case BASE_DEC:
-			printf("\tBASE_DEC");
-			break;
-
-		case BASE_HEX:
-			printf("\tBASE_HEX");
-			break;
-
-		case BASE_DEC_HEX:
-			printf("\tBASE_DEC_HEX");
-			break;
-
-		case BASE_HEX_DEC:
-			printf("\tBASE_HEX_DEC");
-			break;
-
-		default:
-			printf("\t%d", table->param);
-			break;
-		}
-		break;
-
-	default:
-		break;
-	}
-	if (table->protocol != NULL) {
-		printf("\t%s",
-		    proto_get_protocol_short_name(table->protocol));
-	} else
-		printf("\t(no protocol)");
-	printf("\tDecode As %ssupported",
-	    table->supports_decode_as ? "" : "not ");
-	printf("\n");
-}
 
 /** The output format of this function is meant to parallel
  * that of dissector_dump_dissector_tables_display().
@@ -4044,44 +1963,6 @@ dissector_dump_dissector_tables_display (void *key, void *user_data )
  * Field 6 is omitted since "Decode As" doesn't apply.
  */
 
-static void
-dissector_dump_heur_dissector_tables_display (void *key, void *user_data )
-{
-	const char		*list_name = (const char *)key;
-	heur_dissector_list_t	list;
-
-	list = (heur_dissector_list_t)g_hash_table_lookup(heur_dissector_lists, key);
-	printf("%s\t%s\theuristic", list_name, list->ui_name ? list->ui_name : list_name);
-
-	if (list->protocol != NULL) {
-		printf("\t%s",
-		    proto_get_protocol_short_name(list->protocol));
-	} else
-		printf("\t(no protocol)");
-	printf("\n");
-}
-
-static int
-compare_dissector_key_name(const void *dissector_a, const void *dissector_b)
-{
-  return strcmp((const char*)dissector_a, (const char*)dissector_b);
-}
-
-void
-dissector_dump_dissector_tables(void)
-{
-	GList *list;
-
-	list = g_hash_table_get_keys(dissector_tables);
-	list = g_list_sort(list, compare_dissector_key_name);
-	g_list_foreach(list, dissector_dump_dissector_tables_display, NULL);
-	g_list_free(list);
-
-	list = g_hash_table_get_keys(heur_dissector_lists);
-	list = g_list_sort(list, compare_dissector_key_name);
-	g_list_foreach(list, dissector_dump_heur_dissector_tables_display, NULL);
-	g_list_free(list);
-}
 
 /*
  * Dumps the entries in the table of registered dissectors.
@@ -4092,186 +1973,11 @@ dissector_dump_dissector_tables(void)
  * Field 2 = dissector description
  */
 
-struct dissector_info {
-	const char *name;
-	const char *description;
-};
-
-static int
-compare_dissector_info_names(const void *arg1, const void *arg2)
-{
-	const struct dissector_info *info1 = (const struct dissector_info *) arg1;
-	const struct dissector_info *info2 = (const struct dissector_info *) arg2;
-
-	return strcmp(info1->name, info2->name);
-}
-
-void
-dissector_dump_dissectors(void)
-{
-	GHashTableIter iter;
-	struct dissector_info *dissectors_info;
-	unsigned num_protocols;
-	gpointer key, value;
-	unsigned proto_index;
-
-	g_hash_table_iter_init(&iter, registered_dissectors);
-	num_protocols = g_hash_table_size(registered_dissectors);
-	dissectors_info = g_new(struct dissector_info, num_protocols);
-	proto_index = 0;
-	while (g_hash_table_iter_next(&iter, &key, &value)) {
-		dissectors_info[proto_index].name = (const char *)key;
-		dissectors_info[proto_index].description =
-		    ((dissector_handle_t) value)->description;
-		proto_index++;
-	}
-	qsort(dissectors_info, num_protocols, sizeof(struct dissector_info),
-	    compare_dissector_info_names);
-	for (proto_index = 0; proto_index < num_protocols; proto_index++) {
-		printf("%s\t%s\n", dissectors_info[proto_index].name,
-		    dissectors_info[proto_index].description);
-	}
-	g_free(dissectors_info);
-}
-
-void
-register_postdissector(dissector_handle_t handle)
-{
-	postdissector p;
-
-    if (handle == NULL) {
-        return;
-        }
-	if (!postdissectors)
-		postdissectors = g_array_sized_new(false, false, (unsigned)sizeof(postdissector), 1);
-
-	p.handle = handle;
-	p.wanted_hfids = NULL;
-	postdissectors = g_array_append_val(postdissectors, p);
-}
-
-void
-set_postdissector_wanted_hfids(dissector_handle_t handle, GArray *wanted_hfids)
-{
-	unsigned i;
-
-    if (handle == NULL) {
-        return;
-        }
-
-	if (!postdissectors) return;
-
-	for (i = 0; i < postdissectors->len; i++) {
-		if (POSTDISSECTORS(i).handle == handle) {
-			if (POSTDISSECTORS(i).wanted_hfids) {
-				g_array_free(POSTDISSECTORS(i).wanted_hfids, true);
-			}
-			POSTDISSECTORS(i).wanted_hfids = wanted_hfids;
-			break;
-		}
-	}
-}
-
-void
-deregister_postdissector(dissector_handle_t handle)
-{
-	unsigned i;
-
-    if (handle == NULL) {
-        return;
-        }
-
-	if (!postdissectors) return;
-
-	for (i = 0; i < postdissectors->len; i++) {
-		if (POSTDISSECTORS(i).handle == handle) {
-			if (POSTDISSECTORS(i).wanted_hfids) {
-				g_array_free(POSTDISSECTORS(i).wanted_hfids, true);
-			}
-			postdissectors = g_array_remove_index_fast(postdissectors, i);
-			break;
-		}
-	}
-}
-
-bool
-have_postdissector(void)
-{
-	unsigned i;
-	dissector_handle_t handle;
-
-    if (postdissectors == NULL) {
-        return false;
-        }
-
-	for (i = 0; i < postdissectors->len; i++) {
-		handle = POSTDISSECTORS(i).handle;
-
-    if (handle == NULL) {
-        return false;
-        }
-
-		if (handle->protocol != NULL
-		    && proto_is_protocol_enabled(handle->protocol)) {
-			/* We have at least one enabled postdissector */
-			return true;
-		}
-	}
-	return false;
-}
-
-void
-call_all_postdissectors(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree)
-{
-	unsigned i;
-
-	for (i = 0; i < postdissectors->len; i++) {
-		call_dissector_only(POSTDISSECTORS(i).handle,
-				    tvb, pinfo, tree, NULL);
-	}
-}
-
-bool
-postdissectors_want_hfids(void)
-{
-       unsigned i;
-
-        if (!postdissectors) return false;
-        for (i = 0; i < postdissectors->len; i++) {
-                if (POSTDISSECTORS(i).wanted_hfids != NULL &&
-                    POSTDISSECTORS(i).wanted_hfids->len != 0 &&
-                    (POSTDISSECTORS(i).handle->protocol == NULL ||
-                     proto_is_protocol_enabled(POSTDISSECTORS(i).handle->protocol)))
-                        return true;
-        }
-        return false;
-}
-
-void
-prime_epan_dissect_with_postdissector_wanted_hfids(epan_dissect_t *edt)
-{
-	unsigned i;
-
-	if (postdissectors == NULL) {
-		/*
-		 * No postdissector expressed an interest in any hfids.
-		 */
-		return;
-	}
-	for (i = 0; i < postdissectors->len; i++) {
-		if (POSTDISSECTORS(i).wanted_hfids != NULL &&
-		    POSTDISSECTORS(i).wanted_hfids->len != 0 &&
-		    (POSTDISSECTORS(i).handle->protocol == NULL ||
-		     proto_is_protocol_enabled(POSTDISSECTORS(i).handle->protocol)))
-			epan_dissect_prime_with_hfid_array(edt,
-			    POSTDISSECTORS(i).wanted_hfids);
-	}
-}
 
 void
 increment_dissection_depth(packet_info *pinfo) {
 	pinfo->dissection_depth++;
-	DISSECTOR_ASSERT(pinfo->dissection_depth < (int)prefs.gui_max_tree_depth);
+	DISSECTOR_ASSERT(pinfo->dissection_depth < (int)MAX_TREE_DEPTH);
 }
 
 void
@@ -4279,16 +1985,3 @@ decrement_dissection_depth(packet_info *pinfo) {
 	pinfo->dissection_depth--;
 	DISSECTOR_ASSERT(pinfo->dissection_depth >= 0);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

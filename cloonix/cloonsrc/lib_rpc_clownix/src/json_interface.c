@@ -1,78 +1,34 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <openssl/evp.h>
 #include "io_clownix.h"
 #include "lib_topo.h"
 #include "json_interface.h"
 #include "rpc_clownix.h"
 #include "json_min.h"
+#include "points.h"
 
-#define PARSE_SIMPLE_ARRAY(field, nb_field, type_t, parse_name, parse_endp) \
-    if(topo->nb_field){                                                       \
-      topo->field=(type_t*)clownix_malloc(topo->nb_field*sizeof(type_t),7);  \
-      memset(topo->field,0,topo->nb_field*sizeof(type_t));                   \
-      p=strstr(buf,"\""#field"\""); if(!p) KOUT("%s",buf);                   \
-      p=strchr(p,'[');              if(!p) KOUT("%s",buf);                   \
-      for(i=0;i<topo->nb_field;i++){                                          \
-        char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);                    \
-        json_get_str(obj,"name",topo->field[i].parse_name,MAX_NAME_LEN);     \
-        json_get_int(obj,#parse_endp,&topo->field[i].parse_endp);            \
-        p=strchr(obj,'}'); if(!p) KOUT("%s",buf);                            \
-      }                                                                       \
-    } 
+/* A message this side cannot decode: refused, said once; the decoder that
+   meets it jumps to its label undecoded, which frees what it took. */
+#define UNDECODED(s) do { KERR("ERROR a message it cannot decode, refused: " \
+                               "%.200s", s); goto undecoded; } while (0)
+/* a count of items off the wire, refused out of its range */
+#define BAD_QTY(n) (((n) < 0) || ((n) > 65536))
 
 static char        *sndbuf       = NULL;
 static t_llid_tx    g_llid_tx    = NULL;
 static t_llid_tx    g_llid_tx_init = NULL;
 static t_json_trace g_json_trace = NULL;
 
-enum {
-  bnd_min = 0,
-  bnd_snf_add,
-  bnd_pcap_open, bnd_pcap_close, bnd_pcap_traffic,
-  bnd_c2c_add, bnd_c2c_peer_create, bnd_c2c_peer_conf, bnd_c2c_peer_ping,
-  bnd_item_pos, bnd_item_poseth,
-  bnd_status_ok, bnd_status_ko,
-  bnd_add_vm, bnd_sav_vm, bnd_del_name,
-  bnd_add_lan_endp, bnd_del_lan_endp,
-  bnd_kill_uml_clownix, bnd_del_all,
-  bnd_list_pid_req, bnd_list_pid_resp,
-  bnd_list_commands_req, bnd_list_commands_resp,
-  bnd_topo_small_event_sub, bnd_topo_small_event,
-  bnd_event_topo_sub, bnd_event_topo,
-  bnd_work_dir_req, bnd_work_dir_resp,
-  bnd_vmcmd,
-  bnd_eventfull_sub, bnd_eventfull,
-  bnd_slowperiodic_sub,
-  bnd_slowperiodic_qcow2, bnd_slowperiodic_cnt,
-  bnd_nat_add, bnd_phy_add, bnd_cnt_add, bnd_tap_add, bnd_a2b_add,
-  bnd_a2b_cnf, bnd_lan_cnf, bnd_c2c_cnf, bnd_nat_cnf,
-  bnd_sync_wireshark_req, bnd_sync_wireshark_resp,
-  bnd_ovs_cmd_req, bnd_ovs_cmd_resp,
-  /* Appended, never moved: from 76 on, a wire value may only be added. */
-  bnd_trace_sub, bnd_trace,
-  bnd_cnt_cnf, bnd_images_req, bnd_images_resp,
-  bnd_item_note,
-  bnd_max,
-};
-
-static char bound_list[bnd_max][MAX_CLOWNIX_BOUND_LEN];
-
 static void my_msg_mngt_tx(int llid, int len, char *buf)
 {
-  static char *wrap = NULL;
-  int wlen;
-  if (!g_llid_tx) KOUT(" ");
-  if (!wrap) wrap = (char *) clownix_malloc(MAX_SIZE_BIGGEST_MSG + 8, 1);
-  wrap[0] = 0xCA; wrap[1] = 0xFE; wrap[2] = 0xDE; wrap[3] = 0xCA;
-  wrap[4] = 0xCA; wrap[5] = 0xFE; wrap[6] = 0xDE; wrap[7] = 0xCA;
-  memcpy(wrap + 8, buf, len);
-  wlen = len + 8;
-  g_llid_tx(llid, wlen, wrap);
-  /* After the tx: the trace reuses wrap/sndbuf and goes to the transmitter of init. */
+  if (!g_llid_tx) KOUT("ERROR a message to send before its llid is set");
+  json_tx(g_llid_tx, llid, len, buf);
+  /* After the tx: the trace reuses sndbuf and goes to the transmitter of init. */
   if (g_json_trace)
     {
     t_llid_tx tx = g_llid_tx;
@@ -82,17 +38,12 @@ static void my_msg_mngt_tx(int llid, int len, char *buf)
     }
 }
 
-/* Write src as a JSON-safe string into dst (max dstlen bytes incl. */
-
-static int get_bnd_event(char *bound)
+static unsigned int unum(char *buf, char *key)
 {
-  int i;
-  for (i = bnd_min; i < bnd_max; i++)
-    if (!strcmp(bound, bound_list[i])) return i;
-  return 0;
+  unsigned int val = 0;
+  json_get_uint(buf, key, &val);
+  return val;
 }
-
-/* Find "key": at the top level, skipping string values. */
 
 static int emit_eth_table(char *dst, t_eth_table *eth, int nb)
 {
@@ -103,28 +54,29 @@ static int emit_eth_table(char *dst, t_eth_table *eth, int nb)
     if (!strlen(ifn)) ifn = "noname";
     len += sprintf(dst+len,
       "%s{\"endp_type\":%d,\"randmac\":%d,\"ifname\":\"%s\","
-      "\"mac\":[%d,%d,%d,%d,%d,%d]}",
+      "\"mac\":[%d,%d,%d,%d,%d,%d],\"link_down\":%d}",
       i ? "," : "",
       eth[i].endp_type, eth[i].randmac, ifn,
       eth[i].mac_addr[0], eth[i].mac_addr[1], eth[i].mac_addr[2],
-      eth[i].mac_addr[3], eth[i].mac_addr[4], eth[i].mac_addr[5]);
+      eth[i].mac_addr[3], eth[i].mac_addr[4], eth[i].mac_addr[5],
+      eth[i].link_down);
   }
   len += sprintf(dst+len, "]");
   return len;
 }
 
-static void parse_eth_table(char *pp, int nb, t_eth_table *eth)
+static int parse_eth_table(char *pp, int nb, t_eth_table *eth)
 {
   int i, j;
   char *p = strchr(pp, '[');
-  if (!p) KOUT("%s", pp);
+  if (!p) UNDECODED(pp);
   /* The count comes from the wire and the table has MAX_ETH_VM slots: the
      caller keeps the count asked and refuses it, the parse stays in bounds. */
   if (nb > MAX_ETH_VM)
     nb = MAX_ETH_VM;
   for (i = 0; i < nb; i++) {
     char *obj = strchr(p, '{');
-    if (!obj) KOUT("eth_table parse error nb=%d i=%d", nb, i);
+    if (!obj) UNDECODED(pp);
     json_get_int(obj, "endp_type", &eth[i].endp_type);
     json_get_int(obj, "randmac",   &eth[i].randmac);
     json_get_str(obj, "ifname", eth[i].vhost_ifname, MAX_NAME_LEN);
@@ -145,81 +97,28 @@ static void parse_eth_table(char *pp, int nb, t_eth_table *eth)
       }
     }
     p = strchr(obj, '}');
-    if (!p) KOUT("eth_table close brace missing");
+    if (!p) UNDECODED(pp);
+    /* in this object only: a peer before 84 sends none */
+    char *ld = json_find_key(obj, "link_down");
+    if (ld && (ld < p))
+      eth[i].link_down = (int) strtol(ld, NULL, 10);
   }
+  return 0;
+undecoded:
+  return -1;
 }
 
 void doors_io_basic_json_init(t_llid_tx llid_tx)
 {
-  sndbuf    = (char *) clownix_malloc(MAX_SIZE_BIGGEST_MSG, 1);
+  sndbuf    = json_tx_buf();
   g_llid_tx = llid_tx;
   g_llid_tx_init = llid_tx;
-  memset(bound_list, 0, sizeof(bound_list));
-#define SB(idx, str) strncpy(bound_list[idx], str, MAX_CLOWNIX_BOUND_LEN-1)
-  SB(bnd_snf_add,              "snf_add");
-  SB(bnd_pcap_open,            "pcap_open");
-  SB(bnd_pcap_close,           "pcap_close");
-  SB(bnd_pcap_traffic,         "pcap_traffic");
-  SB(bnd_c2c_add,              "c2c_add");
-  SB(bnd_c2c_peer_create,      "c2c_create");
-  SB(bnd_c2c_peer_conf,        "c2c_conf");
-  SB(bnd_c2c_peer_ping,        "c2c_ping");
-  SB(bnd_item_pos,             "item_pos");
-  SB(bnd_item_poseth,          "item_poseth");
-  SB(bnd_status_ok,            "status_ok");
-  SB(bnd_status_ko,            "status_ko");
-  SB(bnd_add_vm,               "add_vm");
-  SB(bnd_sav_vm,               "sav_vm");
-  SB(bnd_del_name,             "del_name");
-  SB(bnd_add_lan_endp,         "add_lan_endp");
-  SB(bnd_del_lan_endp,         "del_lan_endp");
-  SB(bnd_kill_uml_clownix,     "kill_uml_clownix");
-  SB(bnd_del_all,              "del_all");
-  SB(bnd_list_pid_req,         "list_pid_req");
-  SB(bnd_list_pid_resp,        "list_pid_resp");
-  SB(bnd_list_commands_req,    "list_commands_req");
-  SB(bnd_list_commands_resp,   "list_commands_resp");
-  SB(bnd_topo_small_event_sub,    "topo_small_event_sub");
-  SB(bnd_topo_small_event,        "topo_small_event");
-  SB(bnd_event_topo_sub,       "event_topo_sub");
-  SB(bnd_event_topo,           "event_topo");
-  SB(bnd_work_dir_req,         "work_dir_req");
-  SB(bnd_work_dir_resp,        "work_dir_resp");
-  SB(bnd_vmcmd,                "vmcmd");
-  SB(bnd_eventfull_sub,        "eventfull_sub");
-  SB(bnd_eventfull,            "eventfull");
-  SB(bnd_slowperiodic_sub,     "slowperiodic_sub");
-  SB(bnd_slowperiodic_qcow2,   "slowperiodic_qcow2");
-  SB(bnd_slowperiodic_cnt,     "slowperiodic_cnt");
-  SB(bnd_ovs_cmd_req,          "ovs_cmd_req");
-  SB(bnd_ovs_cmd_resp,         "ovs_cmd_resp");
-  SB(bnd_nat_add,              "nat_add");
-  SB(bnd_phy_add,              "phy_add");
-  SB(bnd_cnt_add,              "cnt_add");
-  SB(bnd_tap_add,              "tap_add");
-  SB(bnd_a2b_add,              "a2b_add");
-  SB(bnd_a2b_cnf,              "a2b_cnf");
-  SB(bnd_lan_cnf,              "lan_cnf");
-  SB(bnd_c2c_cnf,              "c2c_cnf");
-  SB(bnd_nat_cnf,              "nat_cnf");
-  SB(bnd_sync_wireshark_req,   "sync_wireshark_req");
-  SB(bnd_sync_wireshark_resp,  "sync_wireshark_resp");
-  SB(bnd_trace_sub,            "trace_sub");
-  SB(bnd_trace,                "trace");
-  SB(bnd_cnt_cnf,              "cnt_cnf");
-  SB(bnd_images_req,           "images_req");
-  SB(bnd_images_resp,          "images_resp");
-  SB(bnd_item_note,            "item_note");
-#undef SB
 }
 
 void doors_io_basic_tx_set(t_llid_tx llid_tx) { g_llid_tx = llid_tx; }
 
 void doors_io_basic_json_trace_set(t_json_trace json_trace)
 { g_json_trace = json_trace; }
-
-char *llid_trace_lib(int type)
-{ static char b[32]; snprintf(b,sizeof(b),"llid_type_%d",type); return b; }
 
 char *prop_flags_ascii_get(int prop_flags)
 { static char b[32]; snprintf(b,sizeof(b),"0x%x",prop_flags); return b; }
@@ -235,8 +134,34 @@ void send_tap_add(int llid,int tid,char *name)
   {SEND("{\"fctident\":\"tap_add\",\"tid\":%d,\"name\":\"%s\"}",tid,name);}
 void send_a2b_add(int llid,int tid,char *name)
   {SEND("{\"fctident\":\"a2b_add\",\"tid\":%d,\"name\":\"%s\"}",tid,name);}
+void send_sat_add(int llid,int tid,char *name,int gw,int st)
+  {SEND("{\"fctident\":\"sat_add\",\"tid\":%d,\"name\":\"%s\",\"gateways\":%d,"
+        "\"terminals\":%d}",tid,name,gw,st);}
+void send_lte_add(int llid,int tid,char *name,int enb,int pdn,int ue,int nr,
+                  int gnb)
+  {SEND("{\"fctident\":\"lte_add\",\"tid\":%d,\"name\":\"%s\",\"enbs\":%d,"
+        "\"pdns\":%d,\"ues\":%d,\"nr\":%d,\"gnbs\":%d}",tid,name,enb,pdn,ue,
+        nr,gnb);}
+void send_bt_add(int llid,int tid,char *name)
+  {SEND("{\"fctident\":\"bt_add\",\"tid\":%d,\"name\":\"%s\"}",tid,name);}
+/* ident of a name and a text of the user, its quotes escaped */
+static void send_text(int llid,int tid,char *ident,char *name,char *key,
+                      char *txt)
+{
+  int len=sprintf(sndbuf,"{\"fctident\":\"%s\",\"tid\":%d,"
+                  "\"name\":\"%s\",\"%s\":\"",ident,tid,name,key);
+  len+=json_escape(sndbuf+len,txt?txt:"",MAX_SIZE_BIGGEST_MSG-len);
+  len+=sprintf(sndbuf+len,"\"}");
+  my_msg_mngt_tx(llid,len,sndbuf);
+}
 void send_a2b_cnf(int llid,int tid,char *name,char *cmd)
-  {SEND("{\"fctident\":\"a2b_cnf\",\"tid\":%d,\"name\":\"%s\",\"cmd\":\"%s\"}",tid,name,cmd);}
+  {send_text(llid,tid,"a2b_cnf",name,"cmd",cmd);}
+void send_sat_cnf(int llid,int tid,char *name,char *cmd)
+  {send_text(llid,tid,"sat_cnf",name,"cmd",cmd);}
+void send_lte_cnf(int llid,int tid,char *name,char *cmd)
+  {send_text(llid,tid,"lte_cnf",name,"cmd",cmd);}
+void send_map_cnf(int llid,int tid,char *name,char *cmd)
+  {send_text(llid,tid,"map_cnf",name,"cmd",cmd);}
 void send_c2c_cnf(int llid,int tid,char *name,char *cmd)
   {SEND("{\"fctident\":\"c2c_cnf\",\"tid\":%d,\"name\":\"%s\",\"cmd\":\"%s\"}",tid,name,cmd);}
 void send_nat_cnf(int llid,int tid,char *name,char *cmd)
@@ -247,18 +172,14 @@ void send_lan_cnf(int llid,int tid,char *name,char *cmd)
   {SEND("{\"fctident\":\"lan_cnf\",\"tid\":%d,\"name\":\"%s\",\"cmd\":\"%s\"}",tid,name,cmd);}
 void send_snf_add(int llid,int tid,char *name,int num,int val)
   {SEND("{\"fctident\":\"snf_add\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,\"val\":%d}",tid,name,num,val);}
+void send_link_cnf(int llid,int tid,char *name,int num,int up)
+  {SEND("{\"fctident\":\"link_cnf\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,\"up\":%d}",tid,name,num,up);}
 void send_item_pos(int llid,int tid,char *name,int x,int y)
   {SEND("{\"fctident\":\"item_pos\",\"tid\":%d,\"name\":\"%s\",\"x\":%d,\"y\":%d}",tid,name,x,y);}
 void send_item_poseth(int llid,int tid,char *name,int num,int deg)
   {SEND("{\"fctident\":\"item_poseth\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,\"deg\":%d}",tid,name,num,deg);}
 void send_item_note(int llid,int tid,char *name,char *txt)
-{
-  int len=sprintf(sndbuf,"{\"fctident\":\"item_note\",\"tid\":%d,"
-                  "\"name\":\"%s\",\"txt\":\"",tid,name);
-  len+=json_escape(sndbuf+len,txt?txt:"",MAX_SIZE_BIGGEST_MSG-len);
-  len+=sprintf(sndbuf+len,"\"}");
-  my_msg_mngt_tx(llid,len,sndbuf);
-}
+  {send_text(llid,tid,"item_note",name,"txt",txt);}
 void send_status_ok(int llid,int tid,char *txt)
 {
   int len=sprintf(sndbuf,"{\"fctident\":\"status_ok\",\"tid\":%d,\"txt\":\"",tid);
@@ -279,117 +200,40 @@ void send_add_lan_endp(int llid,int tid,char *name,int num,char *lan)
   {SEND("{\"fctident\":\"add_lan_endp\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,\"lan\":\"%s\"}",tid,name,num,lan);}
 void send_del_lan_endp(int llid,int tid,char *name,int num,char *lan)
   {SEND("{\"fctident\":\"del_lan_endp\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,\"lan\":\"%s\"}",tid,name,num,lan);}
-void send_kill_uml_clownix(int llid,int tid)
-  {SEND("{\"fctident\":\"kill_uml_clownix\",\"tid\":%d}",tid);}
 void send_del_all(int llid,int tid)
   {SEND("{\"fctident\":\"del_all\",\"tid\":%d}",tid);}
-void send_work_dir_req(int llid,int tid)
-  {SEND("{\"fctident\":\"work_dir_req\",\"tid\":%d}",tid);}
 void send_eventfull_sub(int llid,int tid)
   {SEND("{\"fctident\":\"eventfull_sub\",\"tid\":%d}",tid);}
-void send_images_req(int llid,int tid)
-  {SEND("{\"fctident\":\"images_req\",\"tid\":%d}",tid);}
 void send_slowperiodic_sub(int llid,int tid)
   {SEND("{\"fctident\":\"slowperiodic_sub\",\"tid\":%d}",tid);}
-void send_list_pid_req(int llid,int tid)
-  {SEND("{\"fctident\":\"list_pid_req\",\"tid\":%d}",tid);}
-void send_list_commands_req(int llid,int tid,int is_layout)
-  {SEND("{\"fctident\":\"list_commands_req\",\"tid\":%d,\"is_layout\":%d}",tid,is_layout);}
+void send_list_commands_req(int llid,int tid)
+  {SEND("{\"fctident\":\"list_commands_req\",\"tid\":%d}",tid);}
 void send_topo_small_event_sub(int llid,int tid)
   {SEND("{\"fctident\":\"topo_small_event_sub\",\"tid\":%d}",tid);}
 void send_event_topo_sub(int llid,int tid)
   {SEND("{\"fctident\":\"event_topo_sub\",\"tid\":%d}",tid);}
-void send_trace_sub(int llid,int tid,int kind,int sub_on)
-  {SEND("{\"fctident\":\"trace_sub\",\"tid\":%d,\"kind\":%d,\"sub_on\":%d}",
-        tid,kind,sub_on);}
-static const char g_b64[] =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-static int b64_encode(char *dst, const uint8_t *src, int len)
-{
-  int i, o = 0;
-  for (i = 0; i + 2 < len; i += 3)
-    {
-    dst[o++] = g_b64[(src[i] >> 2) & 0x3f];
-    dst[o++] = g_b64[((src[i] & 0x03) << 4) | ((src[i+1] >> 4) & 0x0f)];
-    dst[o++] = g_b64[((src[i+1] & 0x0f) << 2) | ((src[i+2] >> 6) & 0x03)];
-    dst[o++] = g_b64[src[i+2] & 0x3f];
-    }
-  if (i < len)
-    {
-    dst[o++] = g_b64[(src[i] >> 2) & 0x3f];
-    if (i + 1 < len)
-      {
-      dst[o++] = g_b64[((src[i] & 0x03) << 4) | ((src[i+1] >> 4) & 0x0f)];
-      dst[o++] = g_b64[(src[i+1] & 0x0f) << 2];
-      }
-    else
-      dst[o++] = g_b64[(src[i] & 0x03) << 4];
-    while (o & 3)
-      dst[o++] = '=';
-    }
-  dst[o] = 0;
-  return o;
-}
-
-static int b64_val(int c)
-{
-  if ((c >= 'A') && (c <= 'Z')) return c - 'A';
-  if ((c >= 'a') && (c <= 'z')) return c - 'a' + 26;
-  if ((c >= '0') && (c <= '9')) return c - '0' + 52;
-  if (c == '+') return 62;
-  if (c == '/') return 63;
-  return -1;
-}
-
-static int b64_decode(uint8_t *dst, const char *src, int dstmax)
-{
-  int acc = 0, bits = 0, v, o = 0;
-  while (*src)
-    {
-    v = b64_val((unsigned char) *src++);
-    if (v < 0)
-      continue;
-    acc = (acc << 6) | v;
-    bits += 6;
-    if (bits >= 8)
-      {
-      bits -= 8;
-      if (o >= dstmax)
-        return -1;
-      dst[o++] = (uint8_t) ((acc >> bits) & 0xff);
-      }
-    }
-  return o;
-}
-
-void send_pcap_open(int llid,int tid,char *name,int num,char *filter)
-  {
-  /* The filter is free text from a person: escaped like any other. */
-  int len=sprintf(sndbuf,"{\"fctident\":\"pcap_open\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,\"filter\":\"",tid,name?name:"",num);
-  len+=json_escape(sndbuf+len,filter?filter:"",MAX_SIZE_BIGGEST_MSG-len);
-  len+=sprintf(sndbuf+len,"\"}");
-  my_msg_mngt_tx(llid,len,sndbuf);
-  }
-void send_pcap_close(int llid,int tid,char *name,int num)
-  {SEND("{\"fctident\":\"pcap_close\",\"tid\":%d,\"name\":\"%s\",\"num\":%d}",tid,name?name:"",num);}
-
 void send_pcap_traffic(int llid,int tid,char *name,int num,int type,
                        uint32_t pkt_nb,uint32_t sec,uint32_t usec,
                        int caplen,int len,uint8_t *data)
 {
-  int ln;
-  if ((caplen < 0) || (caplen > MAX_PCAP_PKT_LEN))
-    {
-    KERR("ERROR pcap_traffic caplen %d refused", caplen);
-    return;
-    }
-  ln = sprintf(sndbuf,
+  int ln = sprintf(sndbuf,
        "{\"fctident\":\"pcap_traffic\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,"
        "\"type\":%d,\"pkt_nb\":%u,\"sec\":%u,\"usec\":%u,"
        "\"caplen\":%d,\"len\":%d,\"data\":\"",
        tid,name?name:"",num,type,pkt_nb,sec,usec,caplen,len);
-  ln += b64_encode(sndbuf+ln, data?data:(uint8_t *)"", caplen);
+  ln += EVP_EncodeBlock((unsigned char *) sndbuf+ln, data, caplen);
+  ln += sprintf(sndbuf+ln, "\"}");
+  my_msg_mngt_tx(llid,ln,sndbuf);
+}
+
+void send_pcap_records(int llid,int tid,char *name,int num,
+                       uint32_t pkt_nb,int nb,int len,uint8_t *data)
+{
+  int ln = sprintf(sndbuf,
+       "{\"fctident\":\"pcap_traffic\",\"tid\":%d,\"name\":\"%s\",\"num\":%d,"
+       "\"type\":%d,\"pkt_nb\":%u,\"nb\":%d,\"data\":\"",
+       tid,name?name:"",num,PCAP_TYPE_RECORDS,pkt_nb,nb);
+  ln += EVP_EncodeBlock((unsigned char *) sndbuf+ln, data, len);
   ln += sprintf(sndbuf+ln, "\"}");
   my_msg_mngt_tx(llid,ln,sndbuf);
 }
@@ -404,8 +248,6 @@ void send_trace(int llid,int tid,int kind,char *name,char *txt)
 }
 void send_vmcmd(int llid,int tid,char *name,int vmcmd,int param)
   {SEND("{\"fctident\":\"vmcmd\",\"tid\":%d,\"name\":\"%s\",\"cmd\":%d,\"param\":%d}",tid,name?name:"",vmcmd,param);}
-void send_ovs_cmd_req(int llid,int tid,char *tool,char *args)
-  {SEND("{\"fctident\":\"ovs_cmd_req\",\"tid\":%d,\"tool\":\"%s\",\"args\":\"%s\"}",tid,tool?tool:"",args?args:"");}
 void send_sav_vm(int llid,int tid,char *name,char *path)
   {SEND("{\"fctident\":\"sav_vm\",\"tid\":%d,\"name\":\"%s\",\"path\":\"%s\"}",tid,name,path);}
 void send_sync_wireshark_req(int llid,int tid,char *name,int num,int cmd)
@@ -426,54 +268,49 @@ void send_list_pid_resp(int llid,int tid,int qty,t_pid_lst *pid)
   len=sprintf(sndbuf,"{\"fctident\":\"list_pid_resp\",\"tid\":%d,\"qty\":%d,\"items\":[",tid,qty);
   for(i=0;i<qty;i++)
     len+=sprintf(sndbuf+len,
-                 "%s{\"name\":\"%s\",\"pid\":%d,\"cpu\":%d,\"rss\":%d}",
+                 "%s{\"name\":\"%s\",\"pid\":%d,\"cpu\":%d,\"rss\":%d,"
+                 "\"cpu_now\":%d}",
                  i?",":"",pid?pid[i].name:"",pid?pid[i].pid:0,
-                 pid?pid[i].cpu_tenth:0,pid?pid[i].rss_kb:0);
+                 pid?pid[i].cpu_tenth:0,pid?pid[i].rss_kb:0,
+                 pid?pid[i].cpu_now:0);
+  len+=sprintf(sndbuf+len,"]}");
+  my_msg_mngt_tx(llid,len,sndbuf);
+}
+
+/* the lines of an answer, escaped and bounded */
+static void send_lines(int llid,int len,char *what,int qty,
+                       t_list_commands *list)
+{
+  int i;
+  for(i=0;i<qty;i++)
+    {
+    if (len > MAX_SIZE_BIGGEST_MSG - 2*MAX_LIST_COMMANDS_LEN - 16)
+      {
+      KERR("WARNING %s cut at %d of %d lines", what, i, qty);
+      break;
+      }
+    len+=sprintf(sndbuf+len,"%s\"",i?",":"");
+    len+=json_escape(sndbuf+len,list?list[i].cmd:"",MAX_SIZE_BIGGEST_MSG-len);
+    len+=sprintf(sndbuf+len,"\"");
+    }
   len+=sprintf(sndbuf+len,"]}");
   my_msg_mngt_tx(llid,len,sndbuf);
 }
 
 void send_list_commands_resp(int llid,int tid,int qty,t_list_commands *list)
 {
-  int i, len;
-  len=sprintf(sndbuf,"{\"fctident\":\"list_commands_resp\",\"tid\":%d,\"qty\":%d,\"items\":[",tid,qty);
-  /* Escaped and bounded, as the ovs reply below: a line may carry quotes. */
-  for(i=0;i<qty;i++)
-    {
-    if (len > MAX_SIZE_BIGGEST_MSG - 2*MAX_LIST_COMMANDS_LEN - 16)
-      {
-      KERR("WARNING list_commands_resp cut at %d of %d lines", i, qty);
-      break;
-      }
-    len+=sprintf(sndbuf+len,"%s\"",i?",":"");
-    len+=json_escape(sndbuf+len,list?list[i].cmd:"",MAX_SIZE_BIGGEST_MSG-len);
-    len+=sprintf(sndbuf+len,"\"");
-    }
-  len+=sprintf(sndbuf+len,"]}");
-  my_msg_mngt_tx(llid,len,sndbuf);
+  int len=sprintf(sndbuf,"{\"fctident\":\"list_commands_resp\",\"tid\":%d,"
+                  "\"qty\":%d,\"items\":[",tid,qty);
+  send_lines(llid,len,"list_commands_resp",qty,list);
 }
 
-void send_ovs_cmd_resp(int llid,int tid,char *tool,int status,int qty,
+void send_tool_resp(int llid,int tid,char *tool,int status,int qty,
                        t_list_commands *list)
 {
-  int i, len;
-  len=sprintf(sndbuf,"{\"fctident\":\"ovs_cmd_resp\",\"tid\":%d,"
-                     "\"tool\":\"%s\",\"status\":%d,\"qty\":%d,\"items\":[",
-              tid,tool?tool:"",status,qty);
-  /* Escaped (ovs output holds quotes and braces) and bounded (5000 lines of 256). */
-  for(i=0;i<qty;i++)
-    {
-    if (len > MAX_SIZE_BIGGEST_MSG - 2*MAX_LIST_COMMANDS_LEN - 16)
-      {
-      KERR("WARNING ovs_cmd_resp for %s cut at %d of %d lines", tool, i, qty);
-      break;
-      }
-    len+=sprintf(sndbuf+len,"%s\"",i?",":"");
-    len+=json_escape(sndbuf+len,list?list[i].cmd:"",MAX_SIZE_BIGGEST_MSG-len);
-    len+=sprintf(sndbuf+len,"\"");
-    }
-  len+=sprintf(sndbuf+len,"]}");
-  my_msg_mngt_tx(llid,len,sndbuf);
+  int len=sprintf(sndbuf,"{\"fctident\":\"ovs_cmd_resp\",\"tid\":%d,"
+                  "\"tool\":\"%s\",\"status\":%d,\"qty\":%d,\"items\":[",
+                  tid,tool?tool:"",status,qty);
+  send_lines(llid,len,tool?tool:"ovs_cmd_resp",qty,list);
 }
 
 void send_eventfull(int llid,int tid,int nb_endp,t_eventfull_endp *endp)
@@ -496,17 +333,38 @@ static void send_slowp(int llid,int tid,int nb,t_slowperiodic *s,const char *msg
   int i, len;
   len=sprintf(sndbuf,"{\"fctident\":\"%s\",\"tid\":%d,\"nb\":%d,\"items\":[",msg,tid,nb);
   for(i=0;i<nb;i++)
-    len+=sprintf(sndbuf+len,"%s\"%s\"",i?",":"",s?s[i].name:"");
+    {
+    len+=sprintf(sndbuf+len,"%s\"",i?",":"");
+    len+=json_escape(sndbuf+len,s?s[i].name:"",MAX_SIZE_BIGGEST_MSG-len);
+    len+=sprintf(sndbuf+len,"\"");
+    }
   len+=sprintf(sndbuf+len,"]}");
   my_msg_mngt_tx(llid,len,sndbuf);
 }
+
+/* ,"key":"txt": what the user writes, a quote in it ends no string; before
+   the tables, a { or a } in it is not taken for one of theirs */
+static int emit_text(int len, char *key, char *txt)
+{
+  len+=sprintf(sndbuf+len,",\"%s\":\"",key);
+  len+=json_escape(sndbuf+len,txt,MAX_SIZE_BIGGEST_MSG-len);
+  len+=sprintf(sndbuf+len,"\"");
+  return len;
+}
+
 void send_images_resp(int llid,int tid,char *runner,int qty,t_image_item *it)
 {
   int i, len;
-  len=sprintf(sndbuf,"{\"fctident\":\"images_resp\",\"tid\":%d,\"runner\":\"%s\",\"qty\":%d,\"items\":[",tid,runner,qty);
+  len=sprintf(sndbuf,"{\"fctident\":\"images_resp\",\"tid\":%d,\"qty\":%d",tid,qty);
+  len=emit_text(len,"runner",runner);
+  len+=sprintf(sndbuf+len,",\"items\":[");
   for(i=0;i<qty;i++)
-    len+=sprintf(sndbuf+len,"%s{\"kind\":\"%s\",\"name\":\"%s\",\"owner\":\"%s\"}",
-                 i?",":"",it[i].kind,it[i].name,it[i].owner);
+    {
+    len+=sprintf(sndbuf+len,"%s{\"kind\":\"%s\"",i?",":"",it[i].kind);
+    len=emit_text(len,"owner",it[i].owner);
+    len=emit_text(len,"name",it[i].name);
+    len+=sprintf(sndbuf+len,"}");
+    }
   len+=sprintf(sndbuf+len,"]}");
   my_msg_mngt_tx(llid,len,sndbuf);
 }
@@ -515,6 +373,20 @@ void send_slowperiodic_qcow2(int llid,int tid,int nb,t_slowperiodic *s)
 void send_slowperiodic_cnt(int llid,int tid,int nb,t_slowperiodic *s)
   {send_slowp(llid,tid,nb,s,"slowperiodic_cnt");}
 
+static int emit_kvm_paths(int len, t_topo_kvm *kvm)
+{
+  len=emit_text(len,"added_cdrom",kvm->added_cdrom);
+  len=emit_text(len,"added_disk",kvm->added_disk);
+  len=emit_text(len,"rootfs_used",kvm->rootfs_used);
+  return emit_text(len,"rootfs_backing",kvm->rootfs_backing);
+}
+
+static int emit_env_vmount(int len, t_topo_cnt *cnt)
+{
+  len=emit_text(len,"startup_env",cnt->startup_env);
+  return emit_text(len,"vmount",cnt->vmount);
+}
+
 void send_add_vm(int llid,int tid,t_topo_kvm *kvm)
 {
   int len;
@@ -522,21 +394,16 @@ void send_add_vm(int llid,int tid,t_topo_kvm *kvm)
               my_msg_mngt_tx(llid,len,sndbuf); return; }
   len=sprintf(sndbuf,
     "{\"fctident\":\"add_vm\",\"tid\":%d,"
-    "\"name\":\"%s\",\"vm_id\":%d,\"color\":%d,"
+    "\"name\":\"%s\",\"vm_id\":%d,"
     "\"vm_config_flags\":%d,"
     "\"mem\":%d,\"cpu\":%d,\"nb_tot_nb_vwif\":%d,\"nb_tot_eth\":%d,",
-    tid,kvm->name,kvm->vm_id,kvm->color,
+    tid,kvm->name,kvm->vm_id,
     kvm->vm_config_flags,
     kvm->mem,kvm->cpu,kvm->nb_tot_nb_vwif,kvm->nb_tot_eth);
   len+=emit_eth_table(sndbuf+len,kvm->eth_table,kvm->nb_tot_eth);
-  len+=sprintf(sndbuf+len,
-    ",\"rootfs_input\":\"%s\","
-    "\"install_cdrom\":\"%s\",\"added_cdrom\":\"%s\","
-    "\"added_disk\":\"%s\",\"rootfs_used\":\"%s\","
-    "\"rootfs_backing\":\"%s\"}",
-    kvm->rootfs_input,
-    kvm->install_cdrom,kvm->added_cdrom,kvm->added_disk,
-    kvm->rootfs_used,kvm->rootfs_backing);
+  len=emit_text(len,"rootfs_input",kvm->rootfs_input);
+  len=emit_kvm_paths(len,kvm);
+  len+=sprintf(sndbuf+len,"}");
   my_msg_mngt_tx(llid,len,sndbuf);
 }
 
@@ -611,18 +478,17 @@ void send_cnt_add(int llid,int tid,t_topo_cnt *cnt)
               my_msg_mngt_tx(llid,len,sndbuf); return; }
   len=sprintf(sndbuf,
     "{\"fctident\":\"cnt_add\",\"tid\":%d,"
-    "\"brandtype\":\"%s\",\"name\":\"%s\","
-    "\"is_persistent\":%d,\"is_privileged\":%d,"
-    "\"vm_id\":%d,\"color\":%d,\"image\":\"%s\","
+    "\"name\":\"%s\","
+    "\"is_persistent\":%d,"
+    "\"vm_id\":%d,\"image\":\"%s\","
     "\"ping_ok\":%d,\"nb_tot_nb_vwif\":%d,\"nb_tot_eth\":%d,",
-    tid,cnt->brandtype,cnt->name,
-    cnt->is_persistent,cnt->is_privileged,
-    cnt->vm_id,cnt->color,cnt->image,
+    tid,cnt->name,
+    cnt->is_persistent,
+    cnt->vm_id,cnt->image,
     cnt->ping_ok,cnt->nb_tot_nb_vwif,cnt->nb_tot_eth);
   len+=emit_eth_table(sndbuf+len,cnt->eth_table,cnt->nb_tot_eth);
-  len+=sprintf(sndbuf+len,
-    ",\"startup_env\":\"%s\",\"vmount\":\"%s\"}",
-    cnt->startup_env,cnt->vmount);
+  len=emit_env_vmount(len,cnt);
+  len+=sprintf(sndbuf+len,"}");
   my_msg_mngt_tx(llid,len,sndbuf);
 }
 
@@ -634,10 +500,12 @@ void send_work_dir_resp(int llid,int tid,t_topo_clc *clc)
   len=sprintf(sndbuf,
     "{\"fctident\":\"work_dir_resp\",\"tid\":%d,"
     "\"version\":\"%s\",\"network\":\"%s\","
-    "\"username\":\"%s\",\"bin_dir\":\"%s\","
-    "\"server_port\":%d,\"web_port\":%d}",
-    tid,clc->version,clc->network,clc->username,clc->bin_dir,
+    "\"bin_dir\":\"%s\","
+    "\"server_port\":%d,\"web_port\":%d",
+    tid,clc->version,clc->network,clc->bin_dir,
     clc->server_port,clc->web_port);
+  len=emit_text(len,"username",clc->username);
+  len+=sprintf(sndbuf+len,"}");
   my_msg_mngt_tx(llid,len,sndbuf);
 }
 
@@ -653,37 +521,40 @@ void send_event_topo(int llid,int tid,t_topo_info *topo)
   len=sprintf(sndbuf,
     "{\"fctident\":\"event_topo\",\"tid\":%d,\"conf_rank\":%d,"
     "\"version\":\"%s\",\"network\":\"%s\","
-    "\"username\":\"%s\",\"bin_dir\":\"%s\","
+    "\"bin_dir\":\"%s\","
     "\"server_port\":%d,"
     "\"nb_cnt\":%d,\"nb_kvm\":%d,"
     "\"nb_c2c\":%d,\"nb_tap\":%d,\"nb_phy\":%d,"
-    "\"nb_a2b\":%d,\"nb_nat\":%d,\"nb_endp\":%d,"
-    "\"nb_info_phy\":%d,\"nb_bridges\":%d,",
+    "\"nb_a2b\":%d,\"nb_sat\":%d,\"nb_lte\":%d,\"nb_bt\":%d,"
+    "\"nb_nat\":%d,\"nb_endp\":%d,\"nb_info_phy\":%d",
     tid,topo->conf_rank,
-    cf->version,cf->network,cf->username,cf->bin_dir,
+    cf->version,cf->network,cf->bin_dir,
     cf->server_port,
     topo->nb_cnt,topo->nb_kvm,
     topo->nb_c2c,topo->nb_tap,topo->nb_phy,
-    topo->nb_a2b,topo->nb_nat,topo->nb_endp,
-    topo->nb_info_phy,topo->nb_bridges);
+    topo->nb_a2b,topo->nb_sat,topo->nb_lte,topo->nb_bt,topo->nb_nat,
+    topo->nb_endp,
+    topo->nb_info_phy);
+  len=emit_text(len,"username",cf->username);
 
-  len+=sprintf(sndbuf+len,"\"cnt\":[");
+  len+=sprintf(sndbuf+len,",\"cnt\":[");
   for(i=0;i<topo->nb_cnt;i++){
     t_topo_cnt *c=&topo->cnt[i];
     len+=sprintf(sndbuf+len,
-      "%s{\"brandtype\":\"%s\",\"name\":\"%s\","
-      "\"is_persistent\":%d,\"is_privileged\":%d,"
-      "\"vm_id\":%d,\"color\":%d,\"image\":\"%s\","
-      "\"ping_ok\":%d,\"nb_tot_nb_vwif\":%d,\"nb_tot_eth\":%d,",
-      i?",":"",c->brandtype,c->name,
-      c->is_persistent,c->is_privileged,
-      c->vm_id,c->color,c->image,
+      "%s{\"name\":\"%s\","
+      "\"is_persistent\":%d,"
+      "\"vm_id\":%d,\"image\":\"%s\","
+      "\"ping_ok\":%d,\"nb_tot_nb_vwif\":%d,\"nb_tot_eth\":%d",
+      i?",":"",c->name,
+      c->is_persistent,
+      c->vm_id,c->image,
       c->ping_ok,c->nb_tot_nb_vwif,c->nb_tot_eth);
+    len=emit_env_vmount(len,c);
+    sndbuf[len++]=',';
     len+=emit_eth_table(sndbuf+len,c->eth_table,c->nb_tot_eth);
     len+=emit_vwif_air(sndbuf+len,c->nb_tot_nb_vwif,c->vwif_air);
     len+=emit_vwif_endp(sndbuf+len,c->nb_tot_nb_vwif,c->vwif_endp_type);
-    len+=sprintf(sndbuf+len,",\"startup_env\":\"%s\",\"vmount\":\"%s\"}",
-                 c->startup_env,c->vmount);
+    len+=sprintf(sndbuf+len,"}");
   }
   len+=sprintf(sndbuf+len,"],");
 
@@ -691,18 +562,15 @@ void send_event_topo(int llid,int tid,t_topo_info *topo)
   for(i=0;i<topo->nb_kvm;i++){
     t_topo_kvm *k=&topo->kvm[i];
     len+=sprintf(sndbuf+len,
-      "%s{\"name\":\"%s\",\"vm_id\":%d,\"color\":%d,"
-      "\"install_cdrom\":\"%s\",\"added_cdrom\":\"%s\","
-      "\"added_disk\":\"%s\","
-      "\"rootfs_used\":\"%s\",\"rootfs_backing\":\"%s\","
+      "%s{\"name\":\"%s\",\"vm_id\":%d,"
       "\"vm_config_flags\":%d,"
       "\"mem\":%d,\"cpu\":%d,\"ping_ok\":%d,\"nb_tot_nb_vwif\":%d,"
-      "\"nb_tot_eth\":%d,",
-      i?",":"",k->name,k->vm_id,k->color,
-      k->install_cdrom,k->added_cdrom,k->added_disk,
-      k->rootfs_used,k->rootfs_backing,
+      "\"nb_tot_eth\":%d",
+      i?",":"",k->name,k->vm_id,
       k->vm_config_flags,k->mem,k->cpu,
       k->ping_ok,k->nb_tot_nb_vwif,k->nb_tot_eth);
+    len=emit_kvm_paths(len,k);
+    sndbuf[len++]=',';
     len+=emit_eth_table(sndbuf+len,k->eth_table,k->nb_tot_eth);
     len+=emit_vwif_air(sndbuf+len,k->nb_tot_nb_vwif,k->vwif_air);
     len+=emit_vwif_endp(sndbuf+len,k->nb_tot_nb_vwif,k->vwif_endp_type);
@@ -747,6 +615,41 @@ void send_event_topo(int llid,int tid,t_topo_info *topo)
                  i?",":"",topo->a2b[i].name,topo->a2b[i].endp_type0,topo->a2b[i].endp_type1);
   len+=sprintf(sndbuf+len,"],");
 
+  /* endp_type: one per attachment, gateways from 0, terminals from
+     SAT_MAX_GW */
+  len+=sprintf(sndbuf+len,"\"sat\":[");
+  for(i=0;i<topo->nb_sat;i++){
+    len+=sprintf(sndbuf+len,"%s{\"name\":\"%s\",\"gateways\":%d,\"terminals\":%d,"
+                 "\"sky\":%d,\"endp_type\":\"",i?",":"",topo->sat[i].name,
+                 topo->sat[i].gw,topo->sat[i].st,topo->sat[i].sky);
+    for(j=0;(j<SAT_MAX_GW+topo->sat[i].st)&&(j<SAT_MAX_SIDE);j++)
+      len+=sprintf(sndbuf+len,"%s%d",j?",":"",topo->sat[i].endp_type[j]);
+    len+=sprintf(sndbuf+len,"\"}");
+  }
+  len+=sprintf(sndbuf+len,"],");
+
+  /* endp_type: one per attachment, pdns from 0, ues from LTE_MAX_PDN */
+  len+=sprintf(sndbuf+len,"\"lte\":[");
+  for(i=0;i<topo->nb_lte;i++){
+    len+=sprintf(sndbuf+len,"%s{\"name\":\"%s\",\"enbs\":%d,\"pdns\":%d,"
+                 "\"ues\":%d,\"sky\":%d,\"nr\":%d,\"gnbs\":%d,"
+                 "\"endp_type\":\"",
+                 i?",":"",topo->lte[i].name,topo->lte[i].enb,
+                 topo->lte[i].pdn,topo->lte[i].ue,topo->lte[i].sky,
+                 topo->lte[i].nr,topo->lte[i].gnb);
+    for(j=0;(j<LTE_MAX_PDN+topo->lte[i].ue)&&(j<LTE_MAX_SIDE);j++)
+      len+=sprintf(sndbuf+len,"%s%d",j?",":"",topo->lte[i].endp_type[j]);
+    len+=sprintf(sndbuf+len,"\"}");
+  }
+  len+=sprintf(sndbuf+len,"],");
+
+  /* kvms: the kvm of the air, a space between two */
+  len+=sprintf(sndbuf+len,"\"bt\":[");
+  for(i=0;i<topo->nb_bt;i++)
+    len+=sprintf(sndbuf+len,"%s{\"name\":\"%s\",\"sky\":%d,\"kvms\":\"%s\"}",
+                 i?",":"",topo->bt[i].name,topo->bt[i].sky,topo->bt[i].kvms);
+  len+=sprintf(sndbuf+len,"],");
+
   len+=sprintf(sndbuf+len,"\"nat\":[");
   for(i=0;i<topo->nb_nat;i++)
     len+=sprintf(sndbuf+len,"%s{\"name\":\"%s\",\"endp_type\":%d}",
@@ -768,17 +671,6 @@ void send_event_topo(int llid,int tid,t_topo_info *topo)
   len+=sprintf(sndbuf+len,"\"info_phy\":[");
   for(i=0;i<topo->nb_info_phy;i++)
     len+=sprintf(sndbuf+len,"%s\"%s\"",i?",":"",topo->info_phy[i].name);
-  len+=sprintf(sndbuf+len,"],");
-
-  len+=sprintf(sndbuf+len,"\"bridges\":[");
-  for(i=0;i<topo->nb_bridges;i++){
-    t_topo_bridges *b=&topo->bridges[i];
-    len+=sprintf(sndbuf+len,"%s{\"br\":\"%s\",\"nb_ports\":%d,\"ports\":[",
-                 i?",":"",b->br,b->nb_ports);
-    for(j=0;j<b->nb_ports;j++)
-      len+=sprintf(sndbuf+len,"%s\"%s\"",j?",":"",b->ports[j]);
-    len+=sprintf(sndbuf+len,"]}");
-  }
   len+=sprintf(sndbuf+len,"]}");
   my_msg_mngt_tx(llid,len,sndbuf);
 }
@@ -833,317 +725,44 @@ void send_c2c_peer_ping(int llid,int tid,char *c2c_name,int status)
   my_msg_mngt_tx(llid,len,sndbuf);
 }
 
-/* A packet does not fit the stack buffers the other decoders use: 64k of
-   payload is 88k of base64. */
-static void decode_pcap_traffic(int llid, int tid, char *buf)
-{
-  static char    b64[((MAX_PCAP_PKT_LEN/3)+2)*4 + 16];
-  static uint8_t raw[MAX_PCAP_PKT_LEN];
-  char name[MAX_NAME_LEN];
-  int num=0, type=0, caplen=0, len=0, got;
-  int pkt_nb=0, sec=0, usec=0;
-
-  json_get_str(buf,"name",name,MAX_NAME_LEN);
-  json_get_int(buf,"num",&num);
-  json_get_int(buf,"type",&type);
-  json_get_int(buf,"pkt_nb",&pkt_nb);
-  json_get_int(buf,"sec",&sec);
-  json_get_int(buf,"usec",&usec);
-  json_get_int(buf,"caplen",&caplen);
-  json_get_int(buf,"len",&len);
-  json_get_str(buf,"data",b64,sizeof(b64));
-  got = b64_decode(raw, b64, sizeof(raw));
-  if (got < 0)
-    {
-    KERR("ERROR pcap_traffic %s %d payload too big", name, num);
-    return;
-    }
-  if (got != caplen)
-    {
-    KERR("ERROR pcap_traffic %s %d caplen %d but %d bytes", name, num,
-         caplen, got);
-    caplen = got;
-    }
-  recv_pcap_traffic(llid, tid, name, num, type, (uint32_t) pkt_nb,
-                    (uint32_t) sec, (uint32_t) usec, caplen, len, raw);
-}
-
-/* A whole qemu command line: too big for the decode_simple_msgs buffers. */
-static void decode_trace(int llid, int tid, char *buf)
-{
-  static char txt[MAX_TRACE_LEN];
-  char name[MAX_NAME_LEN];
-  int kind=0;
-  json_get_int(buf,"kind",&kind);
-  json_get_str(buf,"name",name,MAX_NAME_LEN);
-  json_get_str(buf,"txt",txt,sizeof(txt));
-  recv_trace(llid,tid,kind,name,txt);
-}
-
-static void decode_simple_msgs(int llid, int tid, int bnd, char *buf)
-{
-  char name[MAX_NAME_LEN];
-  char txt[MAX_PRINT_LEN];
-  char str1[MAX_PATH_LEN];
-
-  switch(bnd) {
-  case bnd_work_dir_req:           recv_work_dir_req(llid,tid);           break;
-  case bnd_kill_uml_clownix:       recv_kill_uml_clownix(llid,tid);       break;
-  case bnd_del_all:                recv_del_all(llid,tid);                break;
-  case bnd_list_pid_req:           recv_list_pid_req(llid,tid);           break;
-  case bnd_images_req:             recv_images_req(llid,tid);             break;
-  case bnd_eventfull_sub:          recv_eventfull_sub(llid,tid);          break;
-  case bnd_slowperiodic_sub:       recv_slowperiodic_sub(llid,tid);       break;
-  case bnd_topo_small_event_sub:   recv_topo_small_event_sub(llid,tid);   break;
-  case bnd_event_topo_sub:         recv_event_topo_sub(llid,tid);         break;
-
-  case bnd_del_name:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    recv_del_name(llid,tid,name); break;
-  case bnd_nat_add:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    memset(txt, 0, MAX_PATH_LEN);
-    json_get_str(buf,"ports",txt,MAX_PATH_LEN);
-    recv_nat_add(llid,tid,name,txt); break;
-  case bnd_tap_add:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    recv_tap_add(llid,tid,name); break;
-  case bnd_a2b_add:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    recv_a2b_add(llid,tid,name); break;
-  case bnd_phy_add: {
-    int type=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"type",&type);
-    recv_phy_add(llid,tid,name,type); break;
-  }
-  case bnd_snf_add: {
-    int num=0,val=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"num",&num); json_get_int(buf,"val",&val);
-    recv_snf_add(llid,tid,name,num,val); break;
-  }
-  case bnd_pcap_open: case bnd_pcap_close: {
-    int num=0;
-    static char filter[MAX_PCAP_FILTER_LEN];
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"num",&num);
-    if (bnd == bnd_pcap_open)
-      {
-      filter[0]=0;
-      json_get_str(buf,"filter",filter,MAX_PCAP_FILTER_LEN);
-      recv_pcap_open(llid,tid,name,num,filter);
-      }
-    else
-      recv_pcap_close(llid,tid,name,num);
-    break;
-  }
-  case bnd_item_pos: {
-    int x=0, y=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"x",&x);
-    json_get_int(buf,"y",&y);
-    recv_item_pos(llid,tid,name,x,y); break;
-  }
-  case bnd_item_poseth: {
-    int num=0, deg=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"num",&num);
-    json_get_int(buf,"deg",&deg);
-    recv_item_poseth(llid,tid,name,num,deg); break;
-  }
-  case bnd_item_note:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"txt",txt,MAX_PRINT_LEN);
-    recv_item_note(llid,tid,name,txt); break;
-  case bnd_a2b_cnf:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"cmd",txt,MAX_PRINT_LEN);
-    recv_a2b_cnf(llid,tid,name,txt); break;
-  case bnd_nat_cnf:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"cmd",txt,MAX_PRINT_LEN);
-    recv_nat_cnf(llid,tid,name,txt); break;
-  case bnd_cnt_cnf:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"cmd",txt,MAX_PRINT_LEN);
-    recv_cnt_cnf(llid,tid,name,txt); break;
-  case bnd_lan_cnf:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"cmd",txt,MAX_PRINT_LEN);
-    recv_lan_cnf(llid,tid,name,txt); break;
-  case bnd_c2c_cnf:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"cmd",txt,MAX_PRINT_LEN);
-    recv_c2c_cnf(llid,tid,name,txt); break;
-  case bnd_add_lan_endp: {
-    int num=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"num",&num);
-    json_get_str(buf,"lan",str1,MAX_NAME_LEN);
-    recv_add_lan_endp(llid,tid,name,num,str1); break;
-  }
-  case bnd_del_lan_endp: {
-    int num=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"num",&num);
-    json_get_str(buf,"lan",str1,MAX_NAME_LEN);
-    recv_del_lan_endp(llid,tid,name,num,str1); break;
-  }
-  case bnd_status_ok:
-    json_get_str(buf,"txt",txt,MAX_PRINT_LEN);
-    recv_status_ok(llid,tid,txt); break;
-  case bnd_status_ko:
-    json_get_str(buf,"reason",txt,MAX_PRINT_LEN);
-    recv_status_ko(llid,tid,txt); break;
-  case bnd_sav_vm:
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"path",str1,MAX_PATH_LEN);
-    recv_sav_vm(llid,tid,name,str1); break;
-  case bnd_ovs_cmd_req:
-    json_get_str(buf,"tool",name,MAX_NAME_LEN);
-    json_get_str(buf,"args",str1,MAX_PATH_LEN);
-    recv_ovs_cmd_req(llid,tid,name,str1); break;
-  case bnd_vmcmd: {
-    int cmd=0,param=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"cmd",&cmd); json_get_int(buf,"param",&param);
-    recv_vmcmd(llid,tid,name,cmd,param); break;
-  }
-  case bnd_list_commands_req: {
-    int is_layout=0;
-    json_get_int(buf,"is_layout",&is_layout);
-    recv_list_commands_req(llid,tid,is_layout); break;
-  }
-  case bnd_trace_sub: {
-    int kind=0,sub_on=0;
-    json_get_int(buf,"kind",&kind); json_get_int(buf,"sub_on",&sub_on);
-    recv_trace_sub(llid,tid,kind,sub_on); break;
-  }
-  case bnd_topo_small_event: {
-    char p1[MAX_PATH_LEN], p2[MAX_PATH_LEN]; int evt=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_str(buf,"param1",p1,MAX_PATH_LEN);
-    json_get_str(buf,"param2",p2,MAX_PATH_LEN);
-    json_get_int(buf,"evt",&evt);
-    recv_topo_small_event(llid,tid,name,p1,p2,evt); break;
-  }
-  case bnd_sync_wireshark_req: {
-    int num=0,cmd=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"num",&num); json_get_int(buf,"cmd",&cmd);
-    recv_sync_wireshark_req(llid,tid,name,num,cmd); break;
-  }
-  case bnd_sync_wireshark_resp: {
-    int num=0,status=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"num",&num); json_get_int(buf,"status",&status);
-    recv_sync_wireshark_resp(llid,tid,name,num,status); break;
-  }
-  default:
-    KOUT("decode_simple_msgs: unexpected bnd=%d", bnd);
-  }
-}
-
-static void decode_list_pid_resp(int llid, int tid, char *buf)
-{
-  int qty=0, i; char *p; t_pid_lst *pid;
-  json_get_int(buf,"qty",&qty);
-  if(qty<0||qty>65536) KOUT("%d",qty);
-  pid=(t_pid_lst*)clownix_malloc(qty*sizeof(t_pid_lst),7);
-  memset(pid,0,qty*sizeof(t_pid_lst));
-  p=strstr(buf,"\"items\""); if(!p) KOUT("%s",buf);
-  p=strchr(p,'[');           if(!p) KOUT("%s",buf);
-  for(i=0;i<qty;i++){
-    char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-    json_get_str(obj,"name",pid[i].name,MAX_NAME_LEN);
-    json_get_int(obj,"pid",&pid[i].pid);
-    json_get_int(obj,"cpu",&pid[i].cpu_tenth);
-    json_get_int(obj,"rss",&pid[i].rss_kb);
-    p=strchr(obj,'}'); if(!p) KOUT("%s",buf);
-  }
-  recv_list_pid_resp(llid,tid,qty,pid);
-  clownix_free(pid,__FUNCTION__);
-}
-
-static void decode_images_resp(int llid, int tid, char *buf)
-{
-  int qty=0, i; char *p; t_image_item *it; char runner[MAX_NAME_LEN];
-  json_get_int(buf,"qty",&qty);
-  if(qty<0||qty>65536) KOUT("%d",qty);
-  json_get_str(buf,"runner",runner,MAX_NAME_LEN);
-  it=(t_image_item*)clownix_malloc((qty+1)*sizeof(t_image_item),7);
-  memset(it,0,(qty+1)*sizeof(t_image_item));
-  p=strstr(buf,"\"items\""); if(!p) KOUT("%s",buf);
-  p=strchr(p,'[');           if(!p) KOUT("%s",buf);
-  for(i=0;i<qty;i++){
-    char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-    json_get_str(obj,"kind",it[i].kind,MAX_NAME_LEN);
-    json_get_str(obj,"name",it[i].name,MAX_NAME_LEN);
-    json_get_str(obj,"owner",it[i].owner,MAX_NAME_LEN);
-    p=strchr(obj,'}'); if(!p) KOUT("%s",buf);
-  }
-  recv_images_resp(llid,tid,runner,qty,it);
-  clownix_free(it,__FUNCTION__);
-}
-
-static void decode_list_commands_resp(int llid, int tid, char *buf)
+static int decode_list_commands_resp(int llid, int tid, char *buf)
 {
   int qty=0, i; char *p; t_list_commands *list;
   json_get_int(buf,"qty",&qty);
-  if(qty<0||qty>65536) KOUT("%d",qty);
+  if(BAD_QTY(qty)) {
+    KERR("ERROR a list of %d items, out of range, refused", qty);
+    return -1;
+  }
   list=(t_list_commands*)clownix_malloc(qty*sizeof(t_list_commands),7);
   memset(list,0,qty*sizeof(t_list_commands));
-  p=strstr(buf,"\"items\""); if(!p) KOUT("%s",buf);
-  p=strchr(p,'[');           if(!p) KOUT("%s",buf);
+  p=strstr(buf,"\"items\""); if(!p) UNDECODED(buf);
+  p=strchr(p,'[');           if(!p) UNDECODED(buf);
   for(i=0;i<qty;i++){
-    char *s=strchr(p,'"'); if(!s) KOUT("%s",buf); s++;
-    char *e=strchr(s,'"'); if(!e) KOUT("%s",buf);
-    int sl=(int)(e-s);
-    if(sl>=MAX_LIST_COMMANDS_LEN) sl=MAX_LIST_COMMANDS_LEN-1;
-    memcpy(list[i].cmd,s,sl); list[i].cmd[sl]=0;
-    p=e+1;
+    p=json_text(strchr(p,'"'),"items",list[i].cmd,MAX_LIST_COMMANDS_LEN);
+    if(!p) UNDECODED(buf);
   }
   recv_list_commands_resp(llid,tid,qty,list);
   clownix_free(list,__FUNCTION__);
-}
-
-static void decode_ovs_cmd_resp(int llid, int tid, char *buf)
-{
-  int qty=0, status=0, i; char *p; char tool[MAX_NAME_LEN];
-  t_list_commands *list;
-  memset(tool, 0, MAX_NAME_LEN);
-  json_get_str(buf,"tool",tool,MAX_NAME_LEN);
-  json_get_int(buf,"status",&status);
-  json_get_int(buf,"qty",&qty);
-  if(qty<0||qty>65536) KOUT("%d",qty);
-  list=(t_list_commands*)clownix_malloc(qty*sizeof(t_list_commands),7);
-  memset(list,0,qty*sizeof(t_list_commands));
-  p=strstr(buf,"\"items\""); if(!p) KOUT("%s",buf);
-  p=strchr(p,'[');           if(!p) KOUT("%s",buf);
-  for(i=0;i<qty;i++){
-    char *s=strchr(p,'"'); if(!s) KOUT("%s",buf); s++;
-    char *e=strchr(s,'"'); if(!e) KOUT("%s",buf);
-    int sl=(int)(e-s);
-    if(sl>=MAX_LIST_COMMANDS_LEN) sl=MAX_LIST_COMMANDS_LEN-1;
-    memcpy(list[i].cmd,s,sl); list[i].cmd[sl]=0;
-    p=e+1;
-  }
-  recv_ovs_cmd_resp(llid,tid,tool,status,qty,list);
+  return 0;
+undecoded:
   clownix_free(list,__FUNCTION__);
+  return -1;
 }
 
-static void decode_eventfull(int llid, int tid, char *buf)
+static int decode_eventfull(int llid, int tid, char *buf)
 {
   int nb=0, i; char *p; t_eventfull_endp *endp;
   json_get_int(buf,"nb_endp",&nb);
-  if(nb<0||nb>65536) KOUT("%d",nb);
+  if(BAD_QTY(nb)) {
+    KERR("ERROR a list of %d items, out of range, refused", nb);
+    return -1;
+  }
   endp=(t_eventfull_endp*)clownix_malloc(nb*sizeof(t_eventfull_endp),7);
   memset(endp,0,nb*sizeof(t_eventfull_endp));
-  p=strstr(buf,"\"items\""); if(!p) KOUT("%s",buf);
-  p=strchr(p,'[');           if(!p) KOUT("%s",buf);
+  p=strstr(buf,"\"items\""); if(!p) UNDECODED(buf);
+  p=strchr(p,'[');           if(!p) UNDECODED(buf);
   for(i=0;i<nb;i++){
-    char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
+    char *obj=strchr(p,'{'); if(!obj) UNDECODED(buf);
     json_get_str(obj,"name",endp[i].name,MAX_NAME_LEN);
     json_get_int(obj,"num",&endp[i].num);
     json_get_int(obj,"type",&endp[i].type);
@@ -1155,43 +774,53 @@ static void decode_eventfull(int llid, int tid, char *buf)
     json_get_int(obj,"btx",&endp[i].btx);
     json_get_int(obj,"brx",&endp[i].brx);
     json_get_int(obj,"ms",&endp[i].ms);
-    p=strchr(obj,'}'); if(!p) KOUT("%s",buf);
+    p=strchr(obj,'}'); if(!p) UNDECODED(buf);
   }
   recv_eventfull(llid,tid,nb,endp);
   clownix_free(endp,__FUNCTION__);
+  return 0;
+undecoded:
+  clownix_free(endp,__FUNCTION__);
+  return -1;
 }
 
-static void decode_slowperiodic(int llid, int tid, int bnd, char *buf)
+static int decode_slowperiodic(int llid, int tid, char *buf,
+    void (*recv)(int llid, int tid, int nb, t_slowperiodic *spic))
 {
   int nb=0, i; char *p; t_slowperiodic *spic;
   json_get_int(buf,"nb",&nb);
-  if(nb<0||nb>65536) KOUT("%d",nb);
+  if(BAD_QTY(nb)) {
+    KERR("ERROR a list of %d items, out of range, refused", nb);
+    return -1;
+  }
   spic=(t_slowperiodic*)clownix_malloc(nb*sizeof(t_slowperiodic),7);
   memset(spic,0,nb*sizeof(t_slowperiodic));
-  p=strstr(buf,"\"items\""); if(!p) KOUT("%s",buf);
-  p=strchr(p,'[');           if(!p) KOUT("%s",buf);
+  p=strstr(buf,"\"items\""); if(!p) UNDECODED(buf);
+  p=strchr(p,'[');           if(!p) UNDECODED(buf);
   for(i=0;i<nb;i++){
-    char *s=strchr(p,'"'); if(!s) KOUT("%s",buf); s++;
-    char *e=strchr(s,'"'); if(!e) KOUT("%s",buf);
-    int sl=(int)(e-s);
-    if(sl>=MAX_NAME_LEN) sl=MAX_NAME_LEN-1;
-    memcpy(spic[i].name,s,sl); spic[i].name[sl]=0;
-    p=e+1;
+    p=json_text(strchr(p,'"'),"items",spic[i].name,MAX_NAME_LEN);
+    if(!p) UNDECODED(buf);
   }
-  if(bnd==bnd_slowperiodic_qcow2)
-    recv_slowperiodic_qcow2(llid,tid,nb,spic);
-  else
-    recv_slowperiodic_cnt(llid,tid,nb,spic);
+  recv(llid,tid,nb,spic);
   clownix_free(spic,__FUNCTION__);
+  return 0;
+undecoded:
+  clownix_free(spic,__FUNCTION__);
+  return -1;
 }
 
-static void decode_add_vm(int llid, int tid, char *buf)
+static int decode_slowperiodic_qcow2(int llid, int tid, char *buf)
+{ return decode_slowperiodic(llid, tid, buf, recv_slowperiodic_qcow2); }
+
+static int decode_slowperiodic_cnt(int llid, int tid, char *buf)
+{ return decode_slowperiodic(llid, tid, buf, recv_slowperiodic_cnt); }
+
+static int decode_add_vm(int llid, int tid, char *buf)
 {
   t_topo_kvm kvm; int nb_eth=0; char *p;
   memset(&kvm,0,sizeof(kvm));
   json_get_str(buf,"name",kvm.name,MAX_NAME_LEN);
   json_get_int(buf,"vm_id",&kvm.vm_id);
-  json_get_int(buf,"color",&kvm.color);
   json_get_int(buf,"vm_config_flags",&kvm.vm_config_flags);
   json_get_int(buf,"mem",&kvm.mem);
   json_get_int(buf,"cpu",&kvm.cpu);
@@ -1199,54 +828,81 @@ static void decode_add_vm(int llid, int tid, char *buf)
   json_get_int(buf,"nb_tot_eth",&nb_eth);
   kvm.nb_tot_eth=nb_eth;
   p=strstr(buf,"\"eth_table\"");
-  if(p) parse_eth_table(p,nb_eth,kvm.eth_table);
+  if(p && parse_eth_table(p,nb_eth,kvm.eth_table))
+    return -1;
   json_get_str(buf,"rootfs_input",kvm.rootfs_input,MAX_PATH_LEN);
-  json_get_str(buf,"install_cdrom",kvm.install_cdrom,MAX_PATH_LEN);
   json_get_str(buf,"added_cdrom",kvm.added_cdrom,MAX_PATH_LEN);
   json_get_str(buf,"added_disk",kvm.added_disk,MAX_PATH_LEN);
   json_get_str(buf,"rootfs_used",kvm.rootfs_used,MAX_PATH_LEN);
   json_get_str(buf,"rootfs_backing",kvm.rootfs_backing,MAX_PATH_LEN);
   recv_add_vm(llid,tid,&kvm);
+  return 0;
 }
 
-static void decode_cnt_add(int llid, int tid, char *buf)
+static int decode_cnt_add(int llid, int tid, char *buf)
 {
   t_topo_cnt cnt; int nb_eth=0; char *p;
   memset(&cnt,0,sizeof(cnt));
-  json_get_str(buf,"brandtype",cnt.brandtype,MAX_NAME_LEN);
   json_get_str(buf,"name",cnt.name,MAX_NAME_LEN);
   json_get_int(buf,"is_persistent",&cnt.is_persistent);
-  json_get_int(buf,"is_privileged",&cnt.is_privileged);
   json_get_int(buf,"vm_id",&cnt.vm_id);
-  json_get_int(buf,"color",&cnt.color);
   json_get_str(buf,"image",cnt.image,MAX_PATH_LEN);
   json_get_int(buf,"ping_ok",&cnt.ping_ok);
   json_get_int(buf,"nb_tot_nb_vwif",&cnt.nb_tot_nb_vwif);
   json_get_int(buf,"nb_tot_eth",&nb_eth);
   cnt.nb_tot_eth=nb_eth;
   p=strstr(buf,"\"eth_table\"");
-  if(p) parse_eth_table(p,nb_eth,cnt.eth_table);
+  if(p && parse_eth_table(p,nb_eth,cnt.eth_table))
+    return -1;
   json_get_str(buf,"startup_env",cnt.startup_env,MAX_PATH_LEN);
   json_get_str(buf,"vmount",cnt.vmount,MAX_SIZE_VMOUNT);
   recv_cnt_add(llid,tid,&cnt);
+  return 0;
 }
 
-static void decode_work_dir_resp(int llid, int tid, char *buf)
+/* nb records of size in tab, zeroed: where the array key of buf begins, by
+   "<key>":[, which no value of an item name is; NULL when it lacks */
+static char *array_at(char *buf, char *key, int nb, int size, void **tab)
 {
-  t_topo_clc clc;
-  memset(&clc,0,sizeof(clc));
-  json_get_str(buf,"version",clc.version,MAX_NAME_LEN);
-  json_get_str(buf,"network",clc.network,MAX_NAME_LEN);
-  json_get_str(buf,"username",clc.username,MAX_NAME_LEN);
-  json_get_str(buf,"bin_dir",clc.bin_dir,MAX_PATH_LEN);
-  json_get_int(buf,"server_port",&clc.server_port);
-  json_get_int(buf,"web_port",&clc.web_port);
-  recv_work_dir_resp(llid,tid,&clc);
+  char what[MAX_NAME_LEN], *p;
+  *tab=clownix_malloc(nb*size,7);
+  memset(*tab,0,nb*size);
+  snprintf(what,sizeof(what),"\"%s\":[",key);
+  p=strstr(buf,what);
+  return p?strchr(p,'['):NULL;
 }
 
-static void decode_event_topo(int llid, int tid, char *buf)
+/* "14,15": one a side */
+static int parse_types(char *obj, int *type, int max)
 {
-  int i, j; char *p; t_topo_info *topo;
+  char et[MAX_PATH_LEN], *q, *e;
+  int j;
+  if(json_get_str(obj,"endp_type",et,MAX_PATH_LEN)==NULL) return -1;
+  for(j=0,q=et;(j<max)&&*q;j++){
+    type[j]=(int)strtol(q,&e,10);
+    if(e==q) return -1;
+    q=(*e==',')?e+1:e;
+  }
+  return 0;
+}
+
+#define TAB(key) \
+  if(topo->nb_##key && (!(p=array_at(buf,#key,topo->nb_##key, \
+     sizeof(*topo->key),(void**)&topo->key)))) UNDECODED(buf)
+#define OBJ      obj=strchr(p,'{'); if(!obj) UNDECODED(buf)
+#define NEXT(at) p=strchr(at,'}'); if(!p) UNDECODED(buf)
+#define SIMPLE_TAB(key) \
+  TAB(key); \
+  for(i=0;i<topo->nb_##key;i++){ \
+    OBJ; \
+    json_get_str(obj,"name",topo->key[i].name,MAX_NAME_LEN); \
+    json_get_int(obj,"endp_type",&topo->key[i].endp_type); \
+    NEXT(obj); \
+  }
+
+static int decode_event_topo(int llid, int tid, char *buf)
+{
+  int i, j; char *p=NULL, *obj; t_topo_info *topo;
   topo=(t_topo_info*)clownix_malloc(sizeof(t_topo_info),7);
   memset(topo,0,sizeof(t_topo_info));
   json_get_int(buf,"conf_rank",&topo->conf_rank);
@@ -1261,332 +917,332 @@ static void decode_event_topo(int llid, int tid, char *buf)
   json_get_int(buf,"nb_tap",&topo->nb_tap);
   json_get_int(buf,"nb_phy",&topo->nb_phy);
   json_get_int(buf,"nb_a2b",&topo->nb_a2b);
+  /* none from a server of before 80 */
+  json_get_int(buf,"nb_sat",&topo->nb_sat);
+  /* none from a server of before 81 */
+  json_get_int(buf,"nb_lte",&topo->nb_lte);
+  /* none from a server of before 87 */
+  json_get_int(buf,"nb_bt",&topo->nb_bt);
   json_get_int(buf,"nb_nat",&topo->nb_nat);
   json_get_int(buf,"nb_endp",&topo->nb_endp);
   json_get_int(buf,"nb_info_phy",&topo->nb_info_phy);
-  json_get_int(buf,"nb_bridges",&topo->nb_bridges);
-
-  if(topo->nb_cnt){
-    topo->cnt=(t_topo_cnt*)clownix_malloc(topo->nb_cnt*sizeof(t_topo_cnt),7);
-    memset(topo->cnt,0,topo->nb_cnt*sizeof(t_topo_cnt));
-    p=strstr(buf,"\"cnt\""); if(!p) KOUT("%s",buf);
-    p=strchr(p,'[');         if(!p) KOUT("%s",buf);
-    for(i=0;i<topo->nb_cnt;i++){
-      char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-      t_topo_cnt *c=&topo->cnt[i]; int nb_eth=0; char *ep;
-      json_get_str(obj,"brandtype",c->brandtype,MAX_NAME_LEN);
-      json_get_str(obj,"name",c->name,MAX_NAME_LEN);
-      json_get_int(obj,"is_persistent",&c->is_persistent);
-      json_get_int(obj,"is_privileged",&c->is_privileged);
-      json_get_int(obj,"vm_id",&c->vm_id);
-      json_get_int(obj,"color",&c->color);
-      json_get_str(obj,"image",c->image,MAX_PATH_LEN);
-      json_get_int(obj,"ping_ok",&c->ping_ok);
-      json_get_int(obj,"nb_tot_nb_vwif",&c->nb_tot_nb_vwif);
-      parse_vwif_air(obj,c->name,c->nb_tot_nb_vwif,c->vwif_air);
-      parse_vwif_endp(obj,c->nb_tot_nb_vwif,c->vwif_endp_type);
-      json_get_int(obj,"nb_tot_eth",&nb_eth);
-      c->nb_tot_eth=nb_eth;
-      ep=strstr(obj,"\"eth_table\"");
-      if(ep) parse_eth_table(ep,nb_eth,c->eth_table);
-      json_get_str(obj,"startup_env",c->startup_env,MAX_PATH_LEN);
-      json_get_str(obj,"vmount",c->vmount,MAX_SIZE_VMOUNT);
-      char *ep2=strstr(obj,"\"vmount\"");
-      if(ep2){p=strchr(ep2,'}');if(!p)KOUT("%s",buf);}
-      else{p=strchr(obj,'}');if(!p)KOUT("%s",buf);}
+  if (BAD_QTY(topo->nb_cnt) || BAD_QTY(topo->nb_kvm) || BAD_QTY(topo->nb_c2c) ||
+      BAD_QTY(topo->nb_tap) || BAD_QTY(topo->nb_phy) || BAD_QTY(topo->nb_a2b) ||
+      BAD_QTY(topo->nb_sat) || BAD_QTY(topo->nb_lte) || BAD_QTY(topo->nb_bt) ||
+      BAD_QTY(topo->nb_nat) ||
+      BAD_QTY(topo->nb_endp) || BAD_QTY(topo->nb_info_phy))
+    {
+    /* nothing allocated holds these counts yet */
+    memset(topo, 0, sizeof(t_topo_info));
+    UNDECODED(buf);
     }
+
+  TAB(cnt);
+  for(i=0;i<topo->nb_cnt;i++){
+    t_topo_cnt *c=&topo->cnt[i];
+    OBJ;
+    json_get_str(obj,"name",c->name,MAX_NAME_LEN);
+    json_get_int(obj,"is_persistent",&c->is_persistent);
+    json_get_int(obj,"vm_id",&c->vm_id);
+    json_get_str(obj,"image",c->image,MAX_PATH_LEN);
+    json_get_int(obj,"ping_ok",&c->ping_ok);
+    json_get_int(obj,"nb_tot_nb_vwif",&c->nb_tot_nb_vwif);
+    parse_vwif_air(obj,c->name,c->nb_tot_nb_vwif,c->vwif_air);
+    parse_vwif_endp(obj,c->nb_tot_nb_vwif,c->vwif_endp_type);
+    json_get_int(obj,"nb_tot_eth",&c->nb_tot_eth);
+    p=strstr(obj,"\"eth_table\"");
+    if(p && parse_eth_table(p,c->nb_tot_eth,c->eth_table)) goto undecoded;
+    json_get_str(obj,"startup_env",c->startup_env,MAX_PATH_LEN);
+    json_get_str(obj,"vmount",c->vmount,MAX_SIZE_VMOUNT);
+    /* its end is after the table of its eths and its last word; a text of the
+       user may hold a } */
+    p=p?strstr(p,"\"vwif_endp\""):NULL; if(!p) UNDECODED(buf);
+    NEXT(p);
   }
 
-  if(topo->nb_kvm){
-    topo->kvm=(t_topo_kvm*)clownix_malloc(topo->nb_kvm*sizeof(t_topo_kvm),7);
-    memset(topo->kvm,0,topo->nb_kvm*sizeof(t_topo_kvm));
-    p=strstr(buf,"\"kvm\""); if(!p) KOUT("%s",buf);
-    p=strchr(p,'[');         if(!p) KOUT("%s",buf);
-    for(i=0;i<topo->nb_kvm;i++){
-      char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-      t_topo_kvm *k=&topo->kvm[i]; int nb_eth=0; char *ep;
-      json_get_str(obj,"name",k->name,MAX_NAME_LEN);
-      json_get_int(obj,"vm_id",&k->vm_id);
-      json_get_int(obj,"color",&k->color);
-      json_get_str(obj,"install_cdrom",k->install_cdrom,MAX_PATH_LEN);
-      json_get_str(obj,"added_cdrom",k->added_cdrom,MAX_PATH_LEN);
-      json_get_str(obj,"added_disk",k->added_disk,MAX_PATH_LEN);
-      json_get_str(obj,"rootfs_used",k->rootfs_used,MAX_PATH_LEN);
-      json_get_str(obj,"rootfs_backing",k->rootfs_backing,MAX_PATH_LEN);
-      json_get_int(obj,"vm_config_flags",&k->vm_config_flags);
-      json_get_int(obj,"mem",&k->mem);
-      json_get_int(obj,"cpu",&k->cpu);
-      json_get_int(obj,"ping_ok",&k->ping_ok);
-      json_get_int(obj,"nb_tot_nb_vwif",&k->nb_tot_nb_vwif);
-      json_get_int(obj,"nb_tot_eth",&nb_eth);
-      k->nb_tot_eth=nb_eth;
-      ep=strstr(obj,"\"eth_table\"");
-      if(ep) parse_eth_table(ep,nb_eth,k->eth_table);
-      parse_vwif_air(obj,k->name,k->nb_tot_nb_vwif,k->vwif_air);
-      parse_vwif_endp(obj,k->nb_tot_nb_vwif,k->vwif_endp_type);
-      if(ep){char*eq=strchr(ep,']');p=eq?eq:obj;}
-      else p=obj;
-      char *nx=strchr(p,'}'); if(!nx) KOUT("%s",buf); p=nx;
-    }
+  TAB(kvm);
+  for(i=0;i<topo->nb_kvm;i++){
+    t_topo_kvm *k=&topo->kvm[i];
+    OBJ;
+    json_get_str(obj,"name",k->name,MAX_NAME_LEN);
+    json_get_int(obj,"vm_id",&k->vm_id);
+    json_get_str(obj,"added_cdrom",k->added_cdrom,MAX_PATH_LEN);
+    json_get_str(obj,"added_disk",k->added_disk,MAX_PATH_LEN);
+    json_get_str(obj,"rootfs_used",k->rootfs_used,MAX_PATH_LEN);
+    json_get_str(obj,"rootfs_backing",k->rootfs_backing,MAX_PATH_LEN);
+    json_get_int(obj,"vm_config_flags",&k->vm_config_flags);
+    json_get_int(obj,"mem",&k->mem);
+    json_get_int(obj,"cpu",&k->cpu);
+    json_get_int(obj,"ping_ok",&k->ping_ok);
+    json_get_int(obj,"nb_tot_nb_vwif",&k->nb_tot_nb_vwif);
+    json_get_int(obj,"nb_tot_eth",&k->nb_tot_eth);
+    p=strstr(obj,"\"eth_table\"");
+    if(p && parse_eth_table(p,k->nb_tot_eth,k->eth_table)) goto undecoded;
+    parse_vwif_air(obj,k->name,k->nb_tot_nb_vwif,k->vwif_air);
+    parse_vwif_endp(obj,k->nb_tot_nb_vwif,k->vwif_endp_type);
+    p=p?strstr(p,"\"vwif_endp\""):NULL; if(!p) UNDECODED(buf);
+    NEXT(p);
   }
 
-  if(topo->nb_c2c){
-    topo->c2c=(t_topo_c2c*)clownix_malloc(topo->nb_c2c*sizeof(t_topo_c2c),7);
-    memset(topo->c2c,0,topo->nb_c2c*sizeof(t_topo_c2c));
-    p=strstr(buf,"\"c2c\""); if(!p) KOUT("%s",buf);
-    p=strchr(p,'[');         if(!p) KOUT("%s",buf);
-    for(i=0;i<topo->nb_c2c;i++){
-      char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-      t_topo_c2c *c=&topo->c2c[i];
-      json_get_str(obj,"name",c->name,MAX_NAME_LEN);
-      json_get_int(obj,"endp_type",&c->endp_type);
-      json_get_str(obj,"dist_cloon",c->dist_cloon,MAX_NAME_LEN);
-      json_get_str(obj,"attlan",c->attlan,MAX_NAME_LEN);
-      json_get_int(obj,"local_is_master",&c->local_is_master);
-      { unsigned int v=0;
-        json_get_uint(obj,"dist_tcp_ip",&v); c->dist_tcp_ip=v;
-        json_get_uint(obj,"dist_tcp_port",&v); c->dist_tcp_port=v;
-        json_get_uint(obj,"loc_udp_ip",&v); c->loc_udp_ip=v;
-        json_get_uint(obj,"dist_udp_ip",&v); c->dist_udp_ip=v;
-        json_get_uint(obj,"loc_udp_port",&v); c->loc_udp_port=v;
-        json_get_uint(obj,"dist_udp_port",&v); c->dist_udp_port=v; }
-      json_get_int(obj,"tcp_connection",&c->tcp_connection_peered);
-      json_get_int(obj,"udp_connection",&c->udp_connection_peered);
-      p=strchr(obj,'}'); if(!p) KOUT("%s",buf);
-    }
+  TAB(c2c);
+  for(i=0;i<topo->nb_c2c;i++){
+    t_topo_c2c *c=&topo->c2c[i];
+    OBJ;
+    json_get_str(obj,"name",c->name,MAX_NAME_LEN);
+    json_get_int(obj,"endp_type",&c->endp_type);
+    json_get_str(obj,"dist_cloon",c->dist_cloon,MAX_NAME_LEN);
+    json_get_str(obj,"attlan",c->attlan,MAX_NAME_LEN);
+    json_get_int(obj,"local_is_master",&c->local_is_master);
+    c->dist_tcp_ip=unum(obj,"dist_tcp_ip");
+    c->dist_tcp_port=unum(obj,"dist_tcp_port");
+    c->loc_udp_ip=unum(obj,"loc_udp_ip");
+    c->dist_udp_ip=unum(obj,"dist_udp_ip");
+    c->loc_udp_port=unum(obj,"loc_udp_port");
+    c->dist_udp_port=unum(obj,"dist_udp_port");
+    json_get_int(obj,"tcp_connection",&c->tcp_connection_peered);
+    json_get_int(obj,"udp_connection",&c->udp_connection_peered);
+    NEXT(obj);
   }
 
-  PARSE_SIMPLE_ARRAY(tap,nb_tap,t_topo_tap,name,endp_type)
-  PARSE_SIMPLE_ARRAY(phy,nb_phy,t_topo_phy,name,endp_type)
-  PARSE_SIMPLE_ARRAY(nat,nb_nat,t_topo_nat,name,endp_type)
+  SIMPLE_TAB(tap);
+  SIMPLE_TAB(phy);
+  SIMPLE_TAB(nat);
 
-  if(topo->nb_a2b){
-    topo->a2b=(t_topo_a2b*)clownix_malloc(topo->nb_a2b*sizeof(t_topo_a2b),7);
-    memset(topo->a2b,0,topo->nb_a2b*sizeof(t_topo_a2b));
-    p=strstr(buf,"\"a2b\""); if(!p) KOUT("%s",buf);
-    p=strchr(p,'[');         if(!p) KOUT("%s",buf);
-    for(i=0;i<topo->nb_a2b;i++){
-      char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-      json_get_str(obj,"name",topo->a2b[i].name,MAX_NAME_LEN);
-      json_get_int(obj,"endp_type0",&topo->a2b[i].endp_type0);
-      json_get_int(obj,"endp_type1",&topo->a2b[i].endp_type1);
-      p=strchr(obj,'}'); if(!p) KOUT("%s",buf);
-    }
+  TAB(a2b);
+  for(i=0;i<topo->nb_a2b;i++){
+    OBJ;
+    json_get_str(obj,"name",topo->a2b[i].name,MAX_NAME_LEN);
+    json_get_int(obj,"endp_type0",&topo->a2b[i].endp_type0);
+    json_get_int(obj,"endp_type1",&topo->a2b[i].endp_type1);
+    NEXT(obj);
   }
 
-  if(topo->nb_endp){
-    topo->endp=(t_topo_endp*)clownix_malloc(topo->nb_endp*sizeof(t_topo_endp),7);
-    memset(topo->endp,0,topo->nb_endp*sizeof(t_topo_endp));
-    p=strstr(buf,"\"endp\""); if(!p) KOUT("%s",buf);
-    p=strchr(p,'[');          if(!p) KOUT("%s",buf);
-    for(i=0;i<topo->nb_endp;i++){
-      char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-      t_topo_endp *e=&topo->endp[i]; int nb_lan=0;
-      json_get_str(obj,"name",e->name,MAX_NAME_LEN);
-      json_get_int(obj,"num",&e->num);
-      json_get_int(obj,"type",&e->type);
-      json_get_int(obj,"nb_lan",&nb_lan);
+  TAB(sat);
+  for(i=0;i<topo->nb_sat;i++){
+    t_topo_sat *t=&topo->sat[i];
+    OBJ;
+    json_get_str(obj,"name",t->name,MAX_NAME_LEN);
+    json_get_int(obj,"gateways",&t->gw);
+    json_get_int(obj,"terminals",&t->st);
+    /* sky: added after 76, absent from an older sender */
+    json_get_int(obj,"sky",&t->sky);
+    if((t->gw<1)||(t->gw>SAT_MAX_GW)||(t->st<1)||(t->st>SAT_MAX_ST)||
+       parse_types(obj,t->endp_type,SAT_MAX_SIDE))
+      UNDECODED(buf);
+    NEXT(obj);
+  }
+
+  TAB(lte);
+  for(i=0;i<topo->nb_lte;i++){
+    t_topo_lte *t=&topo->lte[i];
+    OBJ;
+    json_get_str(obj,"name",t->name,MAX_NAME_LEN);
+    json_get_int(obj,"enbs",&t->enb);
+    json_get_int(obj,"pdns",&t->pdn);
+    json_get_int(obj,"ues",&t->ue);
+    json_get_int(obj,"sky",&t->sky);
+    json_get_int(obj,"nr",&t->nr);
+    json_get_int(obj,"gnbs",&t->gnb);
+    if((t->enb<1)||(t->enb>LTE_MAX_ENB)||(t->pdn<1)||(t->pdn>LTE_MAX_PDN)||
+       (t->ue<1)||(t->ue>LTE_MAX_UE)||
+       parse_types(obj,t->endp_type,LTE_MAX_SIDE))
+      UNDECODED(buf);
+    NEXT(obj);
+  }
+
+  TAB(bt);
+  for(i=0;i<topo->nb_bt;i++){
+    OBJ;
+    json_get_str(obj,"name",topo->bt[i].name,MAX_NAME_LEN);
+    json_get_int(obj,"sky",&topo->bt[i].sky);
+    json_get_str(obj,"kvms",topo->bt[i].kvms,BT_MAX_KVM*MAX_NAME_LEN);
+    NEXT(obj);
+  }
+
+  TAB(endp);
+  for(i=0;i<topo->nb_endp;i++){
+    t_topo_endp *e=&topo->endp[i]; int nb_lan=0;
+    OBJ;
+    json_get_str(obj,"name",e->name,MAX_NAME_LEN);
+    json_get_int(obj,"num",&e->num);
+    json_get_int(obj,"type",&e->type);
+    json_get_int(obj,"nb_lan",&nb_lan);
+    if(BAD_QTY(nb_lan)) UNDECODED(buf);
+    p=strstr(obj,"\"lans\"");
+    if(nb_lan>0){
       e->lan.nb_lan=nb_lan;
-      if(nb_lan>0){
-        int len2=nb_lan*sizeof(t_lan_group_item);
-        e->lan.lan=(t_lan_group_item*)clownix_malloc(len2,3);
-        memset(e->lan.lan,0,len2);
-        char *lp=strstr(obj,"\"lans\""); if(!lp) KOUT("%s",buf);
-        lp=strchr(lp,'[');              if(!lp) KOUT("%s",buf);
-        for(j=0;j<nb_lan;j++){
-          char *s=strchr(lp,'"'); if(!s) KOUT("%s",buf); s++;
-          char *eq=strchr(s,'"'); if(!eq) KOUT("%s",buf);
-          int sl=(int)(eq-s);
-          if(sl>=MAX_NAME_LEN) sl=MAX_NAME_LEN-1;
-          memcpy(e->lan.lan[j].lan,s,sl); e->lan.lan[j].lan[sl]=0;
-          lp=eq+1;
-        }
-      }
-      char *ep2=strstr(obj,"\"lans\"");
-      if(ep2){char *eq=strchr(ep2,']');p=eq?eq:obj;}
-      else p=obj;
-      char *nx=strchr(p,'}');if(!nx)KOUT("%s",buf);p=nx;
+      e->lan.lan=(t_lan_group_item*)clownix_malloc(
+                 nb_lan*sizeof(t_lan_group_item),3);
+      memset(e->lan.lan,0,nb_lan*sizeof(t_lan_group_item));
+      p=p?strchr(p,'['):NULL;
+      for(j=0;p&&(j<nb_lan);j++)
+        p=json_text(strchr(p,'"'),"lans",e->lan.lan[j].lan,MAX_NAME_LEN);
+      if(!p) UNDECODED(buf);
     }
+    if(p) p=strchr(p,']');
+    NEXT(p?p:obj);
   }
 
-  if(topo->nb_info_phy){
-    topo->info_phy=(t_topo_info_phy*)clownix_malloc(
-        topo->nb_info_phy*sizeof(t_topo_info_phy),7);
-    memset(topo->info_phy,0,topo->nb_info_phy*sizeof(t_topo_info_phy));
-    p=strstr(buf,"\"info_phy\""); if(!p) KOUT("%s",buf);
-    p=strchr(p,'[');              if(!p) KOUT("%s",buf);
-    for(i=0;i<topo->nb_info_phy;i++){
-      char *s=strchr(p,'"'); if(!s) KOUT("%s",buf); s++;
-      char *e=strchr(s,'"'); if(!e) KOUT("%s",buf);
-      int sl=(int)(e-s);
-      if(sl>=MAX_NAME_LEN) sl=MAX_NAME_LEN-1;
-      memcpy(topo->info_phy[i].name,s,sl);
-      topo->info_phy[i].name[sl]=0; p=e+1;
-    }
-  }
-
-  if(topo->nb_bridges){
-    topo->bridges=(t_topo_bridges*)clownix_malloc(
-        topo->nb_bridges*sizeof(t_topo_bridges),7);
-    memset(topo->bridges,0,topo->nb_bridges*sizeof(t_topo_bridges));
-    p=strstr(buf,"\"bridges\""); if(!p) KOUT("%s",buf);
-    p=strchr(p,'[');             if(!p) KOUT("%s",buf);
-    for(i=0;i<topo->nb_bridges;i++){
-      char *obj=strchr(p,'{'); if(!obj) KOUT("%s",buf);
-      t_topo_bridges *b=&topo->bridges[i];
-      json_get_str(obj,"br",b->br,MAX_NAME_LEN);
-      json_get_int(obj,"nb_ports",&b->nb_ports);
-      char *pp=strstr(obj,"\"ports\""); if(!pp) KOUT("%s",buf);
-      pp=strchr(pp,'[');               if(!pp) KOUT("%s",buf);
-      for(j=0;j<b->nb_ports;j++){
-        char *s=strchr(pp,'"'); if(!s) KOUT("%s",buf); s++;
-        char *e=strchr(s,'"'); if(!e) KOUT("%s",buf);
-        int sl=(int)(e-s);
-        if(sl>=MAX_NAME_LEN) sl=MAX_NAME_LEN-1;
-        memcpy(b->ports[j],s,sl); b->ports[j][sl]=0; pp=e+1;
-      }
-      char *eq=strchr(obj,'}'); p=eq?eq:obj;
-    }
+  TAB(info_phy);
+  for(i=0;i<topo->nb_info_phy;i++){
+    p=json_text(strchr(p,'"'),"info_phy",topo->info_phy[i].name,MAX_NAME_LEN);
+    if(!p) UNDECODED(buf);
   }
 
   recv_event_topo(llid,tid,topo);
   topo_free_topo(topo);
+  return 0;
+undecoded:
+  topo_free_topo(topo);
+  return -1;
 }
 
-static void decode_c2c_msgs(int llid, int tid, int bnd, char *buf)
+/* The messages of a few fields: the name on the wire, the function that takes
+   it, what follows llid and tid. A field that lacks is 0, or as told. */
+#define STR(key, max)    str(buf,key,(char[max]){0},max)
+#define NAME             STR("name",MAX_NAME_LEN)
+#define NUM(key)         num(buf,key,0)
+#define NUM_OR(key, def) num(buf,key,def)
+#define MESSAGES \
+  M("work_dir_req",         recv_work_dir_req) \
+  M("kill_uml_clownix",     recv_kill_uml_clownix) \
+  M("del_all",              recv_del_all) \
+  M("list_pid_req",         recv_list_pid_req) \
+  M("images_req",           recv_images_req) \
+  M("list_commands_req",    recv_list_commands_req) \
+  M("eventfull_sub",        recv_eventfull_sub) \
+  M("slowperiodic_sub",     recv_slowperiodic_sub) \
+  M("topo_small_event_sub", recv_topo_small_event_sub) \
+  M("event_topo_sub",       recv_event_topo_sub) \
+  M("trace_sub",   recv_trace_sub, NUM("kind"), NUM("sub_on")) \
+  M("ovs_cmd_req", recv_tool_req, STR("tool",MAX_NAME_LEN), \
+                   STR("args",MAX_PATH_LEN)) \
+  M("status_ok",   recv_status_ok, STR("txt",MAX_RPC_MSG_LEN)) \
+  M("status_ko",   recv_status_ko, STR("reason",MAX_RPC_MSG_LEN)) \
+  M("del_name",    recv_del_name, NAME) \
+  M("nat_add",     recv_nat_add, NAME, STR("ports",NAT_PORTS_LEN)) \
+  M("tap_add",     recv_tap_add, NAME) \
+  M("a2b_add",     recv_a2b_add, NAME) \
+  M("bt_add",      recv_bt_add, NAME) \
+  M("phy_add",     recv_phy_add, NAME, NUM("type")) \
+  M("sat_add",     recv_sat_add, NAME, NUM("gateways"), NUM("terminals")) \
+  M("lte_add",     recv_lte_add, NAME, NUM("enbs"), NUM("pdns"), NUM("ues"), \
+                   NUM("nr"), NUM("gnbs")) \
+  M("add_lan_endp", recv_add_lan_endp, NAME, NUM("num"), \
+                   STR("lan",MAX_NAME_LEN)) \
+  M("del_lan_endp", recv_del_lan_endp, NAME, NUM("num"), \
+                   STR("lan",MAX_NAME_LEN)) \
+  M("a2b_cnf",     recv_a2b_cnf, NAME, STR("cmd",MAX_A2B_CNF_LEN)) \
+  M("sat_cnf",     recv_sat_cnf, NAME, STR("cmd",MAX_SAT_CNF_LEN)) \
+  M("lte_cnf",     recv_lte_cnf, NAME, STR("cmd",MAX_LTE_CNF_LEN)) \
+  M("map_cnf",     recv_map_cnf, NAME, STR("cmd",MAX_SAT_CNF_LEN)) \
+  M("nat_cnf",     recv_nat_cnf, NAME, STR("cmd",MAX_PRINT_LEN)) \
+  M("cnt_cnf",     recv_cnt_cnf, NAME, STR("cmd",MAX_PRINT_LEN)) \
+  M("lan_cnf",     recv_lan_cnf, NAME, STR("cmd",MAX_PRINT_LEN)) \
+  M("c2c_cnf",     recv_c2c_cnf, NAME, STR("cmd",MAX_PRINT_LEN)) \
+  M("link_cnf",    recv_link_cnf, NAME, NUM_OR("num",-1), NUM_OR("up",-1)) \
+  M("snf_add",     recv_snf_add, NAME, NUM("num"), NUM("val")) \
+  M("pcap_open",   recv_pcap_open, NAME, NUM("num"), \
+                   STR("filter",MAX_PCAP_FILTER_LEN), NUM("batch")) \
+  M("pcap_close",  recv_pcap_close, NAME, NUM("num")) \
+  M("item_pos",    recv_item_pos, NAME, NUM("x"), NUM("y")) \
+  M("item_poseth", recv_item_poseth, NAME, NUM("num"), NUM("deg")) \
+  M("item_note",   recv_item_note, NAME, STR("txt",MAX_PRINT_LEN)) \
+  M("sav_vm",      recv_sav_vm, NAME, STR("path",MAX_PATH_LEN)) \
+  M("vmcmd",       recv_vmcmd, NAME, NUM("cmd"), NUM("param")) \
+  M("topo_small_event", recv_topo_small_event, NAME, \
+                   STR("param1",MAX_PATH_LEN), STR("param2",MAX_PATH_LEN), \
+                   NUM("evt")) \
+  M("sync_wireshark_req",  recv_sync_wireshark_req, NAME, NUM("num"), \
+                   NUM("cmd")) \
+  M("sync_wireshark_resp", recv_sync_wireshark_resp, NAME, NUM("num"), \
+                   NUM("status")) \
+  M("c2c_add",     recv_c2c_add, NAME, unum(buf,"local_udp_ip"), \
+                   STR("slave_net",MAX_NAME_LEN), unum(buf,"ip"), \
+                   unum(buf,"port"), STR("passwd",MAX_NAME_LEN), \
+                   unum(buf,"udp_ip"), unum(buf,"c2c_udp_port_low")) \
+  M("c2c_create",  recv_c2c_peer_create, NAME, NUM("is_ack"), \
+                   STR("mnet",MAX_NAME_LEN), STR("snet",MAX_NAME_LEN)) \
+  M("c2c_conf",    recv_c2c_peer_conf, NAME, NUM("is_ack"), \
+                   STR("mnet",MAX_NAME_LEN), STR("snet",MAX_NAME_LEN), \
+                   unum(buf,"mip"), unum(buf,"sip"), unum(buf,"mport"), \
+                   unum(buf,"sport")) \
+  M("c2c_ping",    recv_c2c_peer_ping, NAME, NUM("status"))
+
+static char *str(char *buf, char *key, char *out, int max)
 {
-  char name[MAX_NAME_LEN], str1[MAX_PATH_LEN], str2[MAX_PATH_LEN];
-
-  switch(bnd) {
-  case bnd_c2c_add: {
-    unsigned int local_udp_ip=0,ip=0,udp_ip=0,port=0,c2c_low=0;
-    char passwd[MAX_NAME_LEN];
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_uint(buf,"local_udp_ip",&local_udp_ip);
-    json_get_str(buf,"slave_net",str1,MAX_NAME_LEN);
-    json_get_uint(buf,"ip",&ip);
-    json_get_uint(buf,"port",&port);
-    json_get_str(buf,"passwd",passwd,MAX_NAME_LEN);
-    json_get_uint(buf,"udp_ip",&udp_ip);
-    json_get_uint(buf,"c2c_udp_port_low",&c2c_low);
-    recv_c2c_add(llid,tid,name,local_udp_ip,str1,ip,
-                 (uint16_t)port,passwd,udp_ip,(uint16_t)c2c_low); break;
-  }
-  case bnd_c2c_peer_create: {
-    int is_ack=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"is_ack",&is_ack);
-    json_get_str(buf,"mnet",str1,MAX_NAME_LEN);
-    json_get_str(buf,"snet",str2,MAX_NAME_LEN);
-    recv_c2c_peer_create(llid,tid,name,is_ack,str1,str2); break;
-  }
-  case bnd_c2c_peer_conf: {
-    int is_ack=0; unsigned int mip=0,sip=0,mport=0,sport=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"is_ack",&is_ack);
-    json_get_str(buf,"mnet",str1,MAX_NAME_LEN);
-    json_get_str(buf,"snet",str2,MAX_NAME_LEN);
-    json_get_uint(buf,"mip",&mip); json_get_uint(buf,"sip",&sip);
-    json_get_uint(buf,"mport",&mport); json_get_uint(buf,"sport",&sport);
-    recv_c2c_peer_conf(llid,tid,name,is_ack,str1,str2,
-                       mip,sip,(uint16_t)mport,(uint16_t)sport); break;
-  }
-  case bnd_c2c_peer_ping: {
-    int status=0;
-    json_get_str(buf,"name",name,MAX_NAME_LEN);
-    json_get_int(buf,"status",&status);
-    recv_c2c_peer_ping(llid,tid,name,status); break;
-  }
-  default:
-    KOUT("decode_c2c_msgs: unexpected bnd=%d", bnd);
-  }
+  json_get_str(buf, key, out, max);
+  return out;
 }
+
+static int num(char *buf, char *key, int val)
+{
+  json_get_int(buf, key, &val);
+  return val;
+}
+
+#define M(ident, fct, ...) \
+static int d_##fct(int llid, int tid, char *buf) \
+{ (void) buf; fct(llid, tid, ##__VA_ARGS__); return 0; }
+MESSAGES
+#undef M
+
+/* decode: 0, -1 for a message refused */
+typedef struct t_msg
+{
+  char *ident;
+  int (*decode)(int llid, int tid, char *buf);
+} t_msg;
+
+static const t_msg g_msg[] = {
+#define M(ident, fct, ...) { ident, d_##fct },
+  MESSAGES
+#undef M
+  { "list_commands_resp", decode_list_commands_resp },
+  { "eventfull",          decode_eventfull },
+  { "slowperiodic_qcow2", decode_slowperiodic_qcow2 },
+  { "slowperiodic_cnt",   decode_slowperiodic_cnt },
+  { "add_vm",             decode_add_vm },
+  { "cnt_add",            decode_cnt_add },
+  { "event_topo",         decode_event_topo },
+  { NULL, NULL } };
 
 static int doors_io_basic_decoder_one(int llid, int len, char *buf)
 {
   char bound[MAX_CLOWNIX_BOUND_LEN];
-  int  bnd, tid=0;
-
-  if (len < 2)
-    KOUT("ERROR %d %s", len, buf);
-  if (buf[0] != '{')
-    {
-    KERR("ERROR not a json message: %.200s", buf);
+  const t_msg *m = g_msg;
+  uint64_t t0 = point_now();
+  int rc;
+  /* not a message of this layer: the caller tries its next decoder and says
+     what none took */
+  if ((len < 2) || (buf[0] != '{') || (buf[len-1] != '}') ||
+      json_fctident(buf, bound))
     return -1;
-    }
-  if (buf[len-1] != '}')
-    KOUT("ERROR JSONbad len=%d last=%c: %.80s", len, buf[len-1], buf);
-  json_fctident(buf, bound);
-  bnd = get_bnd_event(bound);
-  json_get_int(buf, "tid", &tid);
+  while (m->ident && strcmp(m->ident, bound))
+    m++;
+  if (!m->ident)
+    return -1;
   /* Before the dispatch, so a message and the messages it causes come out in
      that order. */
-  if (bnd && g_json_trace)
+  if (g_json_trace)
     g_json_trace(llid, 0, buf, len);
-
-  switch(bnd) {
-  case bnd_work_dir_req: case bnd_kill_uml_clownix: case bnd_del_all:
-  case bnd_list_pid_req: case bnd_images_req:
-  case bnd_eventfull_sub: case bnd_slowperiodic_sub:
-  case bnd_topo_small_event_sub:
-  case bnd_event_topo_sub:
-  case bnd_del_name: case bnd_nat_add: case bnd_tap_add: case bnd_a2b_add:
-  case bnd_phy_add: case bnd_snf_add:
-  case bnd_item_pos: case bnd_item_poseth: case bnd_item_note:
-  case bnd_pcap_open: case bnd_pcap_close:
-  case bnd_a2b_cnf: case bnd_nat_cnf: case bnd_lan_cnf: case bnd_c2c_cnf:
-  case bnd_cnt_cnf:
-  case bnd_add_lan_endp: case bnd_del_lan_endp:
-  case bnd_status_ok: case bnd_status_ko:
-  case bnd_sav_vm: case bnd_vmcmd: case bnd_list_commands_req:
-  case bnd_ovs_cmd_req:
-  case bnd_topo_small_event:
-  case bnd_sync_wireshark_req: case bnd_sync_wireshark_resp:
-  case bnd_trace_sub:
-    decode_simple_msgs(llid, tid, bnd, buf); break;
-
-  case bnd_trace:
-    decode_trace(llid, tid, buf); break;
-
-  case bnd_pcap_traffic:
-    decode_pcap_traffic(llid, tid, buf); break;
-
-  case bnd_list_pid_resp:
-    decode_list_pid_resp(llid, tid, buf); break;
-  case bnd_images_resp:
-    decode_images_resp(llid, tid, buf); break;
-  case bnd_list_commands_resp:
-    decode_list_commands_resp(llid, tid, buf); break;
-  case bnd_ovs_cmd_resp:
-    decode_ovs_cmd_resp(llid, tid, buf); break;
-
-  case bnd_eventfull:
-    decode_eventfull(llid, tid, buf); break;
-  case bnd_slowperiodic_qcow2: case bnd_slowperiodic_cnt:
-    decode_slowperiodic(llid, tid, bnd, buf); break;
-
-  case bnd_add_vm:
-    decode_add_vm(llid, tid, buf); break;
-  case bnd_cnt_add:
-    decode_cnt_add(llid, tid, buf); break;
-  case bnd_work_dir_resp:
-    decode_work_dir_resp(llid, tid, buf); break;
-  case bnd_event_topo:
-    decode_event_topo(llid, tid, buf); break;
-
-  case bnd_c2c_add: case bnd_c2c_peer_create:
-  case bnd_c2c_peer_conf: case bnd_c2c_peer_ping:
-    decode_c2c_msgs(llid, tid, bnd, buf); break;
-
-  default:
-    /* Not of this layer: the caller tries its next decoder, and reports a
-       message none of them knows. */
-    return -1;
-  }
-  return 0;
+  rc = m->decode(llid, num(buf, "tid", 0), buf) ? DECODE_REFUSED : 0;
+  channel_cb_label(bound, point_now() - t0);
+  return rc;
 }
 
-int doors_io_basic_decoder(int llid, int len, char *buf)
+/* a peer net speaks of its c2c, of nothing else of this net */
+static int doors_io_c2c_peer_decoder_one(int llid, int len, char *buf)
+{
+  char bound[MAX_CLOWNIX_BOUND_LEN];
+  if (json_fctident(buf, bound) || (strcmp(bound, "c2c_create") &&
+      strcmp(bound, "c2c_conf") && strcmp(bound, "c2c_ping")))
+    return -1;
+  return doors_io_basic_decoder_one(llid, len, buf);
+}
+
+static int decode_objects(int llid, int len, char *buf,
+                          int (*one)(int llid, int len, char *buf))
 {
   int i, depth = 0, start = -1, in_str = 0, esc = 0;
   int rc, result = 0, decoded = 0;
@@ -1626,23 +1282,33 @@ int doors_io_basic_decoder(int llid, int len, char *buf)
           {
           char saved = obj[obj_len];
           obj[obj_len] = 0;
-          rc = doors_io_basic_decoder_one(llid, obj_len, obj);
+          rc = one(llid, obj_len, obj);
           obj[obj_len] = saved;
           }
         else
           {
-          rc = doors_io_basic_decoder_one(llid, obj_len, obj);
+          rc = one(llid, obj_len, obj);
           }
         decoded++;
-        if (rc == -1)
-          result = -1;
+        if (rc && !result)
+          result = rc;
         start = -1;
         }
       }
     }
   if (decoded == 0)
-    return doors_io_basic_decoder_one(llid, len, buf);
+    return one(llid, len, buf);
   return result;
+}
+
+int doors_io_basic_decoder(int llid, int len, char *buf)
+{
+  return decode_objects(llid, len, buf, doors_io_basic_decoder_one);
+}
+
+int doors_io_c2c_peer_decoder(int llid, int len, char *buf)
+{
+  return decode_objects(llid, len, buf, doors_io_c2c_peer_decoder_one);
 }
 
 /* Weak default for a receiver the linking process does not define. */
@@ -1656,7 +1322,13 @@ __attribute__((weak)) void name args \
   count += 1; \
 }
 RECV_DEFAULT(recv_a2b_add, (int llid, int tid, char *name))
+RECV_DEFAULT(recv_sat_add, (int llid, int tid, char *name, int gw, int st))
 RECV_DEFAULT(recv_a2b_cnf, (int llid, int tid, char *name, char *cmd))
+RECV_DEFAULT(recv_sat_cnf, (int llid, int tid, char *name, char *cmd))
+RECV_DEFAULT(recv_lte_add, (int llid, int tid, char *name, int enb, int pdn, int ue, int nr, int gnb))
+RECV_DEFAULT(recv_lte_cnf, (int llid, int tid, char *name, char *cmd))
+RECV_DEFAULT(recv_bt_add, (int llid, int tid, char *name))
+RECV_DEFAULT(recv_map_cnf, (int llid, int tid, char *name, char *cmd))
 RECV_DEFAULT(recv_add_lan_endp, (int llid, int tid, char *name, int num, char *lan))
 RECV_DEFAULT(recv_add_vm, (int llid, int tid, t_topo_kvm *kvm))
 RECV_DEFAULT(recv_c2c_add, (int llid, int tid, char *c2c_name, uint32_t local_udp_ip, char *slave_cloon, uint32_t ip, uint16_t port, char *passwd, uint32_t udp_ip, uint16_t c2c_udp_port_low))
@@ -1678,25 +1350,22 @@ RECV_DEFAULT(recv_item_note, (int llid, int tid, char *name, char *txt))
 RECV_DEFAULT(recv_kill_uml_clownix, (int llid, int tid))
 RECV_DEFAULT(recv_cnt_cnf, (int llid, int tid, char *name, char *cmd))
 RECV_DEFAULT(recv_images_req, (int llid, int tid))
-RECV_DEFAULT(recv_images_resp, (int llid, int tid, char *runner, int qty, t_image_item *items))
 RECV_DEFAULT(recv_lan_cnf, (int llid, int tid, char *name, char *cmd))
-RECV_DEFAULT(recv_list_commands_req, (int llid, int tid, int is_layout))
+RECV_DEFAULT(recv_list_commands_req, (int llid, int tid))
 RECV_DEFAULT(recv_list_commands_resp, (int llid, int tid, int qty, t_list_commands *list))
 RECV_DEFAULT(recv_list_pid_req, (int llid, int tid))
-RECV_DEFAULT(recv_list_pid_resp, (int llid, int tid, int qty, t_pid_lst *pid))
 RECV_DEFAULT(recv_nat_add, (int llid, int tid, char *name, char *ports))
 RECV_DEFAULT(recv_nat_cnf, (int llid, int tid, char *name, char *cmd))
-RECV_DEFAULT(recv_ovs_cmd_req, (int llid, int tid, char *tool, char *args))
-RECV_DEFAULT(recv_ovs_cmd_resp, (int llid, int tid, char *tool, int status, int qty, t_list_commands *list))
+RECV_DEFAULT(recv_tool_req, (int llid, int tid, char *tool, char *args))
 RECV_DEFAULT(recv_pcap_close, (int llid, int tid, char *name, int num))
-RECV_DEFAULT(recv_pcap_open, (int llid, int tid, char *name, int num, char *filter))
-RECV_DEFAULT(recv_pcap_traffic, (int llid, int tid, char *name, int num, int type, uint32_t pkt_nb, uint32_t sec, uint32_t usec, int caplen, int len, uint8_t *data))
+RECV_DEFAULT(recv_pcap_open, (int llid, int tid, char *name, int num, char *filter, int batch))
 RECV_DEFAULT(recv_phy_add, (int llid, int tid, char *name, int type))
 RECV_DEFAULT(recv_sav_vm, (int llid, int tid, char *name, char *sav_vm_path))
 RECV_DEFAULT(recv_slowperiodic_cnt, (int llid, int tid, int nb, t_slowperiodic *spic))
 RECV_DEFAULT(recv_slowperiodic_qcow2, (int llid, int tid, int nb, t_slowperiodic *spic))
 RECV_DEFAULT(recv_slowperiodic_sub, (int llid, int tid))
 RECV_DEFAULT(recv_snf_add, (int llid, int tid, char *name, int num, int val))
+RECV_DEFAULT(recv_link_cnf, (int llid, int tid, char *name, int num, int up))
 RECV_DEFAULT(recv_status_ko, (int llid, int tid, char *reason))
 RECV_DEFAULT(recv_status_ok, (int llid, int tid, char *txt))
 RECV_DEFAULT(recv_sync_wireshark_req, (int llid, int tid, char *name, int num, int cmd))
@@ -1704,8 +1373,6 @@ RECV_DEFAULT(recv_sync_wireshark_resp, (int llid,int tid,char *name,int num,int 
 RECV_DEFAULT(recv_tap_add, (int llid, int tid, char *name))
 RECV_DEFAULT(recv_topo_small_event, (int llid, int tid, char *name, char *param1, char *param2, int vm_evt))
 RECV_DEFAULT(recv_topo_small_event_sub, (int llid, int tid))
-RECV_DEFAULT(recv_trace, (int llid, int tid, int kind, char *name, char *txt))
 RECV_DEFAULT(recv_trace_sub, (int llid, int tid, int kind, int sub_on))
 RECV_DEFAULT(recv_vmcmd, (int llid, int tid, char *name, int vmcmd, int param))
 RECV_DEFAULT(recv_work_dir_req, (int llid, int tid))
-RECV_DEFAULT(recv_work_dir_resp, (int llid, int tid, t_topo_clc *clc))

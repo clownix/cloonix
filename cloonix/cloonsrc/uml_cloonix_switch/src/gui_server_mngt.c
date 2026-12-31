@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* gui_server_mngt.c — launch and monitor cloonix-gui-server. Mirrors
    suid_power.c in uml_cloonix_switch */
 #include <stdio.h>
@@ -19,16 +19,22 @@
 #include "llid_trace.h"
 #include "uml_clownix_switch.h"
 #include "gui_server_mngt.h"
+#include "proxybox.h"
+#include "stall_detect.h"
 
 static void timer_watchdog_gui(void *data);
 
-int get_killing_cloonix(void);
-
-/* Beats are 10 ms. 8 s of silence: KERR, 10 s: KOUT. */
-#define GUI_WARN_CYCLES  80
-#define GUI_KILL_CYCLES 100
-#define GUI_MONITOR_BEATS 10
-#define GUI_MONITOR_MS  (GUI_MONITOR_BEATS * 10)
+/* The silence of the gui server on its pid_req, wall clock, the time this
+   process did not run forgiven (stall_detect.h): a WARNING past 16 s, past
+   20 s it is killed and process_died starts it again. Only the canvas is
+   lost meanwhile, the net goes on. */
+#define GUI_MONITOR_MS  500
+#define GUI_WARN_MS   16000
+#define GUI_LIMIT_MS  20000
+static t_stall   g_gui_stall;
+static long long g_gui_seen_ms;
+static int       g_gui_warned;
+static int       g_watch_armed;
 
 static char g_bin_gui[MAX_PATH_LEN];
 static char g_snf_dir[MAX_PATH_LEN];
@@ -40,26 +46,26 @@ static int  g_web_port_num;
 static int  g_gui_server_pid;
 static int  g_initialised;
 static int  g_stopping;
+static int  g_ended;
 static int  g_llid;                     /* RPC channel to gui-server */
-static int  g_nb_pid_resp;
-static int  g_nb_pid_resp_warning;
+static int  g_connect_armed;
 
 static void gui_server_start(void);
 static void timer_restart(void *data);
 
 static void process_died(void *data, int status, char *nm)
 {
+  g_gui_server_pid = 0;
+  g_ended = 1;
   if (g_stopping)
     return;
-
-  g_gui_server_pid = 0;
 
   if (get_glob_req_self_destruction() || get_killing_cloonix())
     return;
 
   KERR("WARNING cloonix-gui-server died unexpectedly port=%s snf=%s",
        g_web_port, g_snf_dir);
-  clownix_timeout_add(1000, timer_restart, NULL, NULL, NULL);
+  clownix_timeout_add(100, timer_restart, NULL, NULL, NULL);
 }
 
 static void timer_connect(void *data)
@@ -68,6 +74,7 @@ static void timer_connect(void *data)
   char *ctrl = (char *) data;
   static int count = 0;
 
+  g_connect_armed = 0;
   if (get_glob_req_self_destruction() || g_stopping)
     return;
 
@@ -79,54 +86,62 @@ static void timer_connect(void *data)
     {
     count = 0;
     g_llid = llid;
-    g_nb_pid_resp = 0;
-    g_nb_pid_resp_warning = 0;
-    llid_trace_alloc(llid, "gui_server", 0, 0, type_llid_trace_endp_suid);
+    g_gui_seen_ms = stall_now_ms();
+    g_gui_warned = 0;
+    stall_init(&g_gui_stall, GUI_MONITOR_MS, GUI_LIMIT_MS);
+    llid_trace_alloc(llid);
     rpct_send_pid_req(llid, type_hop_gui_server, "gui_server", 0);
-    clownix_timeout_add(GUI_MONITOR_BEATS, timer_watchdog_gui, NULL, NULL, NULL);
+    if (!g_watch_armed)
+      {
+      g_watch_armed = 1;
+      clownix_timeout_every(GUI_MONITOR_MS / 10, timer_watchdog_gui, NULL);
+      }
     KTRC("gui_server RPC connected llid=%d port=%s", llid, g_web_port);
     }
   else
     {
     count++;
-    if (count < 20)
-      clownix_timeout_add(50, timer_connect, data, NULL, NULL);
-    else
-      KOUT("FATAL cloonix-gui-server RPC socket not reachable after 10s: %s",
-           ctrl);
+    if ((count % 600) == 0)
+      KERR("ERROR cloonix-gui-server RPC socket not reachable after %d s: "
+           "%s, no canvas until it is", count / 50, ctrl);
+    g_connect_armed = 1;
+    clownix_timeout_add(2, timer_connect, data, NULL, NULL);
     }
 }
 
 static void timer_watchdog_gui(void *data)
 {
-  static int old_nb_pid_resp;
+  long long silence;
+  int credit;
 
-  if (g_stopping || !g_initialised)
-    return;
-  if (get_glob_req_self_destruction() || get_killing_cloonix())
-    return;
-
-  if (old_nb_pid_resp == g_nb_pid_resp)
-    g_nb_pid_resp_warning++;
-  else
-    g_nb_pid_resp_warning = 0;
-
-  if (g_nb_pid_resp_warning >= GUI_KILL_CYCLES)
+  if ((g_stopping) || (!g_initialised) || (!g_llid) ||
+      get_glob_req_self_destruction() || get_killing_cloonix())
     {
-    KOUT("FATAL cloonix-gui-server not responding for %dms, port=%s",
-         GUI_KILL_CYCLES * GUI_MONITOR_MS, g_web_port);
+    g_watch_armed = 0;
+    return;
     }
-  else if (g_nb_pid_resp_warning == GUI_WARN_CYCLES)
+  (void) stall_beat(&g_gui_stall);
+  credit = stall_credit_ms(&g_gui_stall);
+  silence = stall_now_ms() - g_gui_seen_ms;
+  if (silence > GUI_LIMIT_MS + credit)
     {
-    KERR("WARNING cloonix-gui-server not responding for %dms, port=%s",
-         GUI_WARN_CYCLES * GUI_MONITOR_MS, g_web_port);
+    KERR("ERROR cloonix-gui-server pid %d silent for %lld ms (%d ms forgiven "
+         "as this process was not running), killed, started again",
+         g_gui_server_pid, silence, credit);
+    g_watch_armed = 0;
+    if (g_gui_server_pid > 0)
+      kill(g_gui_server_pid, SIGKILL);
+    return;
     }
-
-  if (g_llid && msg_exist_channel(g_llid))
+  if ((!g_gui_warned) && (silence > GUI_WARN_MS + credit))
+    {
+    g_gui_warned = 1;
+    KERR("WARNING cloonix-gui-server silent for %lld ms, port=%s", silence,
+         g_web_port);
+    }
+  if (msg_exist_channel(g_llid))
     rpct_send_pid_req(g_llid, type_hop_gui_server, "gui_server", 0);
-
-  old_nb_pid_resp = g_nb_pid_resp;
-  clownix_timeout_add(GUI_MONITOR_BEATS, timer_watchdog_gui, NULL, NULL, NULL);
+  clownix_timeout_every(GUI_MONITOR_MS / 10, timer_watchdog_gui, NULL);
 }
 
 void gui_server_pid_resp(int llid, int tid, char *name, int num,
@@ -136,7 +151,9 @@ void gui_server_pid_resp(int llid, int tid, char *name, int num,
     KERR("ERROR gui_server_pid_resp bad llid %d %d", llid, g_llid);
   if (tid != type_hop_gui_server)
     KERR("ERROR gui_server_pid_resp bad tid %d", tid);
-  g_nb_pid_resp++;
+  g_gui_seen_ms = stall_now_ms();
+  stall_answered(&g_gui_stall);
+  g_gui_warned = 0;
   if (pid > 0)
     g_gui_server_pid = pid;
 }
@@ -168,7 +185,8 @@ static void timer_restart(void *data)
 static void gui_server_start(void)
 {
   static char *argv[] = { g_bin_gui, g_snf_dir, g_web_port,
-                           g_ctrl_sock, g_doors_path, g_passwd, NULL };
+                           g_ctrl_sock, g_doors_path, NULL };
+  static t_execv_passwd exe = { argv, g_passwd };
 
   if (!g_initialised)
     {
@@ -190,17 +208,17 @@ static void gui_server_start(void)
     KERR("ERROR cloonix-gui-server binary not found: %s", g_bin_gui);
     return;
     }
-  unlink(g_ctrl_sock);
   g_llid = 0;
-  g_gui_server_pid = 0;
-  g_nb_pid_resp = 0;
-  g_nb_pid_resp_warning = 0;
-  pid_clone_launch(utils_execv, process_died, NULL, (void *) argv,
-                   NULL, NULL, "gui_server", -1, 1);
-  KTRC("cloonix-gui-server launched: %s %s %s %s %s [passwd]",
+  g_ended = 0;
+  g_gui_server_pid = pid_clone_launch(utils_execv_passwd, process_died,
+                                      (void *) &exe, NULL, "gui_server");
+  KTRC("cloonix-gui-server launched: %s %s %s %s %s",
        g_bin_gui, g_snf_dir, g_web_port, g_ctrl_sock, g_doors_path);
-  clownix_timeout_add(200, timer_connect,
-                      (void *) g_ctrl_sock, NULL, NULL);
+  if (!g_connect_armed)
+    {
+    g_connect_armed = 1;
+    clownix_timeout_add(2, timer_connect, (void *) g_ctrl_sock, NULL, NULL);
+    }
 }
 
 void gui_server_init(char *net, char *root_work, int web_port,
@@ -216,8 +234,6 @@ void gui_server_init(char *net, char *root_work, int web_port,
   g_initialised       = 0;
   g_stopping          = 0;
   g_llid              = 0;
-  g_nb_pid_resp       = 0;
-  g_nb_pid_resp_warning = 0;
   g_web_port_num      = web_port;
 
   if (web_port <= 0)
@@ -230,7 +246,7 @@ void gui_server_init(char *net, char *root_work, int web_port,
   snprintf(g_snf_dir,    MAX_PATH_LEN-1, "%s/snf", root_work);
   snprintf(g_web_port,   MAX_NAME_LEN-1, "%d", web_port);
   snprintf(g_ctrl_sock,  MAX_PATH_LEN-1, "%s/%s", root_work, GUI_SERVER_SOCK_DIR);
-  if (get_running_in_crun())
+  if (get_running_in_toy())
     snprintf(g_doors_path, MAX_PATH_LEN-1, "%s_%s/proxy_pmain.sock",
              PROXYSHARE_IN, cfg_get_cloonix_name());
   else
@@ -244,11 +260,8 @@ void gui_server_init(char *net, char *root_work, int web_port,
   gui_server_start();
 }
 
-void gui_server_stop(void)
+static void timer_term(void *data)
 {
-  if (!g_initialised || g_web_port_num <= 0)
-    return;
-  g_stopping = 1;
   if (g_llid && msg_exist_channel(g_llid))
     {
     rpct_send_kil_req(g_llid, 0);
@@ -261,4 +274,22 @@ void gui_server_stop(void)
     kill(g_gui_server_pid, SIGTERM);
     g_gui_server_pid = 0;
     }
+}
+
+int gui_server_ended(void)
+{
+  return ((!g_initialised) || g_ended);
+}
+
+/* The web port of proxymous closes one beat before the gui server stops: a
+   browser that reconnects at once finds no port, not a relay with no server
+   behind it. */
+void gui_server_stop(void)
+{
+  if (!g_initialised || g_web_port_num <= 0)
+    return;
+  if (!g_stopping)
+    proxybox_transmit_web_close();
+  g_stopping = 1;
+  clownix_timeout_add(1, timer_term, NULL, NULL, NULL);
 }

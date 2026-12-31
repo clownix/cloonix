@@ -54,16 +54,16 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, cut_off, erase_net, hold,
-    in_parallel, need_host_modules, place, reached, run, ssh, step, story,
-    tools_present)
+    NET, build, check_net, choose_rootfs, count_on, cut_off, erase_net,
+    failed, guarded, hold, in_parallel, need_host_modules, place, reached,
+    run, ssh, step, story, tools_present)
 
 HISTORY = """\
-OVN, the Open Virtual Network, was started around 2015 by the Open vSwitch
-team, Ben Pfaff, Justin Pettit and others, to put a control plane on top of
-Open vSwitch: a logical network described once, in a northbound database,
-and realised across many hosts by a controller on each. It is the network
-layer under much of OpenStack and Kubernetes networking.
+OVN, the Open Virtual Network, was started around 2015 by the team of Open
+vSwitch, Ben Pfaff, Justin Pettit and others. A network is described once in a
+database, and a controller on each host makes it real.
+
+Today: it is the network under much of OpenStack and Kubernetes.
 """
 
 ROOTFS_CHOICES = ("ovn_trixie",)
@@ -132,7 +132,7 @@ def reachable(src_node, dst_ip, timeout=40):
     end = time.time() + timeout
     while time.time() < end:
         r = run('cloonix cli %s ssh %s "ping -c1 -W1 -I v%s %s"'
-                % (NET, src_node, p, dst_ip), quiet=True)
+                % (NET, src_node, p, dst_ip), quiet=True, check=False)
         if r.returncode == 0:
             return True
         time.sleep(2)
@@ -178,7 +178,7 @@ def main():
     in_parallel(start_hv, [HV1, HV2], "start hv")
     need_host_modules(HV1, HOST_MODULES)
     if not tunnel_up():
-        sys.exit("the Geneve tunnel between hv1 and hv2 never formed")
+        failed("the Geneve tunnel between hv1 and hv2 never formed")
     story("    hv1 sees the tunnel to hv2 (10.0.0.12):")
     for line in ssh(HV1, "ovs-vsctl show", check=False).strip().split("\n"):
         if "geneve" in line or "Port" in line or "Bridge" in line:
@@ -190,7 +190,7 @@ def main():
     make_switch()
     in_parallel(bind_port, [HV1, HV2], "bind port")
     if not reachable(HV1, "10.9.0.2"):
-        sys.exit("p1 never reached p2 across the overlay")
+        failed("p1 never reached p2 across the overlay")
     r = ping(HV1, "10.9.0.2")
     story("    p1 (hv1) -> p2 (hv2), same logical switch, over the tunnel:")
     story(r.strip())
@@ -211,24 +211,25 @@ def main():
     story("    p1 -> p2 with the underlay cut:")
     story(lost.strip())
     ok_broken = cut_off(lost)
-    story()
-    story("    The logical switch is intact in the database, but its two")
-    story("    ports were only joined by the tunnel, and the tunnel needs")
-    story("    the underlay. Cut it and the overlay has nowhere to go.")
-    story()
 
     if not (ok_over and ok_broken):
-        sys.exit("a check failed: over=%s broken=%s" % (ok_over, ok_broken))
+        failed("a check failed: over=%s broken=%s" % (ok_over, ok_broken))
+    else:
+        story()
+        story("    The logical switch is intact in the database, but its two")
+        story("    ports were only joined by the tunnel, and the tunnel needs")
+        story("    the underlay. Cut it and the overlay has nowhere to go.")
+        story()
 
     story("""
 the network is left up. Things to try:
 
   the logical network, and where OVN placed each port:
-    cloonix cli %s ssh ovnc "ovn-nbctl show"
-    cloonix cli %s ssh ovnc "ovn-sbctl show"
+cloonix cli %s ssh ovnc "ovn-nbctl show"
+cloonix cli %s ssh ovnc "ovn-sbctl show"
 
   the tunnel and bridges Open vSwitch built on a host:
-    cloonix cli %s ssh hv1 "ovs-vsctl show"
+cloonix cli %s ssh hv1 "ovs-vsctl show"
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

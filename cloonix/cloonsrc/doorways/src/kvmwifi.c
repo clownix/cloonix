@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* kvm radios: asked of their agents, frames relayed to suid_power (medium);
    peers of a radio told again to an agent that comes back. */
 #include <stdio.h>
@@ -12,9 +12,7 @@
 
 #include "io_clownix.h"
 #include "rpc_clownix.h"
-#include "doors_rpc.h"
 #include "air_link.h"
-#include "rx_pktbuf.h"
 #include "llid_backdoor.h"
 #include "doorways.h"
 #include "kvmwifi.h"
@@ -29,7 +27,6 @@ enum
 
 #define ASK_MS 3000
 #define LINK_RETRY_MS 1000
-#define SAY_MS 10000
 /* a kvm just deleted: its frames still on the link are dropped silently */
 #define NB_GONE 8
 #define GONE_MS 10000
@@ -37,11 +34,10 @@ enum
 static int g_link_llid;
 static uint64_t g_link_try_ms;
 static unsigned long g_link_fails;
-static uint64_t g_link_say_ms;
-static unsigned long g_dropped;
-static uint64_t g_drop_say_ms;
+static t_say g_link_say;
+static t_air_batch g_batch;
 static unsigned long g_agent_dropped;
-static uint64_t g_agent_say_ms;
+static t_say g_agent_say;
 static char g_gone[NB_GONE][MAX_NAME_LEN];
 static uint64_t g_gone_ms[NB_GONE];
 static int g_gone_idx;
@@ -64,10 +60,18 @@ typedef struct t_early
   char name[MAX_NAME_LEN];
   uint64_t ms;
   int warned;
-  int nb_peers[MAX_VWIF];
-  uint8_t peers[MAX_VWIF][KVMWIFI_MAX_PEERS][6];
+  int peers_len[MAX_VWIF];
+  uint8_t peers[MAX_VWIF][KVMWIFI_PEERS_MAX];
 } t_early;
 static t_early g_early[NB_GONE];
+
+/* the radio index, the fading, then whole peers */
+static int peers_ok(uint8_t *pay, int paylen, int nb)
+{
+  return ((paylen >= 2) && ((paylen - 2) % KVMWIFI_PEER_LEN == 0) &&
+          (pay[0] < nb) &&
+          ((paylen - 2) / KVMWIFI_PEER_LEN <= KVMWIFI_MAX_PEERS));
+}
 
 static void early_note(char *name, uint8_t kind, uint8_t *pay, int paylen)
 {
@@ -88,7 +92,7 @@ static void early_note(char *name, uint8_t kind, uint8_t *pay, int paylen)
     strncpy(e->name, name, MAX_NAME_LEN-1);
     e->ms = now;
     for (i = 0; i < MAX_VWIF; i++)
-      e->nb_peers[i] = -1;
+      e->peers_len[i] = -1;
     }
   else if ((!e->warned) && (now - e->ms > GONE_MS))
     {
@@ -96,10 +100,9 @@ static void early_note(char *name, uint8_t kind, uint8_t *pay, int paylen)
          "here", name, (int) ((now - e->ms) / 1000));
     e->warned = 1;
     }
-  if ((kind == AIR_LINK_PEERS) && (paylen >= 1) && ((paylen - 1) % 6 == 0) &&
-      (pay[0] < MAX_VWIF) && ((paylen - 1) / 6 <= KVMWIFI_MAX_PEERS))
+  if ((kind == AIR_LINK_PEERS) && peers_ok(pay, paylen, MAX_VWIF))
     {
-    e->nb_peers[pay[0]] = (paylen - 1) / 6;
+    e->peers_len[pay[0]] = paylen - 1;
     memcpy(e->peers[pay[0]], pay + 1, paylen - 1);
     }
 }
@@ -112,9 +115,9 @@ void kvmwifi_born(t_backdoor_vm *bvm)
     if ((g_early[i].ms) && (!strcmp(g_early[i].name, bvm->name)))
       {
       for (j = 0; j < MAX_VWIF; j++)
-        if (g_early[i].nb_peers[j] >= 0)
+        if (g_early[i].peers_len[j] >= 0)
           {
-          bvm->wifi_nb_peers[j] = g_early[i].nb_peers[j];
+          bvm->wifi_peers_len[j] = g_early[i].peers_len[j];
           memcpy(bvm->wifi_peers[j], g_early[i].peers[j],
                  sizeof(bvm->wifi_peers[j]));
           }
@@ -135,9 +138,8 @@ static int radios_asked(void)
 static void link_rx_msg(uint8_t *buf, int len)
 {
   char name[MAX_NAME_LEN];
-  char tx[MAX_A2D_LEN];
   t_backdoor_vm *bvm;
-  int nb, idx, paylen = len - AIR_LINK_HEAD, headsize = sock_header_get_size();
+  int nb, idx, paylen = len - AIR_LINK_HEAD;
   uint8_t *pay = buf + AIR_LINK_HEAD;
   memcpy(name, buf + 1, MAX_NAME_LEN);
   name[MAX_NAME_LEN-1] = 0;
@@ -148,7 +150,7 @@ static void link_rx_msg(uint8_t *buf, int len)
       early_note(name, buf[0], pay, paylen);
     return;
     }
-  if (paylen > MAX_A2D_LEN - headsize)
+  if (paylen > MAX_A2D_LEN - sock_header_get_size())
     {
     KERR("WARNING kvmwifi: %d bytes for %s, too long for its agent", paylen,
          name);
@@ -157,18 +159,14 @@ static void link_rx_msg(uint8_t *buf, int len)
   /* suid_power may speak before the ask of the switch reaches here: any
      radio then, its peers kept for the ask */
   nb = (bvm->wifi == wifi_none) ? MAX_VWIF : bvm->wifi_nb;
-  if ((buf[0] == AIR_LINK_PEERS) && (paylen >= 1) && ((paylen - 1) % 6 == 0) &&
-      (pay[0] < nb) && ((paylen - 1) / 6 <= KVMWIFI_MAX_PEERS))
+  if ((buf[0] == AIR_LINK_PEERS) && peers_ok(pay, paylen, nb))
     {
     idx = pay[0];
-    bvm->wifi_nb_peers[idx] = (paylen - 1) / 6;
+    bvm->wifi_peers_len[idx] = paylen - 1;
     memcpy(bvm->wifi_peers[idx], pay + 1, paylen - 1);
     if (bvm->wifi == wifi_on)
-      {
-      memcpy(tx + headsize, pay, paylen);
-      llid_backdoor_tx_bvm(bvm, paylen, header_type_wifi_ctrl,
-                           header_val_wifi_peers, tx);
-      }
+      llid_backdoor_tx(bvm, 0, header_type_wifi_ctrl, header_val_wifi_peers,
+                       pay, paylen);
     }
   else if ((buf[0] == AIR_LINK_FRAME) && (paylen > KVMWIFI_FRAME_HEAD) &&
            (pay[11] < nb))
@@ -177,19 +175,15 @@ static void link_rx_msg(uint8_t *buf, int len)
     if ((bvm->wifi == wifi_on) && msg_tx_queue_high(bvm->backdoor_llid))
       {
       g_agent_dropped += 1;
-      if (cloonix_get_msec() - g_agent_say_ms >= SAY_MS)
+      if (say_due(&g_agent_say))
         {
-        g_agent_say_ms = cloonix_get_msec();
         KERR("WARNING kvmwifi: the agent of %s is behind, %lu frames to "
              "the guests dropped so far", name, g_agent_dropped);
         }
       }
     else if (bvm->wifi == wifi_on)
-      {
-      memcpy(tx + headsize, pay, paylen);
-      llid_backdoor_tx_bvm(bvm, paylen, header_type_wifi_frame,
-                           header_val_none, tx);
-      }
+      llid_backdoor_tx(bvm, 0, header_type_wifi_frame, header_val_none, pay,
+                       paylen);
     }
   else
     KERR("WARNING kvmwifi: a message of %d bytes, type %d, for %s on the "
@@ -203,6 +197,8 @@ static void link_lost(int llid)
   if (llid != g_link_llid)
     return;
   g_link_llid = 0;
+  g_batch.len = 0;
+  g_batch.count = 0;
   if (radios_asked())
     KERR("WARNING kvmwifi: suid_power left the air link, the kvm radios "
          "hear nothing until it is back");
@@ -215,9 +211,9 @@ static void link_err(int llid, int err, int from)
 
 static int link_rx(int llid, int fd)
 {
-  static uint8_t buf[AIR_LINK_HEAD + MAX_A2D_LEN + 1];
+  static uint8_t buf[AIR_LINK_MSG + 1];
   int i, len;
-  for (i = 0; i < 64; i++)
+  for (i = 0; i < AIR_LINK_RX; i++)
     {
     len = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
     if ((len < 0) && ((errno == EAGAIN) || (errno == EINTR)))
@@ -230,12 +226,27 @@ static int link_rx(int llid, int fd)
       link_lost(llid);
       break;
       }
-    if ((len <= AIR_LINK_HEAD) || (len > AIR_LINK_HEAD + MAX_A2D_LEN))
-      KERR("WARNING kvmwifi: a message of %d bytes on the air link", len);
-    else
-      link_rx_msg(buf, len);
+    if ((len > AIR_LINK_MSG) || air_link_records(buf, len, link_rx_msg))
+      KERR("WARNING kvmwifi: a message of %d bytes on the air link, not "
+           "whole records", len);
     }
-  return 0;
+  return i;
+}
+
+static void link_failed(int res)
+{
+  if (res == -2)
+    {
+    KERR("WARNING kvmwifi: the air link to suid_power: %s", strerror(errno));
+    link_lost(g_link_llid);
+    }
+}
+
+/* the frames of a turn to suid_power in one message */
+static void link_turn_end(void)
+{
+  if (g_link_llid)
+    link_failed(air_link_flush(&g_batch, g_link_llid));
 }
 
 /* connected when a kvm has radios, tried again at most once a second */
@@ -243,7 +254,12 @@ static void link_ensure(void)
 {
   struct sockaddr_un addr;
   uint64_t now = cloonix_get_msec();
-  int fd;
+  int fd, err, rcv, snd;
+  if (!g_batch.max)
+    {
+    air_link_init(&g_batch, "kvmwifi: suid_power");
+    channel_turn_end_add(link_turn_end);
+    }
   if (g_link_llid || (now - g_link_try_ms < LINK_RETRY_MS))
     return;
   g_link_try_ms = now;
@@ -254,6 +270,10 @@ static void link_ensure(void)
   fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   if ((fd >= 0) && (!connect(fd, (struct sockaddr *) &addr, sizeof(addr))))
     {
+    if ((err = sock_bufs_set(fd, AIR_LINK_BUF, &rcv, &snd)) != 0)
+      KERR("WARNING kvmwifi: air link buffers of %d bytes in, %d out, %d "
+           "asked: %s", rcv, snd, AIR_LINK_BUF, strerror(err));
+    air_link_bound(&g_batch, snd);
     g_link_llid = msg_watch_fd(fd, link_rx, link_err, "airlink");
     if (g_link_llid > 0)
       {
@@ -266,9 +286,8 @@ static void link_ensure(void)
     g_link_llid = 0;
     }
   g_link_fails += 1;
-  if (now - g_link_say_ms >= SAY_MS)
+  if (say_due(&g_link_say))
     {
-    g_link_say_ms = now;
     KERR("WARNING kvmwifi: no air link on %s: %s, %lu failures",
          addr.sun_path, strerror(errno), g_link_fails);
     }
@@ -278,60 +297,41 @@ static void link_ensure(void)
 
 static void link_tx_frame(t_backdoor_vm *bvm, int len, char *payload)
 {
-  static uint8_t buf[AIR_LINK_HEAD + MAX_A2D_LEN];
-  uint64_t now;
+  static t_say say;
+  int res;
   link_ensure();
   if (!g_link_llid)
     return;
-  memset(buf, 0, AIR_LINK_HEAD);
-  buf[0] = AIR_LINK_FRAME;
-  strncpy((char *) buf + 1, bvm->name, MAX_NAME_LEN-1);
-  memcpy(buf + AIR_LINK_HEAD, payload, len);
-  if (send(get_fd_with_llid(g_link_llid), buf, AIR_LINK_HEAD + len,
-           MSG_DONTWAIT | MSG_NOSIGNAL) >= 0)
-    return;
-  if ((errno == EAGAIN) || (errno == EWOULDBLOCK) || (errno == ENOBUFS))
-    {
-    g_dropped += 1;
-    now = cloonix_get_msec();
-    if (now - g_drop_say_ms >= SAY_MS)
-      {
-      g_drop_say_ms = now;
-      KERR("WARNING kvmwifi: suid_power is not taking frames, %lu dropped "
-           "so far", g_dropped);
-      }
-    }
+  res = air_link_put(&g_batch, g_link_llid, AIR_LINK_FRAME, bvm->name,
+                     (uint8_t *) payload, len);
+  if ((res == -1) && say_due(&say))
+    KERR("WARNING kvmwifi: a frame of %d bytes from %s, too long for the "
+         "air link", len, bvm->name);
   else
-    {
-    KERR("WARNING kvmwifi: the air link to suid_power: %s", strerror(errno));
-    link_lost(g_link_llid);
-    }
+    link_failed(res);
 }
 
 /* each radio its peers as last told, none before suid_power tells */
 static void peers_tell(t_backdoor_vm *bvm)
 {
-  char buf[MAX_A2D_LEN];
-  int i, nb, headsize = sock_header_get_size();
+  uint8_t buf[1 + KVMWIFI_PEERS_MAX];
+  int i, nb;
   for (i = 0; i < bvm->wifi_nb; i++)
     {
-    if ((nb = bvm->wifi_nb_peers[i]) < 0)
+    if ((nb = bvm->wifi_peers_len[i]) < 0)
       continue;
-    buf[headsize] = i & 0xff;
-    memcpy(buf + headsize + 1, bvm->wifi_peers[i], 6*nb);
-    llid_backdoor_tx_bvm(bvm, 1 + 6*nb, header_type_wifi_ctrl,
-                         header_val_wifi_peers, buf);
+    buf[0] = i;
+    memcpy(buf + 1, bvm->wifi_peers[i], nb);
+    llid_backdoor_tx(bvm, 0, header_type_wifi_ctrl, header_val_wifi_peers,
+                     buf, 1 + nb);
     }
 }
 
 static void send_ask(t_backdoor_vm *bvm)
 {
-  char buf[MAX_A2D_LEN];
-  int headsize = sock_header_get_size();
   bvm->wifi_ask_ms = cloonix_get_msec();
-  memcpy(buf + headsize, bvm->wifi_req, strlen(bvm->wifi_req) + 1);
-  llid_backdoor_tx_bvm(bvm, strlen(bvm->wifi_req) + 1,
-                       header_type_wifi_ctrl, header_val_wifi_on, buf);
+  llid_backdoor_tx(bvm, 0, header_type_wifi_ctrl, header_val_wifi_on,
+                   bvm->wifi_req, strlen(bvm->wifi_req) + 1);
 }
 
 /* KVMWIFI_ON_REQ of the switch: the radios of a kvm */
@@ -378,8 +378,11 @@ void kvmwifi_agent_down(t_backdoor_vm *bvm)
 void kvmwifi_rx_ctrl(t_backdoor_vm *bvm, int val, int len, char *payload)
 {
   if (bvm->wifi == wifi_none)
-    KERR("WARNING kvmwifi: %s speaks of a radio nothing asked for: %d %s",
-         bvm->name, val, payload);
+    {
+    if (val != header_val_wifi_off)
+      KERR("WARNING kvmwifi: %s speaks of a radio nothing asked for: %d %s",
+           bvm->name, val, payload);
+    }
   else if (val == header_val_wifi_on)
     {
     if (bvm->wifi != wifi_on)
@@ -424,7 +427,7 @@ void kvmwifi_gone(t_backdoor_vm *bvm)
 {
   int i, told = (bvm->wifi != wifi_none);
   for (i = 0; i < MAX_VWIF; i++)
-    if (bvm->wifi_nb_peers[i] >= 0)
+    if (bvm->wifi_peers_len[i] >= 0)
       told = 1;
   if (told)
     {

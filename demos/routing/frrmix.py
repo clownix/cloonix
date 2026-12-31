@@ -31,7 +31,7 @@ Topology, with n the AS number from 1 to 4:
     ebgp to AS n-1                                        ebgp to AS n+1
 
 Image: frr_trixie
-Size:  60 containers and 35 lans (spider) / 16 containers (mix)
+Size:  16 containers, 20 lans
 
 THE PACKET TO CATCH
 -------------------
@@ -57,9 +57,7 @@ Important
 import concurrent.futures
 import math
 import os
-import subprocess
 import sys
-import time
 
 # What every demo shares is in demos/lib/demolib.py.
 sys.dont_write_bytecode = True
@@ -68,24 +66,19 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    CLOONIX, NET, erase_net, show, story, unavailable)
+    NET, erase_net, frr_setup, guarded, need_image, run, step, story,
+    wait_answer)
 
 NB_AS = 4
 ASN_BASE = 65000
-# frr_trixie only: the cloonix rootfs is kept minimal and carries no routing
-# daemons, so self_rootfs cannot run this demo.
-ROOTFS_CHOICES = ("frr_trixie",)
 
 HISTORY = """\
-The two protocols of the section above, with their authors: OSPF, the
-interior protocol, where every router holds the map of its own network, and
-BGP, the exterior one, where an autonomous system tells the next what it can
-reach and nothing more. The split is the architecture of the internet since
-the early 1990s, and FRRouting runs both in one process family.
+Two protocols have shared the work since the early 1990s: OSPF, where every
+router holds the map of its own network, and BGP, where a network tells the
+next what it can reach and nothing more.
 
-Today: the pair shown here is the usual shape of a real network: an interior
-protocol inside each site, BGP between sites and toward providers, and
-redistribution at the border.
+Today: this pair is the usual shape of a real network, one inside each site,
+the other between the sites and toward the providers.
 """
 
 def borders(n):
@@ -148,14 +141,14 @@ def place():
     for lan, members in lans.items():
         pos[lan] = (sum(pos[m][0] for m in members) // len(members),
                     sum(pos[m][1] for m in members) // len(members))
+    # some eighty lines, not printed: the drawing of the documentation
     for name, (x, y) in pos.items():
-        cli("cnf", name, "x=%s" % x, "y=%s" % y, ack=0.3, quiet=True)
+        run(f"cloonix cli {NET} cnf {name} x={x} y={y}", quiet=True)
     for node in ALL:
         for iface, _addr, _plen, lan in LINKS[node]:
             dx, dy = pos[lan][0] - pos[node][0], pos[lan][1] - pos[node][1]
             deg = int(math.degrees(math.atan2(dx, -dy))) % 360
-            cli("cnf", node, "eth%d" % iface, "angle=%d" % deg, ack=0.3,
-                quiet=True)
+            run(f"cloonix cli {NET} cnf {node} eth{iface} angle={deg}", quiet=True)
 
 def ebgp_peers(name):
     """The router on the other end of an inter-AS link, if this is a border."""
@@ -226,75 +219,6 @@ def frr_conf(name):
     c.append(" exit-address-family")
     return "\n".join(c)
 
-# Where the debian package puts it.
-FRRINIT = "/usr/lib/frr/frrinit.sh"
-
-VTYSH_CONF = "service integrated-vtysh-config\\nusername root nopassword"
-
-# The daemons are told to stay root, and root is put in the vty group.
-DAEMON_OPTS = ('zebra_options="-A 127.0.0.1 -u root -g root"\\n'
-               'ospfd_options="-A 127.0.0.1 -u root -g root"\\n'
-               'bgpd_options="-A 127.0.0.1 -u root -g root"\\n'
-               'mgmtd_options="-A 127.0.0.1 -u root -g root"\\n'
-               'staticd_options="-A 127.0.0.1 -u root -g root"\\n')
-
-VTY_GROUP_FIX = ("grep -q '^frrvty:.*root' /etc/group || "
-                 "sed -i '/^frrvty:/ s/$/,root/' /etc/group; true")
-
-def frr_setup(node, daemons, conf, expect):
-    """Write the files frr needs, then start it and wait until it is up."""
-    ssh(node, "mkdir -p /etc/frr /var/log/frr /var/lib/frr /var/tmp/frr")
-    ssh(node, "printf '%s\\n' > /etc/frr/vtysh.conf" % VTYSH_CONF)
-    ssh(node, "printf '%s' > /etc/frr/daemons" % daemons)
-    ssh(node, "printf '%s' >> /etc/frr/daemons" % DAEMON_OPTS)
-    ssh(node, "printf '%s\\n' > /etc/frr/frr.conf" % conf.replace("\n", "\\n"))
-    ssh(node, VTY_GROUP_FIX)
-    ssh(node, "chmod 640 /etc/frr/frr.conf /etc/frr/daemons /etc/frr/vtysh.conf")
-    ssh(node, "rm -rf /run/frr; mkdir -p /run/frr; chmod 755 /run/frr")
-    ssh(node, "%s start </dev/null >/dev/null 2>&1" % FRRINIT)
-    ssh(node, "for i in $(seq 1 20); do pgrep -x %s >/dev/null && exit 0; "
-              "sleep 1; done; "
-              "echo '%s did not start, see /var/log/syslog'; exit 1"
-              % (expect, expect))
-    # frr.conf applied and checked: under load the daemons can come up after
-    # frrinit has run vtysh -b, and watchfrr restarts them empty.
-    marker = next((l.strip() for l in conf.split("\n")
-                   if l.startswith("router ")), None)
-    if marker:
-        ssh(node, "for i in $(seq 1 30); do vtysh -b >/dev/null 2>&1; "
-                  "vtysh -c 'show running-config' 2>/dev/null | "
-                  "grep -qF '%s' && exit 0; sleep 1; done; "
-                  "echo 'frr.conf not applied, see /var/log/syslog'; exit 1"
-                  % marker)
-
-def frr_present(node):
-    """Fail early and clearly rather than at the first missing file."""
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, "test -x " + FRRINIT],
-                       capture_output=True, stdin=subprocess.DEVNULL)
-    if r.returncode:
-        unavailable("%s has no %s: the image carries no frr.\n"
-                 "  fetch it:\n"
-                 "    cd /var/lib/cloonix/bulk\n"
-                 "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                 "frr_trixie.tar.gz\n"
-                 "    (cloonix extracts it at the first use)\n"
-                 "  or build it:\n"
-                 "    cd vm_create/cnt_kvm_demo && ./cnt_frr_trixie.sh"
-                 % (node, FRRINIT))
-
-def cli(*args, **kw):
-    ack = kw.get("ack")
-    cmd = list(CLOONIX)
-    if ack is not None:
-        cmd += ["--wait", str(ack)]
-    a = [str(x) for x in args]
-    if not kw.get("quiet"):
-        show("cloonix %scli %s %s"
-             % ("" if ack is None else "--wait %s " % ack,
-                NET, " ".join(a)))
-    return subprocess.run(cmd + ["cli", NET, a[0]] + a[1:],
-                          capture_output=True, text=True)
-
 def verify_created(names):
     """Count what the server has, and name anything missing.
 
@@ -308,7 +232,7 @@ def verify_created(names):
     found the output is not the shape this expects -- a different version,
     most likely -- and the check says nothing rather than crying wolf.
     """
-    out = cli("dump", "commands").stdout
+    out = run(f"cloonix cli {NET} dump commands", check=False, quiet=True).stdout
     found = [n for n in names if (" " + n + " ") in out]
     if not found:
         return                       # not the format expected, so no opinion
@@ -323,69 +247,19 @@ def verify_created(names):
             % (len(found), len(names), ", ".join(missing), NET))
     story("all %d containers are there" % len(names))
 
-def create_cnt(name, spec, rootfs):
-    """Create one container, and check the server took it.
-
-    A topology of many containers is many commands sent as fast as the
-    client can send them, and the server can refuse one. Sent without
-    looking at the answer, that refusal is invisible -- the demo carries on
-    and the topology comes up with a hole in it that nobody notices until
-    they count the circles on the canvas.
-    """
-    last = ""
-    for attempt in range(6):
-        r = cli("add", "cnt", name, spec, rootfs)
-        if r.returncode == 0:
-            if attempt:
-                story("  %s created on attempt %d" % (name, attempt + 1))
-            return
-        last = (r.stdout + r.stderr).strip()
-        time.sleep(1)
-    raise SystemExit("%s was never created. The server said: %s"
-                     % (name, last or "nothing at all"))
-
-def ssh(node, cmd):
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        raise RuntimeError("%s: %s -> %s"
-                           % (node, cmd, (r.stderr or r.stdout).strip()))
-    return r.stdout
-
-def choose_rootfs():
-    for cand in ROOTFS_CHOICES:
-        if cli("add", "cnt", "probe_rootfs", "eth=1", cand, ack=240).returncode == 0:
-            cli("del", "probe_rootfs")
-            return cand
-    unavailable("%s is not in /var/lib/cloonix/bulk\n"
-             "  build it:   cd vm_create/cnt_kvm_demo && ./cnt_frr_trixie.sh\n"
-             "  or fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "frr_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)"
-             % (" or ".join(ROOTFS_CHOICES),))
-
-def wait_ready(node, timeout=90):
-    end = time.time() + timeout
-    while time.time() < end:
-        if subprocess.run(CLOONIX + ["cli", NET, "ssh", node, "echo ready"],
-                          capture_output=True,
-                          stdin=subprocess.DEVNULL).returncode == 0:
-            return
-        time.sleep(1)
-    raise RuntimeError("%s never answered" % node)
-
 def configure(name):
-    wait_ready(name)
-    ssh(name, "sysctl -w net.ipv4.ip_forward=1")
-    ssh(name, "ip link set dev lo up")
+    wait_answer(name)
+    run(f"""
+cloonix cli {NET} ssh {name} "sysctl -w net.ipv4.ip_forward=1"
+cloonix cli {NET} ssh {name} "ip link set dev lo up"
+""")
     for iface, addr, plen, _lan in LINKS[name]:
-        ssh(name, "ip addr add %s/%d dev eth%d" % (addr, plen, iface))
-        ssh(name, "ip link set dev eth%d up" % iface)
-    frr_setup(name, "zebra=yes\\nospfd=yes\\nbgpd=yes\\nvtysh_enable=yes\\n", frr_conf(name), "ospfd")
+        run(f"""
+cloonix cli {NET} ssh {name} "ip addr add {addr}/{plen} dev eth{iface}"
+cloonix cli {NET} ssh {name} "ip link set dev eth{iface} up"
+""")
+    # /etc/frr written, zebra, bgpd and ospfd started, ospfd waited for
+    frr_setup(name, ["bgpd", "ospfd"], frr_conf(name))
 
 def main():
     story(HISTORY)
@@ -393,16 +267,18 @@ def main():
     story("   The net must hold the image frr_trixie. It is erased, then the")
     story("   position of every router and lan is sent before they exist, so")
     story("   the canvas draws the figure of the documentation and not a spiral.")
-    rootfs = choose_rootfs()
+    # frr_trixie: the cloonix rootfs is kept minimal and carries no routing
+    # daemons, so self_rootfs cannot run this demo
+    need_image("frr_trixie")
     erase_net()
     place()
-    story("rootfs %s, %d AS of 4 routers" % (rootfs, NB_AS))
+    story("%d AS of 4 routers" % NB_AS)
 
     story("2. creating the %d routers" % len(ALL))
     story("   Four AS of four: two borders b<as>1 b<as>2, two interiors i<as>1")
-    story("   i<as>2. One container each, a vhost interface per cable.")
+    story("   i<as>2. One container each, an eth interface per cable.")
     for name in ALL:
-        create_cnt(name, "eth=%d" % len(LINKS[name]), rootfs)
+        run(f"cloonix cli {NET} add cnt {name} eth={len(LINKS[name])} frr_trixie")
     story("3. checking that the server holds every one of them")
     story("   A create that was refused shows here, by name, and not two")
     story("   minutes later as a router that never answers.")
@@ -410,16 +286,10 @@ def main():
     story("4. cabling: inside each AS, and between the borders of two AS")
     for name in ALL:
         for iface, _addr, _plen, lan in LINKS[name]:
-            cli("plug", name, "eth%d" % iface, lan)
+            run(f"cloonix cli {NET} plug {name} eth{iface} {lan}")
 
-    story("5. waiting for the first router, and for frr inside it")
-    story("   One container answering ssh with vtysh in its PATH says the image")
-    story("   is the right one; the others are the same image.")
-    first = ALL[0]
-    wait_ready(first)
-    frr_present(first)
 
-    story("6. configuring them all, several at a time")
+    step("act 1: configuring them all, several at a time")
     story("   Each router gets its addresses with ip, then a frr.conf written")
     story("   into it and the daemons started: ospf inside the AS for all four,")
     story("   bgp on the two borders only, which also originate a default route")
@@ -438,13 +308,13 @@ def main():
     story("7. what to look at")
     story("   %d routers up. Give bgp a minute to settle, then:" % len(ALL))
     story("  # the borders should have their sessions established")
-    story('  cloonix cli %s ssh b11 vtysh -c "show bgp summary"' % NET)
+    story(f'cloonix cli {NET} ssh b11 vtysh -c "show bgp summary"')
     story("  # and carry the other three AS")
-    story('  cloonix cli %s ssh b11 vtysh -c "show ip route bgp"' % NET)
+    story(f'cloonix cli {NET} ssh b11 vtysh -c "show ip route bgp"')
     story("  # ospf inside AS 1, complete, with a default from each border")
-    story('  cloonix cli %s ssh i11 vtysh -c "show ip route ospf"' % NET)
+    story(f'cloonix cli {NET} ssh i11 vtysh -c "show ip route ospf"')
     story("  # the result: a router that runs no bgp, in AS 4,")
     story("  # reaching a loopback in AS 1")
-    story('  cloonix cli %s ssh i41 ping -c 5 10.1.0.1' % NET)
+    story(f"cloonix cli {NET} ssh i41 ping -c 5 10.1.0.1")
 
-main()
+guarded(main, ALL)

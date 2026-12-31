@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a_purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3fb0"/></marker>
+</defs>
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.hd{font-size:13px;font-weight:bold;fill:#ffffff}
+.b{font-size:13px;font-weight:bold;fill:#16202a}
+.t{font-size:12px;fill:#16202a}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">The moving things: what is in the tree, what comes next</text>
+<text x="20" y="58" class="b" style="fill:#0c6e44">in the tree</text>
+<rect x="20" y="70" width="206" height="72" rx="10" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(30,80) scale(1.0000)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></g>
+<text x="62" y="98" class="b" style="fill:#0c6e44">map</text>
+<text x="30" y="124" class="t" style="font-size:10.2px">the distance of the radios</text>
+<rect x="238" y="70" width="206" height="72" rx="10" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(248,80) scale(1.0000)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></g>
+<text x="280" y="98" class="b" style="fill:#0c6e44">GPS</text>
+<text x="248" y="124" class="t" style="font-size:10.2px">gps=on: a machine told its place</text>
+<rect x="456" y="70" width="206" height="72" rx="10" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(466,80) scale(1.0000)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h18l-3 5H6z"/><path d="M6 15V9h10l2 6M10 9V5h3v4"/></g>
+<text x="498" y="98" class="b" style="fill:#0c6e44">ships</text>
+<text x="466" y="124" class="t" style="font-size:10.2px">AIS, gpsd: tracking/ais.py</text>
+<rect x="674" y="70" width="206" height="72" rx="10" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(684,80) scale(1.0000)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15l-8-4V5a1.5 1.5 0 0 0-3 0v6l-8 4v2l8-2v4l-2.5 1.5V22l4-1 4 1v-1.5L13 19v-4l8 2z"/></g>
+<text x="716" y="98" class="b" style="fill:#0c6e44">aircraft</text>
+<text x="684" y="124" class="t" style="font-size:10.2px">ADS-B, readsb: tracking/adsb.py</text>
+<rect x="20" y="154" width="206" height="72" rx="10" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(30,164) scale(1.0000)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></g>
+<text x="62" y="182" class="b" style="fill:#0c6e44">phones</text>
+<text x="30" y="208" class="t" style="font-size:10.2px">from the wifi of home into the cell</text>
+<rect x="238" y="154" width="206" height="72" rx="10" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(248,164) scale(1.0000)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-4l2-5h14l2 5v4z"/><circle cx="7.5" cy="16.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/><path d="M5 12h14"/></g>
+<text x="280" y="182" class="b" style="fill:#0c6e44">cars</text>
+<text x="248" y="208" class="t" style="font-size:10.2px">802.11p, CAM and DENM of Vanetza</text>
+<rect x="456" y="154" width="206" height="72" rx="10" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(466,164) scale(1.0000)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="5" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M7 7l2.5 2.5M17 7l-2.5 2.5M7 17l2.5-2.5M17 17l-2.5-2.5"/></g>
+<text x="498" y="182" class="b" style="fill:#0c6e44">drones</text>
+<text x="466" y="208" class="t" style="font-size:10.2px">ArduPilot over wifi, then over an lte</text>
+<text x="20" y="268" class="b" style="fill:#5e2a79">next, by popularity</text>
+<rect x="20" y="280" width="206" height="104" rx="10" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+<path d="M30,280 h186 a10,10 0 0 1 10,10 v16 h-206 v-16 a10,10 0 0 1 10,-10 z" fill="#8a3fb0"/>
+<g transform="translate(28,284.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="1.6"/><path d="M12 11l-3.5 10M12 11l3.5 10M9.5 18h5M8.5 5.5a5 5 0 0 0 0 7M15.5 5.5a5 5 0 0 1 0 7M5.5 2.5a9 9 0 0 0 0 13M18.5 2.5a9 9 0 0 1 0 13"/></g>
+<text x="52" y="298.0" class="hd">1. 5G, further</text>
+<text x="32" y="324" class="t" style="font-size:11px">a numerology per cell,</text>
+<text x="32" y="340" class="t" style="font-size:11px">the split bearer, Open5GS</text>
+<path d="M226,330 L236,330" stroke="#8a3fb0" stroke-width="1.6" fill="none" marker-end="url(#a_purple)"/>
+<rect x="238" y="280" width="206" height="104" rx="10" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+<path d="M248,280 h186 a10,10 0 0 1 10,10 v16 h-206 v-16 a10,10 0 0 1 10,-10 z" fill="#8a3fb0"/>
+<g transform="translate(246,284.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1.2"/></g>
+<text x="270" y="298.0" class="hd">2. Bluetooth, further</text>
+<text x="250" y="324" class="t" style="font-size:11px">IP over BLE, the range,</text>
+<text x="250" y="340" class="t" style="font-size:11px">BNEP, the classic radio</text>
+<path d="M444,330 L454,330" stroke="#8a3fb0" stroke-width="1.6" fill="none" marker-end="url(#a_purple)"/>
+<rect x="456" y="280" width="206" height="104" rx="10" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+<path d="M466,280 h186 a10,10 0 0 1 10,10 v16 h-206 v-16 a10,10 0 0 1 10,-10 z" fill="#8a3fb0"/>
+<g transform="translate(464,284.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></g>
+<text x="488" y="298.0" class="hd">3. trackers</text>
+<text x="468" y="324" class="t" style="font-size:11px">LoRaWAN: spreading factors,</text>
+<text x="468" y="340" class="t" style="font-size:11px">airtime, ChirpStack</text>
+<path d="M662,330 L672,330" stroke="#8a3fb0" stroke-width="1.6" fill="none" marker-end="url(#a_purple)"/>
+<rect x="674" y="280" width="206" height="104" rx="10" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+<path d="M684,280 h186 a10,10 0 0 1 10,10 v16 h-206 v-16 a10,10 0 0 1 10,-10 z" fill="#8a3fb0"/>
+<g transform="translate(682,284.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15l-8-4V5a1.5 1.5 0 0 0-3 0v6l-8 4v2l8-2v4l-2.5 1.5V22l4-1 4 1v-1.5L13 19v-4l8 2z"/></g>
+<text x="706" y="298.0" class="hd">4. aircraft, further</text>
+<text x="686" y="324" class="t" style="font-size:11px">tar1090, the surface position,</text>
+<text x="686" y="340" class="t" style="font-size:11px">the replies of Mode S</text>
+</svg>

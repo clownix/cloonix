@@ -138,10 +138,10 @@ def main():
 the network is left up. Things to try:
 
   the periodic dumps of the protocol, every 300 seconds:
-    cloonix cli %s ssh r "ls -l /var/log/bird"
+cloonix cli %s ssh r "ls -l /var/log/bird"
 
   the mrt protocol and its next dump:
-    cloonix cli %s ssh r "birdc show protocols all mrt1"
+cloonix cli %s ssh r "birdc show protocols all mrt1"
 """ % (NET, NET))
 
 main()

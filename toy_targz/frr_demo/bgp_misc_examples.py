@@ -150,10 +150,10 @@ def main():
 the network is left up. Things to try:
 
   the peer-group and its members:
-    cloonix cli %s ssh me "vtysh -c 'show bgp peer-group upstream'"
+cloonix cli %s ssh me "vtysh -c 'show bgp peer-group upstream'"
 
   the dynamic capability negotiated:
-    cloonix cli %s ssh me "vtysh -c 'show bgp neighbors 10.1.1.1'"
+cloonix cli %s ssh me "vtysh -c 'show bgp neighbors 10.1.1.1'"
 """ % (NET, NET))
 
 main()

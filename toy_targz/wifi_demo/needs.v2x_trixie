@@ -1,0 +1,5 @@
+# needs.v2x_trixie - what wifi/cnt_v2x.py and cnt_denm.py take from
+# v2x_trixie besides the commands they run (gpsd, socktap), read by
+# lib/special_needs.py: nothing else, socktap and gpsd load only libraries.
+# a key of the state of the ground station of the drone, not a command
+!link

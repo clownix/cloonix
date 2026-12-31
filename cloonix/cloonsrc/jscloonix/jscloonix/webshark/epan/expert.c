@@ -17,11 +17,7 @@
 
 #include "packet.h"
 #include "expert.h"
-#include "uat.h"
-#include "prefs.h"
-#include <epan/prefs-int.h>
 #include <epan/wmem_scopes.h>
-#include "tap.h"
 
 #include <wsutil/str_util.h>
 #include <wsutil/array.h>
@@ -33,7 +29,6 @@ int proto_expert;
 
 static int proto_malformed;
 
-static int expert_tap;
 static int highest_severity;
 
 static int ett_expert;
@@ -61,7 +56,6 @@ static gpa_expertinfo_t gpa_expertinfo;
 static GHashTable *gpa_name_map;
 
 /* Deregistered expert infos */
-static GPtrArray *deregistered_expertinfos;
 
 const value_string expert_group_vals[] = {
 	{ PI_CHECKSUM,          "Checksum" },
@@ -93,93 +87,13 @@ const value_string expert_severity_vals[] = {
 	{ 0, NULL }
 };
 
-/* Possible values for a checksum evaluation */
-const value_string expert_checksum_vals[] = {
-	{ EXPERT_CHECKSUM_DISABLED,   "Disabled"  },
-	{ EXPERT_CHECKSUM_UNKNOWN,    "Unknown"  },
-	{ EXPERT_CHECKSUM_GOOD,       "Good"  },
-	{ EXPERT_CHECKSUM_BAD,        "Bad" },
-	{ 0,        NULL }
-};
-
-static expert_field_info *expert_registrar_get_byname(const char *field_name);
 
 /*----------------------------------------------------------------------------*/
 /* UAT for customizing severity levels.                                       */
-/*----------------------------------------------------------------------------*/
-typedef struct
-{
-	char    *field;
-	uint32_t severity;
-} expert_level_entry_t;
 
-static expert_level_entry_t *uat_expert_entries;
-static unsigned expert_level_entry_count;
-/* Array of field names currently in UAT */
-static GArray *uat_saved_fields;
 
-UAT_CSTRING_CB_DEF(uat_expert_entries, field, expert_level_entry_t)
-UAT_VS_DEF(uat_expert_entries, severity, expert_level_entry_t, uint32_t, PI_ERROR, "Error")
-
-static bool uat_expert_update_cb(void *r, char **err)
-{
-	expert_level_entry_t *rec = (expert_level_entry_t *)r;
-
-	if (expert_registrar_get_byname(rec->field) == NULL) {
-		*err = ws_strdup_printf("Expert Info field doesn't exist: %s", rec->field);
-		return false;
-	}
-	return true;
-}
-
-static void *uat_expert_copy_cb(void *n, const void *o, size_t siz )
-{
-	expert_level_entry_t       *new_record = (expert_level_entry_t*)n;
-	const expert_level_entry_t *old_record = (const expert_level_entry_t *)o;
-
-	new_record->field = g_strdup(old_record->field);
-
-	new_record->severity = old_record->severity;
-
-	return new_record;
-}
-
-static void uat_expert_free_cb(void*r)
-{
-	expert_level_entry_t *rec = (expert_level_entry_t *)r;
-
-	g_free(rec->field);
-}
-
-static void uat_expert_post_update_cb(void)
-{
-	unsigned           i;
-	expert_field_info *field;
-
-	/* Reset any of the previous list of expert info fields to their original severity */
-	for ( i = 0 ; i < uat_saved_fields->len; i++ ) {
-		field = g_array_index(uat_saved_fields, expert_field_info*, i);
-		if (field != NULL) {
-			field->severity = field->orig_severity;
-		}
-	}
-
-	g_array_set_size(uat_saved_fields, 0);
-
-	for (i = 0; i < expert_level_entry_count; i++)
-	{
-		field = expert_registrar_get_byname(uat_expert_entries[i].field);
-		if (field != NULL)
-		{
-			field->severity = uat_expert_entries[i].severity;
-			g_array_append_val(uat_saved_fields, field);
-		}
-	}
-}
 
 #define EXPERT_REGISTRAR_GET_NTH(eiindex, expinfo)                                               \
-	if((unsigned)eiindex >= gpa_expertinfo.len && wireshark_abort_on_dissector_bug)   \
-		ws_error("Unregistered expert info! index=%d", eiindex);                          \
 	DISSECTOR_ASSERT_HINT((unsigned)eiindex < gpa_expertinfo.len, "Unregistered expert info!"); \
 	DISSECTOR_ASSERT_HINT(gpa_expertinfo.ei[eiindex] != NULL, "Unregistered expert info!");	\
 	expinfo = gpa_expertinfo.ei[eiindex];
@@ -187,18 +101,16 @@ static void uat_expert_post_update_cb(void)
 void
 expert_packet_init(void)
 {
-	module_t *module_expert;
-	uat_t    *expert_uat;
 
 	static hf_register_info hf[] = {
 		{ &hf_expert_msg,
-			{ "Message", "_ws.expert.message", FT_STRING, BASE_NONE, NULL, 0, "Wireshark expert information", HFILL }
+			{ "Message", "_ws.expert.message", FT_STRING, BASE_NONE, NULL, 0, NULL, HFILL }
 		},
 		{ &hf_expert_group,
-			{ "Group", "_ws.expert.group", FT_UINT32, BASE_NONE, VALS(expert_group_vals), 0, "Wireshark expert group", HFILL }
+			{ "Group", "_ws.expert.group", FT_UINT32, BASE_NONE, VALS(expert_group_vals), 0, NULL, HFILL }
 		},
 		{ &hf_expert_severity,
-			{ "Severity level", "_ws.expert.severity", FT_UINT32, BASE_NONE, VALS(expert_severity_vals), 0, "Wireshark expert severity level", HFILL }
+			{ "Severity level", "_ws.expert.severity", FT_UINT32, BASE_NONE, VALS(expert_severity_vals), 0, NULL, HFILL }
 		}
 	};
 	static int *ett[] = {
@@ -206,50 +118,12 @@ expert_packet_init(void)
 		&ett_subexpert
 	};
 
-	/* UAT for overriding severity levels */
-	static uat_field_t custom_expert_fields[] = {
-		UAT_FLD_CSTRING(uat_expert_entries, field, "Field name", "Expert Info filter name"),
-		UAT_FLD_VS(uat_expert_entries, severity, "Severity", expert_severity_vals, "Custom severity level"),
-		UAT_END_FIELDS
-	};
-
-	if (expert_tap == 0) {
-		expert_tap = register_tap("expert");
-	}
 
 	if (proto_expert <= 0) {
 		proto_expert = proto_register_protocol("Expert Info", "Expert", "_ws.expert");
 		proto_register_field_array(proto_expert, hf, array_length(hf));
 		proto_register_subtree_array(ett, array_length(ett));
 		proto_set_cant_toggle(proto_expert);
-
-		module_expert = prefs_register_protocol(proto_expert, NULL);
-		//Since "expert" is really a pseudo protocol, it shouldn't be
-		//categorized with other "real" protocols when it comes to
-		//preferences.  Since it's just a UAT, don't bury it in
-		//with the other protocols
-		module_expert->use_gui = false;
-
-		expert_uat = uat_new("Expert Info Severity Level Configuration",
-			sizeof(expert_level_entry_t),
-			"expert_severity",
-			true,
-			(void **)&uat_expert_entries,
-			&expert_level_entry_count,
-			UAT_AFFECTS_DISSECTION,
-			NULL,
-			uat_expert_copy_cb,
-			uat_expert_update_cb,
-			uat_expert_free_cb,
-			uat_expert_post_update_cb,
-			NULL,
-			custom_expert_fields);
-
-		prefs_register_uat_preference(module_expert,
-			"expert_severity_levels",
-			"Severity Level Configuration",
-			"A table that overrides Expert Info field severity levels to user configured levels",
-			expert_uat);
 
 	}
 
@@ -265,56 +139,8 @@ expert_init(void)
 	gpa_expertinfo.allocated_len = 0;
 	gpa_expertinfo.ei            = NULL;
 	gpa_name_map                 = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, NULL);
-	uat_saved_fields             = g_array_new(false, false, sizeof(expert_field_info*));
-	deregistered_expertinfos     = g_ptr_array_new();
 }
 
-void
-expert_packet_cleanup(void)
-{
-}
-
-void
-expert_cleanup(void)
-{
-	if (gpa_expertinfo.allocated_len) {
-		gpa_expertinfo.len           = 0;
-		gpa_expertinfo.allocated_len = 0;
-		g_free(gpa_expertinfo.ei);
-		gpa_expertinfo.ei          = NULL;
-	}
-
-	/* Free the abbrev/ID GTree */
-	if (gpa_name_map) {
-		g_hash_table_destroy(gpa_name_map);
-		gpa_name_map = NULL;
-	}
-
-	/* Free the UAT saved fields */
-	if (uat_saved_fields) {
-		g_array_free(uat_saved_fields, true);
-		uat_saved_fields = NULL;
-	}
-
-	if (deregistered_expertinfos) {
-		g_ptr_array_free(deregistered_expertinfos, true);
-		deregistered_expertinfos = NULL;
-	}
-}
-
-
-int
-expert_get_highest_severity(void)
-{
-	return highest_severity;
-}
-
-void
-expert_update_comment_count(uint64_t count)
-{
-	if (count==0 && highest_severity==PI_COMMENT)
-		highest_severity = 0;
-}
 
 expert_module_t *expert_register_protocol(int id)
 {
@@ -330,36 +156,6 @@ expert_module_t *expert_register_protocol(int id)
 	return module;
 }
 
-void
-expert_deregister_expertinfo (const char *abbrev)
-{
-	expert_field_info *expinfo = (expert_field_info*)g_hash_table_lookup(gpa_name_map, abbrev);
-	if (expinfo) {
-		g_ptr_array_add(deregistered_expertinfos, gpa_expertinfo.ei[expinfo->id]);
-		g_hash_table_steal(gpa_name_map, abbrev);
-	}
-}
-
-void
-expert_deregister_protocol (expert_module_t *module)
-{
-	wmem_free(wmem_epan_scope(), module);
-}
-
-static void
-free_deregistered_expertinfo (void *data, void *user_data )
-{
-	expert_field_info *expinfo = (expert_field_info *) data;
-	gpa_expertinfo.ei[expinfo->id] = NULL; /* Invalidate this id */
-}
-
-void
-expert_free_deregistered_expertinfos (void)
-{
-	g_ptr_array_foreach(deregistered_expertinfos, free_deregistered_expertinfo, NULL);
-	g_ptr_array_free(deregistered_expertinfos, true);
-	deregistered_expertinfos = g_ptr_array_new();
-}
 
 static int
 expert_register_field_init(expert_field_info *expinfo, expert_module_t *module)
@@ -460,22 +256,6 @@ expert_register_field_array(expert_module_t *module, ei_register_info *exp, cons
 	}
 }
 
-/* Finds a record in the expert array by name.
- * For the moment, this function is only used "internally"
- * but may find a reason to be exported
- */
-static expert_field_info *
-expert_registrar_get_byname(const char *field_name)
-{
-	expert_field_info *hfinfo;
-
-	if (!field_name)
-		return NULL;
-
-	hfinfo = (expert_field_info*)g_hash_table_lookup(gpa_name_map, field_name);
-
-	return hfinfo;
-}
 
 /**
  * Get summary text of an expert_info field.
@@ -543,7 +323,6 @@ expert_set_info_vformat(packet_info *pinfo, proto_item *pi, int group, int sever
 {
 	char           formatted[ITEM_LABEL_LENGTH];
 	int            pos;
-	int            tap;
 	expert_info_t *ei;
 	proto_tree    *tree;
 	proto_item    *ti;
@@ -607,30 +386,6 @@ expert_set_info_vformat(packet_info *pinfo, proto_item *pi, int group, int sever
 					      "%s", val_to_str_const(group, expert_group_vals, "Unknown"));
 	proto_item_set_generated(ti);
 
-	tap = have_tap_listener(expert_tap);
-
-	if (!tap)
-		return tree;
-
-	ei = wmem_new(pinfo->pool, expert_info_t);
-
-	ei->packet_num  = pinfo->num;
-	ei->group       = group;
-	ei->severity    = severity;
-	ei->hf_index    = hf_index;
-	ei->protocol    = pinfo->current_proto;
-	ei->summary     = wmem_strdup(pinfo->pool, formatted);
-
-	/* if we have a proto_item (not a faked item), set expert attributes to it */
-	if (pi != NULL && PITEM_FINFO(pi) != NULL) {
-		ei->pitem = pi;
-	}
-	/* XXX: remove this because we don't have an internal-only function now? */
-	else {
-		ei->pitem = NULL;
-	}
-
-	tap_queue_packet(expert_tap, pinfo, ei);
 	return tree;
 }
 
@@ -748,16 +503,3 @@ proto_tree_add_expert_format(proto_tree *tree, packet_info *pinfo, expert_field 
 	}
 	return ti;
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

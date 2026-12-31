@@ -1,6 +1,7 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The wifi medium apart, cloonix-suid-power-air: create on the sync pipe,
-   the rest on the async one; frames never wait for crun commands. */
+   the rest on the async one; frames never wait for box commands, nor for
+   the netlink calls that make a radio, done by a child of the medium. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,18 +12,20 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include "io_clownix.h"
-#include "rpc_clownix.h"
 #include "pthexec.h"
 #include "utils.h"
 #include "vwifi.h"
+#include "box.h"
 
 char *get_net_name(void);
 char *get_root_path(void);
 int get_cloonix_rank(void);
 
-/* a create is answered after its iw commands: seconds under load */
+/* a create is answered once its radios are made: seconds under load */
 #define CREATE_WAIT_MS 30000
 
 static int g_sync = -1;
@@ -86,10 +89,14 @@ void air_line_send(int fd, const char *fmt, ...)
 
 static void spawn(void);
 
+/* gone <name>, resp <llid> <tid> <line> */
 static void resp_line(char *line)
 {
+  char name[MAX_NAME_LEN];
   int llid, tid, n;
-  if (sscanf(line, "resp %d %d %n", &llid, &tid, &n) == 2)
+  if (sscanf(line, "gone %63s", name) == 1)
+    box_radios_gone(name);
+  else if (sscanf(line, "resp %d %d %n", &llid, &tid, &n) == 2)
     {
     if (msg_exist_channel(llid))
       rpct_send_sigdiag_msg(llid, tid, line + n);
@@ -98,17 +105,33 @@ static void resp_line(char *line)
     KERR("ERROR air: from the air process: %s", line);
 }
 
+/* its life, and how many lives in a row were shorter than SHORT_LIFE_MS */
+#define SHORT_LIFE_MS 5000
+#define SHORT_LIVES_MAX 3
+static pid_t g_pid;
+static uint64_t g_born;
+static int g_short_lives;
+
 static void medium_gone(void)
 {
-  KERR("ERROR air: the process of the medium ended, its radios with it: "
-       "started again, the containers made before have no radio");
+  g_short_lives = (cloonix_get_msec() - g_born < SHORT_LIFE_MS) ?
+                  g_short_lives + 1 : 0;
+  KERR("ERROR air: the process of the medium ended, its radios with it: %s, "
+       "the containers made before have no radio",
+       (g_short_lives < SHORT_LIVES_MAX) ? "started again" :
+       "it cannot live, not started again: no wifi in this net");
+  /* its pipes are closed: it ends or has ended */
+  kill(g_pid, SIGKILL);
+  waitpid(g_pid, NULL, 0);
   if (g_async_llid && msg_exist_channel(g_async_llid))
     msg_delete_channel(g_async_llid);
   g_async_llid = 0;
   if (g_sync >= 0)
     close(g_sync);
   g_sync = g_async = -1;
-  spawn();
+  box_radios_gone(NULL);
+  if (g_short_lives < SHORT_LIVES_MAX)
+    spawn();
 }
 
 static int async_rx(int llid, int fd)
@@ -120,7 +143,7 @@ static int async_rx(int llid, int fd)
     len = 0;
     medium_gone();
     }
-  return 0;
+  return 1;
 }
 
 static void async_err(int llid, int err, int from)
@@ -159,6 +182,8 @@ static void spawn(void)
     execv("/proc/self/exe", argv);
     _exit(1);
     }
+  g_pid = pid;
+  g_born = cloonix_get_msec();
   close(sy[1]);
   close(as[1]);
   g_sync = sy[0];
@@ -170,55 +195,14 @@ static void spawn(void)
     KOUT("ERROR air: the pipe of the air process is not watched");
 }
 
-static int run(char *cmd)
-{
-  FILE *fp;
-  int pid, st, result = 0;
-  char line[MAX_PATH_LEN];
-  fp = cmd_lio_popen(cmd, &pid, 0);
-  if (fp == NULL)
-    {
-    KERR("ERROR %s", cmd);
-    return -1;
-    }
-  if (fgets(line, MAX_PATH_LEN-1, fp))
-    {
-    KERR("ERROR %s: %s", cmd, line);
-    result = -1;
-    }
-  fclose(fp);
-  if (force_waitpid(pid, &st))
-    {
-    KERR("ERROR %s: exit status %d", cmd, st);
-    result = -1;
-    }
-  return result;
-}
-
-/* the radio made by the medium, moved into the container as wlan<idx> */
-static int radio_move(int wiphy, char *nspacecrun, int idx)
-{
-  char cmd[2*MAX_PATH_LEN];
-  snprintf(cmd, sizeof(cmd), "%s --net=%s%s_%s %s phy#%d set netns name %s",
-           pthexec_nsenter_bin(), PATH_NAMESPACE, BASE_NAMESPACE,
-           get_net_name(), pthexec_iw_bin(), wiphy, nspacecrun);
-  if (run(cmd))
-    return -1;
-  snprintf(cmd, sizeof(cmd),
-           "%s --net=%s%s %s phy#%d interface add wlan%d type managed",
-           pthexec_nsenter_bin(), PATH_NAMESPACE, nspacecrun,
-           pthexec_iw_bin(), wiphy, idx);
-  return run(cmd);
-}
-
 char *vwifi_why_no_radio(void)
 {
   return g_why;
 }
 
-/* The medium makes the radios, suid-power moves them: crun goes on with
+/* The medium makes the radios, suid-power moves them: box goes on with
    the radios in place or none. */
-int vwifi_radios_create(char *cnt, int vm_id, char *nspacecrun, int nb,
+int vwifi_radios_create(char *cnt, int vm_id, char *nspacebox, int nb,
                         uint8_t *mac)
 {
   static char buf[AIR_LINE_BUF];
@@ -230,6 +214,10 @@ int vwifi_radios_create(char *cnt, int vm_id, char *nspacecrun, int nb,
   strncpy(g_why, "air_process_no_answer", MAX_NAME_LEN-1);
   if (g_sync < 0)
     return -1;
+  /* the late answer of a create given up */
+  while (recv(g_sync, buf, sizeof(buf), MSG_DONTWAIT) > 0)
+    KERR("WARNING air: an answer that came too late is dropped, %s asked now",
+         cnt);
   air_line_send(g_sync, "create %s %d %d %02x%02x%02x%02x%02x%02x", cnt,
                 vm_id, nb, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   while (cloonix_get_msec() < end)
@@ -258,7 +246,7 @@ int vwifi_radios_create(char *cnt, int vm_id, char *nspacecrun, int nb,
       for (i = 0; i < nb; i++)
         {
         if ((sscanf(p, " %d%n", &wiphy, &n) != 1) ||
-            radio_move(wiphy, nspacecrun, i))
+            vwifi_radio_move(wiphy, nspacebox, i))
           {
           memset(g_why, 0, MAX_NAME_LEN);
           strncpy(g_why, "radio_not_moved_into_the_container",
@@ -284,10 +272,13 @@ int vwifi_radios_create(char *cnt, int vm_id, char *nspacecrun, int nb,
   return -1;
 }
 
-void vwifi_radios_delete(char *name)
+/* 0: box_radios_gone comes once they are; -1: no medium, no radio */
+int vwifi_radios_delete(char *name)
 {
-  if (g_async >= 0)
-    air_line_send(g_async, "delete %s", name);
+  if (g_async < 0)
+    return -1;
+  air_line_send(g_async, "delete %s", name);
+  return 0;
 }
 
 void vwifi_air_msg(int llid, int tid, char *line)

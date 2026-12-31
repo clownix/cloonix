@@ -28,19 +28,7 @@
 #define IGMP_TRACEROUTE_RESPONSE		0x1e
 #define IGMP_TRACEROUTE_QUERY_REQ		0x1f
 #define IGMP_V3_MEMBERSHIP_REPORT	0x22
-#define IGMP_TYPE_0x23			0x23
-#define IGMP_TYPE_0x24			0x24
-#define IGMP_TYPE_0x25			0x25
-#define IGMP_TYPE_0x26			0x26
 
-#define IGMP_IGAP_JOIN  0x40
-#define IGMP_IGAP_QUERY 0x41
-#define IGMP_IGAP_LEAVE 0x42
-
-#define IGMP_RGMP_LEAVE 0xFC
-#define IGMP_RGMP_JOIN  0xFD
-#define IGMP_RGMP_BYE   0xFE
-#define IGMP_RGMP_HELLO 0xFF
 
 void igmp_checksum(proto_tree *tree, tvbuff_t *tvb, int hf_index,
     int hf_index_status, expert_field* ei_checksum, packet_info *pinfo, unsigned len);

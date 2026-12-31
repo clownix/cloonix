@@ -1,0 +1,10 @@
+# needs.libreswan_trixie - what security/ipsec.py takes from libreswan_trixie,
+# the image of its second gateway, read by lib/special_needs.py: libreswan
+# whole, its ipsec script running pluto and its tools by variables no scan
+# resolves; certutil, which ipsec initnss runs; the DNSSEC root key pluto
+# reads at its start; libnss3 whole, NSS loading its softoken and freebl by
+# dlopen, no ELF dependency of certutil or pluto names them.
+libreswan
+libnss3-tools
+dns-root-data
+libnss3

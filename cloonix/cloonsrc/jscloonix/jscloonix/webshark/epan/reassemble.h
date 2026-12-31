@@ -81,7 +81,6 @@ typedef struct _fragment_head {
 
 #define REASSEMBLE_FLAGS_802_11_HACK		0x0002
 
-#define REASSEMBLE_FLAGS_AGING  0x0001
 
 typedef void * (*fragment_temporary_key)(const packet_info *pinfo,
     const uint32_t id, const void *data);
@@ -118,19 +117,7 @@ fragment_head * fragment_add(reassembly_table *table, tvbuff_t *tvb, const int o
 	     const packet_info *pinfo, const uint32_t id, const void *data,
 	     const uint32_t frag_offset, const uint32_t frag_data_len,
 	     const bool more_frags);
-fragment_head * fragment_add_multiple_ok(reassembly_table *table, tvbuff_t *tvb,
-			 const int offset, const packet_info *pinfo,
-			 const uint32_t id, const void *data,
-			 const uint32_t frag_offset,
-			 const uint32_t frag_data_len,
-			 const bool more_frags);
 
-fragment_head * fragment_add_out_of_order(reassembly_table *table, tvbuff_t *tvb,
-                          const int offset, const packet_info *pinfo,
-                          const uint32_t id, const void *data,
-                          const uint32_t frag_offset,
-                          const uint32_t frag_data_len,
-                          const bool more_frags, const uint32_t frag_frame);
 fragment_head * fragment_add_check(reassembly_table *table, tvbuff_t *tvb, const int offset,
 		   const packet_info *pinfo, const uint32_t id,
 		   const void *data, const uint32_t frag_offset,
@@ -142,10 +129,6 @@ fragment_head * fragment_add_check_with_fallback(reassembly_table *table, tvbuff
 		   const uint32_t frag_data_len, const bool more_frags,
 		   const uint32_t fallback_frame);
 
-fragment_head * fragment_add_seq(reassembly_table *table, tvbuff_t *tvb, const int offset,
-		 const packet_info *pinfo, const uint32_t id, const void *data,
-		 const uint32_t frag_number, const uint32_t frag_data_len,
-		 const bool more_frags, const uint32_t flags);
 
 fragment_head * fragment_add_seq_check(reassembly_table *table, tvbuff_t *tvb, const int offset,
 		       const packet_info *pinfo, const uint32_t id,
@@ -153,62 +136,25 @@ fragment_head * fragment_add_seq_check(reassembly_table *table, tvbuff_t *tvb, c
 		       const uint32_t frag_number, const uint32_t frag_data_len,
 		       const bool more_frags);
 
-fragment_head * fragment_add_seq_802_11(reassembly_table *table, tvbuff_t *tvb,
-			const int offset, const packet_info *pinfo,
-			const uint32_t id, const void *data,
-			const uint32_t frag_number, const uint32_t frag_data_len,
-			const bool more_frags);
 
 fragment_head * fragment_add_seq_next(reassembly_table *table, tvbuff_t *tvb, const int offset,
 		      const packet_info *pinfo, const uint32_t id,
 		      const void *data, const uint32_t frag_data_len,
 		      const bool more_frags);
 
-fragment_head * fragment_add_seq_single(reassembly_table *table, tvbuff_t *tvb,
-            const int offset, const packet_info *pinfo, const uint32_t id,
-            const void* data, const uint32_t frag_data_len,
-            const bool first, const bool last,
-            const uint32_t max_frags);
-
-fragment_head * fragment_add_seq_single_aging(reassembly_table *table, tvbuff_t *tvb,
-            const int offset, const packet_info *pinfo, const uint32_t id,
-            const void* data, const uint32_t frag_data_len,
-            const bool first, const bool last,
-            const uint32_t max_frags, const uint32_t max_age);
-
-void fragment_start_seq_check(reassembly_table *table, const packet_info *pinfo,
-			 const uint32_t id, const void *data,
-			 const uint32_t tot_len);
 
 fragment_head * fragment_end_seq_next(reassembly_table *table, const packet_info *pinfo,
 		      const uint32_t id, const void *data);
 
-void fragment_add_seq_offset(reassembly_table *table, const packet_info *pinfo, const uint32_t id,
-                    const void *data, const uint32_t fragment_offset);
-
-void fragment_set_tot_len(reassembly_table *table, const packet_info *pinfo,
-		     const uint32_t id, const void *data, const uint32_t tot_len);
-
-void fragment_reset_tot_len(reassembly_table *table, const packet_info *pinfo,
-		       const uint32_t id, const void *data, const uint32_t tot_len);
 
 void fragment_truncate(reassembly_table *table, const packet_info *pinfo,
 		       const uint32_t id, const void *data, const uint32_t tot_len);
 
-uint32_t fragment_get_tot_len(reassembly_table *table, const packet_info *pinfo,
-		     const uint32_t id, const void *data);
 
 void fragment_set_partial_reassembly(reassembly_table *table,
 				const packet_info *pinfo, const uint32_t id,
 				const void *data);
 
-fragment_head * fragment_get(reassembly_table *table, const packet_info *pinfo,
-	     const uint32_t id, const void *data);
-
-fragment_head * fragment_get_reassembled_id(reassembly_table *table, const packet_info *pinfo, const uint32_t id);
-
-tvbuff_t * fragment_delete(reassembly_table *table, const packet_info *pinfo,
-		const uint32_t id, const void *data);
 
 typedef struct _fragment_items {
     int        *ett_fragment;
@@ -241,8 +187,6 @@ bool show_fragment_seq_tree(fragment_head *ipfd_head, const fragment_items *fit,
 
 extern void reassembly_tables_init(void);
 
-extern void
-reassembly_table_cleanup(void);
 
 #define REASSEMBLE_ITEMS_DEFINE(var_prefix, name_prefix) \
     static int ett_##var_prefix##_fragment; \
@@ -348,8 +292,6 @@ get_virtual_frame_num64(tvbuff_t* tvb, packet_info* pinfo, int offset)
 	return (((uint64_t)pinfo->num) << 32) + (((uint64_t)pinfo->curr_layer_num) << 24)
 		+ ((uint64_t)tvb_raw_offset(tvb) + offset);
 }
-
-int additional_bytes_expected_to_complete_reassembly(streaming_reassembly_info_t* reassembly_info);
 
 
 #endif

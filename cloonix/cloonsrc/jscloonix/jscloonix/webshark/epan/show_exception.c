@@ -15,8 +15,6 @@
 #include <epan/packet.h>
 #include <epan/exceptions.h>
 #include <epan/expert.h>
-#include <epan/prefs.h>
-#include <epan/prefs-int.h>
 #include <epan/show_exception.h>
 #include <wsutil/ws_assert.h>
 #include <wsutil/array.h>
@@ -98,28 +96,13 @@ show_exception(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
 		break;
 
 	case BoundsError:
-		{
-		bool display_info = true;
-		module_t * frame_module = prefs_find_module("frame");
-		if (frame_module != NULL)
-		{
-			pref_t *display_pref = prefs_find_preference(frame_module, "disable_packet_size_limited_in_summary");
-			if (display_pref)
-			{
-				if (prefs_get_bool_value(display_pref, pref_current))
-					display_info = false;
-			}
-		}
-
-		if (display_info)
-			col_append_str(pinfo->cinfo, COL_INFO, "[Packet size limited during capture]");
+		col_append_str(pinfo->cinfo, COL_INFO, "[Packet size limited during capture]");
 		proto_tree_add_protocol_format(tree, proto_short, tvb, 0, 0,
 				"[Packet size limited during capture: %s truncated]", pinfo->current_proto);
 		/* Don't record BoundsError exceptions as expert events - they merely
 		 * reflect a capture done with a snapshot length too short to capture
 		 * all of the packet
 		 * (any case where it's caused by something else is a bug). */
-        }
 		break;
 
 	case FragmentBoundsError:
@@ -156,8 +139,7 @@ show_exception(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
 		    pinfo->current_proto,
 		    exception_message == NULL ?
 		        dissector_error_nomsg : exception_message);
-		ws_log(WS_LOG_DOMAIN, LOG_LEVEL_WARNING,
-		    "Dissector bug, protocol %s, in packet %u: %s",
+		KERR("ERROR dissector bug, protocol %s, in packet %u: %s",
 		    pinfo->current_proto, pinfo->num,
 		    exception_message == NULL ?
 		        dissector_error_nomsg : exception_message);
@@ -199,16 +181,3 @@ show_reported_bounds_error(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree)
 	    tvb, 0, 0, "[Malformed Packet: %s]", pinfo->current_proto);
 	expert_add_info(pinfo, item, &ei_malformed);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

@@ -1,0 +1,3 @@
+# voice - the narration of sat_demo, appended to demos/voice by
+# create_sat_toy_targz.sh: none, the demos of the bundle the toy carries
+# keep their own lines and clips.

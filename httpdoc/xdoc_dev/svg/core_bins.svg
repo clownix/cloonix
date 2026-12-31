@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a_blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b63c6"/></marker>
+<marker id="a_green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#13915a"/></marker>
+<marker id="a_purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3fb0"/></marker>
+<marker id="a_navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.hd{font-size:13px;font-weight:bold;fill:#ffffff}
+.t{font-size:12px;fill:#16202a}
+.s{font-size:11px;fill:#45525f}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">The core binaries of a net, and the way a command goes through them</text>
+<rect x="20" y="52" width="170" height="92" rx="10" fill="#fff" stroke="#1b63c6" stroke-width="1.6"/>
+<path d="M30,52 h150 a10,10 0 0 1 10,10 v16 h-170 v-16 a10,10 0 0 1 10,-10 z" fill="#1b63c6"/>
+<g transform="translate(28,56.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></g>
+<text x="52" y="70.0" class="hd">cloonix</text>
+<text x="32" y="96" class="t" style="font-size:11.5px">the client, a demo,</text>
+<text x="32" y="112" class="t" style="font-size:11.5px">cloonix-cxp-cli</text>
+<rect x="20" y="262" width="170" height="92" rx="10" fill="#fff" stroke="#1b63c6" stroke-width="1.6"/>
+<path d="M30,262 h150 a10,10 0 0 1 10,10 v16 h-170 v-16 a10,10 0 0 1 10,-10 z" fill="#1b63c6"/>
+<g transform="translate(28,266.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></g>
+<text x="52" y="280.0" class="hd">a browser</text>
+<text x="32" y="306" class="t" style="font-size:11.5px">the canvas, a shell,</text>
+<text x="32" y="322" class="t" style="font-size:11.5px">a capture</text>
+<rect x="236" y="52" width="250" height="302" rx="10" fill="#fff" stroke="#b9790a" stroke-width="1.6"/>
+<path d="M246,52 h230 a10,10 0 0 1 10,10 v16 h-250 v-16 a10,10 0 0 1 10,-10 z" fill="#b9790a"/>
+<g transform="translate(244,56.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h4M12 17.5h4"/></g>
+<text x="268" y="70.0" class="hd">cloonix-proxymous</text>
+<text x="248" y="100.0" class="t" style="font-size:11.2px">on the host, in the toy too</text>
+<text x="248" y="115.5" class="t" style="font-size:11.2px"></text>
+<text x="248" y="131.0" class="t" style="font-size:11.2px">the web door: https, tls ended,</text>
+<text x="248" y="146.5" class="t" style="font-size:11.2px">spliced to proxy_pjsweb.sock</text>
+<text x="248" y="162.0" class="t" style="font-size:11.2px"></text>
+<text x="248" y="177.5" class="t" style="font-size:11.2px">the tls of the doors port</text>
+<text x="248" y="193.0" class="t" style="font-size:11.2px"></text>
+<text x="248" y="208.5" class="t" style="font-size:11.2px">the host sockets of the nats</text>
+<text x="248" y="224.0" class="t" style="font-size:11.2px"></text>
+<text x="248" y="239.5" class="t" style="font-size:11.2px">the demos: demo_exec.c</text>
+<text x="248" y="255.0" class="t" style="font-size:11.2px"></text>
+<text x="248" y="270.5" class="t" style="font-size:11.2px">the udp relay of a c2c, five at most</text>
+<rect x="534" y="52" width="160" height="120" rx="10" fill="#fff" stroke="#13915a" stroke-width="1.6"/>
+<path d="M544,52 h140 a10,10 0 0 1 10,10 v16 h-160 v-16 a10,10 0 0 1 10,-10 z" fill="#13915a"/>
+<g transform="translate(542,56.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></g>
+<text x="566" y="70.0" class="hd">doorways</text>
+<text x="546" y="96" class="t" style="font-size:11.2px">binds no tcp port:</text>
+<text x="546" y="112" class="t" style="font-size:11.2px">proxy_pmain.sock;</text>
+<text x="546" y="128" class="t" style="font-size:11.2px">the hmac checked</text>
+<rect x="534" y="210" width="160" height="144" rx="10" fill="#fff" stroke="#8a3fb0" stroke-width="1.6"/>
+<path d="M544,210 h140 a10,10 0 0 1 10,10 v16 h-160 v-16 a10,10 0 0 1 10,-10 z" fill="#8a3fb0"/>
+<g transform="translate(542,214.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 7-6 1.8L10.5 18z"/><path d="M13 11.8L19 19"/></g>
+<text x="566" y="228.0" class="hd">gui-server</text>
+<text x="546" y="254" class="t" style="font-size:11.2px">the canvas: no tcp</text>
+<text x="546" y="270" class="t" style="font-size:11.2px">port, one thread per</text>
+<text x="546" y="286" class="t" style="font-size:11.2px">connection;</text>
+<text x="546" y="302" class="t" style="font-size:11.2px">proxy_pjsweb.sock</text>
+<rect x="740" y="52" width="144" height="302" rx="10" fill="#fff" stroke="#0f3460" stroke-width="1.6"/>
+<path d="M750,52 h124 a10,10 0 0 1 10,10 v16 h-144 v-16 a10,10 0 0 1 10,-10 z" fill="#0f3460"/>
+<g transform="translate(748,56.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></g>
+<text x="772" y="70.0" class="hd">main-server</text>
+<text x="752" y="96" class="t" style="font-size:11.2px">the topology,</text>
+<text x="752" y="112" class="t" style="font-size:11.2px">the only place it</text>
+<text x="752" y="128" class="t" style="font-size:11.2px">is stored</text>
+<text x="752" y="144" class="t" style="font-size:11.2px"></text>
+<text x="752" y="160" class="t" style="font-size:11.2px">forks the helpers,</text>
+<text x="752" y="176" class="t" style="font-size:11.2px">retries their</text>
+<text x="752" y="192" class="t" style="font-size:11.2px">sockets on a</text>
+<text x="752" y="208" class="t" style="font-size:11.2px">timer</text>
+<text x="752" y="224" class="t" style="font-size:11.2px"></text>
+<text x="752" y="240" class="t" style="font-size:11.2px">never reads bulk</text>
+<text x="752" y="256" class="t" style="font-size:11.2px">in its loop</text>
+<path d="M190,98 L234,98" stroke="#1b63c6" stroke-width="2" fill="none" marker-end="url(#a_blue)"/>
+<text x="196" y="90" class="m" style="font-size:10px">45211</text>
+<path d="M190,308 L234,308" stroke="#1b63c6" stroke-width="2" fill="none" marker-end="url(#a_blue)"/>
+<text x="196" y="300" class="m" style="font-size:10px">4444</text>
+<path d="M486,110 L532,110" stroke="#13915a" stroke-width="2" fill="none" marker-end="url(#a_green)"/>
+<path d="M486,280 L532,280" stroke="#8a3fb0" stroke-width="2" fill="none" marker-end="url(#a_purple)"/>
+<path d="M694,110 L738,110" stroke="#0f3460" stroke-width="2" fill="none" marker-end="url(#a_navy)"/>
+<path d="M694,280 L738,280" stroke="#0f3460" stroke-width="2" fill="none" marker-end="url(#a_navy)"/>
+<text x="450" y="382" class="s" text-anchor="middle">no helper talks to another: every request goes through the main server</text>
+</svg>

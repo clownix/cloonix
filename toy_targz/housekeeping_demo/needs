@@ -1,0 +1,16 @@
+# needs - what the demos of housekeeping_demo take from housekeeping_trixie
+# besides the commands they run, read by lib/special_needs.py: packages taken
+# whole (dpkg names, globs), and "!word" for a word of a configuration that
+# is not a command.
+# lldpd runs lldpcli on its configuration, and its privilege separation
+# needs its user and its chroot: the package whole.
+lldpd
+# avahi-daemon and its tools whole, their directories and data; the
+# resolver loads nss-mdns by name from nsswitch.conf, no ELF names it.
+avahi-daemon
+avahi-utils
+libnss-mdns
+# @python: of the standard library, what the scripts written into the
+# containers import and what their python3 -m runs (http.server);
+# @python:<module> for one they import at run time only.
+@python

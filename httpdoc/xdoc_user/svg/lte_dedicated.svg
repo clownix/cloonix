@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.r{font-size:11px;fill:#e94560}
+.rb{font-size:11px;font-weight:bold;fill:#e94560}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+.wave{stroke:#e94560;stroke-width:1.8;fill:none}
+.ink{fill:#0f3460}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">The dedicated bearer: the voice on a DRB and a tunnel of its own</text>
+<circle cx="48" cy="165" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="48" y="169" text-anchor="middle" class="w">pc1</text>
+<text x="48" y="199" text-anchor="middle" class="ms">172.16.0.2</text>
+<text x="48" y="128" text-anchor="middle" class="rb">rtp 12000</text>
+<text x="48" y="215" text-anchor="middle" class="b">web, ping</text>
+<path class="cab" d="M66,165 L104,165"/>
+<rect class="wbox" x="104" y="110" width="74" height="110" rx="8"/>
+<text x="141" y="128" text-anchor="middle" class="b">UE</text>
+<path d="M118,142 L164,142 L148,162 L148,180 L134,186 L134,162 z" fill="#fdf6e3" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="141" y="202" text-anchor="middle" class="s">TFT: udp</text>
+<text x="141" y="214" text-anchor="middle" class="s">10000-20000</text>
+<path class="wave" d="M178,140 q10,-8 20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0"/>
+<path class="lin" d="M178,192 q10,-8 20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0 t20,0"/>
+<rect class="acc" x="208" y="90" width="148" height="34" rx="5"/>
+<text x="282" y="104" text-anchor="middle" class="rb">LCID 4, RLC UM, QCI 1</text>
+<text x="282" y="118" text-anchor="middle" class="r">sent once, served first</text>
+<rect class="blu" x="208" y="204" width="148" height="34" rx="5"/>
+<text x="282" y="218" text-anchor="middle" class="b">LCID 3, RLC AM, QCI 9</text>
+<text x="282" y="232" text-anchor="middle" class="s">what is lost sent again</text>
+<path class="lin" d="M392,230 L412,120 L432,230"/>
+<path class="lin" d="M399,192 L425,192"/>
+<path class="lin" d="M404,165 L420,165"/>
+<circle cx="412" cy="114" r="5" class="ink"/>
+<text x="412" y="252" text-anchor="middle" class="b">eNodeB</text>
+<path class="arrr" d="M440,148 L600,148"/>
+<path class="arr" d="M440,186 L600,186"/>
+<rect class="acc" x="462" y="114" width="118" height="24" rx="4"/>
+<text x="521" y="130" text-anchor="middle" class="rb">GTP-U, TEID 2</text>
+<rect class="blu" x="462" y="196" width="118" height="24" rx="4"/>
+<text x="521" y="212" text-anchor="middle" class="b">GTP-U, TEID 1</text>
+<rect class="box" x="604" y="110" width="104" height="110" rx="8"/>
+<text x="656" y="128" text-anchor="middle" class="b">SGW, PGW</text>
+<path d="M633,142 L679,142 L663,162 L663,180 L649,186 L649,162 z" fill="#fdf6e3" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="656" y="202" text-anchor="middle" class="s">the same TFT,</text>
+<text x="656" y="214" text-anchor="middle" class="s">for the downlink</text>
+<path class="cab" d="M708,165 L760,165"/>
+<circle cx="774" cy="165" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="774" y="145" text-anchor="middle" class="ms">lan_pdn</text>
+<path class="cab" d="M788,165 L824,165"/>
+<circle cx="844" cy="165" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="844" y="169" text-anchor="middle" class="w">srv</text>
+<text x="844" y="199" text-anchor="middle" class="s">a pbx, rtp</text>
+<text x="844" y="211" text-anchor="middle" class="s">10000-20000</text>
+<rect class="yel" x="110" y="268" width="680" height="46" rx="6"/>
+<text x="450" y="286" text-anchor="middle" class="ms">cnf lte1 pdn1 bearer=1:udp:10000-20000</text>
+<text x="450" y="304" text-anchor="middle" class="s">each UE of pdn1 gets it at its attach or its next connection: an E-RAB setup, the NAS request, LCID 4</text>
+</svg>

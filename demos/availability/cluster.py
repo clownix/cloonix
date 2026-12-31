@@ -47,21 +47,18 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold,
-    in_parallel, place, put, reached, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, in_parallel, place, put, reached, ssh, step, story,
+    tools_present)
 
 HISTORY = """\
-This is the long-running linux high-availability stack. Corosync, with a
-lineage back through OpenAIS to the early 2000s, is the membership layer: it
-tells every node who is currently in the cluster. Pacemaker, led for many
-years by Andrew Beekhof, is the resource manager on top that decides where
-each service runs and what to do when a node leaves. Both are under
-ClusterLabs.
+Corosync tells every machine who is in the cluster. Pacemaker, led for years
+by Andrew Beekhof, decides where each service runs, and moves it when a
+machine leaves.
 
-Today: Pacemaker and Corosync are the high-availability add-on of Red Hat,
-SUSE and Debian, behind clustered databases, NFS heads and SAP
-installations; fencing, absent from this two-node demo, is what production
-adds.
+Today: the two are the high availability of Red Hat, SUSE and Debian, behind
+databases and file servers. Production adds fencing, which cuts the power of a
+machine in doubt.
 """
 
 ROOTFS_CHOICES = ("cluster_trixie",)
@@ -106,8 +103,6 @@ logging {
 }
 """
 
-# name: the hostname inside every container is crun, so pacemaker is told
-# the node names here, else both nodes are crun.
 def cluster_start(node):
     put(node, "/etc/corosync/corosync.conf", COROSYNC_CONF)
     ssh(node, "mkdir -p /var/lib/pacemaker/cib /run/corosync")
@@ -191,10 +186,10 @@ def main():
     story()
     in_parallel(cluster_start, list(ALL), "cluster start")
     if not cib_ready():
-        sys.exit("the cluster never formed with both nodes online\n%s"
-                 % ssh(NODEA, "crm_mon -1 2>&1; corosync-quorumtool -s 2>&1; "
-                              "tail -n 30 /var/log/pacemaker/pacemaker.log "
-                              "/var/log/pacemaker/run.log", check=False))
+        failed("the cluster never formed with both nodes online\n%s"
+               % ssh(NODEA, "crm_mon -1 2>&1; corosync-quorumtool -s 2>&1; "
+                            "tail -n 30 /var/log/pacemaker/pacemaker.log "
+                            "/var/log/pacemaker/run.log", check=False))
     floating = has_ipaddr2()
     if floating:
         define_vip()
@@ -245,21 +240,21 @@ def main():
     story()
 
     if not (ok_moved and ok_ping):
-        sys.exit("a check failed: moved=%s ping=%s (from %s to %s)\n%s"
-                 % (ok_moved, ok_ping, first, moved,
-                    ssh(NODEA, "crm_mon -1rf 2>&1; "
-                               "tail -n 30 /var/log/pacemaker/pacemaker.log",
-                        check=False)))
+        failed("a check failed: moved=%s ping=%s (from %s to %s)\n%s"
+               % (ok_moved, ok_ping, first, moved,
+                  ssh(NODEA, "crm_mon -1rf 2>&1; "
+                             "tail -n 30 /var/log/pacemaker/pacemaker.log",
+                      check=False)))
 
     story("""
 the network is left up. Things to try:
 
   the live cluster status:
-    cloonix cli %s ssh nodeA "crm_mon -1"
+cloonix cli %s ssh nodeA "crm_mon -1"
 
   move the resource by hand and watch it go:
-    cloonix cli %s ssh nodeA "crm_attribute -t nodes -N nodeB -n standby -v on"
-    cloonix cli %s ssh nodeA "crm_attribute -t nodes -N nodeB -n standby -v off"
+cloonix cli %s ssh nodeA "crm_attribute -t nodes -N nodeB -n standby -v on"
+cloonix cli %s ssh nodeA "crm_attribute -t nodes -N nodeB -n standby -v off"
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

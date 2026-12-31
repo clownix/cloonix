@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 338" width="900" height="338" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+.pur{fill:#f5eefa;stroke:#8e44ad;stroke-width:1.5}
+.arr2{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a);marker-start:url(#as)}
+.wavep{stroke:#8e44ad;stroke-width:1.8;fill:none}
+.soft{fill:#f7f8fa;stroke:#c9ced6;stroke-width:1}
+</style>
+<rect width="900" height="338" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">The layers of the radio, and a packet of 1400 bytes on its way down</text>
+<text x="125" y="54" text-anchor="middle" class="b">UE</text>
+<text x="315" y="54" text-anchor="middle" class="b">eNodeB</text>
+<text x="505" y="54" text-anchor="middle" class="b">SGW, PGW</text>
+<rect class="blu" x="60" y="112" width="130" height="30" rx="4"/>
+<text x="125" y="132" text-anchor="middle" class="b">IP</text>
+<rect class="pur" x="60" y="148" width="130" height="30" rx="4"/>
+<text x="125" y="168" text-anchor="middle" class="b">PDCP</text>
+<rect class="pur" x="60" y="184" width="130" height="30" rx="4"/>
+<text x="125" y="204" text-anchor="middle" class="b">RLC</text>
+<rect class="pur" x="60" y="220" width="130" height="30" rx="4"/>
+<text x="125" y="240" text-anchor="middle" class="b">MAC</text>
+<rect class="gry" x="60" y="256" width="130" height="30" rx="4"/>
+<text x="125" y="276" text-anchor="middle" class="b">PHY</text>
+<rect class="pur" x="250" y="148" width="130" height="30" rx="4"/>
+<text x="315" y="168" text-anchor="middle" class="b">PDCP</text>
+<rect class="pur" x="250" y="184" width="130" height="30" rx="4"/>
+<text x="315" y="204" text-anchor="middle" class="b">RLC</text>
+<rect class="pur" x="250" y="220" width="130" height="30" rx="4"/>
+<text x="315" y="240" text-anchor="middle" class="b">MAC</text>
+<rect class="gry" x="250" y="256" width="130" height="30" rx="4"/>
+<text x="315" y="276" text-anchor="middle" class="b">PHY</text>
+<rect class="yel" x="60" y="72" width="62" height="30" rx="4"/>
+<text x="91" y="92" text-anchor="middle" class="b">NAS</text>
+<rect class="yel" x="128" y="72" width="62" height="30" rx="4"/>
+<text x="159" y="92" text-anchor="middle" class="b">RRC</text>
+<rect class="yel" x="250" y="72" width="130" height="30" rx="4"/>
+<text x="315" y="92" text-anchor="middle" class="b">RRC</text>
+<text x="196" y="68" text-anchor="middle" class="s">over PDCP, SRB1 SRB2</text>
+<path class="wavep" d="M190,271 Q220,255 250,271" stroke-dasharray="5 3"/>
+<text x="220" y="297" text-anchor="middle" class="s">the air</text>
+<rect class="grn" x="250" y="112" width="130" height="30" rx="4"/>
+<text x="315" y="132" text-anchor="middle" class="b">GTP-U over UDP</text>
+<rect class="grn" x="440" y="112" width="130" height="30" rx="4"/>
+<text x="505" y="132" text-anchor="middle" class="b">GTP-U over UDP</text>
+<rect class="blu" x="440" y="148" width="130" height="30" rx="4"/>
+<text x="505" y="168" text-anchor="middle" class="b">IP of the PDN</text>
+<path class="arr2" d="M380,127 L438,127"/>
+<text x="409" y="120" text-anchor="middle" class="s">S1-U</text>
+<text x="315" y="308" text-anchor="middle" class="s">PDCP to GTP-U: the relay</text>
+<text x="760" y="54" text-anchor="middle" class="b">a packet of 1400 bytes on 1.4 MHz</text>
+<text x="632" y="132" text-anchor="end" class="ms">IP</text>
+<rect class="blu" x="640" y="116" width="236" height="22" rx="2"/>
+<text x="758" y="131" text-anchor="middle" class="s">ip packet, 1400</text>
+<text x="632" y="168" text-anchor="end" class="ms">PDCP</text>
+<rect class="pur" x="640" y="152" width="14" height="22" rx="2"/>
+<text x="647" y="167" text-anchor="middle" class="s">2</text>
+<rect class="blu" x="656" y="152" width="220" height="22" rx="2"/>
+<text x="766" y="167" text-anchor="middle" class="s">ip packet, 1400</text>
+<text x="632" y="204" text-anchor="end" class="ms">RLC</text>
+<rect class="acc" x="640" y="188" width="14" height="22" rx="2"/>
+<text x="647" y="203" text-anchor="middle" class="s">2</text>
+<rect class="blu" x="656" y="188" width="70" height="22" rx="2"/>
+<text x="691" y="203" text-anchor="middle" class="s">piece 1</text>
+<rect class="acc" x="728" y="188" width="16" height="22" rx="2"/>
+<text x="736" y="203" text-anchor="middle" class="s">2+</text>
+<rect class="blu" x="746" y="188" width="70" height="22" rx="2"/>
+<text x="781" y="203" text-anchor="middle" class="s">piece 2</text>
+<rect class="soft" x="818" y="188" width="40" height="22" rx="2"/>
+<text x="838" y="203" text-anchor="middle" class="s">...</text>
+<text x="632" y="240" text-anchor="end" class="ms">MAC</text>
+<rect class="yel" x="640" y="224" width="16" height="22" rx="2"/>
+<text x="648" y="239" text-anchor="middle" class="s">sh</text>
+<rect class="pur" x="658" y="224" width="84" height="22" rx="2"/>
+<text x="700" y="239" text-anchor="middle" class="s">rlc pdu</text>
+<rect class="gry" x="744" y="224" width="30" height="22" rx="2"/>
+<text x="759" y="239" text-anchor="middle" class="s">pad</text>
+<text x="632" y="276" text-anchor="end" class="ms">PHY</text>
+<rect class="gry" x="640" y="260" width="236" height="22" rx="2"/>
+<text x="758" y="275" text-anchor="middle" class="s">a transport block a TTI, its HARQ</text>
+<text x="758" y="308" text-anchor="middle" class="s">RLC cuts the packet to the size of each block;</text>
+<text x="758" y="322" text-anchor="middle" class="s">the receiver puts it back, the webshark too</text>
+</svg>

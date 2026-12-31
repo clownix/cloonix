@@ -21,7 +21,6 @@ ftypes_initialize(void)
 {
 	ftype_register_bytes();
 	ftype_register_double();
-	ftype_register_ieee_11073_float();
 	ftype_register_integers();
 	ftype_register_ipv4();
 	ftype_register_ipv6();
@@ -32,30 +31,6 @@ ftypes_initialize(void)
 	ftype_register_tvbuff();
 }
 
-void
-ftypes_register_pseudofields(void)
-{
-	static int proto_ftypes;
-
-	proto_ftypes = proto_register_protocol(
-				"Wireshark Field/Fundamental Types",
-				"Wireshark FTypes",
-				"_ws.ftypes");
-
-	ftype_register_pseudofields_bytes(proto_ftypes);
-	ftype_register_pseudofields_double(proto_ftypes);
-	ftype_register_pseudofields_ieee_11073_float(proto_ftypes);
-	ftype_register_pseudofields_integer(proto_ftypes);
-	ftype_register_pseudofields_ipv4(proto_ftypes);
-	ftype_register_pseudofields_ipv6(proto_ftypes);
-	ftype_register_pseudofields_guid(proto_ftypes);
-	ftype_register_pseudofields_none(proto_ftypes);
-	ftype_register_pseudofields_string(proto_ftypes);
-	ftype_register_pseudofields_time(proto_ftypes);
-	ftype_register_pseudofields_tvbuff(proto_ftypes);
-
-	proto_set_cant_toggle(proto_ftypes);
-}
 
 /* Each ftype_t is registered via this function */
 void
@@ -72,79 +47,6 @@ ftype_register(enum ftenum ftype, const ftype_t *ft)
 }
 
 
-/* from README.dissector:
-	Note that the formats used must all belong to the same list as defined below:
-	- FT_INT8, FT_INT16, FT_INT24 and FT_INT32
-	- FT_UINT8, FT_UINT16, FT_UINT24, FT_UINT32, FT_IPXNET and FT_FRAMENUM
-	- FT_UINT64 and FT_EUI64
-	- FT_STRING, FT_STRINGZ and FT_UINT_STRING
-	- FT_FLOAT and FT_DOUBLE
-	- FT_BYTES, FT_UINT_BYTES, FT_AX25, FT_ETHER, FT_VINES, FT_OID and FT_REL_OID
-	- FT_ABSOLUTE_TIME and FT_RELATIVE_TIME
-*/
-static enum ftenum
-same_ftype(const enum ftenum ftype)
-{
-	switch (ftype) {
-		case FT_INT8:
-		case FT_INT16:
-		case FT_INT24:
-		case FT_INT32:
-			return FT_INT32;
-
-		case FT_UINT8:
-		case FT_UINT16:
-		case FT_UINT24:
-		case FT_UINT32:
-			return FT_UINT32;
-
-		case FT_INT40:
-		case FT_INT48:
-		case FT_INT56:
-		case FT_INT64:
-			return FT_INT64;
-
-		case FT_UINT40:
-		case FT_UINT48:
-		case FT_UINT56:
-		case FT_UINT64:
-			return FT_UINT64;
-
-		case FT_STRING:
-		case FT_STRINGZ:
-		case FT_UINT_STRING:
-			return FT_STRING;
-
-		case FT_FLOAT:
-		case FT_DOUBLE:
-			return FT_DOUBLE;
-
-		case FT_BYTES:
-		case FT_UINT_BYTES:
-			return FT_BYTES;
-
-		case FT_OID:
-		case FT_REL_OID:
-			return FT_OID;
-
-		/* XXX: the following are unique for now */
-		case FT_IPv4:
-		case FT_IPv6:
-
-		/* everything else is unique */
-		default:
-			return ftype;
-	}
-}
-
-/* given two types, are they similar - for example can two
- * duplicate fields be registered of these two types. */
-bool
-ftype_similar_types(const enum ftenum ftype_a, const enum ftenum ftype_b)
-{
-	return (same_ftype(ftype_a) == same_ftype(ftype_b));
-}
-
 /* Returns a string representing the name of the type. Useful
  * for glossary production. */
 const char*
@@ -158,7 +60,6 @@ ftype_name(enum ftenum ftype)
 		case FT_NONE:		s = "FT_NONE"; break;
 		case FT_PROTOCOL:	s = "FT_PROTOCOL"; break;
 		case FT_BOOLEAN:	s = "FT_BOOLEAN"; break;
-		case FT_CHAR:		s = "FT_CHAR"; break;
 		case FT_UINT8:		s = "FT_UINT8"; break;
 		case FT_UINT16:		s = "FT_UINT16"; break;
 		case FT_UINT24:		s = "FT_UINT24"; break;
@@ -171,22 +72,16 @@ ftype_name(enum ftenum ftype)
 		case FT_INT16:		s = "FT_INT16"; break;
 		case FT_INT24:		s = "FT_INT24"; break;
 		case FT_INT32:		s = "FT_INT32"; break;
-		case FT_INT40:		s = "FT_INT40"; break;
 		case FT_INT48:		s = "FT_INT48"; break;
-		case FT_INT56:		s = "FT_INT56"; break;
 		case FT_INT64:		s = "FT_INT64"; break;
-		case FT_IEEE_11073_SFLOAT: s = "FT_IEEE_11073_SFLOAT"; break;
-		case FT_IEEE_11073_FLOAT: s = "FT_IEEE_11073_FLOAT"; break;
 		case FT_FLOAT:		s = "FT_FLOAT"; break;
 		case FT_DOUBLE:		s = "FT_DOUBLE"; break;
 		case FT_ABSOLUTE_TIME:	s = "FT_ABSOLUTE_TIME"; break;
 		case FT_RELATIVE_TIME:	s = "FT_RELATIVE_TIME"; break;
 		case FT_STRING:		s = "FT_STRING"; break;
 		case FT_STRINGZ:	s = "FT_STRINGZ"; break;
-		case FT_UINT_STRING:	s = "FT_UINT_STRING"; break;
 		case FT_ETHER:		s = "FT_ETHER"; break;
 		case FT_BYTES:		s = "FT_BYTES"; break;
-		case FT_UINT_BYTES:	s = "FT_UINT_BYTES"; break;
 		case FT_IPv4:		s = "FT_IPv4"; break;
 		case FT_IPv6:		s = "FT_IPv6"; break;
 		case FT_IPXNET:		s = "FT_IPXNET"; break;
@@ -195,12 +90,8 @@ ftype_name(enum ftenum ftype)
 		case FT_OID:		s = "FT_OID"; break;
 		case FT_EUI64:		s = "FT_EUI64"; break;
 		case FT_AX25:		s = "FT_AX25"; break;
-		case FT_VINES:		s = "FT_VINES"; break;
-		case FT_REL_OID:	s = "FT_REL_OID"; break;
 		case FT_SYSTEM_ID:	s = "FT_SYSTEM_ID"; break;
 		case FT_STRINGZPAD:	s = "FT_STRINGZPAD"; break;
-		case FT_FCWWN:		s = "FT_FCWWN"; break;
-		case FT_STRINGZTRUNC:	s = "FT_STRINGZTRUNC"; break;
 		case FT_NUM_TYPES:	s = "FT_NUM_TYPES"; break;
 		case FT_SCALAR:		s = "FT_SCALAR"; break;
 	}
@@ -218,7 +109,6 @@ ftype_pretty_name(enum ftenum ftype)
 		case FT_NONE:		s = "Label"; break;
 		case FT_PROTOCOL:	s = "Protocol"; break;
 		case FT_BOOLEAN:	s = "Boolean"; break;
-		case FT_CHAR:		s = "Character (8 bits)"; break;
 		case FT_UINT8:		s = "Unsigned integer (8 bits)"; break;
 		case FT_UINT16:		s = "Unsigned integer (16 bits)"; break;
 		case FT_UINT24:		s = "Unsigned integer (24 bits)"; break;
@@ -231,22 +121,16 @@ ftype_pretty_name(enum ftenum ftype)
 		case FT_INT16:		s = "Signed integer (16 bits)"; break;
 		case FT_INT24:		s = "Signed integer (24 bits)"; break;
 		case FT_INT32:		s = "Signed integer (32 bits)"; break;
-		case FT_INT40:		s = "Signed integer (40 bits)"; break;
 		case FT_INT48:		s = "Signed integer (48 bits)"; break;
-		case FT_INT56:		s = "Signed integer (56 bits)"; break;
 		case FT_INT64:		s = "Signed integer (64 bits)"; break;
-		case FT_IEEE_11073_SFLOAT: s = "IEEE-11073 floating point (16-bit)"; break;
-		case FT_IEEE_11073_FLOAT: s = "IEEE-11073 Floating point (32-bit)"; break;
 		case FT_FLOAT:		s = "Floating point (single-precision)"; break;
 		case FT_DOUBLE:		s = "Floating point (double-precision)"; break;
 		case FT_ABSOLUTE_TIME:	s = "Date and time"; break;
 		case FT_RELATIVE_TIME:	s = "Time offset"; break;
 		case FT_STRING:		s = "Character string"; break;
 		case FT_STRINGZ:	s = "Character string"; break;
-		case FT_UINT_STRING:	s = "Character string"; break;
 		case FT_ETHER:		s = "Ethernet or other MAC address"; break;
 		case FT_BYTES:		s = "Byte sequence"; break;
-		case FT_UINT_BYTES:	s = "Byte sequence"; break;
 		case FT_IPv4:		s = "IPv4 address"; break;
 		case FT_IPv6:		s = "IPv6 address"; break;
 		case FT_IPXNET:		s = "IPX network number"; break;
@@ -255,12 +139,8 @@ ftype_pretty_name(enum ftenum ftype)
 		case FT_OID:		s = "ASN.1 object identifier"; break;
 		case FT_EUI64:		s = "EUI64 address"; break;
 		case FT_AX25:		s = "AX.25 address"; break;
-		case FT_VINES:		s = "VINES address"; break;
-		case FT_REL_OID:	s = "ASN.1 relative object identifier"; break;
 		case FT_SYSTEM_ID:	s = "OSI System-ID"; break;
 		case FT_STRINGZPAD:	s = "Character string"; break;
-		case FT_FCWWN:		s = "Fibre Channel WWN"; break;
-		case FT_STRINGZTRUNC:	s = "Character string"; break;
 		case FT_NUM_TYPES:	s = "(num types)"; break;
 		case FT_SCALAR:		s = "Scalar"; break;
 	}
@@ -493,20 +373,6 @@ fvalue_dup(const fvalue_t *fv_orig)
 	return fv_new;
 }
 
-void
-fvalue_init(fvalue_t *fv, ftenum_t ftype)
-{
-	const ftype_t		*ft;
-	FvalueNewFunc		new_value;
-
-	FTYPE_LOOKUP(ftype, ft);
-	fv->ftype = ft;
-
-	new_value = ft->new_value;
-	if (new_value) {
-		new_value(fv);
-	}
-}
 
 void
 fvalue_cleanup(fvalue_t *fv)
@@ -709,33 +575,6 @@ fvalue_to_string_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtyp
 	return fv->ftype->val_to_string_repr(scope, fv, rtype, field_display);
 }
 
-enum ft_result
-fvalue_to_uinteger(const fvalue_t *fv, uint32_t *repr)
-{
-	uint64_t val;
-	enum ft_result res = fv->ftype->val_to_uinteger64(fv, &val);
-	if (res != FT_OK)
-		return res;
-	if (val > UINT32_MAX)
-		return FT_OVERFLOW;
-
-	*repr = (uint32_t)val;
-	return FT_OK;
-}
-
-enum ft_result
-fvalue_to_sinteger(const fvalue_t *fv, int32_t *repr)
-{
-	int64_t val;
-	enum ft_result res = fv->ftype->val_to_sinteger64(fv, &val);
-	if (res != FT_OK)
-		return res;
-	if (val > INT32_MAX)
-		return FT_OVERFLOW;
-
-	*repr = (int32_t)val;
-	return FT_OK;
-}
 
 enum ft_result
 fvalue_to_uinteger64(const fvalue_t *fv, uint64_t *repr)
@@ -751,12 +590,6 @@ fvalue_to_sinteger64(const fvalue_t *fv, int64_t *repr)
 	return fv->ftype->val_to_sinteger64(fv, repr);
 }
 
-enum ft_result
-fvalue_to_double(const fvalue_t *fv, double *repr)
-{
-	ws_assert(fv->ftype->val_to_double);
-	return fv->ftype->val_to_double(fv, repr);
-}
 
 typedef struct {
 	fvalue_t	*fv;
@@ -899,13 +732,9 @@ void
 fvalue_set_bytes(fvalue_t *fv, GBytes *value)
 {
 	ws_assert(fv->ftype->ftype == FT_BYTES ||
-			fv->ftype->ftype == FT_UINT_BYTES ||
 			fv->ftype->ftype == FT_OID ||
-			fv->ftype->ftype == FT_REL_OID ||
 			fv->ftype->ftype == FT_SYSTEM_ID ||
-			fv->ftype->ftype == FT_VINES ||
-			fv->ftype->ftype == FT_ETHER ||
-			fv->ftype->ftype == FT_FCWWN);
+			fv->ftype->ftype == FT_ETHER);
 	ws_assert(fv->ftype->set_value.set_value_bytes);
 	fv->ftype->set_value.set_value_bytes(fv, value);
 }
@@ -926,13 +755,6 @@ fvalue_set_bytes_data(fvalue_t *fv, const void *data, size_t size)
 	g_bytes_unref(bytes);
 }
 
-void
-fvalue_set_fcwwn(fvalue_t *fv, const uint8_t *value)
-{
-	GBytes *bytes = g_bytes_new(value, FT_FCWWN_LEN);
-	fvalue_set_bytes(fv, bytes);
-	g_bytes_unref(bytes);
-}
 
 void
 fvalue_set_ax25(fvalue_t *fv, const uint8_t *value)
@@ -952,13 +774,6 @@ fvalue_set_ax25(fvalue_t *fv, const uint8_t *value)
 	fvalue_set_strbuf(fv, buf);
 }
 
-void
-fvalue_set_vines(fvalue_t *fv, const uint8_t *value)
-{
-	GBytes *bytes = g_bytes_new(value, FT_VINES_ADDR_LEN);
-	fvalue_set_bytes(fv, bytes);
-	g_bytes_unref(bytes);
-}
 
 void
 fvalue_set_ether(fvalue_t *fv, const uint8_t *value)
@@ -1014,10 +829,7 @@ fvalue_set_protocol(fvalue_t *fv, tvbuff_t *value, const char *name, int length)
 void
 fvalue_set_uinteger(fvalue_t *fv, uint32_t value)
 {
-	ws_assert(fv->ftype->ftype == FT_IEEE_11073_SFLOAT ||
-			fv->ftype->ftype == FT_IEEE_11073_FLOAT ||
-			fv->ftype->ftype == FT_CHAR ||
-			fv->ftype->ftype == FT_UINT8 ||
+	ws_assert(fv->ftype->ftype == FT_UINT8 ||
 			fv->ftype->ftype == FT_UINT16 ||
 			fv->ftype->ftype == FT_UINT24 ||
 			fv->ftype->ftype == FT_UINT32 ||
@@ -1054,9 +866,7 @@ fvalue_set_uinteger64(fvalue_t *fv, uint64_t value)
 void
 fvalue_set_sinteger64(fvalue_t *fv, int64_t value)
 {
-	ws_assert(fv->ftype->ftype == FT_INT40 ||
-			fv->ftype->ftype == FT_INT48 ||
-			fv->ftype->ftype == FT_INT56 ||
+	ws_assert(fv->ftype->ftype == FT_INT48 ||
 			fv->ftype->ftype == FT_INT64);
 	ws_assert(fv->ftype->set_value.set_value_sinteger64);
 	fv->ftype->set_value.set_value_sinteger64(fv, value);
@@ -1091,26 +901,14 @@ GBytes *
 fvalue_get_bytes(fvalue_t *fv)
 {
 	ws_assert(fv->ftype->ftype == FT_BYTES ||
-			fv->ftype->ftype == FT_UINT_BYTES ||
-			fv->ftype->ftype == FT_VINES ||
 			fv->ftype->ftype == FT_ETHER ||
 			fv->ftype->ftype == FT_OID ||
-			fv->ftype->ftype == FT_REL_OID ||
 			fv->ftype->ftype == FT_SYSTEM_ID ||
-			fv->ftype->ftype == FT_FCWWN ||
 			fv->ftype->ftype == FT_IPv6);
 	ws_assert(fv->ftype->get_value.get_value_bytes);
 	return fv->ftype->get_value.get_value_bytes(fv);
 }
 
-size_t
-fvalue_get_bytes_size(fvalue_t *fv)
-{
-	GBytes *bytes = fvalue_get_bytes(fv);
-	size_t size = g_bytes_get_size(bytes);
-	g_bytes_unref(bytes);
-	return size;
-}
 
 const void *
 fvalue_get_bytes_data(fvalue_t *fv)
@@ -1151,21 +949,11 @@ fvalue_get_strbuf(fvalue_t *fv)
 	return fv->ftype->get_value.get_value_strbuf(fv);
 }
 
-tvbuff_t *
-fvalue_get_protocol(fvalue_t *fv)
-{
-	ws_assert(fv->ftype->ftype == FT_PROTOCOL);
-	ws_assert(fv->ftype->get_value.get_value_protocol);
-	return fv->ftype->get_value.get_value_protocol(fv);
-}
 
 uint32_t
 fvalue_get_uinteger(fvalue_t *fv)
 {
-	ws_assert(fv->ftype->ftype == FT_IEEE_11073_SFLOAT ||
-			fv->ftype->ftype == FT_IEEE_11073_FLOAT ||
-			fv->ftype->ftype == FT_CHAR ||
-			fv->ftype->ftype == FT_UINT8 ||
+	ws_assert(fv->ftype->ftype == FT_UINT8 ||
 			fv->ftype->ftype == FT_UINT16 ||
 			fv->ftype->ftype == FT_UINT24 ||
 			fv->ftype->ftype == FT_UINT32 ||
@@ -1202,9 +990,7 @@ fvalue_get_uinteger64(fvalue_t *fv)
 int64_t
 fvalue_get_sinteger64(fvalue_t *fv)
 {
-	ws_assert(fv->ftype->ftype == FT_INT40 ||
-			fv->ftype->ftype == FT_INT48 ||
-			fv->ftype->ftype == FT_INT56 ||
+	ws_assert(fv->ftype->ftype == FT_INT48 ||
 			fv->ftype->ftype == FT_INT64);
 	ws_assert(fv->ftype->get_value.get_value_sinteger64);
 	return fv->ftype->get_value.get_value_sinteger64(fv);
@@ -1426,29 +1212,3 @@ fvalue_unary_minus(const fvalue_t *fv, char **err_msg)
 	}
 	return result;
 }
-
-unsigned
-fvalue_hash(const fvalue_t *fv)
-{
-	ws_assert(fv->ftype->hash);
-	return fv->ftype->hash(fv);
-}
-
-bool
-fvalue_equal(const fvalue_t *a, const fvalue_t *b)
-{
-	return fvalue_eq(a, b) == FT_TRUE;
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 390" width="900" height="390" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.ax{stroke:#7a8695;stroke-width:1.2;fill:none}
+.fr{stroke:#c8a24a;stroke-width:1.5;fill:none;stroke-dasharray:4 3}
+.arr{stroke:#0f3460;stroke-width:1.3;fill:none;marker-end:url(#a)}
+.in{fill:#3498db}
+.outp{fill:#27ae60}
+.lost{fill:#e94560}
+.gnt{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.2}
+</style>
+<rect width="900" height="390" fill="#ffffff"/>
+<text x="70" y="22" class="m">cnf cable A2B framems=10</text>
+<text x="70" y="38" class="s">a packet arrives (blue), is due once its delay is over, and leaves (green) at the start of the next frame</text>
+<path class="ax" d="M70,80 L870,80" marker-end="url(#a)"/>
+<text x="870" y="94" class="s" text-anchor="end">time</text>
+<path class="fr" d="M90,54 L90,106"/>
+<path class="fr" d="M210,54 L210,106"/>
+<path class="fr" d="M330,54 L330,106"/>
+<path class="fr" d="M450,54 L450,106"/>
+<path class="fr" d="M570,54 L570,106"/>
+<path class="fr" d="M690,54 L690,106"/>
+<path class="fr" d="M810,54 L810,106"/>
+<text x="510" y="120" class="s" text-anchor="middle">frame starts, 10 ms apart</text>
+<path class="in" d="M105,66 L115,66 L110,76 z"/>
+<path class="arr" d="M110,82 L208,95"/>
+<circle class="outp" cx="210" cy="98" r="4.5"/>
+<path class="in" d="M145,66 L155,66 L150,76 z"/>
+<path class="arr" d="M150,82 L208,95"/>
+<circle class="outp" cx="210" cy="98" r="4.5"/>
+<path class="in" d="M235,66 L245,66 L240,76 z"/>
+<path class="arr" d="M240,82 L328,95"/>
+<circle class="outp" cx="330" cy="98" r="4.5"/>
+<path class="in" d="M260,66 L270,66 L265,76 z"/>
+<path class="arr" d="M265,82 L328,95"/>
+<circle class="outp" cx="330" cy="98" r="4.5"/>
+<path class="in" d="M340,66 L350,66 L345,76 z"/>
+<path class="arr" d="M345,82 L448,95"/>
+<circle class="outp" cx="450" cy="98" r="4.5"/>
+<path class="in" d="M465,66 L475,66 L470,76 z"/>
+<path class="arr" d="M470,82 L568,95"/>
+<circle class="outp" cx="570" cy="98" r="4.5"/>
+<path class="in" d="M510,66 L520,66 L515,76 z"/>
+<path class="arr" d="M515,82 L568,95"/>
+<circle class="outp" cx="570" cy="98" r="4.5"/>
+<path class="in" d="M605,66 L615,66 L610,76 z"/>
+<path class="arr" d="M610,82 L688,95"/>
+<circle class="outp" cx="690" cy="98" r="4.5"/>
+<path class="in" d="M695,66 L705,66 L700,76 z"/>
+<path class="arr" d="M700,82 L808,95"/>
+<circle class="outp" cx="810" cy="98" r="4.5"/>
+<text x="70" y="142" class="m">cnf cable A2B damams=500</text>
+<text x="70" y="158" class="s">a packet finding the direction idle waits for the grant of its request; those that follow ride it</text>
+<path class="ax" d="M70,200 L870,200" marker-end="url(#a)"/>
+<text x="870" y="214" class="s" text-anchor="end">time</text>
+<rect class="gnt" x="100" y="168" width="120" height="14" rx="3"/>
+<text x="160" y="179" class="s" text-anchor="middle">damams, to the grant</text>
+<path class="in" d="M95,186 L105,186 L100,196 z"/>
+<path class="arr" d="M100,202 L218,215"/>
+<path class="in" d="M135,186 L145,186 L140,196 z"/>
+<path class="arr" d="M140,202 L218,215"/>
+<path class="in" d="M175,186 L185,186 L180,196 z"/>
+<path class="arr" d="M180,202 L218,215"/>
+<circle class="outp" cx="220" cy="218" r="4.5"/>
+<path class="in" d="M245,186 L255,186 L250,196 z"/>
+<path class="arr" d="M250,202 L250,214"/>
+<circle class="outp" cx="250" cy="218" r="4.5"/>
+<path class="in" d="M285,186 L295,186 L290,196 z"/>
+<path class="arr" d="M290,202 L290,214"/>
+<circle class="outp" cx="290" cy="218" r="4.5"/>
+<text x="470" y="240" class="s" text-anchor="middle">idle longer than damams: the grant has lapsed</text>
+<rect class="gnt" x="560" y="168" width="120" height="14" rx="3"/>
+<text x="620" y="179" class="s" text-anchor="middle">damams, to the grant</text>
+<path class="in" d="M555,186 L565,186 L560,196 z"/>
+<path class="arr" d="M560,202 L678,215"/>
+<circle class="outp" cx="680" cy="218" r="4.5"/>
+<path class="in" d="M715,186 L725,186 L720,196 z"/>
+<path class="arr" d="M720,202 L720,214"/>
+<circle class="outp" cx="720" cy="218" r="4.5"/>
+<text x="70" y="268" class="m">cnf cable A2B loss=2000, then burstms=300</text>
+<text x="70" y="284" class="s">the same 20% lost (red): loss alone, packet by packet; with burstms, whole stretches of time</text>
+<rect class="in" x="80" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="96" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="112" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="128" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="144" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="160" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="176" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="192" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="208" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="224" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="240" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="256" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="272" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="288" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="304" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="320" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="336" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="352" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="368" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="384" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="400" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="416" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="432" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="448" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="464" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="480" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="496" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="512" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="528" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="544" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="560" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="576" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="592" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="608" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="624" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="640" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="656" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="672" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="688" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="704" y="298" width="10" height="14" rx="2"/>
+<rect class="lost" x="720" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="736" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="752" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="768" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="784" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="800" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="816" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="832" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="848" y="298" width="10" height="14" rx="2"/>
+<rect class="in" x="80" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="96" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="112" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="128" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="144" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="160" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="176" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="192" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="208" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="224" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="240" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="256" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="272" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="288" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="304" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="320" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="336" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="352" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="368" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="384" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="400" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="416" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="432" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="448" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="464" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="480" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="496" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="512" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="528" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="544" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="560" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="576" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="592" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="608" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="624" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="640" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="656" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="672" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="688" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="704" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="720" y="338" width="10" height="14" rx="2"/>
+<rect class="lost" x="736" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="752" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="768" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="784" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="800" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="816" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="832" y="338" width="10" height="14" rx="2"/>
+<rect class="in" x="848" y="338" width="10" height="14" rx="2"/>
+<text x="182" y="368" class="s" text-anchor="middle">a burst</text>
+<text x="490" y="368" class="s" text-anchor="middle">a burst</text>
+<text x="722" y="368" class="s" text-anchor="middle">a burst</text>
+<text x="870" y="295" class="s" text-anchor="end">loss alone</text>
+<text x="870" y="335" class="s" text-anchor="end">with burstms=300</text>
+</svg>

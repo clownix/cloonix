@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.r{font-size:11px;fill:#e94560}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+.pan{fill:#dce8f7;stroke:#0f3460;stroke-width:1.2}
+.up{stroke:#0f3460;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#a)}
+.dn{stroke:#e94560;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#ar)}
+.gnd{fill:#eef4ea;stroke:#8fb08a;stroke-width:1.2}
+</style>
+<rect width="900" height="440" fill="#ffffff"/>
+<text x="20" y="22" class="t">Three orbits: the higher the satellite, the longer each crossing (heights not to scale)</text>
+<rect x="0" y="300" width="900" height="140" class="gnd"/>
+<rect class="pan" x="108.4" y="207.8" width="27.2" height="14.4"/>
+<rect class="pan" x="164.4" y="207.8" width="27.2" height="14.4"/>
+<rect class="sat" x="135.6" y="203.8" width="28.8" height="22.4" rx="3"/>
+<text x="150" y="193" class="b" text-anchor="middle">low orbit, LEO</text>
+<text x="98" y="219" class="s" text-anchor="end">550 to 1 200 km</text>
+<path d="M80,300 L80,292" stroke="#5a6472" stroke-width="2"/>
+<path d="M68.8,285.28 A11.2,8.96 0 0 0 91.2,285.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="80" y="314" class="s" text-anchor="middle">terminal</text>
+<path d="M220,300 L220,292" stroke="#5a6472" stroke-width="2"/>
+<path d="M208.8,285.28 A11.2,8.96 0 0 0 231.2,285.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="220" y="314" class="s" text-anchor="middle">gateway</text>
+<path class="up" d="M84,278 L138,229"/>
+<path class="dn" d="M162,229 L216,278"/>
+<text x="196" y="249.5" class="r" text-anchor="start">2 to 5 ms a crossing</text>
+<text x="150" y="340" class="s" text-anchor="middle">a pass of a few minutes,</text>
+<text x="150" y="353" class="s" text-anchor="middle">then the next satellite</text>
+<text x="150" y="375" class="m" text-anchor="middle">delay=4</text>
+<text x="150" y="392" text-anchor="middle">a ping: 20 to 50 ms</text>
+<text x="150" y="405" class="s" text-anchor="middle">with the frames of the system</text>
+<rect class="pan" x="408.4" y="162.8" width="27.2" height="14.4"/>
+<rect class="pan" x="464.4" y="162.8" width="27.2" height="14.4"/>
+<rect class="sat" x="435.6" y="158.8" width="28.8" height="22.4" rx="3"/>
+<text x="450" y="148" class="b" text-anchor="middle">medium orbit, MEO</text>
+<text x="398" y="174" class="s" text-anchor="end">8 062 km for O3b</text>
+<path d="M380,300 L380,292" stroke="#5a6472" stroke-width="2"/>
+<path d="M368.8,285.28 A11.2,8.96 0 0 0 391.2,285.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="380" y="314" class="s" text-anchor="middle">terminal</text>
+<path d="M520,300 L520,292" stroke="#5a6472" stroke-width="2"/>
+<path d="M508.8,285.28 A11.2,8.96 0 0 0 531.2,285.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="520" y="314" class="s" text-anchor="middle">gateway</text>
+<path class="up" d="M384,278 L438,184"/>
+<path class="dn" d="M462,184 L516,278"/>
+<text x="496" y="227" class="r" text-anchor="start">27 to 35 ms a crossing</text>
+<text x="450" y="340" class="s" text-anchor="middle">a few hours over a place,</text>
+<text x="450" y="353" class="s" text-anchor="middle">the dish follows it</text>
+<text x="450" y="375" class="m" text-anchor="middle">delay=30</text>
+<text x="450" y="392" text-anchor="middle">a ping: 120 to 150 ms</text>
+<rect class="pan" x="708.4" y="62.8" width="27.2" height="14.4"/>
+<rect class="pan" x="764.4" y="62.8" width="27.2" height="14.4"/>
+<rect class="sat" x="735.6" y="58.8" width="28.8" height="22.4" rx="3"/>
+<text x="750" y="48" class="b" text-anchor="middle">geostationary orbit, GEO</text>
+<text x="698" y="74" class="s" text-anchor="end">35 786 km</text>
+<path d="M680,300 L680,292" stroke="#5a6472" stroke-width="2"/>
+<path d="M668.8,285.28 A11.2,8.96 0 0 0 691.2,285.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="680" y="314" class="s" text-anchor="middle">terminal</text>
+<path d="M820,300 L820,292" stroke="#5a6472" stroke-width="2"/>
+<path d="M808.8,285.28 A11.2,8.96 0 0 0 831.2,285.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="820" y="314" class="s" text-anchor="middle">gateway</text>
+<path class="up" d="M684,278 L738,84"/>
+<path class="dn" d="M762,84 L816,278"/>
+<text x="704" y="177" class="r" text-anchor="end">120 to 140 ms a crossing</text>
+<text x="750" y="340" class="s" text-anchor="middle">turns with the Earth: always</text>
+<text x="750" y="353" class="s" text-anchor="middle">at the same place in the sky</text>
+<text x="750" y="375" class="m" text-anchor="middle">delay=125, the default</text>
+<text x="750" y="392" text-anchor="middle">a ping: 500 to 600 ms</text>
+<text x="750" y="405" class="s" text-anchor="middle">four crossings and the frames</text>
+<text x="20" y="430" class="s">One crossing: a station to the satellite, or the satellite to a station; light runs 300 000 km a second. delay= of a sat is the ms of one crossing.</text>
+</svg>

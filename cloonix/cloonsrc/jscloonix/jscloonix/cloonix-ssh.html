@@ -1,9 +1,10 @@
-<!-- Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 <!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cloonix terminal</title>
 <link rel="stylesheet" href="/xterm/xterm.css"/>
 <style>
@@ -27,6 +28,7 @@
 
 <script src="/xterm/xterm.js"></script>
 <script src="/xterm/addon-fit.js"></script>
+<script src="/cr-term.js"></script>
 <script>
 const parts = location.pathname.split('/').filter(Boolean);
 // parts: ["sh-nemo", "ssh", "Cloon1"]
@@ -44,31 +46,15 @@ document.getElementById('title-text').textContent = '⬡ ' + label;
 const wsUri = (location.protocol === 'https:' ? 'wss://' : 'ws://')
               + location.host + location.pathname.replace(/\/$/, '') + '/ws';
 
-const term = new Terminal({
-  cursorBlink: true, fontSize: 14,
-  fontFamily: "'SF Mono', 'Fira Code', 'Cascadia Code', monospace",
-  theme: {
-    background:'#0d1117', foreground:'#e6edf3', cursor:'#58a6ff',
-    // Same selection colours as the inline panels.
-    selectionBackground:'#2f6feb',
-    selectionForeground:'#ffffff',
-    selectionInactiveBackground:'#26456e',
-    black:'#21262d', red:'#ff7b72', green:'#3fb950', yellow:'#d29922',
-    blue:'#388bfd', magenta:'#bc8cff', cyan:'#39c5cf', white:'#b1bac4',
-    brightBlack:'#484f58', brightRed:'#ffa198', brightGreen:'#56d364',
-    brightYellow:'#e3b341', brightBlue:'#79c0ff', brightMagenta:'#d2a8ff',
-    brightCyan:'#56d4dd', brightWhite:'#f0f6fc',
-  },
-  scrollback: 5000,
-});
+const term = new Terminal(Object.assign({}, TERM_OPTS, { fontSize: 14 }));
 
 const fitAddon = new FitAddon.FitAddon();
 term.loadAddon(fitAddon);
 term.open(document.getElementById('terminal-container'));
 fitAddon.fit();
+term.focus();
 
 let ws = null;
-// A refusal (guest with no byte pipes) stops the retry.
 let refused = false;
 
 function sendResize() {
@@ -77,28 +63,21 @@ function sendResize() {
 }
 
 function connect() {
-  term.write('\r\n\x1b[33mConnecting to ' + wsUri + '\x1b[0m\r\n');
+  term.write(TERM_WAITS);
   ws = new WebSocket(wsUri, ['binary']);
   ws.binaryType = 'arraybuffer';
-  ws.onopen  = () => { term.write('\x1b[32mConnected\x1b[0m\r\n'); sendResize(); };
-  ws.onmessage = (e) => {
-    const txt = (e.data instanceof ArrayBuffer)
-                ? new TextDecoder().decode(new Uint8Array(e.data))
-                : String(e.data);
-    if (txt.includes('refused the leg')) refused = true;
-    term.write(e.data instanceof ArrayBuffer ? new Uint8Array(e.data) : e.data);
-  };
+  ws.onopen  = () => { term.write(TERM_READY); sendResize(); };
+  ws.onmessage = (e) => { if (termWrite(term, e.data, ws)) refused = true; };
   ws.onclose = () => {
     if (refused) {
-      term.write('\r\n\x1b[31mThis machine has no shell leg. A windows guest '
-               + 'has no cloonix exec server: use its desktop instead.'
-               + '\x1b[0m\r\n');
+      termSay(term, 'Refused, for the reason above: no reconnection. A kvm with '
+               + 'no cloonix agent is reached by its Desktop or its Console.');
       return;
     }
-    term.write('\r\n\x1b[31mDisconnected — reconnecting in 3s\x1b[0m\r\n');
+    termSay(term, 'Disconnected — reconnecting in 3s');
     setTimeout(connect, 3000);
   };
-  ws.onerror = () => term.write('\r\n\x1b[31mWebSocket error\x1b[0m\r\n');
+  ws.onerror = () => termSay(term, 'WebSocket error');
 }
 
 term.onData(data => {

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.dash{stroke:#7a8695;stroke-width:1.2;fill:none;stroke-dasharray:4 3}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">Inside frr: one daemon per protocol, zebra between them and the kernel</text>
+<rect class="yel" x="360" y="44" width="180" height="40" rx="6"/>
+<text x="450" y="61" text-anchor="middle" class="b">vtysh</text>
+<text x="450" y="76" text-anchor="middle" class="s">one shell for every daemon</text>
+<rect class="box" x="30" y="110" width="70" height="30" rx="5"/>
+<text x="65" y="130" text-anchor="middle" class="ms">ospfd</text>
+<path class="dash" d="M450,84 L65,108"/>
+<path class="arr" d="M65,140 L360,186"/>
+<rect class="box" x="108" y="110" width="70" height="30" rx="5"/>
+<text x="143" y="130" text-anchor="middle" class="ms">ospf6d</text>
+<path class="dash" d="M450,84 L143,108"/>
+<path class="arr" d="M143,140 L378,186"/>
+<rect class="box" x="186" y="110" width="70" height="30" rx="5"/>
+<text x="221" y="130" text-anchor="middle" class="ms">bgpd</text>
+<path class="dash" d="M450,84 L221,108"/>
+<path class="arr" d="M221,140 L396,186"/>
+<rect class="box" x="264" y="110" width="70" height="30" rx="5"/>
+<text x="299" y="130" text-anchor="middle" class="ms">isisd</text>
+<path class="dash" d="M450,84 L299,108"/>
+<path class="arr" d="M299,140 L414,186"/>
+<rect class="box" x="342" y="110" width="70" height="30" rx="5"/>
+<text x="377" y="130" text-anchor="middle" class="ms">ripd</text>
+<path class="dash" d="M450,84 L377,108"/>
+<path class="arr" d="M377,140 L432,186"/>
+<rect class="box" x="420" y="110" width="70" height="30" rx="5"/>
+<text x="455" y="130" text-anchor="middle" class="ms">babeld</text>
+<path class="dash" d="M450,84 L455,108"/>
+<path class="arr" d="M455,140 L450,186"/>
+<rect class="box" x="498" y="110" width="70" height="30" rx="5"/>
+<text x="533" y="130" text-anchor="middle" class="ms">bfdd</text>
+<path class="dash" d="M450,84 L533,108"/>
+<path class="arr" d="M533,140 L468,186"/>
+<rect class="box" x="576" y="110" width="70" height="30" rx="5"/>
+<text x="611" y="130" text-anchor="middle" class="ms">pimd</text>
+<path class="dash" d="M450,84 L611,108"/>
+<path class="arr" d="M611,140 L486,186"/>
+<rect class="box" x="654" y="110" width="70" height="30" rx="5"/>
+<text x="689" y="130" text-anchor="middle" class="ms">ldpd</text>
+<path class="dash" d="M450,84 L689,108"/>
+<path class="arr" d="M689,140 L504,186"/>
+<rect class="box" x="732" y="110" width="70" height="30" rx="5"/>
+<text x="767" y="130" text-anchor="middle" class="ms">pathd</text>
+<path class="dash" d="M450,84 L767,108"/>
+<path class="arr" d="M767,140 L522,186"/>
+<rect class="box" x="810" y="110" width="70" height="30" rx="5"/>
+<text x="845" y="130" text-anchor="middle" class="ms">staticd</text>
+<path class="dash" d="M450,84 L845,108"/>
+<path class="arr" d="M845,140 L540,186"/>
+<rect class="acc" x="340" y="188" width="220" height="44" rx="6"/>
+<text x="450" y="207" text-anchor="middle" class="b">zebra</text>
+<text x="450" y="222" text-anchor="middle" class="s">one route kept per destination</text>
+<path class="arr" d="M450,232 L450,262"/>
+<text x="462" y="252" class="s">netlink</text>
+<rect class="gry" x="300" y="264" width="300" height="40" rx="6"/>
+<text x="450" y="288" text-anchor="middle" class="b">the kernel: the forwarding table</text>
+<text x="20" y="180" class="s">the protocols talk</text>
+<text x="20" y="194" class="s">to their neighbours</text>
+<text x="20" y="208" class="s">on the lans</text>
+<text x="880" y="180" text-anchor="end" class="s">each daemon hands</text>
+<text x="880" y="194" text-anchor="end" class="s">its routes to zebra:</text>
+<text x="880" y="208" text-anchor="end" class="s">the zapi socket</text>
+<text x="450" y="322" text-anchor="middle" class="s">the toy carries only the daemons its demos start</text>
+</svg>

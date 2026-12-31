@@ -125,7 +125,7 @@ def main():
     ok_routes = got["out"] if got else \
         has(R1, "show ip route babel", ["10.2.0.0/24"])
     proof("r1, its Babel routes:", vtysh(R1, "show babel route"))
-    until(lambda: pings(H1, "10.2.0.10"), 30)
+    until(lambda: pings(H1, "10.2.0.10"), 90)
     r = ping(H1, "10.2.0.10")
     proof("h1 -> h2:", r)
     ok_ping = reached(r)
@@ -138,10 +138,10 @@ def main():
 the network is left up. Things to try:
 
   the parameters of the interface:
-    cloonix cli %s ssh r1 "vtysh -c 'show babel interface eth0'"
+cloonix cli %s ssh r1 "vtysh -c 'show babel interface eth0'"
 
   the Babel packets:
-    cloonix cli %s sniff r1 eth0 --dump "udp port 6696"
+cloonix cli %s sniff r1 eth0 --dump "udp port 6696"
 """ % (NET, NET))
 
 main()

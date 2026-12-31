@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 446" width="900" height="446" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+.n{font-size:12px;font-weight:bold;fill:#1a2130}
+.l{font-size:11px;font-weight:bold;fill:#4f5a70}
+.p{font-size:10px;font-weight:bold;fill:#ffffff}
+.a{font-size:11px;fill:#1a56c0}
+.s{font-size:11px;fill:#5a6472}
+.m{font-family:monospace;font-size:11px;fill:#0f3460}
+.t{font-size:15px;font-weight:bold;fill:#0f3460}
+.d{stroke:#7a8695;stroke-width:1;fill:none;stroke-dasharray:4 3}
+</style>
+<rect width="900" height="446" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="t">The words of cloonix, on one canvas</text>
+<rect x="210" y="42" width="480" height="372" rx="8" fill="#fbfcfe" stroke="#c9d2e0"/>
+<path d="M349 120L450 120" fill="none" stroke="#6c84ad" stroke-width="2"/>
+<path d="M547 120L450 120" fill="none" stroke="#6c84ad" stroke-width="2"/>
+<path d="M310 158L310 262" fill="none" stroke="#6c84ad" stroke-width="2"/>
+<path d="M262 350L310 262" fill="none" stroke="#6c84ad" stroke-width="2"/>
+<path d="M372 350L310 262" fill="none" stroke="#6c84ad" stroke-width="2"/>
+<path d="M575 149L575 252" fill="none" stroke="#b06f00" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>
+<path d="M575 252L625 322" fill="none" stroke="#b06f00" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/>
+<circle cx="450" cy="120" r="5" fill="#d9dfe9" stroke="#6b778d" stroke-width="1.8"/>
+<text x="450" y="106" text-anchor="middle" class="l">kvm1-cnt1</text>
+<circle cx="310" cy="262" r="12" fill="#d9dfe9" stroke="#6b778d" stroke-width="1.8"/>
+<path d="M4 9h15M15.5 5.5L19 9l-3.5 3.5M20 15H5M8.5 11.5L5 15l3.5 3.5" transform="translate(302.5 254.5) scale(0.625)" fill="none" stroke="#1a2130" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="328" y="266" text-anchor="start" class="l">lan2</text>
+<circle cx="575" cy="252" r="12" fill="#96600a" stroke="#6f4500" stroke-width="1.8"/>
+<path d="M3 9.5a13 13 0 0118 0M6.5 13.5a8 8 0 0111 0M10 17.3a3 3 0 014 0" transform="translate(567.5 244.5) scale(0.625)" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="575" y="279" text-anchor="middle" class="l"></text>
+<text x="560" y="256" text-anchor="end" class="l">cntwifi</text>
+<circle cx="310" cy="120" r="38" fill="#dbe7ff" stroke="#2c62cb" stroke-width="2"/>
+<path d="M4 5h16v11H4zM9 20h6M12 16v4" transform="translate(292.33 102.33) scale(1.47)" fill="none" stroke="#163a80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="310" y="74" text-anchor="middle" class="n">kvm1</text>
+<circle cx="349" cy="120" r="9" fill="#1b7a44" stroke="#0f5a30" stroke-width="1.8"/>
+<text x="349" y="123.6" text-anchor="middle" class="p">0</text>
+<circle cx="310" cy="159" r="9" fill="#1b6e80" stroke="#0f4f5d" stroke-width="1.8"/>
+<text x="310" y="162.6" text-anchor="middle" class="p">1</text>
+<circle cx="575" cy="120" r="28" fill="#dbe7ff" stroke="#2c62cb" stroke-width="2"/>
+<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" transform="translate(561.98 106.98) scale(1.09)" fill="none" stroke="#163a80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="575" y="82" text-anchor="middle" class="n">cnt1</text>
+<circle cx="546" cy="120" r="9" fill="#1b6e80" stroke="#0f4f5d" stroke-width="1.8"/>
+<text x="546" y="123.6" text-anchor="middle" class="p">0</text>
+<circle cx="575" cy="149" r="9" fill="#96600a" stroke="#6f4500" stroke-width="1.8"/>
+<text x="575" y="152.6" text-anchor="middle" class="p">w0</text>
+<circle cx="640" cy="346" r="28" fill="#dbe7ff" stroke="#2c62cb" stroke-width="2"/>
+<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" transform="translate(626.98 332.98) scale(1.09)" fill="none" stroke="#163a80" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="640" y="392" text-anchor="middle" class="n">cnt2</text>
+<circle cx="625" cy="322" r="9" fill="#96600a" stroke="#6f4500" stroke-width="1.8"/>
+<text x="625" y="325.6" text-anchor="middle" class="p">w0</text>
+<rect x="245.8" y="341.8" width="32.4" height="32.4" fill="#d8f0ea" stroke="#23796a" stroke-width="2"/>
+<path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c4 4 4 14 0 18M12 3c-4 4-4 14 0 18" transform="translate(251.2 347.2) scale(0.9)" fill="none" stroke="#0e4c41" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="262" y="390" text-anchor="middle" class="n">nat1</text>
+<rect x="355.8" y="341.8" width="32.4" height="32.4" fill="#d8f0ea" stroke="#23796a" stroke-width="2"/>
+<path d="M10 14a4 4 0 010-5.6l3-3a4 4 0 015.6 5.6L17 12.6M14 10a4 4 0 010 5.6l-3 3a4 4 0 01-5.6-5.6L7 11.4" transform="translate(361.2 347.2) scale(0.9)" fill="none" stroke="#0e4c41" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="372" y="390" text-anchor="middle" class="n">c2c1</text>
+<text x="450" y="142" text-anchor="middle" class="m">plug kvm1 eth0 cnt1 eth0</text>
+<text x="196" y="92" text-anchor="end" class="s">kvm: a virtual machine</text>
+<text x="196" y="106" text-anchor="end" class="s">with its own kernel</text>
+<path class="d" d="M201 95L272 112"/>
+<text x="196" y="160" text-anchor="end" class="s">port eth&lt;i&gt;: green, capturable;</text>
+<text x="196" y="174" text-anchor="end" class="s">cyan, not yet</text>
+<path class="d" d="M201 163L300 160"/>
+<text x="196" y="248" text-anchor="end" class="s">lan: a switch, made</text>
+<text x="196" y="262" text-anchor="end" class="s">with its first cable</text>
+<path class="d" d="M201 251L297 260"/>
+<text x="196" y="336" text-anchor="end" class="s">nat: the way out</text>
+<text x="196" y="350" text-anchor="end" class="s">to the internet</text>
+<path class="d" d="M201 339L245 350"/>
+<text x="398" y="354" text-anchor="start" class="s">c2c: a cable to</text>
+<text x="398" y="368" text-anchor="start" class="s">another cloonix net</text>
+<text x="704" y="92" text-anchor="start" class="s">cnt: a container on</text>
+<text x="704" y="106" text-anchor="start" class="s">the kernel of the host</text>
+<path class="d" d="M699 95L604 112"/>
+<text x="704" y="160" text-anchor="start" class="s">wlan&lt;i&gt;: a radio</text>
+<path class="d" d="M699 156L585 152"/>
+<text x="704" y="236" text-anchor="start" class="s">air: the lan of</text>
+<text x="704" y="250" text-anchor="start" class="s">the radios</text>
+<path class="d" d="M699 239L589 250"/>
+<text x="450" y="78" text-anchor="middle" class="s">a lan of two ends:</text>
+<text x="450" y="91" text-anchor="middle" class="s">a cable</text>
+<text x="450" y="434" text-anchor="middle" class="s">all of it is one net: one server, started by cloonix start nemo</text>
+</svg>

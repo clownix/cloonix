@@ -1,90 +1,36 @@
 // cr-topo-panels.js — click/dblclick handling and the floating panel manager
 // (SSH, console, VNC and webshark panels, raise/lower, tab transfer).
 
-// Click / dblclick handlers
-function handleClick(mx, my) {
-  if (g_selected_lan) {
-    const hit = ethAt(mx, my);
-    // a wlan on an air, an eth on a lan; a new name takes either
-    const kind = lanKind(g_selected_lan);
-    if (hit && ((kind === "") ||
-                ((kind === "air") === isWlan(hit.node, hit.ethIdx)))) {
-      const { node, ethIdx } = hit;
-      const already = g_edges.find(e=>e.name===node.name&&e.num===ethIdx&&e.lan===g_selected_lan);
-      if (!already) post("/ctl/add-edge",{name:node.name,num:ethIdx,lan:g_selected_lan});
-      else          post("/ctl/del-edge",{name:node.name,num:ethIdx,lan:g_selected_lan});
-      g_selected_lan = null;   // deselect immediately — edge will confirm via topo push
-      draw(); return;
-    }
-    const lhit = lanAt(mx, my);
-    if (lhit) {
-      g_selected_lan = (g_selected_lan===lhit.name) ? null : lhit.name;
-      draw(); return;
-    }
-    g_selected_lan = null; draw(); return;
-  }
+// what a double click says of an item, by it for four seconds
+function tipAt(p, text) {
+  const sc = worldToScreen(p.x, p.y);
+  const tip = el("div", ".tip", text), at = canvas.getBoundingClientRect();
+  tip.style.left = at.left + sc.x + 12 + "px";
+  tip.style.top = at.top + sc.y + 12 + "px";
+  document.body.appendChild(tip);
+  setTimeout(()=>tip.remove(), 4000);
 }
 
+// A double click: on an air, a port, a sat, an lte or a bt its packets, a
+// wlan those of its air; on a lan it is selected, on a machine its shell.
 function handleDblClick(mx, my) {
-  // Double-click on an air: its capture; on a lan: select/deselect
-  const lhit = lanAt(mx, my);
-  if (lhit && isAir(lhit.name)) {
-    if (g_air_snf.has(lhit.name)) { openAirWebshark(lhit.name, lhit); return; }
-    const sc = worldToScreen(lhit.x, lhit.y);
-    const tip = document.createElement("div");
-    tip.textContent = `the air ${lhit.name} is not captured, right-click for "Sniff on"`;
-    tip.style.cssText = `position:fixed; left:${sc.x+10}px; top:${sc.y-24}px;
-      background:#7e5109; color:#e0e0e0; font:11px monospace;
-      padding:3px 8px; border-radius:3px; pointer-events:none; z-index:9000;`;
-    document.body.appendChild(tip);
-    setTimeout(()=>tip.remove(), 2000);
-    return;
-  }
-  if (lhit) {
-    g_selected_lan = (g_selected_lan===lhit.name) ? null : lhit.name;
-    draw(); return;
-  }
-  // Double-click on eth interface: open webshark capture panel (eths only)
-  const ehit = ethAt(mx, my);
-  if (ehit) {
-    const { node, ethIdx } = ehit;
-    if (isWlan(node, ethIdx)) {
-      // a wlan is captured with its air: the capture of the air opens
-      const air = airOf(node, ethIdx);
-      if (air && g_air_snf.has(air)) {
-        openAirWebshark(air, g_lans.find(l => l.name === air));
-        return;
-      }
-      const ep = ethPos(node, ethIdx);
-      const sc = worldToScreen(ep.x, ep.y);
-      const tip = document.createElement("div");
-      tip.textContent = air ? `wlan${wlanIdx(node, ethIdx)}: its air ${air} is ` +
-                              `not captured, right-click for "Sniff on"`
-                            : `wlan${wlanIdx(node, ethIdx)}: on no air`;
-      tip.style.cssText = `position:fixed; left:${sc.x+10}px; top:${sc.y-24}px;
-        background:#7e5109; color:#e0e0e0; font:11px monospace;
-        padding:3px 8px; border-radius:3px; pointer-events:none; z-index:9000;`;
-      document.body.appendChild(tip);
-      setTimeout(()=>tip.remove(), 2000);
-    } else if (node.etype && node.etype[ethIdx] === "ethv") {
-      // ethv = no sniff — show brief tooltip instead
-      const ep = ethPos(node, ethIdx);
-      const sc = worldToScreen(ep.x, ep.y);
-      const tip = document.createElement("div");
-      tip.textContent = `eth${ethIdx}: not sniffable, right-click for "Sniff on"`;
-      tip.style.cssText = `position:fixed; left:${sc.x+10}px; top:${sc.y-24}px;
-        background:#4a235a; color:#e0e0e0; font:11px monospace;
-        padding:3px 8px; border-radius:3px; pointer-events:none; z-index:9000;`;
-      document.body.appendChild(tip);
-      setTimeout(()=>tip.remove(), 2000);
-    } else {
-      openWebsharkPanel(node.name, ethIdx, node);
-    }
-    return;
-  }
-  const nhit = nodeAt(mx, my);
-  if (nhit && g_net) {
-    openSshPanel(nhit.name, g_net, nhit, "ssh");
+  g_wire = null;
+  const lan = lanAt(mx, my), port = !lan && ethAt(mx, my);
+  if (lan && isAir(lan.name)) openCapture(lan.name, null);
+  else if (lan) {
+    g_selected_lan = (g_selected_lan === lan.name) ? null : lan.name;
+    draw();
+  } else if (port) {
+    const { node, ethIdx } = port, air = airOf(node, ethIdx);
+    if (!isWlan(node, ethIdx)) openCapture(node.name, ethIdx);
+    else if (air) openCapture(air, null);
+    else tipAt(ethPos(node, ethIdx), `${portName(node, ethIdx)} is on no air`);
+  } else {
+    const nd = nodeAt(mx, my);
+    if (nd && ["sat", "lte", "bt"].includes(nd.type))
+      openCapture(nd.name, SAT_SKY_NUM);
+    else if (nd && g_net && (nd.type === "kvm" || nd.type === "cnt"))
+      openSshPanel(nd.name, g_net, nd, "ssh");
   }
 }
 
@@ -122,7 +68,7 @@ function kbdKept(a) {
   if (!a || a === document.body) return false;
   if (a.tagName === "IFRAME")
     return !a._kbdHooked || (g_kbd_panel && g_kbd_panel.panel.contains(a));
-  return a.matches("input,textarea,select,[contenteditable]");
+  return a.matches("input,textarea,select,[contenteditable],.veil,.veil *,.menu *");
 }
 
 function kbdCheck() {
@@ -136,81 +82,60 @@ function kbdCheck() {
 document.addEventListener("focusout", kbdCheck, true);
 window.addEventListener("focus", kbdCheck);
 
+// the ssh and the consoles, the desktops, the websharks, the demos, the plots
+function panelRegistries() {
+  return [g_ssh_panels, g_vnc_panels, g_webshark_panels, g_demo_panels,
+          g_traffic_panels];
+}
+function allPanels() {
+  return panelRegistries().flatMap(reg => Object.values(reg));
+}
+
 function lowerAllPanels() {
-  const lower = p => { if (p && p.panel) p.panel.style.zIndex = PANEL_Z_BG; };
-  try { Object.values(g_ssh_panels).forEach(lower); } catch(e){}
-  try { Object.values(g_vnc_panels).forEach(lower); } catch(e){}
-  try { Object.values(g_webshark_panels).forEach(lower); } catch(e){}
-  try { Object.values(g_demo_panels).forEach(lower); } catch(e){}
-  try { Object.values(g_traffic_panels).forEach(lower); } catch(e){}
+  allPanels().forEach(p => { if (p.panel) p.panel.style.zIndex = PANEL_Z_BG; });
   g_panel_z = CANVAS_Z;   // next raise goes just above the canvas
 }
 
+// the lans too: that of a wifi anchors the capture of its air
 function reapDeadPanels() {
-  const live = {};
-  try { g_nodes.forEach(n => { live[n.name] = true; }); } catch(e){ return; }
-  // the wifi lan anchors the capture of the air
-  try { g_lans.forEach(l => { live[l.name] = true; }); } catch(e){}
-  const reap = registry => {
-    Object.values(registry).forEach(p => {
-      if (p && p.vmKey && !live[p.vmKey]) {
-        try { p.close(); } catch(e){}
-      }
-    });
-  };
-  reap(g_ssh_panels);
-  reap(g_vnc_panels);
-  reap(g_webshark_panels);
-  try { reap(g_traffic_panels); } catch(e){}
+  const live = new Set(g_nodes.concat(g_lans).map(it => it.name));
+  allPanels().forEach(p => {
+    if (p.vmKey && !live.has(p.vmKey)) {
+      try { p.close(); } catch(e){ console.error("panel not closed:", p.vmKey, e); }
+    }
+  });
+  if (g_walk && !live.has(g_walk.from)) walkClose();
 }
 
 function panels_close_all() {
-  const shut = registry => {
-    try {
-      Object.keys(registry).forEach(k => {
-        const p = registry[k];
-        let closed = false;
-        try { if (p && p.close) { p.close(); closed = true; } } catch(e) {}
-        // An entry with no close of its own must still leave the screen.
-        if (!closed) {
-          try {
-            const el = p && (p.panel || p.outer);
-            if (el && el.parentElement) el.parentElement.removeChild(el);
-            if (p && p.popup && !p.popup.closed) p.popup.close();
-            if (p && p.ws) p.ws.close();
-          } catch(e) {}
-        }
-        delete registry[k];
-      });
-    } catch(e) {}
-  };
-  shut(g_ssh_panels);
-  shut(g_vnc_panels);
-  shut(g_webshark_panels);
-  shut(g_demo_panels);
-  try { shut(g_traffic_panels); } catch(e) {}
+  panelRegistries().forEach(reg => Object.keys(reg).forEach(k => {
+    try { reg[k].close(); } catch(e) { console.error("panel not closed:", k, e); }
+    delete reg[k];
+  }));
 }
 
-// Return the topmost floating panel whose rectangle contains the given screen
-// point, or null.
-function panelAtScreen(clientX, clientY) {
+// The panel raised the most of those whose box, given by its part, holds the
+// point of the screen, or null.
+function topPanelAt(clientX, clientY, part) {
   let best = null, bestZ = -1;
-  const consider = p => {
-    if (!p || !p.panel || p.transferred) return;
-    const el = p.panel;
+  allPanels().forEach(p => {
+    const el = (p.panel && !p.transferred) ? part(p.panel) : null;
+    if (!el) return;
     const rc = el.getBoundingClientRect();
     if (clientX >= rc.left && clientX <= rc.right &&
         clientY >= rc.top  && clientY <= rc.bottom) {
-      const z = parseInt(el.style.zIndex || PANEL_Z_BG, 10);
-      if (z >= bestZ) { bestZ = z; best = el; }
+      const z = parseInt(p.panel.style.zIndex || PANEL_Z_BG, 10);
+      if (z >= bestZ) { bestZ = z; best = p.panel; }
     }
-  };
-  try { Object.values(g_ssh_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_vnc_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_webshark_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_demo_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_traffic_panels).forEach(consider); } catch(e){}
+  });
   return best;
+}
+function panelAtScreen(clientX, clientY) {
+  return topPanelAt(clientX, clientY, panel => panel);
+}
+// makePanelShell appends the bar first
+function panelBarAtScreen(clientX, clientY) {
+  return topPanelAt(clientX, clientY, panel => panel.firstElementChild);
 }
 
 // Panel border under the canvas at this point if nothing covers it:
@@ -226,26 +151,6 @@ function panelBorderAtScreen(clientX, clientY) {
   return { panel: el.parentElement, dir: el.dataset.rdir };
 }
 
-function panelBarAtScreen(clientX, clientY) {
-  let best = null, bestZ = -1;
-  const consider = p => {
-    if (!p || !p.panel || p.transferred) return;
-    const bar = p.panel.firstElementChild;   // makePanelShell appends bar first
-    if (!bar) return;
-    const rc = bar.getBoundingClientRect();
-    if (clientX >= rc.left && clientX <= rc.right &&
-        clientY >= rc.top  && clientY <= rc.bottom) {
-      const z = parseInt(p.panel.style.zIndex || PANEL_Z_BG, 10);
-      if (z >= bestZ) { bestZ = z; best = p.panel; }
-    }
-  };
-  try { Object.values(g_ssh_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_vnc_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_webshark_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_demo_panels).forEach(consider); } catch(e){}
-  try { Object.values(g_traffic_panels).forEach(consider); } catch(e){}
-  return best;
-}
 let g_webshark_panels = {};  // "name_num" → { panel, anchorNode }
 
 function updatePanelPositions() {
@@ -270,10 +175,10 @@ function updatePanelPositions() {
     return i;
   }
 
-  function reposition(panelObj, baseW, baseH, fixedSize) {
+  // least: of its base size, however far the net is seen from
+  function reposition(panelObj, baseW, baseH, least, fixedSize) {
     if (panelObj.transferred) return;
-    // Clamp zoom for panel size: don't go below 0.5× or above 2×
-    const zf = Math.max(0.5, Math.min(2.0, g_zoom));
+    const zf = Math.max(least, Math.min(2.0, g_zoom));
     let pw, ph;
     if (fixedSize) {
       const wrap2 = canvas.parentElement;
@@ -282,8 +187,8 @@ function updatePanelPositions() {
       pw = Math.min(baseW, Math.round(vw * 0.9));
       ph = Math.min(baseH, Math.round(vh * 0.9));
     } else {
-      pw = Math.round(baseW * zf);
-      ph = Math.round(baseH * zf);
+      pw = Math.min(wRect.width, Math.round(baseW * zf));
+      ph = Math.min(wRect.height, Math.round(baseH * zf));
     }
 
     // Resize panel div to follow zoom (only if not pinned — pinned panels
@@ -309,49 +214,109 @@ function updatePanelPositions() {
     panelObj.panel.style.bottom = "auto";
   }
 
-  Object.values(g_ssh_panels).forEach(p => reposition(p, SSH_BASE_W, SSH_BASE_H));
-  Object.values(g_webshark_panels).forEach(p => reposition(p, WS_BASE_W, WS_BASE_H));
-  Object.values(g_vnc_panels).forEach(p => reposition(p, 800, 520, true));
-  try { Object.values(g_traffic_panels).forEach(p => reposition(p, 480, 300)); } catch(e){}
+  Object.values(g_ssh_panels).forEach(p => reposition(p, SSH_BASE_W, SSH_BASE_H, 0.78));
+  Object.values(g_webshark_panels).forEach(p => reposition(p, WS_BASE_W, WS_BASE_H, 0.9));
+  Object.values(g_vnc_panels).forEach(p => reposition(p, 800, 520, 1, true));
+  Object.values(g_traffic_panels).forEach(p => reposition(p, 480, 300, 0.78));
+}
 
-  // Refit all xterm terminals after potential size change
-  Object.values(g_ssh_panels).forEach(p => {
-    try { p.fitAddon && p.fitAddon.fit(); } catch(e) {}
+function panelBtn(label, kind, click) {
+  const b = pageButton(label, kind, click);
+  b.addEventListener("mousedown", e => e.stopPropagation());
+  return b;
+}
+
+// a dialog over the whole page: the box to fill, close() takes it away
+function panelDialog(title) {
+  const overlay = el("div", ".veil"), box = el("div", ".dialog");
+  overlay.addEventListener("mousedown", e => e.stopPropagation());
+  box.appendChild(el("h3", "", title));
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  overlay.tabIndex = -1;
+  overlay.focus();
+  overlay.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Escape") overlay.remove();
   });
+  return { box, close: () => overlay.remove() };
+}
+
+// A window over the canvas, moved by its bar; close() and its cross take it
+// away, gone() is told.
+function itemWindow(title, width, gone) {
+  const p = el("div", ".window"), bar = el("div", ".bar");
+  const cross = el("span", ".cross", "✕");
+  if (width) p.style.width = `min(${width}px, 100vw)`;
+  p.close = () => { p.remove(); if (gone) gone(); };
+  cross.addEventListener("click", p.close);
+  bar.append(el("b", "", title), cross);
+  bar.addEventListener("mousedown", e => {
+    const r = p.getBoundingClientRect();
+    const move = m => {
+      p.style.right = "auto";
+      p.style.left = r.left + m.clientX - e.clientX + "px";
+      p.style.top = Math.max(0, r.top + m.clientY - e.clientY) + "px";
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup",
+      () => window.removeEventListener("mousemove", move), { once: true });
+    e.preventDefault();
+  });
+  p.appendChild(bar);
+  document.body.appendChild(p);
+  return p;
+}
+
+// What went wrong, in a box of the page: that of the browser stops the page,
+// the word of the server with it. Another one meanwhile goes in the same box.
+const NO_MAX = 20;
+let g_no = null;
+function sayNo(text) {
+  if (g_no && g_no.isConnected) {
+    if (g_no.children.length < NO_MAX)
+      g_no.insertBefore(el("pre", "", text), g_no.lastChild);
+    return;
+  }
+  const [title, ...more] = String(text).split("\n");
+  const dialog = panelDialog(title);
+  if (more.length) dialog.box.appendChild(el("pre", "", more.join("\n")));
+  const row = el("div", ".row end"), ok = pageButton("OK", "main", dialog.close);
+  row.appendChild(ok);
+  dialog.box.appendChild(row);
+  g_no = dialog.box;
+  ok.focus();
+}
+
+// One line asked; what done() gives back is why it cannot be: the box stays.
+function askLine(title, text, done) {
+  const dialog = panelDialog(title), input = el("input", ".field");
+  const wrong = el("div", "color:var(--bad);"), row = el("div", ".row end");
+  input.value = text;
+  const go = () => {
+    const why = done(input.value.trim());
+    if (!why) { dialog.close(); return; }
+    wrong.textContent = why;
+    input.focus();               // OK was pressed: to type again
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  row.append(pageButton("Cancel", "", dialog.close), pageButton("OK", "main", go));
+  dialog.box.append(input, wrong, row);
+  input.focus();
+  input.select();
 }
 
 function makePanelShell(title, onClose, w, h, panelRef) {
   // panelRef { pinned } is shared with the caller.
   const wrap = canvas.parentElement;
   wrap.style.position = "relative";
-  const panel = document.createElement("div");
-  panel.style.cssText = `
-    position:absolute; left:10px; top:10px;
-    width:${w}px; height:${h}px;
-    background:#0d1117; border:1px solid #30363d; border-radius:6px;
-    box-shadow:0 8px 24px #000c; z-index:100;
-    display:flex; flex-direction:column; overflow:hidden;`;
+  const panel = el("div", ".panel");
+  panel.style.cssText = `left:10px; top:10px; width:${w}px; height:${h}px;`;
 
-  const bar = document.createElement("div");
-  bar.style.cssText = `
-    display:flex; align-items:center; padding:4px 8px; flex-shrink:0;
-    background:#161b22; border-bottom:1px solid #30363d;
-    cursor:move; user-select:none;
-    font:11px 'SF Mono','Fira Code',monospace; color:#8b949e;`;
-
-  const dot = document.createElement("span");
-  dot.style.cssText = "width:9px;height:9px;border-radius:50%;background:#3fb950;margin-right:8px;flex-shrink:0;";
-  bar.appendChild(dot);
-
-  const lbl = document.createElement("span");
-  lbl.textContent = title; lbl.style.flex = "1";
-  bar.appendChild(lbl);
-
-  const btnClose = document.createElement("span");
-  btnClose.textContent = "✕"; btnClose.title = "Close";
-  btnClose.style.cssText = "cursor:pointer;padding:0 4px;font-size:13px;";
-  btnClose.addEventListener("click", onClose);
-  bar.appendChild(btnClose);
+  const bar = el("div", ".bar"), cross = el("span", ".cross", "✕");
+  cross.title = "Close";
+  cross.addEventListener("click", onClose);
+  bar.append(el("b", "", title), cross);
 
   panel.appendChild(bar);
   wrap.appendChild(panel);
@@ -381,14 +346,16 @@ function makePanelShell(title, onClose, w, h, panelRef) {
     catch(_){}
   }, true);
 
-  let pdragging=false, pdx=0, pdy=0, hasMoved=false;
+  let pdx=0, pdy=0;
 
   function setIframePointerEvents(val) {
     panel.querySelectorAll("iframe").forEach(f => f.style.pointerEvents = val);
   }
 
   function startDrag(e) {
-    pdragging=true; hasMoved=false;
+    if (panel.ownerDocument !== document) return;   // in a tab of its own
+    document.addEventListener("mousemove", onDrag);
+    document.addEventListener("mouseup", stopDrag);
     const pr=panel.getBoundingClientRect();
     pdx=e.clientX-pr.left; pdy=e.clientY-pr.top;
     setIframePointerEvents("none");  // let mouse events pass through iframe
@@ -401,9 +368,10 @@ function makePanelShell(title, onClose, w, h, panelRef) {
     startDrag(e);
   });
   // A button released out of the window: no mouseup, seen at the next move.
-  document.addEventListener("mousemove", e=>{
-    if(!pdragging) return;
+  function onDrag(e) {
     if(!(e.buttons & 1)) { stopDrag(null); return; }
+    // pinned at the first move: a draw() meanwhile would put it back by its node
+    if(panelRef) panelRef.pinned = true;
     const wr=wrap.getBoundingClientRect();
     const pw=panel.offsetWidth, ph=panel.offsetHeight;
     let nx=e.clientX-wr.left-pdx, ny=e.clientY-wr.top-pdy;
@@ -411,16 +379,13 @@ function makePanelShell(title, onClose, w, h, panelRef) {
     ny=Math.max(0,Math.min(ny,wr.height-ph));
     panel.style.left=nx+"px"; panel.style.top=ny+"px";
     panel.style.right="auto"; panel.style.bottom="auto";
-    hasMoved=true;
-  });
+  }
   function stopDrag(e) {
-    if(!pdragging) return;
     if(e && e.button!==0) return;
-    if(hasMoved && panelRef) panelRef.pinned = true;
-    pdragging=false;
+    document.removeEventListener("mousemove", onDrag);
+    document.removeEventListener("mouseup", stopDrag);
     setIframePointerEvents("");  // restore iframe interaction
   }
-  document.addEventListener("mouseup", stopDrag);
 
   // Resized from any border or corner, as a desktop window; the corner
   // bottom right keeps its drawn grip.
@@ -439,13 +404,16 @@ function makePanelShell(title, onClose, w, h, panelRef) {
     ne: `top:0; right:0; width:${TOP_CORNER}px; height:${TOP_CORNER}px;`,
     sw: `bottom:0; left:0; width:${CORNER}px; height:${CORNER}px;`,
     se: `bottom:0; right:0; width:16px; height:16px;
-         background:linear-gradient(135deg, transparent 50%, #30363d 50%, #30363d 60%,
-         transparent 60%, transparent 72%, #30363d 72%, #30363d 82%, transparent 82%);`,
+         background:linear-gradient(135deg, transparent 50%, var(--line) 50%, var(--line) 60%,
+         transparent 60%, transparent 72%, var(--line) 72%, var(--line) 82%, transparent 82%);`,
   };
 
   let rsz=null, rsx=0, rsy=0, rsl=0, rst=0, rsw=0, rsh=0;
   function startResize(e, dir) {
+    if (panel.ownerDocument !== document) return;
     rsz = dir;
+    document.addEventListener("mousemove", onResize);
+    document.addEventListener("mouseup", stopResize);
     rsx = e.clientX; rsy = e.clientY;
     rsl = panel.offsetLeft; rst = panel.offsetTop;
     rsw = panel.offsetWidth; rsh = panel.offsetHeight;
@@ -471,8 +439,7 @@ function makePanelShell(title, onClose, w, h, panelRef) {
   // Also called by the canvas: the border of a lowered panel is under it.
   panel._resize = startResize;
 
-  document.addEventListener("mousemove", e=>{
-    if(!rsz) return;
+  function onResize(e) {
     if(!(e.buttons & 1)) { stopResize(null); return; }
     const dx = e.clientX - rsx, dy = e.clientY - rsy;
     let l = rsl, t = rst, w = rsw, h = rsh;
@@ -483,87 +450,26 @@ function makePanelShell(title, onClose, w, h, panelRef) {
     panel.style.left = l + "px"; panel.style.top = t + "px";
     panel.style.width = w + "px"; panel.style.height = h + "px";
     e.preventDefault();
-  });
+  }
   function stopResize(e){
-    if(!rsz) return;
     if(e && e.button!==0) return;
-    rsz=null;
+    document.removeEventListener("mousemove", onResize);
+    document.removeEventListener("mouseup", stopResize);
     setIframePointerEvents("");
   }
-  document.addEventListener("mouseup", stopResize);
 
   return { panel, bar, own };
 }
 
-function openBackgroundTab(url) {
-  const a = document.createElement("a");
-  a.href = url;
-  a.target = "_blank";
-  a.rel = "noopener";
-  // Hidden but in the DOM so the click dispatches normally.
-  a.style.cssText = "position:absolute;left:-9999px;top:-9999px;";
-  document.body.appendChild(a);
-  // ctrlKey (Linux/Win) + metaKey (mac) => open in a new background tab.
-  const ev = new MouseEvent("click", {
-    bubbles: true, cancelable: true, view: window,
-    button: 0, ctrlKey: true, metaKey: true,
-  });
-  a.dispatchEvent(ev);
-  setTimeout(()=>{ try { a.remove(); } catch(e){} try { window.focus(); } catch(e){} }, 0);
-}
-
-function panelBarMenu(bar, popoutUrl, tabName, onClose, transferNode) {
+// toTab: moves the panel to a tab of its own, null when it has none
+function panelBarMenu(bar, onClose, toTab) {
   bar.addEventListener("contextmenu", e=>{
     e.preventDefault();
     e.stopPropagation();
-    // Remove any existing panel menu
-    const old = document.getElementById("panel-bar-menu");
-    if (old) old.remove();
-
-    const menu = document.createElement("div");
-    menu.id = "panel-bar-menu";
-    menu.style.cssText = `
-      position:fixed; left:${e.clientX}px; top:${e.clientY}px;
-      background:#16213e; border:1px solid #0f3460; border-radius:4px;
-      font-family:monospace; font-size:12px; color:#e0e0e0;
-      z-index:9999; min-width:180px; box-shadow:0 4px 16px #000c; padding:4px 0;`;
-
-    function mitem(label, action) {
-      const el = document.createElement("div");
-      el.textContent = label;
-      el.style.cssText = "padding:7px 18px; cursor:pointer; white-space:nowrap;";
-      el.addEventListener("mouseenter", ()=>el.style.background="#0f3460");
-      el.addEventListener("mouseleave", ()=>el.style.background="");
-      el.addEventListener("mouseup", ()=>{ menu.remove(); action(); });
-      menu.appendChild(el);
-    }
-
-    mitem("Move to new tab", ()=>{
-      if (typeof transferNode === "function") {
-        transferNode();
-      } else {
-        try { openBackgroundTab(popoutUrl); }
-        finally { onClose(); }
-      }
-    });
-    mitem("Close panel", ()=> onClose());
-
-    document.body.appendChild(menu);
-    // Keep the menu fully on-screen (shift left/up from the click point).
-    {
-      const M = 6, vw = window.innerWidth, vh = window.innerHeight;
-      const r = menu.getBoundingClientRect();
-      let left = e.clientX, top = e.clientY;
-      if (left + r.width  > vw - M) left = Math.max(M, vw - r.width  - M);
-      if (top  + r.height > vh - M) top  = Math.max(M, vh - r.height - M);
-      menu.style.left = left + "px";
-      menu.style.top  = top  + "px";
-    }
-    const dismiss = ev => {
-      if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener("mousedown", dismiss); }
-    };
-    document.addEventListener("mousedown", dismiss);
-    menu.addEventListener("mouseleave", ()=>{ menu.remove(); document.removeEventListener("mousedown", dismiss); });
+    removeCtxMenu();
+    const menu = makeMenu(e.clientX, e.clientY);
+    if (toTab) menu.appendChild(menuItem("Move to new tab", toTab));
+    menu.appendChild(menuItem("Close panel", onClose));
   });
 }
 
@@ -571,102 +477,81 @@ function showTabError(win, msg) {
   const d = win.document.createElement("div");
   d.textContent = msg;
   d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;" +
-    "background:#7f1d1d;color:#fff;font:13px monospace;padding:8px 12px;" +
+    "background:var(--badfill);color:var(--ink);padding:8px 12px;" +
     "white-space:pre-wrap;";
   win.document.body.appendChild(d);
 }
 
-function transferPanelToTab(panel, title, registry, key) {
-  const popup = window.open("about:blank", `${key}-tab`);
-  if (!popup) { alert("Popup blocked — allow popups for this site to move panels."); return; }
-
-  popup.document.open();
-  popup.document.write(
-    '<!DOCTYPE html><html><head><meta charset="utf-8">' +
-    '<title>' + title + '</title>' +
-    '<style>html,body{margin:0;padding:0;height:100%;background:#0d1117;overflow:hidden;}' +
-    'iframe{border:none;width:100%;height:100%;display:block;}</style>' +
-    '</head><body></body></html>'
-  );
-  popup.document.close();
-
-  // Remember the on-canvas size so "Back to canvas" can restore it.
-  const _entry0 = registry[key];
-  if (_entry0) {
+// The size on the canvas is kept for "Back to canvas".
+function panelFillsTab(panel, entry) {
+  if (entry) {
     const r = panel.getBoundingClientRect();
-    _entry0.savedW = Math.round(r.width);
-    _entry0.savedH = Math.round(r.height);
+    entry.savedW = Math.round(r.width);
+    entry.savedH = Math.round(r.height);
   }
-
   panel.style.position = "static";
   panel.style.left = "0"; panel.style.top = "0";
   panel.style.width  = "100vw";
   panel.style.height = "100vh";
+  panel.style.maxWidth = "none";
   panel.style.borderRadius = "0";
   panel.style.boxShadow = "none";
+}
+
+// the user stays on the canvas
+function tabBehind(popup) {
+  const back = () => { try { popup.blur(); window.focus(); } catch(e){} };
+  back();
+  setTimeout(back, 0);
+}
+
+// the page of a tab begins with the looks of this one, xterm.css with them:
+// a link written there is not loaded by chrome
+const TAB_HEAD = () => '<!DOCTYPE html><html style="' +
+  document.documentElement.style.cssText.replace(/"/g, "'") +
+  '"><head><meta charset="utf-8"><style>' + [...document.styleSheets]
+    .flatMap(sheet => [...sheet.cssRules]).map(rule => rule.cssText).join("\n") +
+  "</style>";
+
+function transferPanelToTab(panel, title, registry, key) {
+  const popup = window.open("about:blank", `${key}-tab`);
+  if (!popup) { sayNo("Popup blocked — allow popups for this site to move panels."); return; }
+
+  popup.document.open();
+  popup.document.write(
+    TAB_HEAD() + '<style>iframe{border:none;width:100%;height:100%;' +
+    'display:block;}</style></head><body></body></html>'
+  );
+  popup.document.close();
+  popup.document.title = title;
+
+  panelFillsTab(panel, registry[key]);
   popup.document.body.appendChild(panel);
 
   const entry = registry[key];
   if (entry) { entry.popup = popup; entry.transferred = true; }
-  // If the user closes the tab manually, drop the registry entry.
-  const _bu = ()=>{ try { delete registry[key]; } catch(e){} };
+  // The user closes the tab: the panel closes, unless another has its key.
+  const _bu = ()=>{ if (entry && registry[key] === entry) entry.close(); };
   if (entry) entry._beforeUnload = _bu;
   popup.addEventListener("beforeunload", _bu);
-  try { updatePanelPositions(); } catch(e){}
-  try { popup.blur(); } catch(e){}
-  try { window.focus(); } catch(e){}
-  setTimeout(()=>{ try { popup.blur(); } catch(e){} try { window.focus(); } catch(e){} }, 0);
+  updatePanelPositions();
+  tabBehind(popup);
 
   // Offer a way back: a button inside the tab that re-docks the panel here.
   addReturnButton(popup, registry, key);
 }
 
-function registryByName(name) {
-  switch (name) {
-    case "ssh":      return g_ssh_panels;
-    case "vnc":      return g_vnc_panels;
-    case "webshark": return g_webshark_panels;
-    case "demo":     return g_demo_panels;
-    case "traffic":  return g_traffic_panels;
-    default:         return null;
-  }
-}
-function registryName(registry) {
-  if (registry === g_ssh_panels)      return "ssh";
-  if (registry === g_vnc_panels)      return "vnc";
-  if (registry === g_webshark_panels) return "webshark";
-  if (registry === g_demo_panels)     return "demo";
-  if (registry === g_traffic_panels)  return "traffic";
-  return null;
-}
-
 function addReturnButton(popup, registry, key) {
-  const rname = registryName(registry);
-  if (!rname) return;
-  let doc;
-  try { doc = popup.document; } catch(e){ return; }
-  if (!doc || !doc.body) return;
-
+  const doc = popup.document;
   const btn = doc.createElement("button");
-  btn.textContent = "⮌ Back to canvas";
-  btn.title = "Re-dock this window onto the topology canvas";
-  btn.style.cssText =
-    "position:fixed; top:8px; right:8px; z-index:2147483647;" +
-    "padding:5px 12px; background:#0f3460; color:#e6edf3;" +
-    "border:1px solid #1f4287; border-radius:4px; cursor:pointer;" +
-    "font:12px system-ui,sans-serif; box-shadow:0 2px 8px #000a;";
-  btn.addEventListener("mouseenter", ()=>{ btn.style.background = "#1f4287"; });
-  btn.addEventListener("mouseleave", ()=>{ btn.style.background = "#0f3460"; });
-  btn.addEventListener("click", ()=>{
-    try { window.returnPanelFromTab(rname, key); }
-    catch(e){ try { alert("The main cloonix tab is no longer available."); } catch(_){} }
-  });
+  btn.textContent = "Back to canvas";
+  btn.className = "btn main";
+  btn.style.cssText = "position:fixed; top:4px; right:8px; z-index:2147483647;";
+  btn.addEventListener("click", ()=> returnPanelFromTab(registry, key));
   doc.body.appendChild(btn);
 }
 
-function returnPanelFromTab(rname, key) {
-  const registry = registryByName(rname);
-  if (!registry) return;
+function returnPanelFromTab(registry, key) {
   const entry = registry[key];
   if (!entry || !entry.transferred || !entry.panel) return;
 
@@ -682,10 +567,7 @@ function returnPanelFromTab(rname, key) {
 
   // Adopt the node back into THIS document and re-attach to the canvas wrap.
   const wrap = canvas.parentElement;
-  try {
-    if (document.adoptNode) document.adoptNode(panel);
-  } catch(e){}
-  try { wrap.appendChild(panel); } catch(e){}
+  wrap.appendChild(document.adoptNode(panel));
 
   // Restore floating geometry.
   const w = entry.savedW || 560;
@@ -697,8 +579,7 @@ function returnPanelFromTab(rname, key) {
   panel.style.top         = "40px";
   panel.style.right       = "auto";
   panel.style.bottom      = "auto";
-  panel.style.borderRadius = "6px";
-  panel.style.boxShadow    = "0 8px 24px #000c";
+  panel.style.maxWidth = panel.style.borderRadius = panel.style.boxShadow = "";
 
   entry.transferred = false;
   if (entry.panelRef) entry.panelRef.pinned = true;
@@ -706,134 +587,130 @@ function returnPanelFromTab(rname, key) {
   // Close the now-empty tab.
   if (popup) { try { popup.close(); } catch(e){} entry.popup = null; }
 
-  // Let the panel type re-bind observers / refit (xterm, iframe, etc.).
-  try { if (typeof entry.onReturn === "function") entry.onReturn(); } catch(e){}
+  if (entry.onReturn) entry.onReturn();     // an xterm refits
 
   raisePanel(panel);
-  try { updatePanelPositions(); } catch(e){}
-  try { window.focus(); } catch(e){}
+  updatePanelPositions();
+  window.focus();
 }
-window.returnPanelFromTab = returnPanelFromTab;
+
+// A panel by an item, one of a key in its registry, that open closes for the
+// new one: its bar, its menu, its tab. ends(): what stops with it.
+function itemPanel(registry, key, title, w, h, nodeObj, vmKey, ends) {
+  if (registry[key]) registry[key].close();
+  const panelRef = { pinned: false };
+  const close = () => {
+    if (ends) ends();
+    dropPanel(registry, key, shell.panel);
+  };
+  const shell = makePanelShell(title, close, w, h, panelRef);
+  panelBarMenu(shell.bar, close,
+               () => transferPanelToTab(shell.panel, title, registry, key));
+  registry[key] = { panel: shell.panel, panelRef, anchorNode: nodeObj, vmKey, close,
+                    popup: null, transferred: false,
+                    get pinned() { return panelRef.pinned; } };
+  updatePanelPositions();
+  return Object.assign(shell, { close });
+}
+
+// off the canvas, its tab with it
+function dropPanel(registry, key, panel) {
+  const e = registry[key];
+  panel.remove();
+  if (e && e.popup) { try { e.popup.close(); } catch(x){} }
+  delete registry[key];
+  updatePanelPositions();
+}
 
 // VNC panel
 let g_vnc_panels = {};  // vmName → { panel, anchorNode, pinned }
 
 function openVncPanel(vmName, url, nodeObj) {
-  // One VNC desktop per VM: close any existing one and relaunch fresh.
-  if (g_vnc_panels[vmName]) {
-    try { g_vnc_panels[vmName].close(); } catch(e){}
-    delete g_vnc_panels[vmName];
-  }
-  const panelRef = { pinned: false };
-  const { panel, bar, own } = makePanelShell(
-    `Desktop: ${vmName}`,
-    ()=>closeVnc(),
-    800, 520, panelRef);
-
-  bar.style.background = "#1a0d2e";
-
-  const frame = document.createElement("iframe");
-  frame.src = url;
+  const { panel, own } = itemPanel(g_vnc_panels, vmName, `Desktop: ${vmName}`,
+                                   800, 520, nodeObj, vmName);
+  const frame = panelFrame(url);
   frame.tabIndex = 0;  // focusable, so clicking the panel can hand it the keyboard
-  frame.style.cssText = "flex:1; border:none; width:100%;";
   panel.appendChild(frame);
   own();
-
-  function closeVnc(){
-    try { panel.remove(); } catch(e){}
-    const e = g_vnc_panels[vmName];
-    if (e && e.popup) { try { e.popup.close(); } catch(x){} }
-    delete g_vnc_panels[vmName];
-    try { updatePanelPositions(); } catch(x){}
-  }
-
-  panelBarMenu(bar, url, `vnc-${vmName}`, ()=>closeVnc(),
-               ()=> transferPanelToTab(panel, `Desktop: ${vmName}`, g_vnc_panels, vmName));
-
-  g_vnc_panels[vmName] = { panel, anchorNode: nodeObj, vmKey: vmName, popup: null,
-                              close: closeVnc, panelRef,
-                              onReturn: ()=>{ try { updatePanelPositions(); } catch(e){} },
-                              get pinned(){ return panelRef.pinned; } };
-  updatePanelPositions();
 }
-// An air has one capture, opened from the air: raised when already open.
+function panelFrame(url) {
+  const frame = el("iframe", "flex:1; border:none; width:100%;");
+  frame.src = url;
+  return frame;
+}
+
+// The capture already open is raised: false when none is.
+function raiseWebshark(key, filter) {
+  const p = g_webshark_panels[key];
+  if (!p) return false;
+  raisePanel(p.panel);
+  if (filter && p.setFilter) p.setFilter(filter);
+  return true;
+}
+
+// An air has one capture, opened from the air.
 function openAirWebshark(air, lanObj, filter) {
-  const p = g_webshark_panels[`${air}_0`];
-  if (p && p.panel) {
-    raisePanel(p.panel);
-    if (filter && p.setFilter) p.setFilter(filter);
-    return;
-  }
-  openWebsharkPanel(air, 0, lanObj, `webshark: air ${air}`, filter);
+  if (!raiseWebshark(`${air}_0`, filter))
+    openWebsharkPanel(air, 0, lanObj, `webshark: air ${air}`, filter);
+}
+
+// the satellite of a sat, the air of an lte
+function skyWord(nodeObj) {
+  return (nodeObj && nodeObj.type === "sat") ? "the satellite of" : "the air of";
+}
+
+// A sat has one capture of its satellite, the frames of the sky, an lte of
+// its air and its core.
+function openSkyWebshark(item, nodeObj, filter) {
+  if (!raiseWebshark(`${item}_${SAT_SKY_NUM}`, filter))
+    openWebsharkPanel(item, SAT_SKY_NUM, nodeObj,
+                      `webshark: ${(nodeObj && nodeObj.type === "sat") ? "satellite" : "air"} ${item}`,
+                      filter);
 }
 
 // filter: a display filter the capture opens with (a sniff line of a demo).
+// A running PcapRec on this interface is not in the way: a capture has as
+// many subscribers as wanted.
 function openWebsharkPanel(nodeName, ethNum, nodeObj, airTitle, filter) {
-  const key = `${nodeName}_${ethNum}`;
-  // One webshark per name_eth: close any existing one and relaunch fresh.
-  if (g_webshark_panels[key]) {
-    try { g_webshark_panels[key].close(); } catch(e){}
-    delete g_webshark_panels[key];
-  }
-
-  const snfSock  = `${nodeName}_${ethNum}`;   // pcap FIFO: <snf_dir>/NodeName_ethNum
-  const sockName = `sock_${nodeName}_${ethNum}`;   // webshark listen socket
-  const url      = `/ws-${sockName}/`;
-  const title    = airTitle || `webshark: ${nodeName} eth${ethNum}`;
-
-  // A running PcapRec on this interface is not in the way: the snf has one
-  // dumpcap, webshark reads its fifo and the record its socket.
-  launchWebshark(nodeName, ethNum, nodeObj, key, snfSock, sockName, url, title,
-                 filter);
+  launchWebshark(nodeName, ethNum, nodeObj, `${nodeName}_${ethNum}`,
+                 airTitle || `webshark: ${nodeName} eth${ethNum}`, filter);
 }
 
-// A small read-only panel shown when a webshark is refused because the main
-// record owns this interface's capture socket.
-function showWebsharkRefused(nodeName, ethNum, nodeObj, title, text) {
-  const key = `${nodeName}_${ethNum}`;
-  const panelRef = { pinned: false };
-  const { panel, bar } = makePanelShell(title, ()=>closeRefused(), 480, 150, panelRef);
-  bar.style.background = "#3a1d1d";
-
-  const msg = document.createElement("div");
-  msg.style.cssText =
-    "flex:1; display:flex; align-items:center; justify-content:center;" +
-    "padding:18px; text-align:center; font:13px monospace; color:#ff9a9a;" +
-    "background:#0d1117;";
-  msg.textContent = text ||
-                    `eth${ethNum} of ${nodeName} is in use by the main record ` +
-                    `(PcapRec). Stop the record to use webshark here.`;
-  panel.appendChild(msg);
-
-  function closeRefused(){
-    try { panel.remove(); } catch(e){}
-    delete g_webshark_panels[key];
-    try { updatePanelPositions(); } catch(x){}
-  }
-
-  panelBarMenu(bar, "", `webshark-${key}`, ()=>closeRefused(), null);
-
-  g_webshark_panels[key] = { panel, anchorNode: nodeObj, vmKey: nodeName, popup: null,
-                              close: closeRefused, panelRef,
-                              onReturn: ()=>{ try { updatePanelPositions(); } catch(e){} },
-                              get pinned(){ return panelRef.pinned; } };
-  updatePanelPositions();
-}
-
-function launchWebshark(nodeName, ethNum, nodeObj, key, snfSock, sockName, url, title,
-                        filter) {
-  const panelRef = { pinned: false };
-  const { panel, bar } = makePanelShell(title, ()=>closeShark(), 720, 420, panelRef);
-  bar.style.background = "#0d2137";
-
-  const frame = document.createElement("iframe");
-  frame.src = url;
-  frame.style.cssText = "flex:1; border:none; width:100%;";
+// key: its capture, <snf_dir>/<name>_<num>_pcap_sock
+function launchWebshark(nodeName, ethNum, nodeObj, key, title, filter) {
+  const sockName = `sock_${key}`;          // webshark listens there
+  let everConnected = false, closed = false;
+  const stop = () => fetch(`/ctl/stop?sock=${encodeURIComponent(sockName)}`).catch(()=>{});
+  const { panel, close } = itemPanel(g_webshark_panels, key, title, 720, 420,
+                                     nodeObj, nodeName, () => {
+    closed = true;
+    stop();
+    window.removeEventListener("message", onMsg);
+    clearTimeout(graceTimer);
+  });
+  const frame = panelFrame(`/ws-${sockName}/`);
   panel.appendChild(frame);
 
-  let everConnected = false;
-  let closed = false;
-  let graceUntil = Date.now() + 12000;   // tolerate up to 12s before first connect
+  // closed, and why in a panel in its place
+  function refused(why){
+    if (closed) return;
+    close();
+    const said = itemPanel(g_webshark_panels, key, title, 480, 150, nodeObj, nodeName);
+    said.panel.appendChild(el("div", "margin:auto;padding:18px;text-align:center;" +
+                              "color:var(--bad);", why));
+  }
+
+  // the page of webshark tries again after 2 s: one that stays away, its
+  // server there, is said
+  let up = false;
+  function lost(){
+    setTimeout(()=>{
+      if (up || closed) return;
+      if (g_topo_ws && g_topo_ws.readyState === WebSocket.OPEN)
+        refused("webshark ended by itself; open the capture again");
+      else close();
+    }, 3500);
+  }
 
   function onMsg(ev){
     if (!frame.contentWindow || ev.source !== frame.contentWindow) return;
@@ -841,62 +718,45 @@ function launchWebshark(nodeName, ethNum, nodeObj, key, snfSock, sockName, url, 
     if (!d || typeof d !== "object" || !("cloonix_webshark" in d)) return;
     if (d.cloonix_webshark === "connected") {
       if (!everConnected && filter) setFilter(filter);
-      everConnected = true;
+      everConnected = up = true;
     } else if (d.cloonix_webshark === "disconnected") {
-      if (everConnected || Date.now() > graceUntil)
-        closeShark();
+      up = false;
+      if (everConnected) lost();
     }
   }
   window.addEventListener("message", onMsg);
 
-  // Never running (iframe got a 502, no postMessage at all): give up after the grace.
   // the page applies it as if typed in its Filter box
   function setFilter(f) {
     try { frame.contentWindow.postMessage({ cloonix_webshark_filter: f }, "*"); }
     catch(e){}
   }
 
-  let graceTimer = setTimeout(function(){
-    if (!everConnected) closeShark();
+  // never running: its page never says connected
+  const graceTimer = setTimeout(() => {
+    if (!everConnected) refused("webshark did not answer in 12 s");
   }, 12500);
 
-  function closeShark(reason){
-    if (closed) return;
-    closed = true;
-    try { fetch(`/ctl/stop?sock=${encodeURIComponent(sockName)}`); } catch(e){}
-    try { window.removeEventListener("message", onMsg); } catch(e){}
-    try { clearTimeout(graceTimer); } catch(e){}
-    try { panel.remove(); } catch(e){}
-    const e = g_webshark_panels[key];
-    if (e && e.popup) { try { e.popup.close(); } catch(x){} }
-    delete g_webshark_panels[key];
-    try { updatePanelPositions(); } catch(x){}
-    if (reason) showWebsharkRefused(nodeName, ethNum, nodeObj, title, reason);
-  }
+  const of = isAir(nodeName) ? `of the air ${nodeName}`
+             : (ethNum === SAT_SKY_NUM) ? `of ${skyWord(nodeObj)} ${nodeName}`
+             : `on ${nodeName} eth${ethNum}`;
+  const why = of.startsWith("on ") ? "no snf, or its snf" :
+                                     "not captured, or its capture";
+  Object.assign(g_webshark_panels[key], { setFilter,
+    refused: () => refused(`no capture ${of}: ${why} not up after 10 s`) });
 
-  panelBarMenu(bar, url, `webshark-${key}`, ()=>closeShark(),
-               ()=> transferPanelToTab(panel, title, g_webshark_panels, key));
-
-  g_webshark_panels[key] = { panel, anchorNode: nodeObj, vmKey: nodeName, popup: null,
-                              close: closeShark, panelRef, setFilter,
-                              refused: ()=>closeShark(isAir(nodeName)
-                                ? `no capture of the air ${nodeName}: not captured, or its capture not up after 10 s`
-                                : `no capture on ${nodeName} eth${ethNum}: no snf, or its snf not up after 10 s`),
-                              onReturn: ()=>{ try { updatePanelPositions(); } catch(e){} },
-                              get pinned(){ return panelRef.pinned; } };
-  updatePanelPositions();
-
-  const startUrl = snfSock
-    ? `/ctl/start?sock=${encodeURIComponent(sockName)}&snf_sock=${encodeURIComponent(snfSock)}`
-    : `/ctl/start?sock=${encodeURIComponent(sockName)}`;
-
-  fetch('/ctl/wireshark-start', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({name:nodeName, num:ethNum})
-  })
-  .then(()=> fetch(startUrl))
-  .catch(()=> fetch(startUrl));  // launch webshark even if RPC fails
+  // launched even if the first request fails
+  send("/ctl/wireshark-start", { name: nodeName, num: ethNum })
+    .catch(() => {})
+    .then(() => closed ? null :
+          fetch(`/ctl/start?sock=${encodeURIComponent(sockName)}` +
+                `&snf_sock=${encodeURIComponent(key)}`))
+    .then(r => {
+      // closed while it started, and not opened again: nobody would stop it
+      if (closed) return r && !g_webshark_panels[key] ? stop() : null;
+      return r.ok ? null : r.text().then(t => refused(`webshark did not start: ${t}`));
+    })
+    .catch(() => {});
 }
 
 // Middle-click paste, last selection wins: a web selection is seen when
@@ -938,29 +798,24 @@ function hookSelectionWindow(win){
 // firstCmd: a command typed in the shell once it has shown its prompt (a
 // terminal line of the Comments panel).
 function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
-  // kind: "ssh" cloonix exec pipe, "shk" qemu serial console, "crun" container shell.
+  // kind: "ssh" cloonix exec pipe, "shk" serial console of a kvm, "box" container shell.
   const kind = kindOverride ? kindOverride
               : nodeObj && nodeObj.type === "kvm" ? "shk"
-              : nodeObj && nodeObj.type === "cnt" ? "crun"
+              : nodeObj && nodeObj.type === "cnt" ? "box"
               : "ssh";
   const label = kind === "ssh" ? "ssh" : "console";
   const isConsole = (kind !== "ssh");
 
-  // console (shk/crun): at most one per node; ssh: unlimited.
+  // console (shk/box): at most one per node; ssh: unlimited.
   let panelKey;
   if (isConsole) {
     panelKey = `console:${vmName}`;
-    if (g_ssh_panels[panelKey]) {
-      try { g_ssh_panels[panelKey].close(); } catch(e){}
-      delete g_ssh_panels[panelKey];
-    }
+    if (g_ssh_panels[panelKey]) g_ssh_panels[panelKey].close();
   } else {
     panelKey = `ssh:${vmName}:${g_ssh_seq++}`;
   }
 
-  const url   = `/sh-${net}/${kind}/${vmName}`;
-  const wsUri = (location.protocol==='https:'?'wss://':'ws://')
-                + location.host + url + '/ws';
+  const wsUri = wsUrl(`/sh-${net}/${kind}/${vmName}/ws`);
 
   const panelRef = { pinned: false };
   const { panel, bar, own } = makePanelShell(
@@ -970,25 +825,10 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
 
   let termDiv = document.createElement("div");
   termDiv.className = "ssh-panel-term";
-  termDiv.style.cssText = "flex:1; padding:2px; min-height:0; overflow:hidden;";
+  termDiv.style.cssText = "flex:1; min-height:0; overflow:hidden;" +
+                          `background:${TERM_OPTS.theme.background};`;
   panel.appendChild(termDiv);
 
-  const TERM_OPTS = {
-    cursorBlink:true, fontSize:13,
-    fontFamily:"'SF Mono','Fira Code','Cascadia Code',monospace",
-    theme:{
-      background:'#0d1117', foreground:'#e6edf3', cursor:'#58a6ff',
-      selectionBackground:'#2f6feb',
-      selectionForeground:'#ffffff',
-      selectionInactiveBackground:'#26456e',
-      black:'#21262d', red:'#ff7b72', green:'#3fb950', yellow:'#d29922',
-      blue:'#388bfd', magenta:'#bc8cff', cyan:'#39c5cf', white:'#b1bac4',
-      brightBlack:'#484f58', brightRed:'#ffa198', brightGreen:'#56d364',
-      brightYellow:'#e3b341', brightBlue:'#79c0ff', brightMagenta:'#d2a8ff',
-      brightCyan:'#56d4dd', brightWhite:'#f0f6fc',
-    },
-    scrollback:5000,
-  };
   let term = new Terminal(TERM_OPTS);
   let fitAddon = new FitAddon.FitAddon();
   term.loadAddon(fitAddon);
@@ -999,6 +839,7 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
   own();
 
   let ws=null, destroyed=false, g_popup=null;
+  let refused = false;
   // Reconnect policy: retry a healthy session that drops, but give up when
   // the guest is gone (after "Delete all" or the VM dying).
   const MAX_DEAD_RETRIES = 4;
@@ -1017,7 +858,7 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
     }, 300);
   }
   function shellOut(e){
-    term.write(e.data instanceof ArrayBuffer ? new Uint8Array(e.data) : e.data);
+    if (termWrite(term, e.data, ws)) refused = true;
     cmdSoon();
   }
   function sendResize(){
@@ -1027,27 +868,31 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
   function connect(){
     if(destroyed) return;
     openedAt = 0;
-    term.write(`\r\n\x1b[33mConnecting to ${wsUri}\x1b[0m\r\n`);
+    term.write(TERM_WAITS);
     ws=new WebSocket(wsUri,['binary']);
     ws.binaryType='arraybuffer';
     ws.onopen =()=>{ openedAt = Date.now();
-                     term.write('\x1b[32mConnected\x1b[0m\r\n'); sendResize(); };
+                     term.write(TERM_READY); sendResize(); };
     ws.onmessage=shellOut;
     // term is rebound by wireTerm() when the panel changes window.
     ws.onclose=()=>{
       if(destroyed) return;
+      if(refused){
+        termSay(term, "Refused, for the reason above: no reconnection.");
+        return;
+      }
       const wasStable = (openedAt && (Date.now() - openedAt >= STABLE_MS));
       if(wasStable) deadRetries = 0;
       else          deadRetries++;
       if(deadRetries >= MAX_DEAD_RETRIES){
-        term.write('\r\n\x1b[31mGuest unreachable — closing this console.\x1b[0m\r\n');
+        termSay(term, "Guest unreachable — closing this console.");
         setTimeout(()=>closePanel(panelKey), 800);
         return;
       }
-      term.write('\r\n\x1b[31mDisconnected — reconnecting in 3s\x1b[0m\r\n');
+      termSay(term, "Disconnected — reconnecting in 3s");
       setTimeout(connect,3000);
     };
-    ws.onerror=()=>term.write('\r\n\x1b[31mWebSocket error\x1b[0m\r\n');
+    ws.onerror=()=>termSay(term, "WebSocket error");
   }
   function wireTerm(){
     term.onData(data=>{
@@ -1126,6 +971,7 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
     return out;
   }
 
+  let termWin = window;
   function rebuildTerminalIn(win){
     let nterm = null, nfit = null, ndiv = null;
     try {
@@ -1143,7 +989,7 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
       const msg = "cloonix: could not rebuild the terminal in this window: " +
                   (e && e.message ? e.message : e);
       try { (win.console || console).error(msg, e); } catch(e2){}
-      try { term.write("\r\n\x1b[31m" + msg + "\x1b[0m\r\n"); } catch(e2){}
+      try { termSay(term, msg); } catch(e2){}
       try { if (win !== window) showTabError(win, msg); } catch(e2){}
       return false;
     }
@@ -1151,13 +997,16 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
     // The new terminal is up.
     const snap = snapshotTerm();
     try { ro.disconnect(); } catch(e){}
-    try { term.dispose(); } catch(e){}
+    termEnd(term, termWin);
+    termWin = win;
     try { termDiv.parentNode.removeChild(termDiv); } catch(e){}
     termDiv = ndiv;
     term = nterm;
     fitAddon = nfit;
     try { fitAddon.fit(); } catch(e){}
     if (snap) { try { term.write(snap); } catch(e){} }
+    // what the old one had not shown yet went with it
+    if (ws) { ws.shown = 0; termShown(ws, ws.got || 0); }
     wireTerm();
     try {
       ro = new win.ResizeObserver(()=>{ try{fitAddon.fit();}catch(e){} sendResize(); });
@@ -1177,35 +1026,19 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
   // Transfer to a new window, keeping WebSocket + shell session alive
   function transferToWindow(){
     const popup = window.open("about:blank", panelKey.replace(/[:]/g,"-"));
-    if (!popup) { alert("Popup blocked — allow popups for this site to move terminals."); return; }
+    if (!popup) { sayNo("Popup blocked — allow popups for this site to move terminals."); return; }
     g_popup = popup;
 
     popup.document.open();
     popup.document.write(
-      '<!DOCTYPE html><html><head><meta charset="utf-8">' +
-      '<title>' + g_net + ' / ' + vmName + ' [' + label + ']</title>' +
-      '<link rel="stylesheet" href="/xterm/xterm.css">' +
-      '<style>html,body{margin:0;padding:0;height:100%;background:#0d1117;overflow:hidden;}' +
-      '.xterm{height:100%;}.xterm-viewport{overflow-y:auto;}</style>' +
-      '</head><body></body></html>'
+      TAB_HEAD() + '</head><body></body></html>'
     );
     popup.document.close();
+    popup.document.title = `${g_net} / ${vmName} [${label}]`;
 
     ro.disconnect();
 
-    // Remember the on-canvas size so "Back to canvas" can restore it.
-    {
-      const _r = panel.getBoundingClientRect();
-      const _e0 = g_ssh_panels[panelKey];
-      if (_e0) { _e0.savedW = Math.round(_r.width); _e0.savedH = Math.round(_r.height); }
-    }
-
-    panel.style.position = "static";
-    panel.style.left = "0"; panel.style.top = "0";
-    panel.style.width  = "100vw";
-    panel.style.height = "100vh";
-    panel.style.borderRadius = "0";
-    panel.style.boxShadow = "none";
+    panelFillsTab(panel, g_ssh_panels[panelKey]);
     popup.document.body.appendChild(panel);
 
     popup.addEventListener("resize", ()=>{ try{fitAddon.fit();}catch(e){} sendResize(); });
@@ -1268,18 +1101,16 @@ function openSshPanel(vmName, net, nodeObj, kindOverride, firstCmd) {
     updatePanelPositions();
     // Add the "Back to canvas" button inside the tab.
     addReturnButton(popup, g_ssh_panels, panelKey);
-    try { popup.blur(); } catch(e){}
-    try { window.focus(); } catch(e){}
-    setTimeout(()=>{ try { popup.blur(); } catch(e){} try { window.focus(); } catch(e){} }, 0);
+    tabBehind(popup);
   }
 
-  panelBarMenu(bar, url, panelKey.replace(/[:]/g,"-"), ()=>closePanel(panelKey), transferToWindow);
+  panelBarMenu(bar, ()=>closePanel(panelKey), transferToWindow);
 
   function closePanel(name){
     destroyed=true;
     if(ws){ws.onclose=null;ws.close();}
     try { ro.disconnect(); } catch(e){}
-    term.dispose();
+    termEnd(term, termWin);
     panel.remove();
     delete g_ssh_panels[name];
     if (g_popup) { try { g_popup.close(); } catch(e){} g_popup = null; }

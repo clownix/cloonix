@@ -8,29 +8,41 @@ INCLUDES= -I./src \
           -I./include \
           -I${GLOB_INCLUDE} 
 
-CFLAGS+=-mtune=generic -fno-stack-protector
-CFLAGS+=-fPIC -g -rdynamic $(WARNINGS) $(INCLUDES) -lrt 
+CFLAGS+=-O2 -fno-strict-aliasing -Wno-stringop-truncation -Wno-format-truncation
+CFLAGS+=-fPIC -g $(WARNINGS) $(INCLUDES) -lrt 
 
 AR?=ar
 RANLIB?=ranlib
-CC?=gcc
+CC=gcc
 
 SRC =  pthexec.c \
        json_min.c \
        rx_pktbuf.c \
        sock_header.c \
-       air_pcap.c \
+       pcap_fan.c \
+       map_move.c \
+       radio_wifi.c \
+       hwsim_nl.c \
+       radio_beat.c \
+       air_link.c \
+       log_tail.c \
        name_sane.c \
        intf_flags.c \
+       tap_big.c \
+       net_bytes.c \
+       nl_ask.c \
+       netns_file.c \
+       ways.c \
+       flow_stat.c \
+       points.c \
+       small_math.c \
        channel.c \
        rpct.c \
        util_sock.c \
        msg_layer.c \
        clownix_timer.c \
-       chunk.c \
        rx_process.c \
        tx_process.c  \
-       job_for_select.c \
        hmac_cipher.c \
        cloonix_conf_info.c \
        doorways_sock.c \

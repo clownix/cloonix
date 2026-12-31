@@ -1,0 +1,22 @@
+# Maintainer: Vincent Perrier and Claude.ai
+pkgname=cloonix
+pkgver=102
+pkgrel=1
+pkgdesc="Virtual networks of containers and machines on one Linux host"
+arch=('x86_64')
+url="https://clownix.net"
+license=('AGPL-3.0-or-later' 'GPL-2.0-or-later' 'MPL-2.0' 'MIT')
+depends=('openssl' 'python')
+makedepends=('libisoburn' 'pkgconf')
+options=('!debug')
+backup=('etc/cloonix/cloonix.cfg')
+install=cloonix.install
+source=("https://clownix.net/downloads/cloonix-source-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+package()
+{
+  cd "cloonix-source-${pkgver}"
+  build_tools/packages/native.sh "${pkgdir}"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

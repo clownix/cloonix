@@ -1,26 +1,37 @@
-# Sourced by kvm_<distro>_<desktop>.sh, NET VMNAME SRC QCOW2 BULK set first.
+# Sourced by kvm_<distro>_<desktop>.sh and ../cnt_kvm_demo/kvm_python_trixie.sh,
+# VMNAME SRC QCOW2 BULK set first.
 # Nothing fails quietly: fatal removes the image, else a WARNING, repeated at
 # the end and counted by doitall.sh.
+# bake: the net of the builders, never one of the tests, nor the bulk.
+NET="bake"
+# The image built under this name, put in place of QCOW2 in one rename at
+# the end: a net goes on with the old one until then.
+BUILD="${QCOW2%.qcow2}_build.qcow2"
 DESK_WARN=""
 DESK_MADE=0
+DESK_STOPPED=""
 
 desk_fatal()
 {
   echo
   echo "FATAL: $*"
-  # The guest as the failure left it, before its image goes.
-  if [ "${DESK_MADE}" = "1" ]; then
+  # The guest as the failure left it, before its image goes; not at a stop.
+  if [ "${DESK_MADE}" = "1" ] && [ -z "${DESK_STOPPED}" ]; then
     echo "the guest at the failure:"
     timeout 60 cloonix cli ${NET} ssh ${VMNAME} "uptime; free -m; df -h /; dmesg | tail -n 20" 2>&1 || \
       echo "       the guest does not answer (rc=$?)"
   fi
   cloonix stop ${NET} >/dev/null 2>&1
   if [ "${DESK_MADE}" = "1" ]; then
-    rm -f ${BULK}/${QCOW2}
-    echo "       ${BULK}/${QCOW2} is removed: it is not a usable desktop image."
+    rm -f ${BULK}/${BUILD}
+    echo "       ${BULK}/${BUILD} is removed, ${QCOW2} left as it was."
   fi
   exit 1
 }
+
+# A stop of the doitall (kill -- -<session>) kills the pipe of the output
+# too, a SIGPIPE at the next line written: the net and the image go, unsaid.
+trap 'trap "" TERM INT HUP PIPE; exec >/dev/null 2>&1; DESK_STOPPED=1; desk_fatal "stopped by a signal"' TERM INT HUP PIPE
 
 desk_warn()
 {
@@ -63,9 +74,9 @@ desk_install()
 # the account user there.
 desk_start()
 {
-  local tries
+  local tries said
   [ -f ${BULK}/${SRC} ] || \
-    desk_fatal "${BULK}/${SRC} is missing, build it first: ./kvm_${SRC%.qcow2}.sh"
+    desk_fatal "${BULK}/${SRC} is missing, build it first: cnt_kvm/kvm_${SRC%.qcow2}.sh"
   if cloonix cli ${NET} dump pid 2>/dev/null | grep -q cloonix_server; then
     echo "a server is up for ${NET}, stopping it"
     cloonix stop ${NET}
@@ -79,7 +90,12 @@ desk_start()
   done
   tries=0
   while true; do
-    cloonix start ${NET} 2>&1 | grep -v "^$"
+    said=$(cloonix start ${NET} 2>&1 | grep -v "^$")
+    echo "${said}"
+    case "${said}" in
+      *"not a net of"*|*"not in config file"*)
+        desk_fatal "the cloonix installed here is older than this tree, it has no net ${NET}: install the bundle of this one first" ;;
+    esac
     sleep 2
     cloonix cli ${NET} dump pid 2>/dev/null | grep -q cloonix_server && break
     tries=$((tries+1))
@@ -87,13 +103,13 @@ desk_start()
     echo "server not up yet, retrying"
     sleep 2
   done
-  cp -vf ${BULK}/${SRC} ${BULK}/${QCOW2} || \
-    desk_fatal "${BULK}/${SRC} could not be copied to ${BULK}/${QCOW2}"
+  cp -vf ${BULK}/${SRC} ${BULK}/${BUILD} || \
+    desk_fatal "${BULK}/${SRC} could not be copied to ${BULK}/${BUILD}"
   DESK_MADE=1
   sync
   # A desktop install needs more ram than the base image.
-  cloonix cli ${NET} add kvm ${VMNAME} ram=4000 cpu=2 eth=1 ${QCOW2} --persistent || \
-    desk_fatal "add kvm ${VMNAME} on ${QCOW2} refused"
+  cloonix cli ${NET} add kvm ${VMNAME} ram=4000 cpu=2 eth=1 ${BUILD} --persistent || \
+    desk_fatal "add kvm ${VMNAME} on ${BUILD} refused"
   tries=0
   while ! cloonix cli ${NET} ssh ${VMNAME} "echo" >/dev/null 2>&1; do
     tries=$((tries+1))
@@ -129,8 +145,8 @@ desk_start()
 }
 
 # The account every desktop logs in as, password user. trixie, resolute and
-# arch have it from their base image; alpine, rocky, fedora45 and tumbleweed
-# do not. useradd where there is one, the adduser of busybox otherwise.
+# arch have it from their base image; alpine, rocky, fedora45 and leap do
+# not. useradd where there is one, the adduser of busybox otherwise.
 desk_user()
 {
   desk_ssh "the account user could not be created" \
@@ -166,6 +182,20 @@ AWKEOF"
     mv -f \${f}.new \${f}; \
     if grep -q CHANGED /root/norepo.log; then echo \"turned off an internet repo in \${f}\"; fi; \
   done; rm -f /root/norepo.awk /root/norepo.log"
+}
+
+# zypper on the mirror only: a service (openSUSE-repos, pulled in by a
+# pattern) or a repo that does not name the mirror is turned off.
+desk_zypp_mirror_only()
+{
+  desk_ssh "zypper could not be kept on the mirror" "set -e; \
+    for f in /etc/zypp/services.d/* /etc/zypp/repos.d/*.repo; do \
+      [ -f \${f} ] || continue; \
+      grep -q 10.117.0.1 \${f} && continue; \
+      grep -q '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*1' \${f} || continue; \
+      sed -i 's/^[[:space:]]*enabled[[:space:]]*=[[:space:]]*1/enabled=0/' \${f}; \
+      echo \"turned off \${f}\"; \
+    done"
 }
 
 # desk_disable <unit>...: a unit the image does not have is nominal.
@@ -229,6 +259,8 @@ desk_stop()
   done
   cloonix stop ${NET}
   sleep 1
+  mv -f ${BULK}/${BUILD} ${BULK}/${QCOW2} || \
+    desk_fatal "${BULK}/${BUILD} could not be renamed ${QCOW2}"
   echo "END ################################################"
   if [ -n "${DESK_WARN}" ]; then
     echo "built ${BULK}/${QCOW2}, with:${DESK_WARN}"

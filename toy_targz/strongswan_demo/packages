@@ -1,0 +1,22 @@
+# packages - the strongswan_demo part of the Demo picker of the strongswan
+# toy, appended to demos/packages by create_strongswan_toy_targz.sh. Same
+# format: "<number> <title>", then "<area>/<demo>.py  <one line>". The line
+# is the title of the page or section of the strongSwan documentation the
+# demo plays.
+
+11 strongSwan documentation examples
+strongswan_demo/site_to_site.py       Site-to-Site Case
+strongswan_demo/host_to_host.py       Host-to-Host Case
+strongswan_demo/roadwarrior.py        Roadwarrior Case
+strongswan_demo/roadwarrior_vip.py    Roadwarrior Case with Virtual IP
+strongswan_demo/roadwarrior_eap.py    Roadwarrior Case with EAP
+strongswan_demo/eap_identity.py       Roadwarrior Case with EAP Identity
+strongswan_demo/passthrough.py        Passthrough/bypass policies
+strongswan_demo/certificates.py       Certificates Quickstart
+strongswan_demo/nat_traversal.py      NAT Traversal
+strongswan_demo/mobike.py             MOBIKE
+strongswan_demo/route_based.py        Route-based VPN
+strongswan_demo/ipcomp.py             IPComp
+strongswan_demo/split_tunneling.py    Forwarding and Split-Tunneling
+strongswan_demo/rekeying.py           IKE and IPsec SA Renewal
+strongswan_demo/retransmission.py     Retransmission

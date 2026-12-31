@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""sub_nat_ipv6_dns - what passt gives beyond the ipv4 of testitall: on a kvm
-behind a nat, dhclient brings the nameserver passt forwards to (the host's
-first non-loopback resolver), so a name resolves in the guest when it resolves
-on the host; and when the host has an ipv6 default route, the guest gets a
-global ipv6 by the router advertisement of passt and a v6 default route.
+"""sub_nat_ipv6_dns - what the nat gives beyond the ipv4 of testitall: on a
+kvm behind a nat, dhclient brings the nameserver of the nat (the host's first non-loopback resolver),
+so a name resolves in the guest when it resolves on the host; and when the host has an ipv6 default route, the guest gets a
+global ipv6 by the router advertisement of the nat and a v6 default route.
 Each half is skipped, and says so, when the host has not got it.
 """
 import socket
-import subprocess
 from sublib import *
 
 K, N, L = "tisubV6", "tisubV6n", "tisubV6l"
@@ -22,13 +20,8 @@ def host_resolves():
         return False
 
 
-def host_v6():
-    r = subprocess.run(["ip", "-6", "route", "show", "default"],
-                       capture_output=True, text=True)
-    return bool(r.stdout.strip())
-
-
 def sub_nat_ipv6_dns():
+    need_kvm()
     clean(K, N)
     try:
         must(cli("add", "nat", N), "add nat")

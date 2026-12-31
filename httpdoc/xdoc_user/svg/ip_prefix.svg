@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.rb{font-size:11px;font-weight:bold;fill:#e94560}
+.gb{font-size:11px;font-weight:bold;fill:#27ae60}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+.pink{fill:#e94560}
+.cloud{fill:#e3e6ea;stroke:#7a8695;stroke-width:1.2}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">An IP address and its prefix</text>
+<text x="450" y="50" text-anchor="middle" class="big" style="font-size:20px">1.1.1.1/24</text>
+<rect class="acc" x="210" y="68" width="110" height="36" rx="4"/>
+<text x="265" y="91" text-anchor="middle" class="big">1</text>
+<text x="265" y="118" text-anchor="middle" class="s">8 bits</text>
+<rect class="acc" x="330" y="68" width="110" height="36" rx="4"/>
+<text x="385" y="91" text-anchor="middle" class="big">1</text>
+<text x="385" y="118" text-anchor="middle" class="s">8 bits</text>
+<rect class="acc" x="450" y="68" width="110" height="36" rx="4"/>
+<text x="505" y="91" text-anchor="middle" class="big">1</text>
+<text x="505" y="118" text-anchor="middle" class="s">8 bits</text>
+<rect class="grn" x="570" y="68" width="110" height="36" rx="4"/>
+<text x="625" y="91" text-anchor="middle" class="big">1</text>
+<text x="625" y="118" text-anchor="middle" class="s">8 bits</text>
+<path class="lin" d="M210,130 L210,138 L560,138 L560,130"/>
+<text x="385" y="154" text-anchor="middle" class="rb">24 bits: the network, 1.1.1.0/24</text>
+<path class="lin" d="M570,130 L570,138 L680,138 L680,130"/>
+<text x="625" y="154" text-anchor="middle" class="gb">8 bits: this machine</text>
+<rect class="grn" x="40" y="176" width="400" height="140" rx="8"/>
+<text x="240" y="196" text-anchor="middle" class="b">to 1.1.1.2: the same 24 first bits</text>
+<rect class="wbox" x="92.4" y="214" width="35.2" height="24" rx="3"/>
+<rect x="96.4" y="218" width="27.2" height="14.4" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<rect x="106.8" y="238" width="6.4" height="4" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<rect x="98.8" y="242" width="22.4" height="2.4" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2"/>
+<text x="110" y="254" text-anchor="middle" class="s">1.1.1.1</text>
+<rect class="wbox" x="352.4" y="214" width="35.2" height="24" rx="3"/>
+<rect x="356.4" y="218" width="27.2" height="14.4" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<rect x="366.8" y="238" width="6.4" height="4" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<rect x="358.8" y="242" width="22.4" height="2.4" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2"/>
+<text x="370" y="254" text-anchor="middle" class="s">1.1.1.2</text>
+<rect class="grn" x="200" y="236" width="80" height="24" rx="4"/>
+<rect x="212" y="244" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="228" y="244" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="244" y="244" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<rect x="260" y="244" width="8" height="8" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2" opacity="0.35"/>
+<path class="cab" d="M128,244 L200,244"/>
+<path class="cab" d="M280,244 L352,244"/>
+<text x="240" y="292" text-anchor="middle" class="s">sent directly, on the lan</text>
+<rect class="acc" x="460" y="176" width="400" height="140" rx="8"/>
+<text x="660" y="196" text-anchor="middle" class="b">to 8.8.8.8: another network</text>
+<rect class="wbox" x="502.4" y="214" width="35.2" height="24" rx="3"/>
+<rect x="506.4" y="218" width="27.2" height="14.4" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<rect x="516.8" y="238" width="6.4" height="4" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<rect x="508.8" y="242" width="22.4" height="2.4" rx="0" fill="#0f3460" stroke="none" stroke-width="1.2"/>
+<text x="520" y="254" text-anchor="middle" class="s">1.1.1.1</text>
+<circle class="acc" cx="660" cy="240" r="18"/>
+<path class="lin" d="M651,240 L669,240 M660,231 L660,249"/>
+<path class="pink" d="M665,236 L670,240 L665,244 z M655,236 L650,240 L655,244 z"/>
+<text x="660" y="273" text-anchor="middle" class="s">the gateway, 1.1.1.254</text>
+<path class="cloud" d="M766.2,253.2 a14.4,14.4 0 0 1 2.2,-24 a15.7,18 0 0 1 24.8,-10.8 a15.7,16.8 0 0 1 27,2.4 a14.4,14.4 0 0 1 13.5,32.4 Z"/>
+<text x="800" y="245" text-anchor="middle" class="s">elsewhere</text>
+<path class="cab" d="M538,244 L642,240"/>
+<path class="cab" d="M678,240 L755,240"/>
+<text x="660" y="300" text-anchor="middle" class="s">sent to the router, which knows further</text>
+</svg>

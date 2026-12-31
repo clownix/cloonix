@@ -43,16 +43,13 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold, place,
-    put, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, place, put, ssh, step, story, tools_present)
 
 HISTORY = """\
-RADIUS, Remote Authentication Dial-In User Service, was written by Carl
-Rigney at Livingston Enterprises in 1991 and standardised as RFC 2865. It is
-the protocol behind logging in and being let onto a network: a device that
-guards access asks a central server whether credentials are good, and the
-server answers accept or reject. FreeRADIUS, led for years by Alan DeKok, is
-the open implementation run here.
+Carl Rigney wrote RADIUS at Livingston Enterprises in 1991: a device that
+guards a network asks a central server whether a password is good. FreeRADIUS,
+led for years by Alan DeKok, is the server here.
 """
 
 ROOTFS_CHOICES = ("radius_trixie",)
@@ -113,7 +110,7 @@ def radius_start():
 
 def radtest(user, password):
     # the last argument names the nas: without it radtest resolves the
-    # hostname, crun in every container, and there is no dns.
+    # hostname, and there is no dns.
     return ssh(RAC, "radtest %s %s 10.0.0.2 0 %s 0 10.0.0.10 2>&1"
                % (user, password, SECRET), check=False)
 
@@ -172,20 +169,20 @@ def main():
     story()
 
     if not (ok_accept and ok_reject):
-        sys.exit("a check failed: accept=%s reject=%s\n%s"
-                 % (ok_accept, ok_reject,
-                    ssh(RAS, "tail -n 20 /var/log/freeradius/radius.log",
-                        check=False)))
+        failed("a check failed: accept=%s reject=%s\n%s"
+               % (ok_accept, ok_reject,
+                  ssh(RAS, "tail -n 20 /var/log/freeradius/radius.log",
+                      check=False)))
 
     story("""
 the network is left up. Things to try:
 
   authenticate by hand, right and wrong:
-    cloonix cli %s ssh rac "radtest alice secret123 10.0.0.2 0 %s 0 10.0.0.10"
-    cloonix cli %s ssh rac "radtest alice nope 10.0.0.2 0 %s 0 10.0.0.10"
+cloonix cli %s ssh rac "radtest alice secret123 10.0.0.2 0 %s 0 10.0.0.10"
+cloonix cli %s ssh rac "radtest alice nope 10.0.0.2 0 %s 0 10.0.0.10"
 
   read the server's decision live by running it in the foreground:
-    cloonix cli %s ssh ras "pkill freeradius; freeradius -X"
+cloonix cli %s ssh ras "pkill freeradius; freeradius -X"
 """ % (NET, SECRET, NET, SECRET, NET))
 
-main()
+guarded(main, ALL)

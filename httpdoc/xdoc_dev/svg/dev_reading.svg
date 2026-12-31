@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ak)}
+</style>
+<rect width="900" height="300" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">The developer book, from the outside in</text>
+<text x="20" y="70" class="b">the way in</text>
+<rect class="grn" x="140" y="44" width="170" height="42" rx="6"/>
+<text x="225" y="70" text-anchor="middle" class="b" style="font-size:11px">The ways in</text>
+<path class="arr" d="M310,65 L324,65"/>
+<rect class="grn" x="326" y="44" width="170" height="42" rx="6"/>
+<text x="411" y="70" text-anchor="middle" class="b" style="font-size:11px">The logic of the verbs</text>
+<path class="arr" d="M496,65 L510,65"/>
+<rect class="grn" x="512" y="44" width="170" height="42" rx="6"/>
+<text x="597" y="70" text-anchor="middle" class="b" style="font-size:11px">The flows</text>
+<path class="arr" d="M682,65 L696,65"/>
+<rect class="grn" x="698" y="44" width="170" height="42" rx="6"/>
+<text x="783" y="70" text-anchor="middle" class="b" style="font-size:11px">The event loop, the rpc</text>
+<path class="arg" d="M783,86 C820,100 225,92 225,104"/>
+<text x="20" y="132" class="b">the processes</text>
+<rect class="blu" x="140" y="106" width="170" height="42" rx="6"/>
+<text x="225" y="132" text-anchor="middle" class="b" style="font-size:11px">suid-power</text>
+<path class="arr" d="M310,127 L324,127"/>
+<rect class="blu" x="326" y="106" width="170" height="42" rx="6"/>
+<text x="411" y="132" text-anchor="middle" class="b" style="font-size:11px">The core binaries</text>
+<path class="arr" d="M496,127 L510,127"/>
+<rect class="blu" x="512" y="106" width="170" height="42" rx="6"/>
+<text x="597" y="132" text-anchor="middle" class="b" style="font-size:11px">The switching binaries</text>
+<path class="arr" d="M682,127 L696,127"/>
+<rect class="blu" x="698" y="106" width="170" height="42" rx="6"/>
+<text x="783" y="132" text-anchor="middle" class="b" style="font-size:11px">wifi, sat, lte, bt</text>
+<path class="arg" d="M783,148 C820,162 225,154 225,166"/>
+<text x="20" y="194" class="b">around them</text>
+<rect class="yel" x="140" y="168" width="170" height="42" rx="6"/>
+<text x="225" y="194" text-anchor="middle" class="b" style="font-size:11px">The guest binaries</text>
+<path class="arr" d="M310,189 L324,189"/>
+<rect class="yel" x="326" y="168" width="170" height="42" rx="6"/>
+<text x="411" y="194" text-anchor="middle" class="b" style="font-size:11px">The build</text>
+<path class="arr" d="M496,189 L510,189"/>
+<rect class="yel" x="512" y="168" width="170" height="42" rx="6"/>
+<text x="597" y="194" text-anchor="middle" class="b" style="font-size:11px">The gui server</text>
+<path class="arr" d="M682,189 L696,189"/>
+<rect class="yel" x="698" y="168" width="170" height="42" rx="6"/>
+<text x="783" y="194" text-anchor="middle" class="b" style="font-size:11px">Conventions</text>
+<path class="arg" d="M783,210 C820,224 225,216 225,228"/>
+<text x="20" y="256" class="b">the work on it</text>
+<rect class="acc" x="140" y="230" width="170" height="42" rx="6"/>
+<text x="225" y="256" text-anchor="middle" class="b" style="font-size:11px">Writing a demo</text>
+<path class="arr" d="M310,251 L324,251"/>
+<rect class="acc" x="326" y="230" width="170" height="42" rx="6"/>
+<text x="411" y="256" text-anchor="middle" class="b" style="font-size:11px">The autotest</text>
+<path class="arr" d="M496,251 L510,251"/>
+<rect class="acc" x="512" y="230" width="170" height="42" rx="6"/>
+<text x="597" y="256" text-anchor="middle" class="b" style="font-size:11px">An investigation</text>
+<path class="arr" d="M682,251 L696,251"/>
+<rect class="acc" x="698" y="230" width="170" height="42" rx="6"/>
+<text x="783" y="256" text-anchor="middle" class="b" style="font-size:11px">What comes next</text>
+<text x="450" y="292" text-anchor="middle" class="s">each chapter names the source files it describes: one grep from the page to the code</text>
+</svg>

@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloonix &mdash; downloads</title>
 <meta name="description" content="The cloonix tarballs, source, bundle and toy, and the guest images, containers and virtual machines, ready for /var/lib/cloonix/bulk.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://clownix.net/downloads.html">
+<meta property="og:title" content="Cloonix &mdash; downloads">
+<meta property="og:description" content="The cloonix tarballs, source, bundle and toy, and the guest images, containers and virtual machines, ready for /var/lib/cloonix/bulk.">
+<meta property="og:image" content="https://clownix.net/img/demo-ospf.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/png" href="img/cloonix32.png">
 </head>
@@ -16,165 +22,307 @@
     <a href="index.html">Overview</a>
     <a href="learn.html">Learn</a>
     <a href="demos.html">Demos</a>
+    <a href="build-toy/toy.html">Toy demos</a>
     <a href="start.html">Get started</a>
     <a href="downloads.html" class="on">Downloads</a>
-    <a href="build_user/user.html">Documentation</a>
-    <a href="build_dev/dev.html">Developers</a>
-    <a href="https://github.com/clownix/cloonix">Source</a>
+    <a href="build-user/user.html">Documentation</a>
+    <a href="build-dev/dev.html">Developers</a>
   </nav>
 </header>
 
 <section class="wrap top">
-<h1>Downloads</h1>
-<p class="lead">The toy, <a href="#specialised">the toy specialised</a> for each of frr, BIRD, Suricata, BIND and Asterisk, the bundle, the sources with the store they compile
-from, and four directories of guest images to put in
-<code>/var/lib/cloonix/bulk</code>.</p>
+<p class="kicker acc-blue">Downloads</p>
+<h1>Which file, for what</h1>
+<p class="lead">To try cloonix, the toy; for one subject, a specialised toy;
+for a shared machine, a package or the bundle; to compile, the sources;
+for the guests, the images to put in <code>/var/lib/cloonix/bulk</code>.</p>
+<div class="figbox">
+<svg viewBox="0 0 900 290" class="fig vdl" role="img" aria-label="which download for which purpose" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="vdla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="vdlas" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="vdlar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="vdlag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+<marker id="vdlay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c8a24a"/></marker>
+<marker id="vdlap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8e44ad"/></marker>
+<marker id="vdlak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
+</defs>
+<style>
+svg.vdl text{fill:#1a1a2e;font-size:12px}
+svg.vdl .m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+svg.vdl .ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+svg.vdl .w{fill:#ffffff;font-size:11px;font-weight:bold}
+svg.vdl .s{font-size:10px;fill:#5a6472}
+svg.vdl .b{font-size:12px;font-weight:bold;fill:#0f3460}
+svg.vdl .t{font-size:13px;font-weight:bold;fill:#0f3460}
+svg.vdl .big{font-size:15px;font-weight:bold;fill:#0f3460}
+svg.vdl .r{font-size:11px;fill:#e94560}
+svg.vdl .g{font-size:11px;fill:#27ae60}
+svg.vdl .rb{font-size:11px;font-weight:bold;fill:#e94560}
+svg.vdl .gb{font-size:11px;font-weight:bold;fill:#27ae60}
+svg.vdl .box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+svg.vdl .wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+svg.vdl .acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+svg.vdl .gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
+svg.vdl .grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+svg.vdl .yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+svg.vdl .blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+svg.vdl .pur{fill:#f5eefa;stroke:#8e44ad;stroke-width:1.5}
+svg.vdl .zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vdl .zoner{fill:#fff5f7;stroke:#e94560;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vdl .zoneg{fill:#f6f7f8;stroke:#7a8695;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vdl .zoney{fill:#fffbef;stroke:#c8a24a;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vdl .zonegr{fill:#f4fbf6;stroke:#27ae60;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vdl .zonep{fill:#faf5fd;stroke:#8e44ad;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vdl .cab{stroke:#3498db;stroke-width:2.5;fill:none}
+svg.vdl .air{stroke:#f5b041;stroke-width:2.5;fill:none}
+svg.vdl .fib{stroke:#c8a24a;stroke-width:2.5;fill:none}
+svg.vdl .arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#vdla)}
+svg.vdl .arr2{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#vdla);marker-start:url(#vdlas)}
+svg.vdl .arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#vdlar)}
+svg.vdl .arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#vdlag)}
+svg.vdl .arry{stroke:#c8a24a;stroke-width:2;fill:none;marker-end:url(#vdlay)}
+svg.vdl .arrp{stroke:#8e44ad;stroke-width:2;fill:none;marker-end:url(#vdlap)}
+svg.vdl .arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#vdlak)}
+svg.vdl .dash{stroke:#7a8695;stroke-width:1.2;fill:none;stroke-dasharray:4 3}
+svg.vdl .lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+svg.vdl .thin{stroke:#0f3460;stroke-width:1;fill:none}
+svg.vdl .wave{stroke:#e94560;stroke-width:1.8;fill:none}
+svg.vdl .waveg{stroke:#27ae60;stroke-width:1.8;fill:none}
+svg.vdl .wavey{stroke:#c8a24a;stroke-width:1.8;fill:none}
+svg.vdl .wavep{stroke:#8e44ad;stroke-width:1.8;fill:none}
+svg.vdl .ink{fill:#0f3460}
+svg.vdl .pink{fill:#e94560}
+svg.vdl .cloud{fill:#e3e6ea;stroke:#7a8695;stroke-width:1.2}
+svg.vdl .gnd{fill:#eef4ea;stroke:#8fb08a;stroke-width:1.2}
+svg.vdl .sky{fill:#f3f7fd;stroke:none}
+svg.vdl .beam{fill:#fff4c8;fill-opacity:0.55;stroke:#c8a24a;stroke-width:1;stroke-dasharray:4 3}
+svg.vdl .sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+svg.vdl .pan{fill:#dce8f7;stroke:#0f3460;stroke-width:1.2}
+svg.vdl .soft{fill:#f7f8fa;stroke:#c9ced6;stroke-width:1}
+svg.vdl .dark{fill:#1a1a2e;stroke:#0f3460;stroke-width:1.5}
+svg.vdl .lt{fill:#ecf0f1;font-size:10px;font-family:monospace}
+svg.vdl .cross{stroke:#e94560;stroke-width:3}
+</style>
+<rect width="900" height="290" fill="#ffffff"/>
+<rect class="wbox" x="20" y="10" width="400" height="46" rx="6"/>
+<text x="34" y="30" class="s" style="font-size:11px">to try cloonix on this machine, no root</text>
+<path class="arr" d="M422,33 L470,33"/>
+<rect class="grn" x="474" y="10" width="406" height="46" rx="6"/>
+<text x="488" y="30" class="m">cloonix-toy.tar.xz</text>
+<text x="488" y="46" class="s">nothing else for a first network; a demo fetches its image</text>
+<rect class="wbox" x="20" y="66" width="400" height="46" rx="6"/>
+<text x="34" y="86" class="s" style="font-size:11px">to study one subject: frr, BIRD, Suricata, BIND, Asterisk, strongSwan,</text>
+<text x="34" y="102" class="s" style="font-size:11px">Open vSwitch, transport, housekeeping, satellite, lte, wifi</text>
+<path class="arr" d="M422,89 L470,89"/>
+<rect class="grn" x="474" y="66" width="406" height="46" rx="6"/>
+<text x="488" y="86" class="m">cloonix-&lt;name&gt;-toy.tar.xz</text>
+<text x="488" y="102" class="s">the project inside, its demos: nothing else to fetch</text>
+<rect class="wbox" x="20" y="122" width="400" height="46" rx="6"/>
+<text x="34" y="142" class="s" style="font-size:11px">for a machine several people share, kvm included</text>
+<path class="arr" d="M422,145 L470,145"/>
+<rect class="blu" x="474" y="122" width="406" height="46" rx="6"/>
+<text x="488" y="142" class="m">a package, or cloonix-bundle.tar.gz</text>
+<text x="488" y="158" class="s">installed once with sudo; a demo fetches its image</text>
+<rect class="wbox" x="20" y="178" width="400" height="46" rx="6"/>
+<text x="34" y="198" class="s" style="font-size:11px">to read the code, change it, rebuild it</text>
+<path class="arr" d="M422,201 L470,201"/>
+<rect class="yel" x="474" y="178" width="406" height="46" rx="6"/>
+<text x="488" y="198" class="m">cloonix-source</text>
+<text x="488" y="214" class="s">one command makes the bundle, ./doitall</text>
+<rect class="wbox" x="20" y="234" width="400" height="46" rx="6"/>
+<text x="34" y="254" class="s" style="font-size:11px">machines for the demos</text>
+<path class="arr" d="M422,257 L470,257"/>
+<rect class="gry" x="474" y="234" width="406" height="46" rx="6"/>
+<text x="488" y="254" class="m">cnt_bulk, kvm_bulk, *_demo_bulk</text>
+<text x="488" y="270" class="s">cloonix get takes them, a demo the one it lacks</text>
+</svg>
+</div>
+</section>
 
-<h2>Cloonix</h2>
+<section class="band">
+<div class="wrap">
+<p class="kicker acc-green">Cloonix</p>
+<h2>The toy, the bundle, the sources</h2>
+<div class="cols2">
+  <div class="card acc-green">
+    <h3><span class="ico i-box"></span><a href="downloads/cloonix-toy.tar.xz"><code>cloonix-toy.tar.xz</code></a></h3>
+    <p class="size">18 MB. cloonix inside its own container. No root, nothing
+    installed: extract, <code>./bin/cloonix try</code>.</p>
+    <p class="note"><a href="start.html">Get started</a> uses this one. Its images go in <code>/var/lib/cloonix/bulk</code>
+    when it is there, else in <code>~/cloonix_bulk</code>.</p>
+  </div>
+  <div class="card acc-blue">
+    <h3><span class="ico i-server"></span><a href="downloads/cloonix-bundle.tar.gz"><code>cloonix-bundle.tar.gz</code></a></h3>
+    <p class="size">12 MB. The compiled run-time for a machine several people
+    share. Installed once as root by <code>sudo ./install_cloonfs</code>,
+    under <code>/usr/libexec/cloonix</code>.</p>
+  </div>
+  <div class="card acc-amber">
+    <h3><span class="ico i-code"></span><a href="downloads/cloonix-source-102.tar.gz"><code>cloonix-source-102.tar.gz</code></a></h3>
+    <p>The source tree: cloonix, the demos, the image builders of
+    <code>vm_create</code>, the tests, the three books; the same tree as
+    <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a>.</p>
+    <p class="note"><code>./doitall</code> at its root builds the bundle,
+    <code>toy_targz/create_toy_targz.sh</code> the toy,
+    <code>toy_targz/create_&lt;name&gt;_toy_targz.sh</code> the specialised
+    toys; <code>build_tools/vmbuild/doitall.sh</code> makes all of them in a
+    builder machine.</p>
+  </div>
+  <div class="card acc-amber">
+    <h3><span class="ico i-disk"></span><a href="downloads/trixie_base_rootfs.tar.gz"><code>trixie_base_rootfs.tar.gz</code></a></h3>
+    <p>To make a toy only: a small root of debian trixie, the one the toy
+    runs in. The bundle needs the sources alone.</p>
+    <p class="note">Put in <code>/var/lib/cloonix/bulk</code>, where
+    <code>create_toy_targz.sh</code> takes it;
+    <code>build_tools/vmbuild/rootfs_targz_store.sh</code> makes it.</p>
+  </div>
+</div>
+<div style="margin-top:22px">
+<h3 id="packages">The packages</h3>
+<p>The bundle in the form each manager knows, its libraries with it: nothing is asked of the
+distribution but <code>python3</code>, and one package serves every release. 9 MB, 12 for alpine. Take the file, open a
+terminal in the directory where it is, <code>~/Downloads</code> for most browsers, type its line, then
+<code>cloonix try</code>, with no root. No <code>sudo</code> on your debian:
+<a href="build-user/doc/installation.html#by-a-package">one line</a>.</p>
 <table>
-  <tr><td><a href="downloads/cloonix-toy.tar.xz"><code>cloonix-toy.tar.xz</code></a></td>
-      <td>23 MB, 111 MB extracted. cloonix inside its own container. No root, nothing installed: extract,
-      <code>./setup.sh nemo</code>, <code>./nemocmd start</code>. The images
-      go in <code>/var/lib/cloonix/bulk</code> before <code>./setup.sh</code>:
-      a bulk made after it is not seen by the toy.
-      <a href="start.html">Get started</a> uses this one.</td></tr>
-  <tr><td><a href="downloads/cloonix-bundle.tar.gz"><code>cloonix-bundle.tar.gz</code></a></td>
-      <td>35 MB. The compiled run-time for a machine several people share. Installed once
-      as root by <code>sudo ./install_cloonfs</code>, under
-      <code>/usr/libexec/cloonix</code>.</td></tr>
-  <tr><td><a href="downloads/cloonix-source-102.tar.gz"><code>cloonix-source-102.tar.gz</code></a></td>
-      <td>the source tree: cloonix, the demos, the image builders of
-      <code>vm_create</code>, the tests, the two books. The same tree as
-      <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a>;
-      <code>./doitall</code> at its root builds the bundle,
-      <code>toy_targz/create_toy_targz.sh</code> the toy,
-      <code>toy_targz/create_&lt;name&gt;_toy_targz.sh</code> the specialised
-      toys; <code>build_tools/vmbuild/doitall.sh</code> makes all of them in
-      a builder machine.</td></tr>
-  <tr><td><a href="downloads/cloonix-targz_store-102.tar.gz"><code>cloonix-targz_store-102.tar.gz</code></a></td>
-      <td>goes with the sources, and is needed before anything compiles: the
-      open sources cloonix rebuilds, qemu, open vswitch, crun, passt and
-      patchelf, each at the commit this version was made with, and the base
-      root file-system. Extracted at the root of the source tree it is the
-      <code>targz_store</code> directory, which <code>./doitall</code> reads
-      instead of the internet.</td></tr>
+  <tr><td>debian, ubuntu</td><td><a href="downloads/cloonix_102_amd64.deb"><code>cloonix_102_amd64.deb</code></a></td><td><code>sudo apt install ./cloonix_102_amd64.deb</code></td></tr>
+  <tr><td>fedora, rocky</td><td><a href="downloads/cloonix-102-1.x86_64.rpm"><code>cloonix-102-1.x86_64.rpm</code></a></td><td><code>sudo dnf install --nogpgcheck ./cloonix-102-1.x86_64.rpm</code></td></tr>
+  <tr><td>opensuse</td><td><a href="downloads/cloonix-102-1.x86_64.rpm"><code>cloonix-102-1.x86_64.rpm</code></a></td><td><code>sudo zypper install --allow-unsigned-rpm ./cloonix-102-1.x86_64.rpm</code></td></tr>
+  <tr><td>arch</td><td><a href="downloads/cloonix-102-1-x86_64.pkg.tar.xz"><code>cloonix-102-1-x86_64.pkg.tar.xz</code></a></td><td><code>sudo pacman -U cloonix-102-1-x86_64.pkg.tar.xz</code></td></tr>
+  <tr><td>alpine</td><td><a href="downloads/cloonix-102-r0.apk"><code>cloonix-102-r0.apk</code></a></td><td><code>sudo apk add --allow-untrusted ./cloonix-102-r0.apk</code></td></tr>
 </table>
-
-<h2 id="specialised">The toy, specialised for one project</h2>
-<p>The same toy, for one open source project, containers only: no kvm, and
-the project installed in the root of the toy itself, which its containers run
-on as <code>self_rootfs</code>, so nothing else is to fetch. Only its demos,
-among them the examples of its own documentation. Each one is used like the
-toy: extract, <code>./setup.sh nemo</code>, <code>./nemocmd start</code>, then
-the <b>Demo</b> button of the canvas. Any other container image goes in
-<code>/var/lib/cloonix/bulk</code> before <code>./setup.sh</code>: a bulk made
-after it is not seen by the toy. Of the image of its project, such a toy
-takes the commands its demos run, the packages they need and the libraries
-of both, nothing else: frr without python, BIRD and Suricata with only the
-python modules their demos import, and BIND without python.</p>
-<table>
-  <tr><td><a href="downloads/cloonix-frr-toy.tar.xz"><code>cloonix-frr-toy.tar.xz</code></a></td>
-      <td>frr, from the <code>frr_trixie</code> image: the three demos of
-      <code>routing/</code> (frrspider, frrspider_bgp, frrmix) and, in
-      <code>frr_demo/</code>, 26 examples of the FRR User Guide, segment
-      routing, SR-TE driven by the Pola PCE and L3VPN over SR-MPLS and SRv6
-      among them.</td></tr>
-  <tr><td><a href="downloads/cloonix-bird-toy.tar.xz"><code>cloonix-bird-toy.tar.xz</code></a></td>
-      <td>BIRD, from the <code>bird_trixie</code> image: the demo of
-      <code>routing/</code> (bird) and, in <code>bird_demo/</code>, 13 examples
-      of the BIRD User's Guide.</td></tr>
-  <tr><td><a href="downloads/cloonix-suricata-toy.tar.xz"><code>cloonix-suricata-toy.tar.xz</code></a></td>
-      <td>Suricata, from the <code>suricata_trixie</code> image: the demo of
-      <code>security/</code> (suricata) and, in <code>suricata_demo/</code>,
-      7 examples of the Suricata User Guide, the sensor as a router or inline
-      as an IPS.</td></tr>
-  <tr><td><a href="downloads/cloonix-bind-toy.tar.xz"><code>cloonix-bind-toy.tar.xz</code></a></td>
-      <td>BIND 9, from the <code>dns_trixie</code> image: the demo of
-      <code>address/</code> (dns) and, in <code>bind_demo/</code>, 12 examples
-      of the BIND 9 Administrator Reference Manual, from a primary and its
-      secondary to a resolver walking a lab internet from its root, DNSSEC,
-      catalog zones and a DNS firewall.</td></tr>
-  <tr><td><a href="downloads/cloonix-asterisk-toy.tar.xz"><code>cloonix-asterisk-toy.tar.xz</code></a></td>
-      <td>Asterisk, from the <code>asterisk_trixie</code> image: the demo of
-      <code>services/</code> (asterisk) and, in <code>asterisk_demo/</code>,
-      14 demos of the Asterisk documentation with baresip phones, SIPp and
-      Kamailio, from a first registered call to TLS and SRTP, NAT, voicemail,
-      conferences, queues, IAX2, load tests and a load-balancing proxy.</td></tr>
-</table>
-<p>To compile, the two together:</p>
-<pre><code>wget https://clownix.net/downloads/cloonix-source-102.tar.gz
-wget https://clownix.net/downloads/cloonix-targz_store-102.tar.gz
+<p>To compile:</p>
+<pre class="term"><code>wget https://clownix.net/downloads/cloonix-source-102.tar.gz
 tar xf cloonix-source-102.tar.gz
 cd cloonix-source-102
-tar xf ../cloonix-targz_store-102.tar.gz
 ./doitall</code></pre>
-<p>The build runs inside a debian trixie machine made by
-<code>build_tools/vmbuild/doitall.sh</code>; the chapter on building of the
-<a href="build_user/user.html">documentation</a> has the steps. To run cloonix and not
-compile it, the toy alone:</p>
-<pre><code>wget https://clownix.net/downloads/cloonix-toy.tar.xz
-tar xf cloonix-toy.tar.xz</code></pre>
+<p class="note"><code>./doitall</code> compiles on the machine where it is typed, a debian trixie with
+<code>build-essential pkg-config libssl-dev xorriso python3</code>. The chapter
+<a href="build-dev/doc/building.html">Building from the sources</a> has the steps, and the build in a virtual machine for
+any other linux.</p>
+<p>What was fetched, compared with the checksums of the site:</p>
+<pre class="term"><code>wget https://clownix.net/downloads/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS</code></pre>
+</div>
+</div>
+</section>
 
-<h2>Guest images</h2>
-<p>A guest needs an image in <code>/var/lib/cloonix/bulk</code>, the same
-directory for the bundle and for the toy. The four directories below hold what
-<code>vm_create/allbulk.sh</code> of the source tree builds, from a local mirror
-of each distribution, without root.</p>
+<section class="wrap" id="specialised">
+<p class="kicker acc-purple">One subject</p>
+<h2>The toy, specialised</h2>
+<p class="sub">The same toy with one open source project or one medium of
+cloonix inside, containers only: nothing else to fetch. Extract, <code>./bin/cloonix try</code>: its first demo plays, the
+others are in the <b>Demo</b> button of the canvas. The toys ovs, wifi and housekeeping want a module of the kernel before:
+<a href="build-toy/doc/using.html">Getting and running a toy</a>.</p>
+<details class="more acc-blue">
+<summary><span class="ico i-router"></span><span><a href="downloads/cloonix-frr-toy.tar.xz"><code>cloonix-frr-toy.tar.xz</code></a><br><small>frr: the three routing demos and 27 examples of the FRR User Guide</small></span></summary>
+<div><p>frr, from the <code>frr_trixie</code> image: the three demos of <code>routing/</code> (frrspider, frrspider_bgp, frrmix) and, in <code>frr_demo/</code>, 27 examples of the FRR User Guide, segment routing, SR-TE by MPLS labels or SRv6 segments, the Pola PCE and L3VPN over SR-MPLS and SRv6 among them.</p></div>
+</details>
+<details class="more acc-blue">
+<summary><span class="ico i-router"></span><span><a href="downloads/cloonix-bird-toy.tar.xz"><code>cloonix-bird-toy.tar.xz</code></a><br><small>BIRD: routing/bird.py and 13 examples of the BIRD User's Guide</small></span></summary>
+<div><p>BIRD, from the <code>bird_trixie</code> image: the demo of <code>routing/</code> (bird) and, in <code>bird_demo/</code>, 13 examples of the BIRD User's Guide.</p></div>
+</details>
+<details class="more acc-red">
+<summary><span class="ico i-shield"></span><span><a href="downloads/cloonix-suricata-toy.tar.xz"><code>cloonix-suricata-toy.tar.xz</code></a><br><small>Suricata: security/suricata.py and 7 examples of the Suricata User Guide</small></span></summary>
+<div><p>Suricata, from the <code>suricata_trixie</code> image: the demo of <code>security/</code> (suricata) and, in <code>suricata_demo/</code>, 7 examples of the Suricata User Guide, the sensor as a router or inline as an IPS.</p></div>
+</details>
+<details class="more acc-cyan">
+<summary><span class="ico i-globe"></span><span><a href="downloads/cloonix-bind-toy.tar.xz"><code>cloonix-bind-toy.tar.xz</code></a><br><small>BIND 9: address/dns.py and 12 examples of the BIND 9 Administrator Reference Manual</small></span></summary>
+<div><p>BIND 9, from the <code>dns_trixie</code> image: the demo of <code>address/</code> (dns) and, in <code>bind_demo/</code>, 12 examples of the BIND 9 Administrator Reference Manual, from a primary and its secondary to a resolver walking a lab internet from its root, DNSSEC, catalog zones and a DNS firewall.</p></div>
+</details>
+<details class="more acc-purple">
+<summary><span class="ico i-phone"></span><span><a href="downloads/cloonix-asterisk-toy.tar.xz"><code>cloonix-asterisk-toy.tar.xz</code></a><br><small>Asterisk: services/asterisk.py and 14 demos of the Asterisk documentation, SIPp and Kamailio</small></span></summary>
+<div><p>Asterisk, from the <code>asterisk_trixie</code> image: the demo of <code>services/</code> (asterisk) and, in <code>asterisk_demo/</code>, 14 demos of the Asterisk documentation with baresip phones, SIPp and Kamailio, from a first registered call to TLS and SRTP, NAT, voicemail, conferences, queues, IAX2, load tests and a load-balancing proxy.</p></div>
+</details>
+<details class="more acc-red">
+<summary><span class="ico i-lock"></span><span><a href="downloads/cloonix-strongswan-toy.tar.xz"><code>cloonix-strongswan-toy.tar.xz</code></a><br><small>strongSwan: security/ipsec.py and 15 examples of the strongSwan documentation</small></span></summary>
+<div><p>strongSwan, from the <code>strongswan_trixie</code> image with <code>libreswan_trixie</code>: the demo of <code>security/</code> (ipsec) and, in <code>strongswan_demo/</code>, 15 examples of the strongSwan documentation on the hosts of its test environment, from the cases of the Configuration Quickstart to EAP, certificates and their revocation, NAT traversal, MOBIKE, XFRM interfaces, IPComp, rekeying and retransmission.</p></div>
+</details>
+<details class="more acc-blue">
+<summary><span class="ico i-lan"></span><span><a href="downloads/cloonix-ovs-toy.tar.xz"><code>cloonix-ovs-toy.tar.xz</code></a><br><small>Open vSwitch and os-ken: 2 tutorials of the Open vSwitch documentation and 7 chapters of the Ryu book</small></span></summary>
+<div><p>Open vSwitch and the os-ken controller, from the <code>ovs_trixie</code> image: in <code>ovs_demo/</code>, the Advanced Features and Conntrack tutorials of the Open vSwitch documentation, flows written by hand, and 7 chapters of the Ryu book on a controller: switching hub, traffic monitor, link aggregation, spanning tree, firewall, router and QoS.</p></div>
+</details>
+<details class="more acc-cyan">
+<summary><span class="ico i-layers"></span><span><a href="downloads/cloonix-transport-toy.tar.xz"><code>cloonix-transport-toy.tar.xz</code></a><br><small>Beyond TCP: 11 demos of QUIC and HTTP/3, Multipath TCP, SCTP, CUBIC and BBR</small></span></summary>
+<div><p>Beyond TCP, from the <code>transport_trixie</code> image: in <code>transport_demo/</code>, 11 demos of QUIC and HTTP/3 with HAProxy, curl and aioquic, Multipath TCP, SCTP, CUBIC and BBR: one round trip less, the Initial packets opened, head-of-line blocking, connection migration, 0-RTT, two paths for one connection, multihoming, streams, a lossy path and bufferbloat.</p></div>
+</details>
+<details class="more acc-green">
+<summary><span class="ico i-clock"></span><span><a href="downloads/cloonix-housekeeping-toy.tar.xz"><code>cloonix-housekeeping-toy.tar.xz</code></a><br><small>LAN housekeeping: 6 demos of LLDP, PTP, mDNS and DNS-SD</small></span></summary>
+<div><p>The housekeeping of a lan, from the <code>housekeeping_trixie</code> image: in <code>housekeeping_demo/</code>, 6 demos of LLDP with lldpd, PTP with linuxptp, mDNS and DNS-SD with Avahi: the cabling plan rebuilt, a moved cable, the election of a grandmaster clock, the error of an asymmetric path, names in .local and services that announce themselves.</p></div>
+</details>
+<details class="more acc-amber">
+<summary><span class="ico i-sat"></span><span><a href="downloads/cloonix-sat-toy.tar.xz"><code>cloonix-sat-toy.tar.xz</code></a><br><small>Satellites: the sat item, the 5 satellite demos of the toy, a2b.py</small></span></summary>
+<div><p>The satellites of cloonix, from the <code>trixie</code>, <code>proxy_trixie</code> and <code>mqtt_trixie</code> images: the sat item, modelled on OpenSAND, star then mesh, the a2b cable, and the five satellite demos of the toy, taken from the bundle: a broadcast, an internet access on three orbits, a storm and its modcod, pipeline sensors on Slotted Aloha, two beams.</p></div>
+</details>
+<details class="more acc-purple">
+<summary><span class="ico i-cell"></span><span><a href="downloads/cloonix-lte-toy.tar.xz"><code>cloonix-lte-toy.tar.xz</code></a><br><small>LTE: the lte item and the 8 cellular demos of the toy, a drone among them</small></span></summary>
+<div><p>The lte of cloonix, from the <code>trixie</code>, <code>perf_trixie</code> and <code>drone_trixie</code> images: the lte item, a cell, two phones and a server, and the eight cellular demos of the toy, taken from the bundle: the radio of a phone moved around its cell, the three sectors of a mast, a handover, a phone at rest and paged, a call on a bearer of QCI 1, two phones of IPv6, a phone leaving its wifi for the cell with Multipath TCP, a copter of ArduPilot flown over the cells and above the roofs.</p></div>
+</details>
+<details class="more acc-green">
+<summary><span class="ico i-wifi"></span><span><a href="downloads/cloonix-wifi-toy.tar.xz"><code>cloonix-wifi-toy.tar.xz</code></a><br><small>Wifi: the 11 wifi demos of the bundle played by containers, cars in 802.11p and a drone among them</small></span></summary>
+<div><p>The wifi of cloonix, from the <code>trixie</code>, <code>v2x_trixie</code> and <code>drone_trixie</code> images: the wifi demos of the bundle played by containers, open, WPA2, WPA3, a bridge, roaming, a mesh, a station walking away on the map, cars in 802.11p, a warning carried from car to car, and a copter of ArduPilot.</p></div>
+</details>
+</section>
 
+<section class="band">
+<div class="wrap">
+<p class="kicker acc-amber">Guest images</p>
+<h2>For <code>/var/lib/cloonix/bulk</code></h2>
+<p class="sub">A guest needs an image in <code>/var/lib/cloonix/bulk</code>, the same
+directory for the bundle and for the toy; in <code>~/cloonix_bulk</code> for a toy where cloonix is not installed.
+<code>cloonix get</code> takes it from here and checks its sha256; alone, it lists them all.</p>
 <div class="cols2">
-  <div class="card">
-    <h3>A container image: <code>.tar.gz</code></h3>
+  <div class="card acc-green">
+    <h3><span class="ico i-cnt"></span>A container image: <code>.tar.gz</code></h3>
     <p>Copied into bulk as it is. The first <code>add cnt</code> on it extracts
     it once, into <code>&lt;image&gt;_targz</code>, for every network and every
     user of the machine.</p>
-<pre><code>cd /var/lib/cloonix/bulk
-wget https://clownix.net/downloads/cnt_bulk/trixie.tar.gz
+<pre class="term"><code>cloonix get trixie
 cloonix cli nemo add cnt c1 eth=1 trixie</code></pre>
     <p class="note">The extracted tree is never modified and takes no
     <code>--persistent</code>. For an image to change, extract it under another
     name: <code>mkdir mytrixie &amp;&amp; tar xpf trixie.tar.gz -C mytrixie</code>.</p>
   </div>
-  <div class="card">
-    <h3>A machine image: <code>.qcow2.gz</code></h3>
+  <div class="card acc-red">
+    <h3><span class="ico i-vm"></span>A machine image: <code>.qcow2.gz</code></h3>
     <p>Gunzipped into bulk. A machine started on it writes to a disk of its own
     derived from the image, which stays as downloaded.</p>
-<pre><code>cd /var/lib/cloonix/bulk
-wget https://clownix.net/downloads/kvm_bulk/trixie.qcow2.gz
-gunzip trixie.qcow2.gz
+<pre class="term"><code>cloonix get trixie.qcow2
 cloonix cli nemo add kvm k1 ram=1000 cpu=2 eth=1 trixie.qcow2</code></pre>
     <p class="note">The account needs <code>/dev/kvm</code>,
     <code>/dev/vhost-net</code> and <code>/dev/net/tun</code>:
-    <a href="start.html">step 1</a>.</p>
+    <a href="build-user/doc/system.html#access-to-the-devices">one line</a>.</p>
   </div>
 </div>
-
-<h2><a href="downloads/cnt_bulk/">cnt_bulk</a> &mdash; the distributions, as containers</h2>
+<h3 style="margin-top:26px">The four directories, every image</h3>
+<details class="more acc-green">
+<summary><span class="ico i-cnt"></span><span><a href="downloads/cnt_bulk/">cnt_bulk</a>, the distributions, as containers<br><small>8 container images, <code>.tar.gz</code></small></span></summary>
+<div>
 <table>
   <tr><td><a href="downloads/cnt_bulk/alpine.tar.gz"><code>alpine.tar.gz</code></a></td><td>alpine linux</td></tr>
-  <tr><td><a href="downloads/cnt_bulk/trixie.tar.gz"><code>trixie.tar.gz</code></a></td><td>debian 13; the image of the first demos, cloonix/cnt.py, and of the switching demos</td></tr>
+  <tr><td><a href="downloads/cnt_bulk/trixie.tar.gz"><code>trixie.tar.gz</code></a></td><td>debian 13; the image of the first demos, cloonix/cnt.py, and of every demo whose image is not below</td></tr>
   <tr><td><a href="downloads/cnt_bulk/resolute.tar.gz"><code>resolute.tar.gz</code></a></td><td>ubuntu 26.04</td></tr>
   <tr><td><a href="downloads/cnt_bulk/rocky.tar.gz"><code>rocky.tar.gz</code></a></td><td>rocky linux</td></tr>
-  <tr><td><a href="downloads/cnt_bulk/fedora44.tar.gz"><code>fedora44.tar.gz</code></a></td><td>fedora 44</td></tr>
   <tr><td><a href="downloads/cnt_bulk/fedora45.tar.gz"><code>fedora45.tar.gz</code></a></td><td>fedora 45</td></tr>
   <tr><td><a href="downloads/cnt_bulk/arch.tar.gz"><code>arch.tar.gz</code></a></td><td>arch linux</td></tr>
-  <tr><td><a href="downloads/cnt_bulk/tumbleweed.tar.gz"><code>tumbleweed.tar.gz</code></a></td><td>opensuse tumbleweed</td></tr>
-  <tr><td><a href="downloads/cnt_bulk/openwrt.tar.gz"><code>openwrt.tar.gz</code></a></td><td>openwrt 25.12</td></tr>
+  <tr><td><a href="downloads/cnt_bulk/leap.tar.gz"><code>leap.tar.gz</code></a></td><td>opensuse leap 16.1</td></tr>
   <tr><td><a href="downloads/cnt_bulk/trixie_systemd.tar.gz"><code>trixie_systemd.tar.gz</code></a></td><td>debian 13 started with systemd as its init</td></tr>
 </table>
-
-<h2><a href="downloads/kvm_bulk/">kvm_bulk</a> &mdash; the distributions, as virtual machines</h2>
-<p>Nine base machines with a serial console, then the desktops, each built from
-the base of its distribution and shown by the canvas in a noVNC panel.</p>
+</div>
+</details>
+<details class="more acc-red">
+<summary><span class="ico i-vm"></span><span><a href="downloads/kvm_bulk/">kvm_bulk</a>, the distributions, as virtual machines<br><small>15 machine images, <code>.qcow2.gz</code>: 7 distributions, 8 desktops</small></span></summary>
+<div>
+<p>Seven base machines with a serial console, then the desktops, each built from the base of its distribution and shown by the canvas in a noVNC panel.</p>
 <table>
   <tr><td><a href="downloads/kvm_bulk/alpine.qcow2.gz"><code>alpine.qcow2.gz</code></a></td><td>alpine linux</td></tr>
   <tr><td><a href="downloads/kvm_bulk/trixie.qcow2.gz"><code>trixie.qcow2.gz</code></a></td><td>debian 13; cloonix/kvm.py, and the machine the bundle is built in</td></tr>
   <tr><td><a href="downloads/kvm_bulk/resolute.qcow2.gz"><code>resolute.qcow2.gz</code></a></td><td>ubuntu 26.04</td></tr>
   <tr><td><a href="downloads/kvm_bulk/rocky.qcow2.gz"><code>rocky.qcow2.gz</code></a></td><td>rocky linux</td></tr>
-  <tr><td><a href="downloads/kvm_bulk/fedora44.qcow2.gz"><code>fedora44.qcow2.gz</code></a></td><td>fedora 44</td></tr>
   <tr><td><a href="downloads/kvm_bulk/fedora45.qcow2.gz"><code>fedora45.qcow2.gz</code></a></td><td>fedora 45</td></tr>
   <tr><td><a href="downloads/kvm_bulk/arch.qcow2.gz"><code>arch.qcow2.gz</code></a></td><td>arch linux</td></tr>
-  <tr><td><a href="downloads/kvm_bulk/tumbleweed.qcow2.gz"><code>tumbleweed.qcow2.gz</code></a></td><td>opensuse tumbleweed</td></tr>
-  <tr><td><a href="downloads/kvm_bulk/openwrt.qcow2.gz"><code>openwrt.qcow2.gz</code></a></td><td>openwrt 25.12</td></tr>
+  <tr><td><a href="downloads/kvm_bulk/leap.qcow2.gz"><code>leap.qcow2.gz</code></a></td><td>opensuse leap 16.1</td></tr>
   <tr><td><a href="downloads/kvm_bulk/alpine_xfce.qcow2.gz"><code>alpine_xfce.qcow2.gz</code></a></td><td>alpine with the xfce desktop</td></tr>
   <tr><td><a href="downloads/kvm_bulk/trixie_lxde.qcow2.gz"><code>trixie_lxde.qcow2.gz</code></a></td><td>debian 13 with the lxde desktop</td></tr>
   <tr><td><a href="downloads/kvm_bulk/trixie_gnome.qcow2.gz"><code>trixie_gnome.qcow2.gz</code></a></td><td>debian 13 with the gnome desktop</td></tr>
@@ -182,13 +330,14 @@ the base of its distribution and shown by the canvas in a noVNC panel.</p>
   <tr><td><a href="downloads/kvm_bulk/rocky_gnome.qcow2.gz"><code>rocky_gnome.qcow2.gz</code></a></td><td>rocky with the gnome desktop</td></tr>
   <tr><td><a href="downloads/kvm_bulk/fedora45_gnome.qcow2.gz"><code>fedora45_gnome.qcow2.gz</code></a></td><td>fedora 45 with the gnome desktop</td></tr>
   <tr><td><a href="downloads/kvm_bulk/arch_plasma.qcow2.gz"><code>arch_plasma.qcow2.gz</code></a></td><td>arch with the plasma desktop</td></tr>
-  <tr><td><a href="downloads/kvm_bulk/tumbleweed_plasma.qcow2.gz"><code>tumbleweed_plasma.qcow2.gz</code></a></td><td>tumbleweed with the plasma desktop</td></tr>
+  <tr><td><a href="downloads/kvm_bulk/leap_plasma.qcow2.gz"><code>leap_plasma.qcow2.gz</code></a></td><td>leap with the plasma desktop</td></tr>
 </table>
-
-<h2><a href="downloads/cnt_demo_bulk/">cnt_demo_bulk</a> &mdash; one container image per subject</h2>
-<p>Each is the <code>trixie</code> container plus the packages of one subject, and
-nothing else. The third column names the demos of <code>demos/</code> that ask
-for it.</p>
+</div>
+</details>
+<details class="more acc-amber">
+<summary><span class="ico i-cnt"></span><span><a href="downloads/cnt_demo_bulk/">cnt_demo_bulk</a>, one container image per subject<br><small>36 container images, one per subject of the demos</small></span></summary>
+<div>
+<p>Each is the <code>trixie</code> container plus the packages of one subject, and nothing else. The third column names the demos of <code>demos/</code>, or those of a specialised toy, that ask for it.</p>
 <table>
   <tr><th>image</th><th>trixie plus</th><th>demos</th></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/frr_trixie.tar.gz"><code>frr_trixie.tar.gz</code></a></td><td>frr, the Pola PCE</td><td><code>routing/frrspider.py frrspider_bgp.py frrmix.py isis.py address/ipv6.py switching/vxlan.py</code></td></tr>
@@ -202,15 +351,18 @@ for it.</p>
   <tr><td><a href="downloads/cnt_demo_bulk/knot_trixie.tar.gz"><code>knot_trixie.tar.gz</code></a></td><td>knot dns</td><td><code>address/knot.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/dhcp_trixie.tar.gz"><code>dhcp_trixie.tar.gz</code></a></td><td>a dhcp server, a relay, two clients</td><td><code>address/dhcp.py wifi/cntkvm_home.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/ntp_trixie.tar.gz"><code>ntp_trixie.tar.gz</code></a></td><td>chrony</td><td><code>address/ntp.py</code></td></tr>
-  <tr><td><a href="downloads/cnt_demo_bulk/wg_trixie.tar.gz"><code>wg_trixie.tar.gz</code></a></td><td>wireguard</td><td><code>security/wg.py cloonix/a2b.py cloonix/snf.py</code></td></tr>
-  <tr><td><a href="downloads/cnt_demo_bulk/strongswan_trixie.tar.gz"><code>strongswan_trixie.tar.gz</code></a></td><td>strongswan</td><td><code>security/ipsec.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/wg_trixie.tar.gz"><code>wg_trixie.tar.gz</code></a></td><td>wireguard</td><td><code>security/wg.py cloonix/snf.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/strongswan_trixie.tar.gz"><code>strongswan_trixie.tar.gz</code></a></td><td>strongswan, its EAP plugins, nftables</td><td><code>security/ipsec.py</code>, <code>strongswan_demo/</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/ovs_trixie.tar.gz"><code>ovs_trixie.tar.gz</code></a></td><td>open vswitch, os-ken, iperf3</td><td><code>ovs_demo/</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/transport_trixie.tar.gz"><code>transport_trixie.tar.gz</code></a></td><td>haproxy, curl, aioquic, iperf3</td><td><code>transport_demo/</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/housekeeping_trixie.tar.gz"><code>housekeeping_trixie.tar.gz</code></a></td><td>lldpd, linuxptp, avahi</td><td><code>housekeeping_demo/</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/libreswan_trixie.tar.gz"><code>libreswan_trixie.tar.gz</code></a></td><td>libreswan</td><td><code>security/ipsec.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/openvpn_trixie.tar.gz"><code>openvpn_trixie.tar.gz</code></a></td><td>openvpn</td><td><code>security/openvpn.py security/tls.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/tinc_trixie.tar.gz"><code>tinc_trixie.tar.gz</code></a></td><td>tinc</td><td><code>security/tinc.py</code></td></tr>
-  <tr><td><a href="downloads/cnt_demo_bulk/proxy_trixie.tar.gz"><code>proxy_trixie.tar.gz</code></a></td><td>haproxy, nginx, curl</td><td><code>services/proxy.py cloonix/nginx.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/proxy_trixie.tar.gz"><code>proxy_trixie.tar.gz</code></a></td><td>haproxy, nginx, curl</td><td><code>services/proxy.py cloonix/a2b.py cloonix/nginx.py satellite/internet.py satellite/leo.py satellite/priorities.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/squid_trixie.tar.gz"><code>squid_trixie.tar.gz</code></a></td><td>squid</td><td><code>services/squid.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/smtp_trixie.tar.gz"><code>smtp_trixie.tar.gz</code></a></td><td>postfix, a name server, the mail tools</td><td><code>services/smtp.py</code></td></tr>
-  <tr><td><a href="downloads/cnt_demo_bulk/mqtt_trixie.tar.gz"><code>mqtt_trixie.tar.gz</code></a></td><td>mosquitto and its clients</td><td><code>services/mqtt.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/mqtt_trixie.tar.gz"><code>mqtt_trixie.tar.gz</code></a></td><td>mosquitto and its clients</td><td><code>services/mqtt.py satellite/sensors.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/asterisk_trixie.tar.gz"><code>asterisk_trixie.tar.gz</code></a></td><td>asterisk compiled for trixie, baresip, sipp, sngrep, kamailio</td><td><code>services/asterisk.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/nft_trixie.tar.gz"><code>nft_trixie.tar.gz</code></a></td><td>nftables, the conntrack tools</td><td><code>security/nftables.py cloonix/nat.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/suricata_trixie.tar.gz"><code>suricata_trixie.tar.gz</code></a></td><td>suricata</td><td><code>security/suricata.py</code></td></tr>
@@ -218,27 +370,46 @@ for it.</p>
   <tr><td><a href="downloads/cnt_demo_bulk/radius_trixie.tar.gz"><code>radius_trixie.tar.gz</code></a></td><td>freeradius and a supplicant</td><td><code>security/radius.py wifi/cntkvm_enterprise.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/vrrp_trixie.tar.gz"><code>vrrp_trixie.tar.gz</code></a></td><td>keepalived</td><td><code>availability/vrrp.py</code></td></tr>
   <tr><td><a href="downloads/cnt_demo_bulk/cluster_trixie.tar.gz"><code>cluster_trixie.tar.gz</code></a></td><td>corosync and pacemaker</td><td><code>availability/cluster.py</code></td></tr>
-  <tr><td><a href="downloads/cnt_demo_bulk/perf_trixie.tar.gz"><code>perf_trixie.tar.gz</code></a></td><td>the measurement tools</td><td><code>watching/perf.py</code></td></tr>
-  <tr><td><a href="downloads/cnt_demo_bulk/flow_trixie.tar.gz"><code>flow_trixie.tar.gz</code></a></td><td>iperf3, trafgen</td><td><code>the flow tests of debug/</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/perf_trixie.tar.gz"><code>perf_trixie.tar.gz</code></a></td><td>the measurement tools, mptcpize</td><td><code>watching/perf.py cellular/radio.py cellular/sectors.py cellular/bearer.py cellular/phone.py 5g/tdd.py 5g/beams.py 5g/mmwave.py 5g/nsa.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/v2x_trixie.tar.gz"><code>v2x_trixie.tar.gz</code></a></td><td>gpsd, socktap of Vanetza</td><td><code>wifi/cnt_v2x.py wifi/cnt_denm.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/drone_trixie.tar.gz"><code>drone_trixie.tar.gz</code></a></td><td>arducopter of ArduPilot, pymavlink</td><td><code>wifi/cnt_drone.py cellular/drone.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/tracking_trixie.tar.gz"><code>tracking_trixie.tar.gz</code></a></td><td>readsb, gpsd and its clients</td><td><code>tracking/ais.py tracking/adsb.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/media_trixie.tar.gz"><code>media_trixie.tar.gz</code></a></td><td>nginx, ffmpeg, GStreamer, webrtcbin, coturn, abrplay, rtcpeer</td><td><code>services/hls.py services/dash.py services/live.py services/webrtc.py</code></td></tr>
+  <tr><td><a href="downloads/cnt_demo_bulk/flow_trixie.tar.gz"><code>flow_trixie.tar.gz</code></a></td><td>iperf3, trafgen</td><td>the flow tests of <code>debug/</code></td></tr>
 </table>
-
-<h2><a href="downloads/kvm_demo_bulk/">kvm_demo_bulk</a> &mdash; the machines of the demos</h2>
+</div>
+</details>
+<details class="more acc-purple">
+<summary><span class="ico i-vm"></span><span><a href="downloads/kvm_demo_bulk/">kvm_demo_bulk</a>, the machines of the demos<br><small>4 machine images of the demos</small></span></summary>
+<div>
 <table>
   <tr><td><a href="downloads/kvm_demo_bulk/python_trixie.qcow2.gz"><code>python_trixie.qcow2.gz</code></a></td>
       <td>the <code>trixie</code> machine plus python3, for a guest that runs
       the cloonix client itself</td><td><code>cloonix/realnet.py cloonix/phy.py</code></td></tr>
+  <tr><td><a href="downloads/kvm_demo_bulk/v2x_trixie.qcow2.gz"><code>v2x_trixie.qcow2.gz</code></a></td>
+      <td>the <code>trixie</code> machine plus gpsd and socktap of Vanetza,
+      the cars of <code>v2x_trixie.tar.gz</code> as virtual machines</td><td><code>wifi/kvm_v2x.py wifi/kvm_denm.py</code></td></tr>
+  <tr><td><a href="downloads/kvm_demo_bulk/drone_trixie.qcow2.gz"><code>drone_trixie.qcow2.gz</code></a></td>
+      <td>the <code>trixie</code> machine plus arducopter and pymavlink, the
+      copter of <code>drone_trixie.tar.gz</code> as a virtual machine</td><td><code>wifi/kvm_drone.py</code></td></tr>
+  <tr><td><a href="downloads/kvm_demo_bulk/bt_trixie.qcow2.gz"><code>bt_trixie.qcow2.gz</code></a></td>
+      <td>the <code>trixie</code> machine plus bluez, its kernel the host of
+      the controller a bt gives it on <code>/dev/vhci</code></td><td><code>cloonix/bt.py</code>, <code>bt_gatt.py</code></td></tr>
 </table>
-
-<h2>Not here</h2>
-<table>
-  <tr><td><code>win.qcow2</code></td><td>a windows disk is prepared once by its owner; the chapter on windows guests of the documentation has the steps</td></tr>
-  <tr><td><code>c8000v.qcow2</code></td><td>the c8000v image comes from cisco; the three steps of <code>vm_create/cisco</code> prepare it</td></tr>
-  <tr><td><code>freebsd.qcow2</code></td><td>built from the internet by <code>vm_create/cnt_kvm/kvm_freebsd.sh</code>, there being no local mirror of it</td></tr>
-</table>
+</div>
+</details>
+<h3 style="margin-top:26px">Not here</h3>
+<p>Windows, cisco and freebsd disks: a machine of cloonix runs linux.</p>
+</div>
 </section>
 
 <footer>
   <div class="wrap">
+    <div class="cols">
+      <div><b>Discover</b><a href="index.html">Overview</a><a href="learn.html">Learn</a><a href="demos.html">Demos</a><a href="build-toy/toy.html">Toy demos</a></div>
+      <div><b>Use</b><a href="start.html">Get started</a><a href="downloads.html">Downloads</a><a href="build-user/user.html">Documentation</a><a href="build-user/doc/glossary.html">The words</a><a href="build-user/doc/troubleshooting.html">When something goes wrong</a><a href="build-user/doc/troubleshooting.html#telling-about-a-problem">Report a problem</a></div>
+      <div><b>Inside</b><a href="build-dev/dev.html">Developers</a><a href="https://github.com/clownix/cloonix">Source on GitHub</a></div>
+    </div>
     <p>Cloonix is free software under the AGPLv3.
     <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a></p>
   </div>

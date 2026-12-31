@@ -18,9 +18,6 @@
 #include <epan/strutil.h>
 
 static const value_string ipproto_val[] = {
-#if 0
-    { IP_PROTO_IP,  "IPv4" },
-#endif
     { IP_PROTO_HOPOPTS, "IPv6 Hop-by-Hop Option" }, /* 0 HOPOPT IPv6 Hop-by-Hop Option [RFC1883] */
     { IP_PROTO_ICMP,    "ICMP" },                   /* 1 ICMP Internet Control Message [RFC792]  */
     { IP_PROTO_IGMP,    "IGMP" },                   /* 2 IGMP Internet Group Management [RFC1112]  */
@@ -256,43 +253,3 @@ const char *ipprotostr(const int proto) {
 }
 
 /* https://www.iana.org/assignments/ipv6-parameters/ipv6-parameters.xhtml#extension-header */
-
-static bool ipv6_exthdr_check(int proto)
-{
-    switch (proto) {
-    /* fall through all cases */
-    case IP_PROTO_HOPOPTS:      /* IPv6 Hop-by-Hop Option */
-    case IP_PROTO_ROUTING:      /* Routing Header for IPv6 */
-    case IP_PROTO_FRAGMENT:     /* Fragment Header for IPv6 */
-    case IP_PROTO_ESP:          /* Encapsulating Security Payload */
-    case IP_PROTO_AH:           /* Authentication Header */
-    case IP_PROTO_DSTOPTS:      /* Destination Options for IPv6 */
-    case IP_PROTO_MIPV6:        /* Mobility Header */
-    case IP_PROTO_HIP:          /* Host Identity Protocol */
-    case IP_PROTO_SHIM6:        /* Shim6 Protocol */
-        return true;
-    default:
-        break;
-    }
-    return false;
-}
-
-const char *ipv6extprotostr(int proto)
-{
-    if (ipv6_exthdr_check(proto))
-        return ipprotostr(proto);
-    return NULL;
-}
-
-/*
- * Editor modelines
- *
- * Local Variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * ex: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

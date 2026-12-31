@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" font-family="sans-serif" font-size="13">
+  <text x="20" y="22" text-anchor="start" font-size="12" fill="#222">lldp_map.py: three bridges, four hosts, lldpd on all seven</text>
+  <line x1="150" y1="59" x2="190" y2="92" stroke="#555" stroke-width="2"/>
+  <line x1="150" y1="123" x2="190" y2="92" stroke="#555" stroke-width="2"/>
+  <line x1="300" y1="92" x2="330" y2="92" stroke="#555" stroke-width="2"/>
+  <line x1="440" y1="92" x2="470" y2="92" stroke="#555" stroke-width="2"/>
+  <line x1="580" y1="92" x2="610" y2="59" stroke="#555" stroke-width="2"/>
+  <line x1="580" y1="92" x2="610" y2="123" stroke="#555" stroke-width="2"/>
+  <rect x="60" y="42" width="90" height="34" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="105" y="64" text-anchor="middle" fill="#222">h1 .1</text>
+  <rect x="60" y="106" width="90" height="34" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="105" y="128" text-anchor="middle" fill="#222">h2 .2</text>
+  <rect x="190" y="70" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="245" y="89" text-anchor="middle" fill="#222">s1, br0</text><text x="245" y="105" text-anchor="middle" fill="#222">10.0.0.11</text>
+  <rect x="330" y="70" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="385" y="89" text-anchor="middle" fill="#222">s2, br0</text><text x="385" y="105" text-anchor="middle" fill="#222">10.0.0.12</text>
+  <rect x="470" y="70" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="525" y="89" text-anchor="middle" fill="#222">s3, br0</text><text x="525" y="105" text-anchor="middle" fill="#222">10.0.0.13</text>
+  <rect x="610" y="42" width="90" height="34" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="655" y="64" text-anchor="middle" fill="#222">h3 .3</text>
+  <rect x="610" y="106" width="90" height="34" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="655" y="128" text-anchor="middle" fill="#222">h4 .4</text>
+  <text x="315" y="86" text-anchor="middle" font-size="12" fill="#444">c12</text>
+  <text x="455" y="86" text-anchor="middle" font-size="12" fill="#444">c23</text>
+  <text x="20" y="182" text-anchor="start" font-size="12" fill="#222">ptp_asymmetry.py: one clock, two containers</text>
+  <line x1="140" y1="222" x2="200" y2="222" stroke="#555" stroke-width="2"/>
+  <line x1="360" y1="222" x2="420" y2="222" stroke="#555" stroke-width="2"/>
+  <rect x="30" y="200" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="85" y="219" text-anchor="middle" fill="#222">gm, ptp4l</text><text x="85" y="235" text-anchor="middle" fill="#222">priority1 10</text>
+  <rect x="200" y="200" width="160" height="44" rx="6" fill="#fdf2e0" stroke="#336" stroke-width="1.5"/>
+  <text x="280" y="219" text-anchor="middle" fill="#222">cable</text><text x="280" y="235" text-anchor="middle" fill="#222">15 ms there, 5 back</text>
+  <rect x="420" y="200" width="110" height="44" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="475" y="219" text-anchor="middle" fill="#222">sl, ptp4l</text><text x="475" y="235" text-anchor="middle" fill="#222">free running</text>
+  <text x="600" y="222" text-anchor="start" font-size="12" fill="#222">ptp_bmca.py: c1, c2, c3</text>
+  <text x="600" y="238" text-anchor="start" font-size="12" fill="#444">on one lan elect</text>
+  <text x="600" y="254" text-anchor="start" font-size="12" fill="#444">their grandmaster</text>
+  <text x="20" y="292" text-anchor="start" font-size="12" fill="#222">mdns.py, dnssd.py: avahi-daemon on each, nothing else</text>
+  <line x1="40" y1="336" x2="720" y2="336" stroke="#555" stroke-width="2"/>
+  <line x1="120" y1="326" x2="120" y2="336" stroke="#555" stroke-width="2"/>
+  <rect x="50" y="300" width="140" height="26" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="120" y="318" text-anchor="middle" fill="#222">h1, browses</text>
+  <line x1="290" y1="326" x2="290" y2="336" stroke="#555" stroke-width="2"/>
+  <rect x="220" y="300" width="140" height="26" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="290" y="318" text-anchor="middle" fill="#222">h2, _http._tcp</text>
+  <line x1="460" y1="326" x2="460" y2="336" stroke="#555" stroke-width="2"/>
+  <rect x="390" y="300" width="140" height="26" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="460" y="318" text-anchor="middle" fill="#222">h3, _ipp._tcp</text>
+  <line x1="630" y1="326" x2="630" y2="336" stroke="#555" stroke-width="2"/>
+  <rect x="560" y="300" width="140" height="26" rx="6" fill="#eef3fa" stroke="#336" stroke-width="1.5"/>
+  <text x="630" y="318" text-anchor="middle" fill="#222">h4, named h2: h2-2</text>
+  <text x="380" y="356" text-anchor="middle" font-size="12" fill="#444">lan1 10.0.0.0/24, 224.0.0.251 port 5353</text>
+  <text x="380" y="388" text-anchor="middle" font-size="13" fill="#222">LLDP with lldpd, PTP with linuxptp, mDNS and DNS-SD with Avahi</text>
+</svg>

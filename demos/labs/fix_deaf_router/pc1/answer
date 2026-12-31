@@ -1,0 +1,5 @@
+Two routers are neighbours when they put their cable in the same area. The
+cable is of the area 0 for r2, of the area 1 for r3: each drops the hellos of
+the other. show ip ospf interface says the area, and so does each hello.
+
+    r3# vtysh -c "configure terminal" -c "router ospf" -c "no network 10.0.23.0/30 area 1" -c "network 10.0.23.0/30 area 0"

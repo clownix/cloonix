@@ -167,7 +167,6 @@ void ftype_register(enum ftenum ftype, const ftype_t *ft);
 
 void ftype_register_bytes(void);
 void ftype_register_double(void);
-void ftype_register_ieee_11073_float(void);
 void ftype_register_integers(void);
 void ftype_register_ipv4(void);
 void ftype_register_ipv6(void);
@@ -177,18 +176,6 @@ void ftype_register_string(void);
 void ftype_register_time(void);
 void ftype_register_tvbuff(void);
 
-/* For debugging. */
-void ftype_register_pseudofields_bytes(int proto);
-void ftype_register_pseudofields_double(int proto);
-void ftype_register_pseudofields_ieee_11073_float(int proto);
-void ftype_register_pseudofields_integer(int proto);
-void ftype_register_pseudofields_ipv4(int proto);
-void ftype_register_pseudofields_ipv6(int proto);
-void ftype_register_pseudofields_guid(int proto);
-void ftype_register_pseudofields_none(int proto);
-void ftype_register_pseudofields_string(int proto);
-void ftype_register_pseudofields_time(int proto);
-void ftype_register_pseudofields_tvbuff(int proto);
 
 GByteArray *
 byte_array_from_literal(const char *s, char **err_msg);
@@ -201,16 +188,3 @@ bytes_to_dfilter_repr(wmem_allocator_t *scope,
 			const uint8_t *src, size_t src_size);
 
 #endif /* FTYPES_INT_H */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

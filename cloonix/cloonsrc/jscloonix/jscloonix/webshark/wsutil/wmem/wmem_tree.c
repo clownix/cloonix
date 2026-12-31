@@ -16,7 +16,7 @@
 #include <stdio.h>
 #include <glib.h>
 
-#include "wmem-int.h"
+#include <wsutil/ws_assert.h>
 #include "wmem_core.h"
 #include "wmem_strutl.h"
 #include "wmem_tree.h"
@@ -248,75 +248,6 @@ wmem_tree_new_autoreset(wmem_allocator_t *metadata_scope, wmem_allocator_t *data
     return tree;
 }
 
-static void
-free_tree_node(wmem_allocator_t *allocator, wmem_tree_node_t* node, bool free_keys, bool free_values)
-{
-    if (node == NULL) {
-        return;
-    }
-
-    if (node->left) {
-        free_tree_node(allocator, node->left, free_keys, free_values);
-    }
-
-    if (node->is_subtree) {
-        wmem_tree_destroy((wmem_tree_t *)node->data, free_keys, free_values);
-        node->data = NULL;
-    }
-
-    if (node->right) {
-        free_tree_node(allocator, node->right, free_keys, free_values);
-    }
-
-    if (free_keys) {
-        wmem_free(allocator, (void*)node->key);
-    }
-
-    if (free_values) {
-        wmem_free(allocator, node->data);
-    }
-    wmem_free(allocator, node);
-}
-
-void
-wmem_tree_destroy(wmem_tree_t *tree, bool free_keys, bool free_values)
-{
-    free_tree_node(tree->data_allocator, tree->root, free_keys, free_values);
-    if (tree->metadata_allocator) {
-        wmem_unregister_callback(tree->metadata_allocator, tree->metadata_scope_cb_id);
-    }
-    if (tree->data_allocator) {
-        wmem_unregister_callback(tree->data_allocator, tree->data_scope_cb_id);
-    }
-    wmem_free(tree->metadata_allocator, tree);
-}
-
-bool
-wmem_tree_is_empty(wmem_tree_t *tree)
-{
-    return tree->root == NULL;
-}
-
-static bool
-count_nodes(const void *key , void *value , void *userdata)
-{
-    unsigned* count = (unsigned*)userdata;
-    (*count)++;
-    return false;
-}
-
-unsigned
-wmem_tree_count(wmem_tree_t* tree)
-{
-    unsigned count = 0;
-
-    /* Recursing through the tree counting each node is the simplest approach.
-       We don't keep track of the count within the tree because it can get
-       complicated with subtrees within the tree */
-    wmem_tree_foreach(tree, count_nodes, &count);
-
-    return count;
-}
 
 static wmem_tree_node_t *
 create_node(wmem_allocator_t *allocator, wmem_tree_node_t *parent, const void *key,
@@ -413,84 +344,6 @@ lookup_or_insert32(wmem_tree_t *tree, uint32_t key,
     return node->data;
 }
 
-static void *
-wmem_tree_lookup(wmem_tree_t *tree, const void *key, compare_func cmp)
-{
-    wmem_tree_node_t *node;
-
-    if (tree == NULL || key == NULL) {
-        return NULL;
-    }
-
-    node = tree->root;
-
-    while (node) {
-        int result = cmp(key, node->key);
-        if (result == 0) {
-            return node->data;
-        }
-        else if (result < 0) {
-            node = node->left;
-        }
-        else if (result > 0) {
-            node = node->right;
-        }
-    }
-
-    return NULL;
-}
-
-wmem_tree_node_t *
-wmem_tree_insert(wmem_tree_t *tree, const void *key, void *data, compare_func cmp)
-{
-    wmem_tree_node_t *node = tree->root;
-    wmem_tree_node_t *new_node = NULL;
-
-    /* is this the first node ?*/
-    if (!node) {
-        tree->root = create_node(tree->data_allocator, node, key,
-                data, WMEM_NODE_COLOR_BLACK, false);
-        return tree->root;
-    }
-
-    /* it was not the new root so walk the tree until we find where to
-     * insert this new leaf.
-     */
-    while (!new_node) {
-        int result = cmp(key, node->key);
-        if (result == 0) {
-            node->data = data;
-            node->is_removed = data ? false : true;
-            return node;
-        }
-        else if (result < 0) {
-            if (node->left) {
-                node = node->left;
-            }
-            else {
-                new_node = create_node(tree->data_allocator, node, key,
-                        data, WMEM_NODE_COLOR_RED, false);
-                node->left = new_node;
-            }
-        }
-        else if (result > 0) {
-            if (node->right) {
-                node = node->right;
-            }
-            else {
-                /* new node to the right */
-                new_node = create_node(tree->data_allocator, node, key,
-                        data, WMEM_NODE_COLOR_RED, false);
-                node->right = new_node;
-            }
-        }
-    }
-
-    /* node will now point to the newly created node */
-    rb_insert_case1(tree, new_node);
-
-    return new_node;
-}
 
 void
 wmem_tree_insert32(wmem_tree_t *tree, uint32_t key, void *data)
@@ -498,28 +351,6 @@ wmem_tree_insert32(wmem_tree_t *tree, uint32_t key, void *data)
     lookup_or_insert32(tree, key, NULL, data, false, true);
 }
 
-bool wmem_tree_contains32(wmem_tree_t *tree, uint32_t key)
-{
-    if (!tree) {
-        return false;
-    }
-
-    wmem_tree_node_t *node = tree->root;
-
-    while (node) {
-        if (key == GPOINTER_TO_UINT(node->key)) {
-            return true;
-        }
-        else if (key < GPOINTER_TO_UINT(node->key)) {
-            node = node->left;
-        }
-        else if (key > GPOINTER_TO_UINT(node->key)) {
-            node = node->right;
-        }
-    }
-
-    return false;
-}
 
 void *
 wmem_tree_lookup32(wmem_tree_t *tree, uint32_t key)
@@ -611,58 +442,6 @@ wmem_tree_lookup32_le(wmem_tree_t *tree, uint32_t key)
     }
 }
 
-void *
-wmem_tree_remove32(wmem_tree_t *tree, uint32_t key)
-{
-    void *ret = wmem_tree_lookup32(tree, key);
-    if (ret) {
-        /* Not really a remove, but set data to NULL to mark node with is_removed */
-        wmem_tree_insert32(tree, key, NULL);
-    }
-    return ret;
-}
-
-void
-wmem_tree_insert_string(wmem_tree_t* tree, const char* k, void* v, uint32_t flags)
-{
-    char *key;
-    compare_func cmp;
-
-    key = wmem_strdup(tree->data_allocator, k);
-
-    if (flags & WMEM_TREE_STRING_NOCASE) {
-        cmp = (compare_func)g_ascii_strcasecmp;
-    } else {
-        cmp = (compare_func)strcmp;
-    }
-
-    wmem_tree_insert(tree, key, v, cmp);
-}
-
-void *
-wmem_tree_lookup_string(wmem_tree_t* tree, const char* k, uint32_t flags)
-{
-    compare_func cmp;
-
-    if (flags & WMEM_TREE_STRING_NOCASE) {
-        cmp = (compare_func)g_ascii_strcasecmp;
-    } else {
-        cmp = (compare_func)strcmp;
-    }
-
-    return wmem_tree_lookup(tree, k, cmp);
-}
-
-void *
-wmem_tree_remove_string(wmem_tree_t* tree, const char* k, uint32_t flags)
-{
-    void *ret = wmem_tree_lookup_string(tree, k, flags);
-    if (ret) {
-        /* Not really a remove, but set data to NULL to mark node with is_removed */
-        wmem_tree_insert_string(tree, k, NULL, flags);
-    }
-    return ret;
-}
 
 static void *
 create_sub_tree(void* d)
@@ -742,129 +521,4 @@ wmem_tree_lookup32_array_le(wmem_tree_t *tree, wmem_tree_key_t *key)
     return wmem_tree_lookup32_array_helper(tree, key, wmem_tree_lookup32_le);
 }
 
-static bool
-wmem_tree_foreach_nodes(wmem_tree_node_t* node, wmem_foreach_func callback,
-        void *user_data)
-{
-    bool stop_traverse = false;
 
-    if (!node) {
-        return false;
-    }
-
-    if (node->left) {
-        if (wmem_tree_foreach_nodes(node->left, callback, user_data)) {
-            return true;
-        }
-    }
-
-    if (node->is_subtree) {
-        stop_traverse = wmem_tree_foreach((wmem_tree_t *)node->data,
-                callback, user_data);
-    } else if (!node->is_removed) {
-        /* No callback for "removed" nodes */
-        stop_traverse = callback(node->key, node->data, user_data);
-    }
-
-    if (stop_traverse) {
-        return true;
-    }
-
-    if(node->right) {
-        if (wmem_tree_foreach_nodes(node->right, callback, user_data)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool
-wmem_tree_foreach(wmem_tree_t* tree, wmem_foreach_func callback,
-        void *user_data)
-{
-    if(!tree)
-        return false;
-    if(!tree->root)
-        return false;
-
-    return wmem_tree_foreach_nodes(tree->root, callback, user_data);
-}
-
-static void wmem_print_subtree(wmem_tree_t *tree, uint32_t level, wmem_printer_func key_printer, wmem_printer_func data_printer);
-
-static void
-wmem_print_indent(uint32_t level) {
-    uint32_t i;
-    for (i=0; i<level; i++) {
-        printf("    ");
-    }
-}
-
-static void
-wmem_tree_print_nodes(const char *prefix, wmem_tree_node_t *node, uint32_t level,
-    wmem_printer_func key_printer, wmem_printer_func data_printer)
-{
-    if (!node)
-        return;
-
-    wmem_print_indent(level);
-
-    printf("%sNODE:%p parent:%p left:%p right:%p colour:%s key:%p %s:%p\n",
-            prefix,
-            (void *)node, (void *)node->parent,
-            (void *)node->left, (void *)node->right,
-            node->color?"Black":"Red", node->key,
-            node->is_subtree?"tree":"data", node->data);
-    if (key_printer) {
-        wmem_print_indent(level);
-        key_printer(node->key);
-        printf("\n");
-    }
-    if (data_printer && !node->is_subtree) {
-        wmem_print_indent(level);
-        data_printer(node->data);
-        printf("\n");
-    }
-
-    if (node->left)
-        wmem_tree_print_nodes("L-", node->left, level+1, key_printer, data_printer);
-    if (node->right)
-        wmem_tree_print_nodes("R-", node->right, level+1, key_printer, data_printer);
-
-    if (node->is_subtree)
-        wmem_print_subtree((wmem_tree_t *)node->data, level+1, key_printer, data_printer);
-}
-
-
-static void
-wmem_print_subtree(wmem_tree_t *tree, uint32_t level, wmem_printer_func key_printer, wmem_printer_func data_printer)
-{
-    if (!tree)
-        return;
-
-    wmem_print_indent(level);
-
-    printf("WMEM tree:%p root:%p\n", (void *)tree, (void *)tree->root);
-    if (tree->root) {
-        wmem_tree_print_nodes("Root-", tree->root, level, key_printer, data_printer);
-    }
-}
-
-void
-wmem_print_tree(wmem_tree_t *tree, wmem_printer_func key_printer, wmem_printer_func data_printer)
-{
-    wmem_print_subtree(tree, 0, key_printer, data_printer);
-}
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

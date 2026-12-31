@@ -135,18 +135,6 @@ sttype_slice_set1(stnode_t *node, stnode_t *entity, drange_node *rn)
 	g_slist_free(drange_list);
 }
 
-void
-sttype_slice_set_drange(stnode_t *node, stnode_t *field, drange_t *dr)
-{
-	slice_t		*slice;
-
-	slice = stnode_data(node);
-	ws_assert_magic(slice, SLICE_MAGIC);
-
-	slice->entity = field;
-
-	slice->drange = dr;
-}
 
 stnode_t *
 sttype_slice_entity(stnode_t *node)
@@ -156,13 +144,6 @@ sttype_slice_entity(stnode_t *node)
 	return slice->entity;
 }
 
-drange_t *
-sttype_slice_drange(stnode_t *node)
-{
-	slice_t *slice = node->data;
-	ws_assert_magic(slice, SLICE_MAGIC);
-	return slice->drange;
-}
 
 void
 sttype_register_slice(void)
@@ -177,16 +158,3 @@ sttype_register_slice(void)
 
 	sttype_register(&slice_type);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

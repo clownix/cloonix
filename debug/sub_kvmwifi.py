@@ -7,7 +7,7 @@ and unplugged with unplug, as an eth with a lan; an eth never goes on an
 air, a wlan never on a lan of eths, no item may be named kvmwifi, and an
 air holds kvm and cnt radios alike: a kvm radio goes on cntwifi. dump json
 carries the air of each radio, dump commands replays it, and each air has its
-capture fifo snf/<air>_0; the canvas, the /topo websocket, draws each wlan
+capture socket while sniffed; the canvas, the /topo websocket, draws each wlan
 with etype wlan and a link to its air. Two radios on one air ping each
 other and the ping is captured on the air; off the air, the ping fails. The
 kvm radios need nothing on the host; with mac80211_hwsim of the host, a cnt
@@ -31,17 +31,8 @@ def airs_of(name):
     raise Fail("%s is not in dump json" % name)
 
 
-def fifo(air):
-    return "/var/lib/cloonix/%s/snf/%s_0" % (NET, air)
-
-
-def wait_path(path, present, secs=15):
-    end = time.time() + secs
-    while time.time() < end:
-        if os.path.exists(path) == present:
-            return True
-        time.sleep(1)
-    return False
+def cap_sock(air):
+    return "/var/lib/cloonix/%s/snf/%s_0_pcap_sock" % (NET, air)
 
 
 def refused(r, words, what):
@@ -61,7 +52,7 @@ def wait_wlans(node, wlans, secs=60):
         if time.time() > end:
             raise Fail("no %s in %s after %d s:\n%s"
                        % (" ".join(wlans), node, secs, dev))
-        time.sleep(2)
+        time.sleep(0.2)
 
 
 def cell(node, iface):
@@ -82,7 +73,7 @@ def wait_cell(node, iface, want="", secs=40):
         got = cell(node, iface)
         if got and (not want or got == want):
             return got
-        time.sleep(2)
+        time.sleep(0.2)
     return cell(node, iface)
 
 
@@ -140,13 +131,14 @@ def host_module():
 
 
 def sub_kvmwifi():
+    need_kvm()
     clean(C, D, E)
     refused(cli("add", "kvm", "kvmwifi", "ram=1024", "cpu=1", "eth=1",
                 KVM_ROOTFS), "air of the kvm radios", "add kvm kvmwifi")
     refused(cli("add", "kvm", C, "ram=1024", "cpu=1", "eth=1", "wlan=5",
                 KVM_ROOTFS), "radios at most", "add kvm wlan=5")
     refused(cli("add", "kvm", C, "ram=1024", "cpu=1", "eth=1", "wlan=1",
-                "--no_qemu_ga", KVM_ROOTFS), "cloonix agent of a linux guest",
+                "--no_qemu_ga", KVM_ROOTFS), "made by its cloonix agent",
             "add kvm wlan= --no_qemu_ga")
     try:
         kvm(C, "wlan=1")
@@ -173,7 +165,7 @@ def sub_kvmwifi():
             if time.time() > end:
                 raise Fail("the /topo of the canvas lacks the wlans on their "
                            "airs %s" % " ".join(edges))
-            time.sleep(1)
+            time.sleep(0.2)
         must(cli("plug", C, "eth0", ELAN),
              "eth0 of %s onto %s" % (C, ELAN))
         refused(cli("plug", D, "wlan0", ELAN), "a wlan goes on an air",
@@ -198,11 +190,11 @@ def sub_kvmwifi():
                      "wlan=2"):
             if line not in listed:
                 raise Fail("dump commands lacks \"%s\":\n%s" % (line, listed))
-        if not TOY:
-            for air in ("kvmwifi", AIR2):
-                if not wait_path(fifo(air), True):
-                    raise Fail("the air %s has a radio and no %s"
-                               % (air, fifo(air)))
+        for air in ("kvmwifi", AIR2):
+            must(cli("cnf", air, "sniff=on"), "cnf %s sniff=on" % air)
+            if not TOY and not wait_path(cap_sock(air), True):
+                raise Fail("the air %s is sniffed and no %s"
+                           % (air, cap_sock(air)))
 
         # the medium: C wlan0 and D wlan1 on AIR2, one ad hoc cell, a ping
         must(cli("plug", C, "wlan0", AIR2),

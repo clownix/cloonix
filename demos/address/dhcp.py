@@ -5,8 +5,9 @@
 
 Five machines and three lans::
 
-  clientA -- lanA -- relay1 --                               lanC -- kea
-  clientB -- lanB -- relay2 --/
+  clientA -- lanA -- relay1 --+
+                              +-- lanC -- kea
+  clientB -- lanB -- relay2 --+
 
   lanA   10.1.0.0/24    relay1 eth0 is 10.1.0.1
   lanB   10.2.0.0/24    relay2 eth0 is 10.2.0.1
@@ -67,27 +68,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, create_cnt, erase_net,
-    in_parallel, net_answers, parse_bytes_line, show, step, story, trace,
-    trace_ssh, wait_ready, unavailable,
-    needs_subuid)
+    ACK_FAST, CLOONIX, NET, capturable, cli, create_cnt, erase_net, failed,
+    guarded, in_parallel, needs_subuid, net_answers, parse_bytes_line, put,
+    ssh, step, story, trace, unavailable, wait_ready)
 
 ROOTFS_CHOICES = ("dhcp_trixie",)
 
 HISTORY = """\
-BOOTP, RFC 951 by Bill Croft and John Gilmore in 1985, let a diskless
-machine ask the network who it was. DHCP, written by Ralph Droms as RFC
-1531 in 1993 and settled in RFC 2131 in 1997, kept the packet format
-and added leases and a pool: the four messages seen here, DISCOVER,
-OFFER, REQUEST, ACK, and the giaddr field a relay fills in. Kea is the
-Internet Systems Consortium server of 2014, the successor of the ISC
-dhcpd that Ted Lemon had maintained since the 1990s. dnsmasq is the
-work of Simon Kelley, published in 2001 for home routers; dhcpcd is by
-Roy Marples, and udhcpc belongs to busybox.
+BOOTP, by Bill Croft and John Gilmore in 1985, let a diskless machine ask the
+network who it was. Ralph Droms made DHCP of it in 1993, with leases and a
+pool. Kea is the server of the Internet Systems Consortium, dnsmasq the work
+of Simon Kelley for home routers.
 
-Today: every home router, campus and cloud network hands out addresses with
-it; a phone joining a wifi gets address, gateway and resolver in four packets,
-and the relay shown here is what lets one server serve hundreds of lans.
+Today: every home router, campus and cloud gives addresses with it; the relay
+shown here lets one server serve hundreds of lans.
 """
 
 CA, CB, R1, R2, KEA = "clientA", "clientB", "relay1", "relay2", "kea"
@@ -119,51 +113,6 @@ SUBNETS = [
 
 LEASE_SECONDS = 120
 
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
-
 def choose_rootfs():
     up, why = net_answers()
     if not up:
@@ -184,12 +133,9 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "dhcp_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get dhcp_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_dhcp_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_dhcp_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing"))
 
 def tools_present(node, *tools):
@@ -200,12 +146,9 @@ def tools_present(node, *tools):
         if r.returncode:
             unavailable("%s has no %s: this is not the dhcp image.\n"
                      "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "dhcp_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
+                     "cloonix get dhcp_trixie\n"
                      "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_dhcp_trixie.sh"
+                     "cd vm_create/cnt_kvm_demo && ./cnt_dhcp_trixie.sh"
                      % (node, t))
 
 def address(node):
@@ -575,7 +518,7 @@ esac
 exit 0
 """)
     ssh(node, "chmod 755 /tmp/udhcpc.sh")
-    ssh(node, "pkill -f udhcpc 2>/dev/null; true", check=False)
+    ssh(node, "pkill -f '[u]dhcpc' 2>/dev/null; true", check=False)
     ssh(node, "busybox udhcpc -i eth0 -n -q -t 5 -T 2 -s /tmp/udhcpc.sh "
               "</dev/null >/tmp/udhcpc.log 2>&1", check=False)
     return client_address(node)
@@ -588,7 +531,7 @@ def client_address(node):
     return None
 
 def drop_address(node):
-    ssh(node, "pkill -x dhcpcd 2>/dev/null; pkill -f udhcpc 2>/dev/null; true",
+    ssh(node, "pkill -x dhcpcd 2>/dev/null; pkill -f '[u]dhcpc' 2>/dev/null; true",
         check=False)
     ssh(node, "ip addr flush dev eth0", check=False)
 
@@ -756,9 +699,9 @@ def main():
 
     ok = bool(got_a and got_b and got_c)
     if not ok:
-        sys.exit("\nsomething did not work,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+        failed("\nsomething did not work,"
+               " see the history"
+               "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
 
     story("""
 the network is left up. Things to try, in rough order of how much
@@ -766,23 +709,23 @@ they teach:
 
   watch a renewal, which is two packets rather than four -- the client
   already knows who to ask, so it goes straight to REQUEST:
-    cloonix cli %s sniff kea eth0 --dump
-    cloonix cli %s ssh clientA "dhcpcd -4 -n eth0"
+cloonix cli %s sniff kea eth0 --dump
+cloonix cli %s ssh clientA "dhcpcd -4 -n eth0"
 
   break the return path and watch it fail in a way that looks like the
   client's fault. kea answers giaddr, so without this route the offer is
   written and dropped, and clientA retries for ever while the server log
   says it answered:
-    cloonix cli %s ssh kea "ip route del 10.1.0.0/24"
-    cloonix cli %s ssh clientA "dhcpcd -4 -1 -t 10 eth0"
+cloonix cli %s ssh kea "ip route del 10.1.0.0/24"
+cloonix cli %s ssh clientA "dhcpcd -4 -1 -t 10 eth0"
 
   move a client to the other lan and watch it get a different network from
   the same server, with nothing reconfigured anywhere:
-    cloonix cli %s unplug clientA eth0 lanA
-    cloonix cli %s plug clientA eth0 lanB
+cloonix cli %s unplug clientA eth0 lanA
+cloonix cli %s plug clientA eth0 lanB
 
   and read the server's own account of every decision:
-    cloonix cli %s ssh kea "cat /var/log/kea/kea-dhcp4.log"
+cloonix cli %s ssh kea "cat /var/log/kea/kea-dhcp4.log"
 """ % (NET, NET, NET, NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

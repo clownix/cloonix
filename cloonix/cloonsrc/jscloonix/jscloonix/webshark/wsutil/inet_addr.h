@@ -12,9 +12,6 @@
 
 #include <wireshark.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 typedef uint32_t ws_in4_addr;	/* 32 bit IPv4 address, in network byte order */
 
@@ -66,16 +63,6 @@ in6_addr_is_linklocal(const ws_in6_addr *a)
     return (a->bytes[0] == 0xfe) && ((a->bytes[1] & 0xc0) == 0x80);
 }
 
-static inline bool
-in6_addr_is_sitelocal(const ws_in6_addr *a)
-{
-    return (a->bytes[0] == 0xfe) && ((a->bytes[1] & 0xc0) == 0xc0);
-}
-
-static inline bool in6_addr_is_uniquelocal(const ws_in6_addr *a)
-{
-    return (a->bytes[0] & 0xfe) == 0xfc;
-}
 
 /**
  * Multicast
@@ -122,15 +109,12 @@ in6_addr_is_multicast(const ws_in6_addr *a)
 /*
  * Utility for CIDR notation of subnets
  */
-#define WS_INET_CIDRADDRSTRLEN  19
 
 /*
  * To check for errors set errno to zero before calling ws_inet_ntop{4,6}.
  * ENOSPC is set if the result exceeds the given buffer size.
  */
  
-const char *
-ws_inet_ntop4(const void *src, char *dst, size_t dst_size);
 
  
 const char *
@@ -144,8 +128,5 @@ ws_inet_pton4(const char *src, ws_in4_addr *dst);
 bool
 ws_inet_pton6(const char *src, ws_in6_addr *dst);
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif

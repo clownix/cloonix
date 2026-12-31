@@ -1,0 +1,33 @@
+name: fix_deaf_router
+about: |
+    exercise, find the fault: r2 and r3 are on one cable and are no neighbours
+
+    pc1 -- r1 -- r2 -- r3 -- pc3
+
+    OSPF runs on the three routers. r1 and r2 are neighbours; r2 and r3 ping
+    each other, send their hellos, and do not become neighbours. pc1 does not
+    reach pc3.
+
+nodes:
+    pc1:
+    r1: {frr: ospfd}
+    r2: {frr: ospfd}
+    r3: {frr: ospfd}
+    pc3:
+
+links:
+    lan1: [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    r1r2: [r1 10.0.12.1/30, r2 10.0.12.2/30]
+    r2r3: [r2 10.0.23.1/30, r3 10.0.23.2/30]
+    lan3: [r3 10.0.3.1/24, pc3 10.0.3.10/24 gw 10.0.3.1]
+
+tests:
+    - r2   ping -c 1 -W 1 10.0.23.2                             within 10
+    - r1   vtysh -c "show ip ospf neighbor" | grep -c Full      within 30   says 1
+    - r3   vtysh -c "show ip ospf neighbor" | grep -c Full      within 10   says 1
+    - pc1  ping -c 1 -W 1 10.0.3.10                             within 20
+
+try:
+    "what each of the two says in its hellos": sniff r2 eth1 --dump ip proto 89
+    "what r3 knows of its interfaces": ssh r3 vtysh -c "show ip ospf interface"
+    "the answer, when you have searched": ssh pc1 cat /answer

@@ -14,9 +14,6 @@
 
 #include <wsutil/wmem/wmem.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /**
  * @brief Fetch the current epan scope.
@@ -60,9 +57,6 @@ void
 wmem_enter_file_scope(void);
 
 
-void
-wmem_leave_file_scope(void);
-
 /* Scope Management */
 
 
@@ -70,24 +64,4 @@ void
 wmem_init_scopes(void);
 
 
-void
-wmem_cleanup_scopes(void);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
-
 #endif /* __WMEM_SCOPES_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

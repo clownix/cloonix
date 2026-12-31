@@ -1,0 +1,32 @@
+name: fix_going_round
+about: |
+    exercise, find the fault: a ping comes back with Time to live exceeded
+
+    pc1 -- r1 -- r2 -- r3 -- srv
+
+    Static routes, written in the /etc/routes.sh of each router. pc1 pings r3
+    and is answered. It pings srv, just behind r3, and a router says that the
+    packet has lived too long, on a way of three routers.
+
+nodes:
+    pc1:
+    r1: {run: sh /etc/routes.sh}
+    r2: {run: sh /etc/routes.sh}
+    r3: {run: sh /etc/routes.sh}
+    srv:
+
+links:
+    lan1: [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    w12:  [r1 10.0.12.1/30, r2 10.0.12.2/30]
+    w23:  [r2 10.0.23.1/30, r3 10.0.23.2/30]
+    lan2: [r3 10.0.2.1/24, srv 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - pc1  ping -c 1 -W 1 10.0.23.2   within 5
+    - srv  ping -c 1 -W 1 10.0.23.2   within 5
+    - pc1  ping -c 1 -W 1 10.0.2.10   within 5
+
+try:
+    "one ping on the cable of r1 to r2, and its ttl": sniff r1 eth1 --dump -v icmp
+    "each router on the way, asked in turn by a ttl that is short": ssh pc1 "for i in 1 2 3 4 5 6; do ping -n -c 1 -W 1 -t $i 10.0.2.10 | grep From; done"
+    "the answer, when you have searched": ssh pc1 cat /answer

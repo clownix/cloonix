@@ -5,22 +5,31 @@ need, printed one per line, relative to the root of the image.
     special_needs.py <image root> <needs file> <source>...
 
 Taken: every command of the image in a command position (line start, after
-; | & $( ` do then else) of a string of a source, docstrings, HISTORY and
-CARD left out, or of a shell script taken, unless the needs file says
-"!word" (a word of a configuration, not a command); every absolute path of
+; | & $( ` do then else or the "ssh <guest>" of a cloonix line, a quote
+before it ignored, nohup setsid timeout nice, these taken too) of a
+string of a source, docstrings, HISTORY, CARD and HANG_LOOK (what demolib
+runs in a hung guest, best effort: no ps nor tc brought for it) left out,
+or of a shell script taken, unless the needs file says "!word" (a word of a
+configuration, not a command); every absolute path of
 the image named there; the packages of the needs file, whole; the shared
-libraries of all that, transitively. usr and etc only, without doc, man,
+libraries of all that, transitively, and those a program taken names by
+their path (the one mptcpize preloads). usr and etc only, without doc, man,
 info, locale, lintian and the python test files. Standard library only.
 
 "?<glob>" in the needs file: a file of the packages matching it is taken
 only when its name, up to its first dot, is a word of a source.
 
 "@python" in the needs file: of the python of the image, only what the
-python scripts the demos write into the containers import, found by that
-python itself in a chroot of the image: a module of a package brings the
-whole package, encodings is whole; "@python:<module>" adds a module only
-imported at run time. The modules those scripts import are written to the
-file named by SPECIAL_NEEDS_PYMODS, for the check of the root of the toy.
+python scripts the demos write into the containers import, the code of a
+"python3 -c" included, and what a "python3 -m <module>" of the demos runs
+(the module run with --help, its own imports at run time with it), found
+by that python itself in a chroot of the image: a module of a package
+brings the whole package, encodings is whole; "@python:<module>" adds a
+module only imported at run time. The modules those scripts import are
+written to the file named by SPECIAL_NEEDS_PYMODS, for the check of the
+root of the toy. A module the image does not have is left to the other
+images of the toy, SPECIAL_NEEDS_OTHERS, when it has some: the check of the
+root of the toy imports it.
 """
 import ast
 import fnmatch
@@ -38,9 +47,22 @@ SKIP = ("usr/share/doc/", "usr/share/man/", "usr/share/info/",
         "usr/share/locale/", "usr/share/lintian/",
         "usr/share/python3/runtime.d/")
 WORD = re.compile(r"[A-Za-z0-9_.+/-]+")
-SHELL = re.compile(rb"#! ?\S*/(env )?(ba|da)?sh\b")
-CUT = re.compile(r"(?:^|[;&|`\n]|\$\(|\bdo\b|\bthen\b|\belse\b)\s*")
-PROSE = ("HISTORY", "CARD")
+# a shebang, or the mode line of a sourced library (ovs-lib: # -*- sh -*-)
+SHELL = re.compile(rb"#! ?\S*/(env )?(ba|da)?sh\b|#.*-\*-\s*(sh|shell-script)\s*-\*-")
+# a guest command written out: cloonix cli {NET} ssh r1 "service frr restart"
+CUT = re.compile(r"(?:^|[;&|`\n]|\$\(|\bdo\b|\bthen\b|\belse\b|"
+                 r"\bssh\s+[^\s\"';|&]+\s+)\s*")
+PROSE = ("HISTORY", "CARD", "HANG_LOOK")
+# python3 -m http.server, python3 -c 'import socket; ...'
+PY_M = re.compile(r"\bpython3\s+-m\s+([A-Za-z_][\w.]*)")
+PY_C = re.compile(r"\bpython3\s+-c\s+(['\"])(.+?)\1")
+# a command run through one of these is in second position: nohup iperf3 -s
+WRAP = re.compile(r"^(?:(?:nohup|setsid|exec|timeout [0-9.]+[smh]?|nice -n -?[0-9]+)\s+)+")
+# TOOL = "ovs-vsctl iperf3": the commands a toy demo declares (toylib)
+TOOL = re.compile(r"^TOOL\s*=\s*[\"']([^\"']*)[\"']", re.M)
+# a library a program names by its path, to preload (mptcpize) or dlopen
+SO_PATH = re.compile(rb"(?:/usr)?/lib/[A-Za-z0-9_.+/-]+\.so(?:\.[0-9]+)*"
+                     rb"(?![A-Za-z0-9_.+/-])")
 
 def canon(rel, links=None):
     """rel inside ROOT with every symlink followed; the file symlinks met
@@ -196,6 +218,20 @@ import importlib, sys, sysconfig
 direct = sys.argv[1].split(",") if sys.argv[1] else []
 cands = sys.argv[2].split(",") if sys.argv[2] else []
 soft = sys.argv[3].split(",") if sys.argv[3] else []
+mains = sys.argv[4].split(",") if sys.argv[4] else []
+if mains:
+    import runpy
+    out, sys.stdout = sys.stdout, sys.stderr
+    for m in mains:
+        sys.argv = [m, "--help"]
+        try:
+            importlib.import_module(m)
+            runpy.run_module(m, run_name="__main__", alter_sys=True)
+        except SystemExit:
+            pass
+        except Exception as e:
+            print("MISS -m %s %s: %s" % (m, type(e).__name__, e), file=out)
+    sys.stdout = out
 for m in direct:
     try:
         importlib.import_module(m)
@@ -224,17 +260,23 @@ for mod in list(sys.modules.values()):
         print("FILE " + f)
 """
 
-def py_closure(direct, cands, soft):
-    """The files of the python of the image that direct imports, run in a
-    chroot of the image; soft, the imports of the python programs taken,
-    as far as the image has them: (files, stdlib dirs, misses, soft ok)."""
+def py_closure(direct, cands, soft, mains=()):
+    """The files of the python of the image that direct imports and the
+    modules of mains run with --help, in a chroot of the image; soft, the
+    imports of the python programs taken, as far as the image has them:
+    (files, stdlib dirs, misses, soft ok)."""
     chroot = shutil.which("chroot", path="/usr/sbin:/sbin:/usr/bin:/bin")
     cmd = ["unshare", "-rm", chroot or "chroot", ROOT, "/usr/bin/python3",
            "-c", PYRUN,
            ",".join(sorted(direct)), ",".join(sorted(cands)),
-           ",".join(sorted(soft))]
-    r = subprocess.run(cmd, capture_output=True, text=True,
-                       env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+           ",".join(sorted(soft)), ",".join(sorted(mains))]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL,
+                           env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+    except subprocess.TimeoutExpired:
+        sys.exit("special_needs: python3 -m %s --help did not end in 60 s in "
+                 "a chroot of the image" % " ".join(sorted(mains)))
     if r.returncode != 0:
         sys.exit("special_needs: the python of the image does not run in a "
                  "chroot of it: %s" % (r.stderr.strip() or r.returncode))
@@ -296,19 +338,43 @@ def main():
             todo.append(real)
             if real.split("/")[-2] in ("bin", "sbin"):
                 sys.stderr.write("  %-28s for %s\n" % (real, why))
+            # what libcrypto dlopens, no DT_NEEDED names: its providers
+            # (legacy.so, loaded by python cryptography) and engines
+            if os.path.basename(real).startswith("libcrypto.so"):
+                for sub in ("ossl-modules", "engines-3"):
+                    d = os.path.join(os.path.dirname(real), sub)
+                    if os.path.isdir(os.path.join(ROOT, d)):
+                        for f in sorted(os.listdir(os.path.join(ROOT, d))):
+                            add(d + "/" + f, real)
 
     def scan(text, why):
         for w in WORD.findall(text):
             if w.startswith("/"):
                 add(w.rstrip(".,"), why)
         for seg in CUT.split(text):
-            words = [w for w in seg.split() if "=" not in w] or [""]
+            # the quote opening the guest command of an ssh line
+            seg = seg.strip().lstrip("\"'")
+            # the wrapper is a command too: timeout, nohup, setsid, nice
+            pre = WRAP.match(seg)
+            for w in pre.group(0).split() if pre else ():
+                if w in execs:
+                    add(execs[w], why)
+            words = [w for w in WRAP.sub("", seg).split()
+                     if "=" not in w] or [""]
             if words[0] in execs:
                 add(execs[words[0]], why)
 
     for src in sys.argv[3:]:
         for text in literals(src):
             scan(text, os.path.basename(src))
+        for decl in TOOL.findall(open(src).read()):
+            for t in decl.split():
+                if t not in execs:
+                    sys.stderr.write("special_needs: %s declares %s in TOOL, "
+                                     "the image has no such command\n"
+                                     % (os.path.basename(src), t))
+                    sys.exit(1)
+                add(execs[t], os.path.basename(src))
     cond = [n[1:].lstrip("/") for n in needs if n.startswith("?")]
     words = set()
     for src in sys.argv[3:]:
@@ -321,6 +387,13 @@ def main():
         if any(fnmatch.fnmatch(rel, c) for c in cond) and \
                 os.path.basename(rel).split(".")[0] not in words:
             left.add(os.path.basename(rel))
+            continue
+        # its directories too: an empty one (/etc/swanctl/conf.d) no file
+        # taken would bring
+        real = canon(rel)
+        if real and os.path.isdir(os.path.join(ROOT, real)):
+            if wanted(real):
+                take.add(real)
             continue
         add(p, "needs")
     if left:
@@ -350,6 +423,15 @@ def main():
             deps = elf_deps(full)
             if not deps:
                 continue
+            if rel.split("/")[-2] in ("bin", "sbin"):
+                with open(full, "rb") as f:
+                    named = set(SO_PATH.findall(f.read()))
+                for so in sorted(n.decode() for n in named):
+                    real = canon(so)
+                    if real and real not in take and os.path.isfile(
+                            os.path.join(ROOT, real)):
+                        sys.stderr.write("  %-28s named by %s\n" % (real, rel))
+                        add(so, rel)
             needed, rpath = deps
             origin = "/" + os.path.dirname(rel)
             # its own directory last: a private library is found there by the
@@ -365,23 +447,13 @@ def main():
                     add(hit, rel)
                 else:
                     missing.add("%s (for %s)" % (lib, rel))
-    drain()
-    if any(n == "@python" or n.startswith("@python:") for n in needs):
-        direct, cands, nb = set(), set(), 0
-        for src in sys.argv[3:]:
-            for text in literals(src):
-                got = py_imports(text)
-                if got:
-                    nb += 1
-                    direct |= got[0]
-                    cands |= got[1]
-        direct |= {n[len("@python:"):] for n in needs
-                   if n.startswith("@python:")}
-        direct.discard("__main__")
-        # the python programs taken (a package whole): what they import
+    def programs_imports(bin_only=False):
+        """What the python programs taken (osken-manager) import; bin_only,
+        those of a bin directory, not the modules of a package taken."""
         soft = set()
         for rel in sorted(take):
-            if rel.startswith("usr/lib/python3."):
+            if rel.startswith("usr/lib/python3.") or (
+                    bin_only and rel.split("/")[-2] not in ("bin", "sbin")):
                 continue
             full = os.path.join(ROOT, rel)
             if not os.path.isfile(full):
@@ -393,12 +465,39 @@ def main():
                 got = py_imports(open(full, errors="replace").read())
                 if got:
                     soft |= got[0] | got[1]
-        soft -= direct
         soft.discard("__main__")
-        files, std, miss, ok = py_closure(direct, cands, soft)
-        if miss:
+        return soft
+
+    def write_pymods(mods):
+        if os.environ.get("SPECIAL_NEEDS_PYMODS"):
+            with open(os.environ["SPECIAL_NEEDS_PYMODS"], "w") as f:
+                f.write("\n".join(sorted(mods)) + "\n")
+
+    drain()
+    if any(n == "@python" or n.startswith("@python:") for n in needs):
+        direct, cands, mains, nb = set(), set(), set(), 0
+        for src in sys.argv[3:]:
+            for text in literals(src):
+                mains.update(PY_M.findall(text))
+                for code in [c for _, c in PY_C.findall(text)] + [text]:
+                    got = py_imports(code)
+                    if got:
+                        nb += 1
+                        direct |= got[0]
+                        cands |= got[1]
+        direct |= {n[len("@python:"):] for n in needs
+                   if n.startswith("@python:")}
+        direct.discard("__main__")
+        # the python programs taken (a package whole): what they import
+        soft = programs_imports() - direct
+        files, std, miss, ok = py_closure(direct, cands, soft, mains)
+        if miss and not os.environ.get("SPECIAL_NEEDS_OTHERS"):
             sys.exit("special_needs: the python of the image misses what a "
                      "demo script imports: %s" % "; ".join(miss))
+        if miss:
+            sys.stderr.write("  TOY-PY not in this image, left to %s: %s\n"
+                             % (os.environ["SPECIAL_NEEDS_OTHERS"].strip(),
+                                "; ".join(miss)))
         files, pkgs = py_take(files, std)
         for f in sorted(files):
             add(f, "python")
@@ -411,16 +510,27 @@ def main():
                    if os.path.isfile(os.path.join(ROOT, f)))
         sys.stderr.write("  TOY-PY %d scripts import: %s\n"
                          % (nb, " ".join(sorted(direct))))
+        if mains:
+            sys.stderr.write("  TOY-PY python3 -m: %s\n"
+                             % " ".join(sorted(mains)))
         if ok:
             sys.stderr.write("  TOY-PY the python programs taken import: %s\n"
                              % " ".join(sorted(m for m in ok if "." not in m)))
         sys.stderr.write("  TOY-PY %d files, %d kB, whole packages: %s\n"
                          % (len(files), size // 1024,
                             " ".join(sorted(os.path.basename(p) for p in pkgs))))
-        if os.environ.get("SPECIAL_NEEDS_PYMODS"):
-            with open(os.environ["SPECIAL_NEEDS_PYMODS"], "w") as f:
-                f.write("\n".join(sorted(direct | ok)) + "\n")
+        write_pymods(direct | ok | mains)
         drain()
+    elif os.path.isfile(os.path.join(ROOT, "usr/bin/python3")):
+        # the python of the image taken whole: what its programs import, as
+        # far as the image has it, tried in the root of the toy all the same
+        soft = programs_imports(bin_only=True)
+        if soft:
+            ok = py_closure(set(), set(), soft)[3]
+            if ok:
+                sys.stderr.write("  TOY-PY the python programs taken import: %s\n"
+                                 % " ".join(sorted(m for m in ok if "." not in m)))
+                write_pymods(ok)
     if missing:
         sys.exit("special_needs: not in the image: %s"
                  % ", ".join(sorted(missing)))

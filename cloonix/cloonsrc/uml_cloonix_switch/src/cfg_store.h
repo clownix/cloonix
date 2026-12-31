@@ -1,4 +1,5 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+#include "log_tail.h"
 struct t_vm;
 
 typedef struct t_wake_up_eths
@@ -6,13 +7,8 @@ typedef struct t_wake_up_eths
   int llid;
   int tid;
   int state;
-  int eth_count;
   int pid_count;
-  int nb_reqs_with_no_resp;
-  long long automate_abs_beat; 
-  int automate_ref;
   char name[MAX_NAME_LEN];
-  char error_report[MAX_PRINT_LEN];
   long long abs_beat; 
   int ref;
   int destroy_requested;
@@ -41,29 +37,42 @@ typedef struct t_vm
   int vm_to_be_killed;
   int vm_poweroff_done;
   int count_no_pid_yet;
-  int qemu_shutdown_seen;
-  int qmp_conn;
+  int kvm_off_seen;
+  int order_conn;
   t_wake_up_eths *wake_up_eths;
   int pid;
   int ram;
-  int mem_rss;
   int cpu;
   unsigned long previous_utime;
   unsigned long previous_cutime;
   unsigned long previous_stime;
   unsigned long previous_cstime;
   char **launcher_argv; 
+  /* a clone makes its disk */
+  int disk_made;
   struct t_vm *prev;
   struct t_vm *next;
   int qga_silent_beats;
   int qga_retry;
-  /* a reboot asked by the user: the silence of its agent is expected */
-  uint64_t reboot_asked_ms;
+  /* what it writes on its stderr, read up to there */
+  long kvm_said_off;
+  int kvm_said_beat;
+  t_log_fold kvm_fold;
+  int birth;
 } t_vm;
+
+/* a kvm for a timer: one deleted may have its name taken again */
+typedef struct t_vm_ref
+  {
+  char name[MAX_NAME_LEN];
+  int birth;
+  } t_vm_ref;
+t_vm_ref *cfg_vm_ref(t_vm *vm);
+t_vm *cfg_vm_of_ref(t_vm_ref *ref);
+
 typedef struct t_cfg
   {
   t_topo_clc clc;
-  int lock_fd;
   int nb_vm;
   t_vm *vm_head;
   } t_cfg;
@@ -82,7 +91,7 @@ int  cfg_get_web_port(void);
 
 char *cfg_get_ctrl_doors_sock(void);
 
-int cfg_set_vm(t_topo_kvm *kvm, int vm_id, int llid); 
+t_vm *cfg_set_vm(t_topo_kvm *kvm, int vm_id);
 
 int cfg_unset_vm(t_vm *vm);
 
@@ -93,8 +102,9 @@ void cfg_set_vm_locked(t_vm *vm);
 void cfg_reset_vm_locked(t_vm *vm);
 t_vm   *cfg_get_first_vm(int *nb);
 
-void cfg_set_lock_fd(int fd);
 int  cfg_alloc_obj_id(void);
+/* an alloc finds one, and the one after it */
+int  cfg_obj_id_left(void);
 void cfg_free_obj_id(int vm_id);
 
 t_zombie *cfg_is_a_zombie(char *name);
@@ -111,20 +121,30 @@ char *cfg_get_version(void);
 
 void cfg_init(void);
 
-int32_t cfg_get_trace_fd_qty(int type);
 
 t_topo_info *cfg_produce_topo_info(void);
 void cfg_topo_endp_push(char *name, int num, int type, char *lan);
 
 int cfg_zombie_qty(void);
+int cfg_newborn_qty(void);
 
 void recv_init(void);
+int recv_hold_during_del_all(int llid, int len, char *buf);
+int get_killing_cloonix(void);
+int get_inhib_new_clients(void);
+const char *inhib_reason(void);
+void recv_held_drop_llid(int llid);
 void recv_coherency_lock(void);
 void recv_coherency_unlock(void);
+int refuse_not_ready(int llid, int tid);
 t_vm   *cfg_get_first_vm(int *nb);
+int cfg_name_fits(char *name);
+/* 0, and in use what it is: 1 no item may have it, 2 a c2c, 3 another item */
 int cfg_name_is_in_use(int is_lan, char *name, char *use);
+/* the same, said to who adds an item of that name */
+int cfg_name_is_taken(char *name, char *use);
 int cfg_name_is_iface(char *name);
-void cfg_send_vm_evt_qmp_conn_ok(char *name);
+void cfg_send_vm_evt_order_conn_ok(char *name);
 void cfg_send_vm_evt_cloonix_ga_ping_ok(char *name);
 void cfg_send_vm_evt_cloonix_ga_ping_ko(char *name);
 void cfg_hysteresis_send_topo_info(void);

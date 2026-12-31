@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
 # cloonix_files.py - the two-pane file manager of "cloonix cli <net> files".
 import os
 import json
 import queue
+import shlex
 import shutil
 import tempfile
 import threading
@@ -42,11 +42,8 @@ HELP = (
     ("F2 or r", "read the directory again"),
     ("g or F9", "type a path to go to, in the active pane"),
     ("F1 or ?", "this"),
-    ("F10 or q", "leave -- if F10 does nothing the terminal took it, use q"),
+    ("F10 or q", "leave, q when the terminal keeps F10 for itself"),
 )
-
-OLD_GUEST = ("this guest answers no LIST: its insider iso predates the "
-             "files verb.\nRebuild it (cmd_mk_iso) and restart the guest.")
 
 def at(row, col):
     return "\x1b[%d;%dH" % (row, col)
@@ -58,23 +55,19 @@ UNI = {"h": "\u2500", "v": "\u2502", "tl": "\u250c", "tr": "\u2510",
 ASC = {"h": "-", "v": "|", "tl": "+", "tr": "+", "bl": "+", "br": "+",
        "lt": "+", "rt": "+", "up": "+"}
 
+def clean(text):
+    """A name as the screen can take it, a control character is a ?."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
 def frame_set():
     """Which of the two alphabets the terminal can show."""
-    if os.name == "nt":
-        try:
-            import ctypes
-            if ctypes.WinDLL("kernel32").GetConsoleOutputCP() == 65001:
-                return UNI
-        except Exception:
-            pass
-        return ASC
     charset = (os.environ.get("LC_ALL") or os.environ.get("LC_CTYPE") or
                os.environ.get("LANG") or "")
     if ("." in charset) and ("utf" not in charset.lower()):
         return ASC
     return UNI
 
-# Keys, as names, on both platforms.
+# Keys, as names.
 SEQ = {
     "[A": "up", "[B": "down", "[C": "right", "[D": "left",
     "[H": "home", "[F": "end",
@@ -89,11 +82,8 @@ SEQ = {
 }
 
 class Keyboard:
-    """A daemon thread reads stdin and a queue hands the bytes over: select()
-    does not work on a windows console handle, and only the wait after 0x1b
-    tells the escape key from an arrow, which the timeout of the queue
-    gives.
-    """
+    """A thread reads stdin into a queue, whose timeout tells the escape key
+    from an arrow."""
 
     def __init__(self):
         self.q = queue.Queue()
@@ -134,6 +124,10 @@ class Keyboard:
                 return "back"
             if b == 3:
                 return "quit"        # raw mode: ctrl-c arrives here
+            if b >= 0xc0:            # utf-8: the bytes that follow are there
+                more = 1 + (b >= 0xe0) + (b >= 0xf0)
+                got = [self._get(0.05) or 0 for _ in range(more)]
+                return bytes([b] + got).decode("utf-8", "replace")
             return chr(b)
         nxt = self._get(0.05)
         if nxt is None:
@@ -156,29 +150,10 @@ class Keyboard:
             seq += chr(nxt)
         return "unknown"
 
-def join_sep(base, leaf, sep):
-    if base.endswith(sep):
-        return base + leaf
-    return base + sep + leaf
-
-def parent_sep(path, sep):
-    if sep == "\\":
-        if (len(path) <= 3) and (path[1:2] == ":"):
-            return path
-        cut = path.rstrip("\\").rfind("\\")
-        if cut < 0:
-            return path
-        if (cut == 2) and (path[1:2] == ":"):
-            return path[:3]
-        return path[:cut] or "\\"
-    if path == "/":
-        return "/"
-    cut = path.rstrip("/").rfind("/")
-    return path[:cut] or "/"
-
 # One directory, read from wherever it is.
 def host_list(path):
     rows = []
+    path = os.path.abspath(os.path.expanduser(path))
     for name in os.listdir(path):
         full = os.path.join(path, name)
         try:
@@ -192,18 +167,11 @@ def host_list(path):
         else:
             kind = "f"
         rows.append({"name": name, "type": kind, "size": st.st_size})
-    return rows, os.path.abspath(path)
+    return rows, path
 
 def guest_list(cli, mkleg, path):
-    """One LIST on a leg of its own.
-
-    The guest server takes one opcode per connection and closes, so every
-    listing opens a leg exactly as every scp does.
-    """
-    leg = mkleg()
-    try:
-        leg.no_timeout()
-        cxp = cli.Cxp(leg)
+    """One LIST on a leg of its own."""
+    with cli.Cxp(mkleg()) as cxp:
         cxp.send(cli.OP_LIST, {"path": path})
         rows, real = [], path
         while True:
@@ -212,7 +180,12 @@ def guest_list(cli, mkleg, path):
                 raise IOError("the guest closed the listing")
             op, payload = got
             if op == cli.OP_GENTRY:
-                rows.append(json.loads(payload.decode("utf-8", "replace")))
+                one = json.loads(payload.decode("utf-8", "replace"))
+                # a name is joined to a path of this machine by a copy
+                if "/" in one["name"] or one["name"] in ("", ".", ".."):
+                    raise IOError("the guest lists a name that is a path: %r"
+                                  % one["name"])
+                rows.append(one)
             elif op == cli.OP_EXIT:
                 try:
                     real = json.loads(payload.decode()).get("path") or path
@@ -220,39 +193,25 @@ def guest_list(cli, mkleg, path):
                     pass
                 return rows, real
             elif op == cli.OP_ERROR:
-                try:
-                    txt = json.loads(payload.decode()).get("txt", "")
-                except ValueError:
-                    txt = payload.decode("utf-8", "replace")
-                if "unexpected first opcode" in txt:
-                    raise IOError(OLD_GUEST)
-                raise IOError(txt)
-    finally:
-        leg.close()
+                raise IOError(cli.guest_says(payload))
 
 class Pane:
-    """A directory, a cursor in it, and where the window onto it starts.
+    """A directory, a cursor in it, where the window onto it starts; mkleg is
+    None for this machine."""
 
-    A pane also holds what its side is: the leg factory into that guest, or
-    None for this machine, and whether that guest is windows. Two guest
-    panes are two different guests, so neither can be a global."""
-
-    def __init__(self, tag, lister, sep, mkleg=None):
+    def __init__(self, tag, lister, mkleg=None):
         self.tag = tag
         self.label = tag        # what the top bar says over this panel
         self.lister = lister
-        self.sep = sep
         self.mkleg = mkleg
         self.host = mkleg is None
-        self.is_win = False
         self.path = ""
         self.rows = []
         self.cur = 0
         self.top = 0
 
     def load(self, path=None, keep=None):
-        """Read a directory. keep is a name to leave the cursor on, which is
-        what puts it back on the directory just left when going up."""
+        """Read a directory, the cursor on the name keep."""
         want = self.path if path is None else path
         rows, real = self.lister(want)
         rows.sort(key=lambda e: (e.get("type") != "d", e["name"].lower()))
@@ -270,7 +229,12 @@ class Pane:
         return self.rows[self.cur] if self.rows else None
 
     def child(self, name):
-        return join_sep(self.path, name, self.sep)
+        return os.path.join(self.path, name)
+
+    def up(self):
+        """To the parent, the cursor on the directory just left."""
+        self.load(os.path.dirname(self.path) or "/",
+                  keep=os.path.basename(self.path))
 
     def move(self, delta, height):
         if not self.rows:
@@ -299,8 +263,7 @@ class Screen:
         return max(1, self.lines - 8)
 
     def cells(self):
-        """The two panel widths. Together they are the screen: each panel
-        carries its own frame and the two meet in the middle, as in mc."""
+        """The two panel widths, together the screen."""
         left = max(20, self.cols // 2)
         return left, max(20, self.cols - left)
 
@@ -336,7 +299,7 @@ class Screen:
         if idx < len(pane.rows):
             e = pane.rows[idx]
             kind = e.get("type")
-            name = {"d": "/", "l": "@"}.get(kind, " ") + e["name"]
+            name = {"d": "/", "l": "@"}.get(kind, " ") + clean(e["name"])
             if e["name"] == "..":
                 size = "UP--DIR"
             elif kind == "d":
@@ -367,7 +330,7 @@ class Screen:
         else:
             what = {"d": "SUB-DIR", "l": "SYMLINK"}.get(
                 e.get("type"), self.cli.human(e.get("size", 0)))
-            text = "%s  %s" % (e["name"], what)
+            text = "%s  %s" % (clean(e["name"]), what)
         room = max(1, width - 3)
         v = self.fr["v"]
         return BLUE + v + " " + "%-*s" % (room, text[:room]) + v
@@ -394,7 +357,8 @@ class Screen:
             act = pane is active
             count = max(0, len(pane.rows) - 1)
             out.append(at(2, col)
-                       + self._frame(width, ("tl", "tr"), pane.path, act))
+                       + self._frame(width, ("tl", "tr"), clean(pane.path),
+                                     act))
             out.append(at(3, col) + self._head(width))
             for line in range(height):
                 out.append(at(4 + line, col)
@@ -406,7 +370,8 @@ class Screen:
                 "%d item%s" % (count, "" if count == 1 else "s")))
         out.append(at(self.lines - 1, 1) + BLUE
                    + " %-*s" % (max(0, self.cols - 1),
-                                message[:self.cols - 1]))
+                                clean(message.partition("\n")[0])
+                                [:self.cols - 1]))
         out.append(at(self.lines, 1) + self._keybar() + NORMAL)
         os.write(1, "".join(out).encode("utf-8", "replace"))
 
@@ -432,8 +397,7 @@ class Screen:
         return out, row, col, width
 
     def _buttons(self, row, col, width, names):
-        """The foot of a dialog. The first name is the one Enter presses,
-        which is what the angle brackets mc puts round it mean."""
+        """The foot of a dialog, the first name the one Enter presses."""
         plain, shown = [], []
         for i, name in enumerate(names):
             one = ("[< %s >]" % name) if not i else ("[ %s ]" % name)
@@ -443,15 +407,13 @@ class Screen:
         return at(row, col + 1) + DIALOG + " " * pad + "   ".join(shown)
 
     def dialog(self, title, prompt, seed, keys):
-        """One typed line: a path to go to, a name to create. Its own little
-        loop, the main one reading keys as names and this needing them as
-        characters."""
+        """One typed line: a path to go to, a name to create."""
         width = min(max(46, len(prompt) + 10), self.cols - 4)
         text = seed
         while True:
             out, row, col, width = self._box(title, width, 7)
             field = width - 6
-            shown = text[-field:]
+            shown = clean(text[-field:])
             out.append(at(row + 2, col + 3) + DIALOG
                        + prompt[:width - 6])
             out.append(at(row + 3, col + 3) + CYAN + "%-*s" % (field, shown))
@@ -467,15 +429,15 @@ class Screen:
                 return None
             if k == "back":
                 text = text[:-1]
-            elif (len(k) == 1) and (k >= " "):
+            elif (len(k) == 1) and k.isprintable():
                 text += k
 
     def confirm(self, title, question, keys):
-        """Yes or no, on the keys mc takes: y, n, Enter for the button the
-        angle brackets are round, Esc for the other one."""
+        """Yes or no: y or Enter, n or Esc."""
         width = min(max(46, len(question) + 10), self.cols - 4)
         out, row, col, width = self._box(title, width, 6)
-        out.append(at(row + 2, col + 3) + DIALOG + question[:width - 6])
+        out.append(at(row + 2, col + 3) + DIALOG
+                   + clean(question)[:width - 6])
         out.append(self._buttons(row + 4, col, width, ("Yes", "No")))
         os.write(1, "".join(out).encode("utf-8", "replace"))
         while True:
@@ -496,72 +458,60 @@ class Screen:
         os.write(1, "".join(out).encode("utf-8", "replace"))
         keys.key()
 
-def guest_exec(cli, pane, cmd):
-    """A command in the pane's guest, for the two things no opcode covers:
-    making a directory and removing one. Both ends run it through their
-    shell, /bin/sh on linux and cmd.exe on windows, so the quoting is
-    that shell's."""
-    leg = pane.mkleg()
+def tried(fn, *args, **kw):
+    """fn done: "" or why it could not be."""
     try:
-        leg.no_timeout()
-        cxp = cli.Cxp(leg)
-        cxp.send(cli.OP_EXEC, {"cmd": cmd})
-        err = bytearray()
-        rc = cxp.pump(lambda b: None, lambda b: err.extend(b))
-        return rc, err.decode("utf-8", "replace").strip()
-    finally:
-        leg.close()
+        fn(*args, **kw)
+    except OSError as err:
+        return "%s" % err
+    return ""
+
+def guest_exec(cli, pane, cmd, what):
+    """A command in the guest of the pane: "" or why it has failed."""
+    err = bytearray()
+    try:
+        with cli.Cxp(pane.mkleg()) as cxp:
+            cxp.send(cli.OP_EXEC, {"cmd": cmd})
+            rc = cxp.pump(lambda b: None, err.extend)
+    except OSError as gone:
+        return "%s" % gone
+    return rc and (err.decode("utf-8", "replace").strip() or
+                   "%s failed, code %d" % (what, rc)) or ""
 
 def do_delete(cli, pane, entry):
-    name = entry["name"]
-    target = pane.child(name)
-    if pane.host:
-        try:
-            if (entry["type"] == "d") and not os.path.islink(target):
-                shutil.rmtree(target)
-            else:
-                os.remove(target)
-        except OSError as err:
-            return "%s" % err
-        return "deleted %s" % name
-    if pane.is_win:
-        cmd = ('rd /s /q "%s"' % target if entry["type"] == "d"
-               else 'del /f /q "%s"' % target)
-    else:
-        cmd = 'rm -rf "%s"' % target
-    rc, err = guest_exec(cli, pane, cmd)
-    if rc:
-        return err or ("delete failed, code %d" % rc)
-    return "deleted %s" % name
+    target = pane.child(entry["name"])
+    whole = entry["type"] == "d" and not os.path.islink(target)
+    return (tried(shutil.rmtree if whole else os.remove, target) if pane.host
+            else guest_exec(cli, pane, "rm -rf " + shlex.quote(target),
+                            "delete")) or "deleted %s" % entry["name"]
 
 def do_mkdir(cli, pane, name):
     target = pane.child(name)
-    if pane.host:
-        try:
-            os.makedirs(target)
-        except OSError as err:
-            return "%s" % err
-        return "created %s" % name
-    cmd = ('md "%s"' % target) if pane.is_win else ('mkdir -p "%s"' % target)
-    rc, err = guest_exec(cli, pane, cmd)
-    if rc:
-        return err or ("mkdir failed, code %d" % rc)
-    return "created %s" % name
+    return (tried(os.makedirs, target) if pane.host else guest_exec(
+        cli, pane, "mkdir -p " + shlex.quote(target), "mkdir")) or \
+        "created %s" % name
 
 def run_plain(cli, keys, saved, fn):
-    """Out of the full screen for the length of a transfer, so the progress
-    line the client already writes is the one the user watches, and back
-    afterwards. Returns what fn returned and the new raw-mode token."""
+    """fn out of the full screen, for the progress line of a transfer: what it
+    returned and the new raw-mode token."""
     os.write(1, (NORMAL + ALT_OFF + CUR_ON).encode())
-    cli.raw_mode_off(saved)
+    # a ctrl-c is a signal from here to raw_mode_on: it stops fn, no more
     try:
+        cli.raw_mode_off(saved)
         rc = fn()
     except (OSError, IOError) as err:
-        os.write(2, ("%s\n" % err).encode())
+        os.write(2, ("%s\n" % cli.clean(err)).encode())
         rc = 2
-    if rc:
-        os.write(2, b"\n-- that failed, press a key --")
-    saved = cli.raw_mode_on()
+    except KeyboardInterrupt:
+        rc = 130
+    while True:
+        try:
+            if rc:
+                os.write(2, b"\n-- that failed, press a key --")
+            saved = cli.raw_mode_on()
+            break
+        except KeyboardInterrupt:
+            continue
     if rc:
         keys.drain()
         keys.key()
@@ -569,24 +519,11 @@ def run_plain(cli, keys, saved, fn):
     return rc, saved
 
 def copy_action(cli, src, dst, entry):
-    """What F5 runs, built from the client's own scp functions.
-
-    Up, down, or both: no opcode carries a file from one guest to another,
-    so guest to guest is a get into a directory here and a put out of it.
-    The file crosses this machine and needs room on it."""
+    """What F5 runs: an scp up, down, or both by a directory here from one
+    guest to another."""
     name = entry["name"]
-    is_dir = entry["type"] == "d"
-
-    def put(mkleg, local, where):
-        if is_dir:
-            return cli.scp_put_dir(mkleg, local, where)
-        return cli.scp_put(mkleg, local, where)
-
-    def get(mkleg, rpath, where):
-        if is_dir:
-            return cli.scp_get_dir(mkleg, rpath, where)
-        return cli.scp_get(mkleg, rpath, where)
-
+    put, get = (cli.scp_put_dir, cli.scp_get_dir) if entry["type"] == "d" \
+        else (cli.scp_put, cli.scp_get)
     if src.host:
         local = os.path.join(src.path, name)
         return lambda: put(dst.mkleg, local, dst.path)
@@ -596,43 +533,37 @@ def copy_action(cli, src, dst, entry):
     def down_and_up():
         tmp = tempfile.mkdtemp(prefix="cloonix-files-")
         try:
-            rc = get(src.mkleg, src.child(name), tmp)
-            if rc:
-                return rc
-            return put(dst.mkleg, os.path.join(tmp, name), dst.path)
+            return get(src.mkleg, src.child(name), tmp) or put(dst.mkleg, os.path.join(tmp, name), dst.path)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     return down_and_up
 
 def guest_pane(cli, mkleg_for, vm):
-    """One guest side, opened at its home directory. What kind of guest it
-    is comes from the path it answers with: a drive letter is windows."""
+    """One guest side, opened at its home directory."""
     mkleg = mkleg_for(vm)
-    pane = Pane(vm, lambda p: guest_list(cli, mkleg, p), "/", mkleg)
+    pane = Pane(vm, lambda p: guest_list(cli, mkleg, p), mkleg)
     pane.load("~")
-    if pane.path[1:2] == ":":
-        pane.sep = "\\"
-        pane.is_win = True
-    pane.label = "%s   %s guest" % (vm, "windows" if pane.is_win else "linux")
+    pane.label = "%s   guest" % vm
     return pane
 
 def run(cli, mkleg_for, vms):
-    """Entry point of the verb. cli is the client module, which owns the
-    transfers, the raw mode and the leg; mkleg_for(vm) makes a leg factory.
-
-    vms is one guest name, this machine taking the left pane, or two, both
-    panes being guests."""
+    """One guest beside this machine, or two; cli is the client module,
+    mkleg_for(vm) makes a leg factory."""
     try:
         if len(vms) > 1:
             left = guest_pane(cli, mkleg_for, vms[0])
             right = guest_pane(cli, mkleg_for, vms[1])
         else:
-            left = Pane("host", host_list, os.sep)
+            left = Pane("host", host_list)
             left.load(os.getcwd())
             right = guest_pane(cli, mkleg_for, vms[0])
-    except (OSError, IOError) as err:
-        os.write(2, ("%s\n" % err).encode())
+    except ConnectionError as err:
+        at = cli.CTX
+        return cli.fault(*cli.connect_error(at["ip"], at["port"], err,
+                                            at["net"]))
+    except OSError as err:
+        os.write(2, ("%s\n" % cli.clean(err)).encode())
         return 2
 
     saved = cli.raw_mode_on()
@@ -651,95 +582,53 @@ def run(cli, mkleg_for, vms):
             active.move(0, height)
             screen.paint(left, right, active, message)
             k = keys.key()
-            message = ""
+            message, e = "", active.entry()
+            many = len(active.rows)
+            step = {"up": -1, "k": -1, "down": 1, "j": 1, "pgup": -height,
+                    "pgdn": height, "home": -many, "end": many}.get(k)
             if k in ("quit", "q", "f10"):
                 break
             if k == "tab":
                 active, other = other, active
             elif k in ("f1", "?"):
                 screen.help(keys)
-            elif k in ("up", "k"):
-                active.move(-1, height)
-            elif k in ("down", "j"):
-                active.move(1, height)
-            elif k == "pgup":
-                active.move(-height, height)
-            elif k == "pgdn":
-                active.move(height, height)
-            elif k == "home":
-                active.move(-len(active.rows), height)
-            elif k == "end":
-                active.move(len(active.rows), height)
+            elif step:
+                active.move(step, height)
+            elif k in ("back", "left", "h") or e and e["name"] == ".." and \
+                    k in ("enter", "right", "l"):
+                message = tried(active.up)
             elif k in ("enter", "right", "l"):
-                e = active.entry()
-                if e and e["type"] == "d":
-                    try:
-                        if e["name"] == "..":
-                            leaf = os.path.basename(
-                                active.path.rstrip(active.sep))
-                            active.load(parent_sep(active.path, active.sep),
-                                        keep=leaf)
-                        else:
-                            active.load(active.child(e["name"]))
-                    except (OSError, IOError) as err:
-                        message = "%s" % err
-            elif k in ("back", "left", "h"):
-                try:
-                    leaf = os.path.basename(active.path.rstrip(active.sep))
-                    active.load(parent_sep(active.path, active.sep), keep=leaf)
-                except (OSError, IOError) as err:
-                    message = "%s" % err
+                if e and e["type"] in ("d", "l"):
+                    message = tried(active.load, active.child(e["name"]))
             elif k in ("f2", "r"):
-                try:
-                    keep = active.entry()["name"] if active.entry() else None
-                    active.load(keep=keep)
-                except (OSError, IOError) as err:
-                    message = "%s" % err
+                message = tried(active.load, keep=e and e["name"])
             elif k in ("f9", "g"):
                 want = screen.dialog("Change directory", "Path:",
                                      active.path, keys)
                 if want:
-                    try:
-                        active.load(want)
-                    except (OSError, IOError) as err:
-                        message = "%s" % err
-            elif k in ("f5", "c"):
-                e = active.entry()
-                if (not e) or (e["name"] == ".."):
-                    message = "nothing selected"
-                else:
-                    fn = copy_action(cli, active, other, e)
-                    rc, saved = run_plain(cli, keys, saved, fn)
-                    message = ("copied %s" % e["name"]) if not rc else \
-                              ("%s was not copied" % e["name"])
-                    try:
-                        other.load(keep=e["name"])
-                    except (OSError, IOError) as err:
-                        message = "%s" % err
+                    message = tried(active.load, want)
             elif k in ("f7", "m"):
                 name = screen.dialog("Create a new directory", "Name:",
                                      "", keys)
                 if name:
                     message = do_mkdir(cli, active, name)
-                    try:
-                        active.load(keep=name)
-                    except (OSError, IOError) as err:
-                        message = "%s" % err
+                    message = tried(active.load, keep=name) or message
+            elif k in ("f5", "c", "f8", "d") and (
+                    not e or e["name"] == ".."):
+                message = "nothing selected"
+            elif k in ("f5", "c"):
+                rc, saved = run_plain(cli, keys, saved,
+                                      copy_action(cli, active, other, e))
+                message = tried(other.load, keep=e["name"]) or (
+                    "%s was not copied" if rc else "copied %s") % e["name"]
             elif k in ("f8", "d"):
-                e = active.entry()
-                if (not e) or (e["name"] == ".."):
-                    message = "nothing selected"
+                what = "directory " if e["type"] == "d" else ""
+                if screen.confirm("Delete", 'Delete %s"%s" ?'
+                                  % (what, e["name"]), keys):
+                    message = do_delete(cli, active, e)
+                    message = tried(active.load) or message
                 else:
-                    what = "directory " if e["type"] == "d" else ""
-                    if screen.confirm("Delete", 'Delete %s"%s" ?'
-                                      % (what, e["name"]), keys):
-                        message = do_delete(cli, active, e)
-                        try:
-                            active.load()
-                        except (OSError, IOError) as err:
-                            message = "%s" % err
-                    else:
-                        message = "left alone"
+                    message = "left alone"
     finally:
         os.write(1, (ALT_OFF + CUR_ON + NORMAL).encode())
         cli.raw_mode_off(saved)

@@ -3,8 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cloonix &mdash; five demos on the canvas</title>
-<meta name="description" content="Five cloonix demos as they appear in the browser: sixty OSPF routers, an OSPF and BGP core, a wireguard tunnel captured on both sides, a windows guest, a shaped cable.">
+<title>Cloonix &mdash; four demos on the canvas</title>
+<meta name="description" content="Four cloonix demos as they appear in the browser: sixty OSPF routers, an OSPF and BGP core, a wireguard tunnel captured on both sides, a shaped cable.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://clownix.net/demos.html">
+<meta property="og:title" content="Cloonix &mdash; four demos on the canvas">
+<meta property="og:description" content="Four cloonix demos as they appear in the browser: sixty OSPF routers, an OSPF and BGP core, a wireguard tunnel captured on both sides, a shaped cable.">
+<meta property="og:image" content="https://clownix.net/img/demo-frrspider.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/png" href="img/cloonix32.png">
 </head>
@@ -16,102 +22,147 @@
     <a href="index.html">Overview</a>
     <a href="learn.html">Learn</a>
     <a href="demos.html" class="on">Demos</a>
+    <a href="build-toy/toy.html">Toy demos</a>
     <a href="start.html">Get started</a>
     <a href="downloads.html">Downloads</a>
-    <a href="build_user/user.html">Documentation</a>
-    <a href="build_dev/dev.html">Developers</a>
-    <a href="https://github.com/clownix/cloonix">Source</a>
+    <a href="build-user/user.html">Documentation</a>
+    <a href="build-dev/dev.html">Developers</a>
   </nav>
 </header>
 
 <section class="wrap top">
-<h1>Five demos, as the browser shows them</h1>
-<p class="lead">Each picture is the web canvas after the demo script ended. The
-script is one python file in <code>demos/</code>, run with one command; the
-network it built stays up, and every window on the canvas is one click on an
-item.</p>
+<p class="kicker acc-blue">Demos</p>
+<h1>Four networks, as the browser shows them</h1>
+<p class="lead">Each picture is the web canvas once the demo ended, a window or two opened on it.
+A demo is one file, played by one command or by the <b>Demo</b> button; the network it built stays up. The commands want
+a cloonix that runs, and the <code>export</code> line of <a href="start.html">Get started</a> with the toy. A demo or a lab fetches the image it lacks.</p>
+<div class="callout login">
+<div class="login-box">
+  <span>address</span><span>user</span><span>password</span>
+  <code>https://127.0.0.1:4444</code><code>nemo</code><code>nemoclown</code>
+</div>
+</div>
+
+<h2>Reading a screenshot</h2>
+<p>A machine is a circle with its icon, a box for a container, a screen for a virtual machine, arrows for a router, a wall
+for a firewall. Its interfaces are the dots on its border, green once their packets are captured, cyan before, orange for a
+radio. <a href="build-user/doc/webgui.html">The web canvas</a> has every item.</p>
 
 <h2>routing/frrspider.py &mdash; sixty OSPF routers</h2>
-<img class="fig" src="img/demo_frrspider.png" alt="the cloonix canvas holding sixty routers and thirty-five lans laid out as a spider web">
-<p>Sixty <code>frr_trixie</code> containers and thirty-five lans, in rings: a
-core of five, a ring of cod and nod routers, an outer ring of lod and sod
-leaves. The shape is two tables in the script and the rest is loops; the
-routers are configured in parallel, and the whole web is up in about a
-minute. Every one of them runs ospfd, and the routes in any of them come from
-the fifty-nine others.</p>
-<pre>cloonix cli nemo demo routing/frrspider.py
-cloonix cli nemo cnf cod1 eth0 sniff=on
-cloonix cli nemo sniff cod1 eth0 --dump not tcp and not udp and not icmp</pre>
-<p>OSPF is IP protocol 89, so the filter reaches it by exclusion. Cut a lan
-with <code>unplug</code> and the capture shows the reconvergence.</p>
+<img class="fig" src="img/demo-frrspider.png" alt="the cloonix canvas holding sixty routers and thirty-five lans laid out as a spider web">
+<p>Sixty containers and thirty-five lans, up in about a minute. Each runs the OSPF of FRR, and the routes of
+any of them come from the fifty-nine others.</p>
+<pre class="term"><code>cloonix cli nemo demo routing/frrspider.py
+cloonix cli nemo sniff cod1 eth0 --dump ip proto 89</code></pre>
+<p>OSPF is IP protocol 89. Cut a lan with <code>unplug</code> and the capture shows the
+reconvergence.</p>
 
 <h2>routing/frrmix.py &mdash; OSPF inside, BGP between</h2>
-<img class="fig" src="img/demo_frrmix.png" alt="four autonomous systems of four routers each, the borders joined by lans, a webshark window listing BGP packets on a border interface">
+<img class="fig" loading="lazy" src="img/demo-frrmix.png" alt="four autonomous systems of four routers each, the borders joined by lans, a webshark window listing BGP packets on a border interface">
 <p>Sixteen routers in four autonomous systems: OSPF inside each, BGP between
-the borders, each border joined by a lan to a border of the next AS. The sniffer
-window is on <code>b42 eth2</code>, a border-to-border wire, and lists the
-tcp 179 session between two neighbours. The last line of the script pings a
-loopback of AS 1 from a router of AS 4 that runs no BGP at all: the default
-it learned from its border by OSPF is what carries it.</p>
-<pre>cloonix cli nemo demo routing/frrmix.py
+the borders, each border joined by a lan to a border of the next AS. The capture, on <code>b42 eth2</code>, lists the BGP of two
+neighbours whose session has just been cleared: they open it again, then send their routes. The last line of the script pings AS 1 from a router of AS 4 that runs no BGP: the default route that its
+border gave it by OSPF carries the ping.</p>
+<pre class="term"><code>cloonix cli nemo demo routing/frrmix.py
 cloonix cli nemo ssh b11 vtysh -c "show bgp summary"
-cloonix cli nemo ssh i41 ping -c 5 10.1.0.1</pre>
+cloonix cli nemo ssh i41 ping -c 5 10.1.0.1</code></pre>
 <p>Remove the discard route from one border and every session still reports
 itself established while the prefix it covered is no longer announced.</p>
 
-<h2>security/wg.py &mdash; the same packet on both sides of a tunnel</h2>
-<img class="fig" src="img/demo_wg.png" alt="hostA, gwA, gwB, hostB on three lans; two webshark windows, one showing icmp echo on hostA eth0, the other showing only udp 51820 on gwA eth1">
-<p>Two sites and a middle lan that plays the internet. The two gateways
-build a wireguard tunnel across it and route each site through the other.
-The two capture windows are the demonstration: on <code>hostA eth0</code>
-the ping to 10.2.0.10 is icmp, request and reply; on <code>gwA eth1</code>,
-the wire an eavesdropper would have, the same traffic is udp port 51820,
-128 bytes of payload each, and nothing else.</p>
-<pre>cloonix cli nemo demo security/wg.py
-cloonix cli nemo sniff hostA eth0 --dump
-cloonix cli nemo sniff gwA eth1 --dump</pre>
-<p>The script ends with what to try: take the tunnel down and watch the
-same fetch become readable on the middle lan, or change one byte of a peer
-key and watch <code>wg show</code> never complete a handshake.</p>
-
-<h2>windows.py &mdash; a windows guest on the lan</h2>
-<img class="fig" src="img/demo_windows.png" alt="Win1, lan1, trix1 and trix2 on the canvas; the demo player reports the ping ok both ways; the windows desktop with Server Manager open in a browser panel">
-<p>A windows kvm and two trixie containers on one lan. The demo player on
-the left is the end of the script: the interface of Win1 configured over
-<code>cloonix cli ssh</code> through the cloonix agent the insider disc
-carries, then the ping ok both ways. The panel on the right is the desktop
-of the guest in the browser. What windows needs before it answers a ping
-&mdash; an adapter that may be disabled, an address, a firewall rule for
-echo request &mdash; is the content of the demo.</p>
-<img class="fig" src="img/demo_windows_lock.png" alt="the same canvas with the windows lock screen in the panel, asking for Ctrl+Alt+Delete, and the C-A-D button of the panel">
-<p>Before the login the panel shows the lock screen; the <code>C-A-D</code>
-button in its corner sends the Ctrl+Alt+Delete the browser would keep for
-itself.</p>
-<pre>cloonix cli nemo demo windows.py
-cloonix cli nemo ssh Win1 "ipconfig"
-cloonix cli nemo ssh trix1 "ping -c 5 10.0.0.1"</pre>
+<h2>ospf_ring &mdash; a lab, its tests, its packets</h2>
+<img class="fig" loading="lazy" src="img/demo-ospf.png" alt="four routers in a ring between two machines, the four tests of the lab that hold, a shell of r1 with its OSPF neighbours, the capture of r1 eth1 with an update of its links open">
+<p>A lab is a file, <code>lab.yml</code>, and nineteen come with cloonix. The tests of this one are ticked in the panel, and
+<b>Check</b> plays them again. The shell of <code>r1</code> has its two neighbours, the capture what they say to each other.</p>
+<pre class="term"><code>cloonix cli nemo apply ospf_ring --only --test
+cloonix cli nemo why pc1 pc3
+cloonix cli nemo outage pc1 10.0.3.10 cut r1 eth1</code></pre>
+<p>The last line cuts a cable: OSPF takes the other way round, and the line says how long nothing passed.</p>
 
 <h2>cloonix/a2b.py &mdash; a cable told to be bad</h2>
-<img class="fig" src="img/demo_a2b.png" alt="hostA and hostB joined through an a2b cable; the a2b shaping panel shows loss and delay sliders, and a console shows ping times of 1541 ms">
-<p>Two machines and one <code>a2b</code> between them: a piece of wire with
-loss, delay, rate and silence settable in each direction apart. The panel on
-the left is direction A2B with 1540 ms of delay and half the packets dropped;
-the console on the right is the ping from hostA at that moment, 1541 ms a
-reply and sequence numbers missing where the loss took them. The same
-settings are one line from the command line.</p>
-<pre>cloonix cli nemo demo cloonix/a2b.py
-cloonix cli nemo cnf cable A2B delay=100
-cloonix cli nemo cnf cable A2B loss=100</pre>
-<p>The script times the delay of each direction on the two wires, names the
-sequence numbers the loss took, and counts the udp datagrams a 100 kB/s cap
-lets through, so what each setting does is read off the numbers.</p>
+<img class="fig" loading="lazy" src="img/demo-a2b.png" alt="hostA and hostB joined through an a2b cable; the a2b shaping panel shows loss and delay sliders, and a shell shows ping times of 1540 ms">
+<p>Two machines and an <code>a2b</code> between them, a cable with loss, delay and rate, each direction apart. The panel sets
+1540 ms and half the packets lost; the shell shows the ping at that moment.</p>
+<pre class="term"><code>cloonix cli nemo demo cloonix/a2b.py
+cloonix cli nemo cnf cable A2B delay=100     # 100 ms one way
+cloonix cli nemo cnf cable A2B loss=100      # 1% of the packets, unit 1/10000</code></pre>
+</section>
 
+<section class="band" id="radios">
+<div class="wrap">
+<p class="kicker acc-green">The other media</p>
+<h2>Six demos of the radios</h2>
+<p class="sub">Containers on the plain image <code>trixie</code>, but for the
+two whose image is named. The webshark of the item, a double-click on it
+once it is captured, shows the frames of the radio.</p>
+<div class="cols2">
+  <div class="card acc-green">
+    <h3><span class="ico i-wifi"></span>A station walks away</h3>
+    <p>An access point and a station on the map of the net. The station is
+    placed farther and farther, then rides off at 18 km/h: its signal falls
+    with the distance, its rate with the signal, until no frame arrives. First, once per boot of the host:
+    <code>sudo modprobe mac80211_hwsim radios=0</code>.</p>
+<pre class="term"><code>cloonix cli nemo demo wifi/cnt_walk.py
+cloonix cli nemo cnf sta map x=40 y=0
+cloonix cli nemo ssh sta "iw dev wlan0 link"</code></pre>
+  </div>
+  <div class="card acc-amber">
+    <h3><span class="ico i-sat"></span>A storm over one dish</h3>
+    <p>Two villages under one satellite, the rain over one of them. DVB-S2
+    lowers its modcod a second late and frames are lost; the same storm with
+    3 dB of margin loses none, for a lower rate in clear sky.</p>
+<pre class="term"><code>cloonix cli nemo demo satellite/rain.py
+cloonix cli nemo cnf sat1 st2 fade_down=8
+cloonix cli nemo cnf sat1 show</code></pre>
+  </div>
+  <div class="card acc-purple">
+    <h3><span class="ico i-cell"></span>A car between two cells of LTE</h3>
+    <p>At 120 km/h from one cell to the next: a handover with no ping lost, a
+    late one near the edge, then none, the radio link failing and a second
+    of pings lost before the phone connects again.</p>
+<pre class="term"><code>cloonix cli nemo demo cellular/handover.py
+cloonix cli nemo cnf lte1 show events</code></pre>
+  </div>
+  <div class="card acc-purple">
+    <h3><span class="ico i-cell"></span>Two slices of one 5G cell</h3>
+    <p>Two phones ask for their slice when they register. Each gets its data
+    network, its addresses and its quality of service, read on the air in
+    the message that opens its session.</p>
+<pre class="term"><code>cloonix cli nemo demo 5g/slicing.py
+cloonix cli nemo cnf nr1 show</code></pre>
+  </div>
+  <div class="card acc-cyan">
+    <h3><span class="ico i-phone"></span>A characteristic read over Bluetooth</h3>
+    <p>Two virtual machines on one Bluetooth air. The BlueZ of one serves a
+    characteristic of GATT; the other connects, reads it, writes it and reads
+    it back. Image <code>bt_trixie.qcow2</code>; virtual machines want
+    <a href="build-user/doc/system.html#access-to-the-devices">three devices</a> of the host.</p>
+<pre class="term"><code>cloonix cli nemo demo cloonix/bt_gatt.py
+cloonix cli nemo cnf bt1 show</code></pre>
+  </div>
+  <div class="card acc-cyan">
+    <h3><span class="ico i-plane"></span>Two aircraft on 1090 MHz</h3>
+    <p>An airliner and an aircraft taking off send their ADS-B, readsb decodes
+    it on the ground: callsign, altitude, speed, place. Below 300 m the
+    earth hides the airliner. Image <code>tracking_trixie</code>.</p>
+<pre class="term"><code>cloonix cli nemo demo tracking/adsb.py
+cloonix cli nemo cnf cnx202 map climb=0</code></pre>
+  </div>
+</div>
+<p style="margin-top:22px">The 113 demos are listed by package in
+<a href="learn.html">the course</a>, each with its history and its figure in the
+<a href="build-user/user.html">user book</a>.</p>
 <p><a class="btn" href="start.html">Get started</a>
    <a class="btn ghost" href="learn.html">What you can learn</a></p>
+</div>
 </section>
 
 <footer>
   <div class="wrap">
+    <div class="cols">
+      <div><b>Discover</b><a href="index.html">Overview</a><a href="learn.html">Learn</a><a href="demos.html">Demos</a><a href="build-toy/toy.html">Toy demos</a></div>
+      <div><b>Use</b><a href="start.html">Get started</a><a href="downloads.html">Downloads</a><a href="build-user/user.html">Documentation</a><a href="build-user/doc/glossary.html">The words</a><a href="build-user/doc/troubleshooting.html">When something goes wrong</a><a href="build-user/doc/troubleshooting.html#telling-about-a-problem">Report a problem</a></div>
+      <div><b>Inside</b><a href="build-dev/dev.html">Developers</a><a href="https://github.com/clownix/cloonix">Source on GitHub</a></div>
+    </div>
     <p>Cloonix is free software under the AGPLv3.
     <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a></p>
   </div>

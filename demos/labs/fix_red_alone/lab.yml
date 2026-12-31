@@ -1,0 +1,36 @@
+name: fix_red_alone
+about: |
+    exercise, find the fault: blue speaks to blue, red does not speak to red
+
+    blue1 -- sw1 ===== sw2 -- blue2       vlan 10
+    red1  --/   trunk   \-- red2          vlan 20
+
+    Two vlans over two switches. The blue machines ping each other by the
+    trunk, the red ones do not, and nobody has touched the cables.
+
+nodes:
+    sw1: {run: sh /etc/switch.sh}
+    sw2: {run: sh /etc/switch.sh}
+    blue1:
+    red1:
+    blue2:
+    red2:
+
+links:
+    trunk: [sw1, sw2]
+    b1:    [sw1, blue1 10.0.10.1/24]
+    r1:    [sw1, red1  10.0.20.1/24]
+    b2:    [sw2, blue2 10.0.10.2/24]
+    r2:    [sw2, red2  10.0.20.2/24]
+
+tests:
+    - blue1  ping -c 1 -W 1 10.0.10.2    within 10
+    - red1   ping -c 1 -W 1 10.0.20.2    within 5
+    - blue1  ip neigh flush dev eth0; ping -c 1 -W 1 10.0.20.2    fails
+
+try:
+    "the arp of red1, does it take the trunk": sniff sw2 eth0 --dump arp or vlan
+    "the vlans of each port of sw1 and of sw2":
+        - ssh sw1 bridge vlan show
+        - ssh sw2 bridge vlan show
+    "the answer, when you have searched": ssh red1 cat /answer

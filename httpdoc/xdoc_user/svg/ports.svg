@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+</style>
+<rect width="900" height="300" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">One address, many doors: the ports</text>
+<rect class="wbox" x="607" y="90" width="66" height="96.8" rx="2"/>
+<rect x="615.8" y="103.2" width="48.4" height="15.4" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="657.6" cy="110.9" r="3.3" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="615.8" y="129.6" width="48.4" height="15.4" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="657.6" cy="137.3" r="3.3" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="615.8" y="156" width="48.4" height="15.4" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="657.6" cy="163.7" r="3.3" fill="#27ae60" stroke="none" stroke-width="0"/>
+<text x="640" y="80" text-anchor="middle" class="b">a server, 1.1.1.2</text>
+<rect class="grn" x="700" y="100" width="150" height="26" rx="4"/>
+<text x="712" y="117" class="ms">tcp 22</text>
+<text x="838" y="117" text-anchor="end" class="s">ssh</text>
+<rect class="yel" x="700" y="134" width="150" height="26" rx="4"/>
+<text x="712" y="151" class="ms">udp 53</text>
+<text x="838" y="151" text-anchor="end" class="s">dns</text>
+<rect class="grn" x="700" y="168" width="150" height="26" rx="4"/>
+<text x="712" y="185" class="ms">tcp 80</text>
+<text x="838" y="185" text-anchor="end" class="s">http</text>
+<rect class="yel" x="700" y="202" width="150" height="26" rx="4"/>
+<text x="712" y="219" class="ms">udp 123</text>
+<text x="838" y="219" text-anchor="end" class="s">ntp</text>
+<rect class="grn" x="700" y="236" width="150" height="26" rx="4"/>
+<text x="712" y="253" class="ms">tcp 443</text>
+<text x="838" y="253" text-anchor="end" class="s">https</text>
+<rect class="wbox" x="96" y="110" width="48" height="31.2" rx="3"/>
+<rect x="100.8" y="114.8" width="38.4" height="21.6" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<path d="M88.8,148.4 L96,141.2 L144,141.2 L151.2,148.4 Z" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<text x="120" y="172" text-anchor="middle" class="b">a client, 1.1.1.1</text>
+<path class="arr" d="M170,132 C380,150 520,165 696,180"/>
+<text x="360" y="100" text-anchor="middle" class="ms">1.1.1.1 : 51514  -&gt;  1.1.1.2 : 80</text>
+<text x="360" y="116" text-anchor="middle" class="s">the four numbers name one connection</text>
+<rect class="grn" x="40" y="206" width="290" height="76" rx="8"/>
+<text x="54" y="226" class="b">TCP: a conversation</text>
+<text x="54" y="244" class="s">opened by three packets, every byte</text>
+<text x="54" y="258" class="s">acknowledged, lost ones sent again</text>
+<rect class="yel" x="350" y="206" width="290" height="76" rx="8"/>
+<text x="364" y="226" class="b">UDP: single letters</text>
+<text x="364" y="244" class="s">one datagram, no connection, nothing</text>
+<text x="364" y="258" class="s">sent again: DNS, NTP, voice, QUIC</text>
+</svg>

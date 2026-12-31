@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" width="900" height="340" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+.pink{fill:#e94560}
+</style>
+<rect width="900" height="340" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">A router and its routing table</text>
+<circle class="acc" cx="330" cy="150" r="30"/>
+<path class="lin" d="M315,150 L345,150 M330,135 L330,165"/>
+<path class="pink" d="M341,146 L346,150 L341,154 z M319,146 L314,150 L319,154 z"/>
+<text x="330" y="104" text-anchor="middle" class="b">r1</text>
+<circle cx="120" cy="150" r="14" fill="#555555" stroke="#888888" stroke-width="1.5"/>
+<text x="120" y="182" text-anchor="middle" class="s">lan1, 1.1.1.0/24</text>
+<circle cx="540" cy="80" r="14" fill="#555555" stroke="#888888" stroke-width="1.5"/>
+<text x="540" y="60" text-anchor="middle" class="s">lan2, 2.2.2.0/24</text>
+<circle cx="540" cy="220" r="14" fill="#555555" stroke="#888888" stroke-width="1.5"/>
+<text x="540" y="252" text-anchor="middle" class="s">lan3, toward the internet</text>
+<path class="cab" d="M134,150 L300,150"/>
+<path class="cab" d="M356,136 L527,86"/>
+<path class="cab" d="M356,164 L527,214"/>
+<text x="150" y="142" class="ms">eth0 1.1.1.254</text>
+<text x="380" y="96" class="ms">eth1 2.2.2.254</text>
+<text x="372" y="210" class="ms">eth2 3.3.3.2</text>
+<rect x="60" y="60" width="100" height="24" rx="0" fill="#fdeef1" stroke="#0f3460" stroke-width="1.2"/>
+<text x="110" y="76" text-anchor="middle" class="ms">dst 2.2.2.7</text>
+<rect x="160" y="60" width="60" height="24" rx="0" fill="#fdeef1" stroke="#0f3460" stroke-width="1.2"/>
+<text x="190" y="76" text-anchor="middle" class="ms">ttl 64</text>
+<path class="arrr" d="M120,90 C150,120 250,130 300,138"/>
+<rect class="box" x="600" y="70" width="280" height="150" rx="8"/>
+<text x="614" y="90" class="b">ip route, on r1</text>
+<text x="616" y="121" class="ms">1.1.1.0/24 dev eth0</text>
+<rect class="acc" x="608" y="136" width="264" height="26" rx="4"/>
+<text x="616" y="153" class="ms">2.2.2.0/24 dev eth1</text>
+<text x="616" y="185" class="ms">default via 3.3.3.1 dev eth2</text>
+<text x="614" y="210" class="s">the longest prefix that matches wins</text>
+<path class="arrr" d="M368,148 L516,104"/>
+<rect x="570" y="270" width="100" height="24" rx="0" fill="#fdeef1" stroke="#0f3460" stroke-width="1.2"/>
+<text x="620" y="286" text-anchor="middle" class="ms">dst 2.2.2.7</text>
+<rect x="670" y="270" width="60" height="24" rx="0" fill="#fdeef1" stroke="#0f3460" stroke-width="1.2"/>
+<text x="700" y="286" text-anchor="middle" class="ms">ttl 63</text>
+<text x="730" y="312" text-anchor="middle" class="s">out by eth1: ttl lowered by one, a new frame to the mac of 2.2.2.7</text>
+<text x="60" y="280" class="s">the table is written by hand (ip route add)</text>
+<text x="60" y="294" class="s">or by a routing daemon talking to the other</text>
+<text x="60" y="308" class="s">routers: OSPF, IS-IS, BGP, Babel</text>
+</svg>

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -11,9 +11,7 @@
 #include "cfg_store.h"
 #include "event_subscriber.h"
 #include "llid_trace.h"
-#include "machine_create.h"
-#include "utils_cmd_line_maker.h"
-#include "ovs_snf.h"
+#include "snf.h"
 #include "cnt.h"
 
 static int glob_rss_shift;
@@ -83,69 +81,28 @@ static t_pid_info *read_proc_pid_stat(int pid)
   return result;
 }
 
-static void timeout_delete_vm(void *data)
+/* a machine gone is reported and deleted by the monitor of kvm_automaton */
+static void update_pid_infos(t_vm *vm)
 {
-  char *name = data;
-  t_vm *vm = cfg_get_vm(name);
-  if (vm)
-    {
-    if (!vm->vm_to_be_killed)
-      {
-      poweroff_vm(0, 0, vm);
-      }
-    }
-  clownix_free(data, __FUNCTION__);
-}
-
-static t_pid_info *read_proc_all_pids_stat(t_vm *vm)
-{
-  t_pid_info *pifo;
-  pifo = read_proc_pid_stat(vm->pid);
-  return pifo;
-}
-
-static int update_pid_infos(t_vm *vm)
-{
-  static int not_first_time = 0;
-  int result = -1;
-  char *name;
-  unsigned long mem, tot_utime;
+  unsigned long tot_utime, seen;
   t_pid_info *pid_info;
-  if (!vm->pid)
-    result = 0;
-  else
+  if ((!vm->pid) || (!(pid_info = read_proc_pid_stat(vm->pid))))
+    return;
+  seen = vm->previous_utime + vm->previous_cutime +
+         vm->previous_stime + vm->previous_cstime;
+  tot_utime =  (pid_info->utime  - vm->previous_utime)  +
+               (pid_info->cutime - vm->previous_cutime) +
+               (pid_info->stime  - vm->previous_stime)  +
+               (pid_info->cstime - vm->previous_cstime) ;
+  vm->previous_utime   = pid_info->utime;
+  vm->previous_cutime  = pid_info->cutime;
+  vm->previous_stime   = pid_info->stime;
+  vm->previous_cstime  = pid_info->cstime;
+  if (seen)
     {
-    pid_info = read_proc_all_pids_stat(vm);
-    if (!pid_info)
-      {
-      name = (char *) clownix_malloc(MAX_NAME_LEN, 14);
-      memset(name, 0, MAX_NAME_LEN);
-      strncpy(name, vm->kvm.name, MAX_NAME_LEN-1);
-      clownix_timeout_add(1, timeout_delete_vm, (void *)name, NULL, NULL);
-      }
-    else
-      {
-      result = 0;
-      mem = pid_info->rss;
-      tot_utime =  (pid_info->utime  - vm->previous_utime)  +
-                   (pid_info->cutime - vm->previous_cutime) +
-                   (pid_info->stime  - vm->previous_stime)  +
-                   (pid_info->cstime - vm->previous_cstime) ;
-      vm->previous_utime   = pid_info->utime;
-      vm->previous_cutime  = pid_info->cutime;
-      vm->previous_stime   = pid_info->stime;
-      vm->previous_cstime  = pid_info->cstime;
-      if (not_first_time) 
-        {
-        vm->ram = (mem*40)/(glob_total_ram/100);
-        vm->cpu = (int) 2*tot_utime;
-        vm->mem_rss = mem;
-        }
-      else
-        not_first_time = 1;
-      }
+    vm->ram = (pid_info->rss*40)/(glob_total_ram/100);
+    vm->cpu = (int) 2*tot_utime;
     }
-  return result;
 }
 
 static void refresh_ram_cpu_vm(int nb, t_vm *head_vm)
@@ -155,28 +112,20 @@ static void refresh_ram_cpu_vm(int nb, t_vm *head_vm)
   for (i=0; i<nb; i++)
     {
     if (!cur)
-      KOUT(" ");
-    /* poweroff_done: its death is reported by qemu_automaton */
-    if ((!cur->vm_to_be_killed) && (!cur->vm_poweroff_done))
-      {
-      /* --no_reboot: qemu exits on a reboot, its pid gone is the nominal end */
-      if ((update_pid_infos(cur)) &&
-          (!(cur->kvm.vm_config_flags & VM_CONFIG_FLAG_NO_REBOOT)))
-        KERR("WARNING eventfull: the qemu of %s is gone, its kvm is deleted",
-             cur->kvm.name);
-      }
+      KOUT("ERROR guest list: %d expected, %d found", nb, i);
+    update_pid_infos(cur);
     cur = cur->next;
     }
   if (cur)
-    KOUT(" ");
+    KOUT("ERROR guest list: more than the %d expected", nb);
 }
 
 static void timeout_collect_eventfull(void *data)
 {
   static int i, mn_count = 0 , count = 0;
-  int nb, llid, tid, prev_llid = 0, nb_vm, nb_cnt;
+  int nb, llid, tid, prev_llid = 0, nb_vm, nb_cnt, moved;
   t_vm *vm = cfg_get_first_vm(&nb_vm);
-  int tot_evt = ovs_snf_get_qty(); 
+  int tot_evt = snf_get_qty(); 
   t_eventfull_endp *eventfull_endp;
 
   cnt_get_first_cnt(&nb_cnt);
@@ -196,8 +145,14 @@ static void timeout_collect_eventfull(void *data)
     refresh_ram_cpu_vm(nb_vm, vm);
     count = 0;
     }
-  nb = ovs_snf_collect_snf(&(eventfull_endp[0]));
-  while (llid_get_event2llid(sub_evt_eventfull, prev_llid, &llid, &tid))
+  nb = snf_collect_snf(&(eventfull_endp[0]));
+  /* a turn with no traffic draws nothing on the canvas; one in ten goes all
+     the same, the gauges and the rates fallen to 0 */
+  moved = nb && (count == 0);
+  for (i=0; i<nb; i++)
+    if (eventfull_endp[i].ptx || eventfull_endp[i].prx)
+      moved = 1;
+  while (moved && llid_get_event2llid(sub_evt_eventfull, prev_llid, &llid, &tid))
     {
     prev_llid = llid;
     if (msg_exist_channel(llid))
@@ -221,11 +176,11 @@ static void timeout_collect_eventfull(void *data)
     }
   clownix_free(eventfull_endp, __FUNCTION__);
   if ((nb_vm + nb_cnt) < 50)
-    clownix_timeout_add(10, timeout_collect_eventfull, NULL, NULL, NULL);
+    clownix_timeout_every(10, timeout_collect_eventfull, NULL);
   else if ((nb_vm + nb_cnt) < 200)
-    clownix_timeout_add(20, timeout_collect_eventfull, NULL, NULL, NULL);
+    clownix_timeout_every(20, timeout_collect_eventfull, NULL);
   else
-    clownix_timeout_add(40, timeout_collect_eventfull, NULL, NULL, NULL);
+    clownix_timeout_every(40, timeout_collect_eventfull, NULL);
 }
 
 void recv_eventfull_sub(int llid, int tid)

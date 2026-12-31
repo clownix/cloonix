@@ -1,0 +1,6 @@
+# needs.proxy_trixie - what satellite/internet.py and cloonix/a2b.py take
+# from proxy_trixie besides the commands they run (nginx, curl, python3,
+# pkill), read by lib/special_needs.py.
+# @python: the udp sender and receiver a2b.py writes into its containers,
+# the standard library they import and its python3 -m py_compile.
+@python

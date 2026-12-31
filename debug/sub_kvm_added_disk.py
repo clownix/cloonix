@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """sub_kvm_added_disk - added_disk=<raw file in bulk>: seen in the guest as
-a 64 MiB block device (virtio, so not the scsi root), written at 1 MiB with
+a 64 MiB block device, written at 1 MiB with
 dd, the bytes are in the host file, and are read back after a second boot:
 an added disk has no overlay.
 """
@@ -15,6 +15,7 @@ MB = 1024 * 1024
 
 
 def sub_kvm_added_disk():
+    need_kvm()
     clean(K)
     path = os.path.join(BULK, IMG)
     try:

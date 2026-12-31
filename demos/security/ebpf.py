@@ -3,25 +3,27 @@ r"""ebpf - a program loaded into the kernel to drop packets at the wire.
 
     ./ebpf.py [net]                the net defaults to nemo
 
-Two machines on one lan::
+A container and a kvm on one lan::
 
   h1 --- lan1 --- h2
+  cnt             kvm
 
-  h2 carries a tiny eBPF program of its own, compiled from C on the machine
-  itself and attached to its network card with XDP -- the hook that runs on a
-  packet the instant it arrives, before the kernel's own stack sees it. The
-  program reads far enough into each frame to find IP and its protocol, and
-  drops ICMP; everything else passes.
+  h2 carries a tiny eBPF program, compiled from C on h1 and attached to h2's
+  network card with XDP -- the hook that runs on a packet the instant it
+  arrives, before the kernel's own stack sees it. The program reads far
+  enough into each frame to find IP and its protocol, and drops ICMP;
+  everything else passes.
 
   ACT 1  no program is loaded. h1 pings h2 and it answers, the baseline.
-  ACT 2  the C is compiled to a bpf object and attached to h2's card. h1
-         pings again: the echo requests still arrive on the wire but are
-         dropped by the program before the stack, so nothing comes back.
+  ACT 2  h1 compiles the C to a bpf object, which is copied to h2 and
+         attached to its card. h1 pings again: the echo requests still
+         arrive on the wire but are dropped by the program before the stack,
+         so nothing comes back.
   ACT 3  the program is detached. h1 pings once more and h2 answers again --
          the drop was the program's doing and nothing else's.
 
-Image: ebpf_trixie (clang, llvm, libbpf, bpftool)
-Size:  2 containers, 1 lan
+Image: ebpf_trixie (clang, llvm, libbpf) for h1, trixie.qcow2 for h2
+Size:  1 container, 1 kvm, 1 lan
 
 THE PACKET TO CATCH
 -------------------
@@ -32,23 +34,20 @@ THE PACKET TO CATCH
     cloonix cli nemo sniff h2 eth0 --dump icmp
 
 Important
-  Attaching an XDP program loads it into the kernel, and the kernel checks
-  that permission against the initial user namespace -- which a container run
-  as your normal user never has. Unlike a kernel module, this cannot be
-  prepared on the host: no host command grants it. This one demo therefore
-  needs the net run as root. Nothing is baked into the image: the C is
-  written, compiled and loaded at run time.
+  Attaching an XDP program is checked against the initial user namespace,
+  which a container never has, and a net run as root has no container: so
+  h2 is a kvm, whose kernel is its own. Nothing is baked into the images:
+  the C is written and compiled on h1, and the object, a few hundred bytes,
+  goes to h2 in base64.
 """
 import os
 import sys
 
 HISTORY = """\
-eBPF grew out of the Berkeley Packet Filter that tcpdump has used since the
-1990s. From 2014 Alexei Starovoitov and Daniel Borkmann turned it into a
-general way to run safe, verified programs inside the kernel. XDP, the
-eXpress Data Path, is the hook that runs on a raw frame at the driver,
-before any allocation: the earliest point of the kernel where a packet can
-be dropped or redirected.
+eBPF comes from the filter of tcpdump, of the 1990s. From 2014 Alexei
+Starovoitov and Daniel Borkmann made it a way to run checked programs inside
+the kernel. XDP is the place where such a program sees a frame first, at the
+driver.
 """
 
 import base64
@@ -60,12 +59,14 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, cut_off, erase_net, hold,
-    place, reached, ssh, step, story, tools_present, unavailable)
+    NET, address, cable_all, check_net, choose_rootfs, cli, count_on,
+    create, cut_off, erase_net, eth_spec, failed, guarded, hold,
+    in_parallel, place, reached, ssh, step, story, tools_present,
+    unavailable, wait_answer)
 
 ROOTFS_CHOICES = ("ebpf_trixie",)
-# XDP loads are checked against the initial user namespace
-NEEDS_ROOT = True
+# XDP needs the initial user namespace: h2 is a kvm
+KVM_ROOTFS = "trixie.qcow2"
 
 H1, H2 = "h1", "h2"
 ALL = (H1, H2)
@@ -106,33 +107,51 @@ int drop_icmp(struct xdp_md *ctx)
 char _license[] SEC("license") = "GPL";
 """
 
+def create_kvm(node):
+    r = cli("add", "kvm", node, "ram=1000", "cpu=2", eth_spec(node),
+            KVM_ROOTFS, check=False)
+    if r.returncode:
+        unavailable("the server would not start a kvm on %s.\n"
+                    "  it said: %s\n"
+                    "  fetch it:\n"
+                    "cloonix get %s\n"
+                    "  or build it:\n"
+                    "cd vm_create/cnt_kvm && ./kvm_trixie.sh"
+                    % (KVM_ROOTFS, (r.stdout + r.stderr).strip() or "nothing",
+                       KVM_ROOTFS))
+
 def ship_source():
-    ssh(H2, "mkdir -p /root/bpf")
+    ssh(H1, "mkdir -p /root/bpf")
     b64 = base64.b64encode(BPF_C.encode()).decode()
-    # base64 has no quote or percent, so it goes through ssh untouched and
-    # sidesteps printf entirely -- the C keeps its % and quotes intact.
-    ssh(H2, "echo %s | base64 -d > /root/bpf/drop.c" % b64)
+    # base64 has no quote or percent: the C keeps its % and quotes intact
+    ssh(H1, "echo %s | base64 -d > /root/bpf/drop.c" % b64)
 
 def compile_obj():
+    # no -g: the object goes to h2 in one command, which the agent caps at 8 KB
     arch_inc = "/usr/include/x86_64-linux-gnu"
-    r = ssh(H2, "clang -O2 -g -target bpf -c /root/bpf/drop.c "
+    r = ssh(H1, "clang -O2 -target bpf -c /root/bpf/drop.c "
                 "-o /root/bpf/drop.o -I%s 2>&1; "
                 "test -f /root/bpf/drop.o && echo BUILT" % arch_inc,
             check=False)
     if "BUILT" not in r:
         sys.exit("the bpf object did not compile:\n%s" % r.strip())
 
+def ship_object():
+    b64 = ssh(H1, "base64 -w0 /root/bpf/drop.o").strip()
+    ssh(H2, "mkdir -p /root/bpf; echo %s | base64 -d > /root/bpf/drop.o" % b64)
+    sums = [ssh(n, "md5sum < /root/bpf/drop.o", check=False).split()[:1]
+            for n in (H1, H2)]
+    if not sums[0] or sums[0] != sums[1]:
+        sys.exit("drop.o did not reach h2 whole: md5 %s on h1, %s on h2"
+                 % tuple(" ".join(x) or "none" for x in sums))
+
 def attach():
     r = ssh(H2, "ip link set dev eth0 xdpgeneric obj /root/bpf/drop.o "
                 "sec xdp 2>&1; ip -d link show dev eth0 | grep -q xdp "
                 "&& echo ATTACHED || echo NO", check=False)
     if "ATTACHED" not in r:
-        unavailable("the XDP program would not attach.\n"
-                 "  loading an XDP program is checked against the initial user\n"
-                 "  namespace, which a container run as your normal user does\n"
-                 "  not have, and no host command grants it. This one demo\n"
-                 "  needs the net run as root.\n"
-                 "  the kernel said: %s" % r.strip())
+        sys.exit("the XDP program would not attach to h2 eth0:\n%s"
+                 % r.strip())
 
 def detach():
     ssh(H2, "ip link set dev eth0 xdpgeneric off", check=False)
@@ -145,8 +164,9 @@ ETHS = {(H1, "eth0"): 0, (H2, "eth0"): 180}
 
 CARD = r"""
    h1 --- lan1 --- h2   (XDP program on h2 eth0)
+   cnt             kvm
 
-  h2 compiles a small eBPF program and attaches it to its card. It drops
+  h1 compiles a small eBPF program, h2 attaches it to its card. It drops
   ICMP at the wire, before the kernel stack -- so h1's ping goes unanswered.
 """
 
@@ -159,11 +179,16 @@ def main():
     erase_net()
     place()
     story(CARD)
-    story("  image: %s" % rootfs)
+    story("  images: %s for h1, %s for h2" % (rootfs, KVM_ROOTFS))
 
     step("creating and cabling the two machines")
-    build(rootfs)
-    tools_present(H2, "clang", "bpftool")
+    create_kvm(H2)
+    create(H1, rootfs)
+    wait_answer(H1)
+    wait_answer(H2, 180)
+    cable_all()
+    in_parallel(address, list(ALL), "address")
+    tools_present(H1, "clang")
 
     step("act 1: no program loaded, the ping is answered")
     story()
@@ -177,13 +202,14 @@ def main():
     story()
     ship_source()
     compile_obj()
-    story("    h2's loaded bpf programs:")
-    for line in ssh(H2, "bpftool prog show 2>/dev/null | grep -A1 xdp "
-                        "| head -n 4", check=False).strip().split("\n"):
-        if line:
-            story("      %s" % line)
+    ship_object()
     got = count_on(H2, 0, "icmp",
                    lambda: (attach(), ping())[1], settle=3.0)
+    story("    h2 eth0 with its program:")
+    for line in ssh(H2, "ip -d link show dev eth0 | grep -i xdp",
+                    check=False).strip().split("\n"):
+        if line:
+            story("      %s" % line.strip())
     if got is not None:
         story("    ICMP still reaching h2's wire while dropped: %d packet(s)"
               % got["count"])
@@ -207,18 +233,19 @@ def main():
     story()
 
     if not (ok_before and ok_dropped and ok_after):
-        sys.exit("a check failed: before=%s dropped=%s after=%s"
-                 % (ok_before, ok_dropped, ok_after))
+        failed("a check failed: before=%s dropped=%s after=%s"
+               % (ok_before, ok_dropped, ok_after))
 
     story("""
 the network is left up. Things to try:
 
-  the loaded program, and attach or detach it by hand:
-    cloonix cli %s ssh h2 "bpftool prog show"
-    cloonix cli %s ssh h2 "ip link set dev eth0 xdpgeneric off"
+  the attached program, and attach or detach it by hand:
+cloonix cli %s ssh h2 "ip -d link show dev eth0"
+cloonix cli %s ssh h2 "ip link set dev eth0 xdpgeneric off"
+cloonix cli %s ssh h2 "ip link set dev eth0 xdpgeneric obj /root/bpf/drop.o sec xdp"
 
   watch ICMP arrive at the wire while it is dropped:
-    cloonix cli %s sniff h2 eth0 --dump icmp
-""" % (NET, NET, NET))
+cloonix cli %s sniff h2 eth0 --dump icmp
+""" % (NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

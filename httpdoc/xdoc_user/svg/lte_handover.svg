@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 615" width="900" height="615" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+<marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8e44ad"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.r{font-size:11px;fill:#e94560}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#ag)}
+.arrp{stroke:#8e44ad;stroke-width:2;fill:none;marker-end:url(#ap)}
+.dash{stroke:#7a8695;stroke-width:1.2;fill:none;stroke-dasharray:4 3}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+</style>
+<rect width="900" height="615" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">The handover of a car at 120 km/h, a3=3 ttt=480</text>
+<path class="lin" d="M90,50 L90,220 L690,220"/>
+<text x="84" y="207" text-anchor="end" class="ms">-90</text>
+<path d="M90,203 L690,203" stroke="#e3e6ea" stroke-width="1"/>
+<text x="84" y="173" text-anchor="end" class="ms">-80</text>
+<path d="M90,169 L690,169" stroke="#e3e6ea" stroke-width="1"/>
+<text x="84" y="139" text-anchor="end" class="ms">-70</text>
+<path d="M90,135 L690,135" stroke="#e3e6ea" stroke-width="1"/>
+<text x="84" y="105" text-anchor="end" class="ms">-60</text>
+<path d="M90,101 L690,101" stroke="#e3e6ea" stroke-width="1"/>
+<text x="84" y="71" text-anchor="end" class="ms">-50</text>
+<path d="M90,67 L690,67" stroke="#e3e6ea" stroke-width="1"/>
+<text x="90" y="236" text-anchor="middle" class="ms">0 m</text>
+<text x="210" y="236" text-anchor="middle" class="ms">100 m</text>
+<text x="330" y="236" text-anchor="middle" class="ms">200 m</text>
+<text x="450" y="236" text-anchor="middle" class="ms">300 m</text>
+<text x="570" y="236" text-anchor="middle" class="ms">400 m</text>
+<text x="690" y="236" text-anchor="middle" class="ms">500 m</text>
+<text x="84" y="42" text-anchor="end" class="s">rsrp dBm</text>
+<polyline points="138,50.1273 144,56.6667 150,62.5163 156,67.808 162,72.6389 168,77.0828 174,81.1973 180,85.0278 186,88.611 192,91.9769 198,95.1504 204,98.1522 210,101 216,103.709 222,106.292 228,108.76 234,111.123 240,113.389 246,115.567 252,117.662 258,119.681 264,121.629 270,123.512 276,125.332 282,127.095 288,128.803 294,130.461 300,132.07 306,133.634 312,135.155 318,136.636 324,138.078 330,139.484 336,140.855 342,142.193 348,143.499 354,144.775 360,146.023 366,147.243 372,148.437 378,149.606 384,150.751 390,151.873 396,152.972 402,154.05 408,155.108 414,156.146 420,157.164 426,158.165 432,159.147 438,160.113 444,161.062 450,161.995 456,162.913 462,163.816 468,164.704 474,165.578 480,166.439 486,167.287 492,168.122 498,168.944 504,169.755 510,170.554 516,171.341 522,172.118 528,172.884 534,173.639 540,174.384 546,175.12 552,175.845 558,176.562 564,177.269 570,177.967 576,178.657 582,179.338 588,180.011 594,180.676 600,181.333 606,181.983 612,182.624 618,183.259 624,183.886 630,184.507 636,185.12 642,185.727 648,186.327 654,186.921 660,187.509" fill="none" stroke="#5a7fbf" stroke-width="2.2"/>
+<polyline points="120,187.509 126,186.921 132,186.327 138,185.727 144,185.12 150,184.507 156,183.886 162,183.259 168,182.624 174,181.983 180,181.333 186,180.676 192,180.011 198,179.338 204,178.657 210,177.967 216,177.269 222,176.562 228,175.845 234,175.12 240,174.384 246,173.639 252,172.884 258,172.118 264,171.341 270,170.554 276,169.755 282,168.944 288,168.122 294,167.287 300,166.439 306,165.578 312,164.704 318,163.816 324,162.913 330,161.995 336,161.062 342,160.113 348,159.147 354,158.165 360,157.164 366,156.146 372,155.108 378,154.05 384,152.972 390,151.873 396,150.751 402,149.606 408,148.437 414,147.243 420,146.023 426,144.775 432,143.499 438,142.193 444,140.855 450,139.484 456,138.078 462,136.636 468,135.155 474,133.634 480,132.07 486,130.461 492,128.803 498,127.095 504,125.332 510,123.512 516,121.629 522,119.681 528,117.662 534,115.567 540,113.389 546,111.123 552,108.76 558,106.292 564,103.709 570,101 576,98.1522 582,95.1504 588,91.9769 594,88.611 600,85.0278 606,81.1973 612,77.0828 618,72.6389 624,67.808 630,62.5163 636,56.6667 642,50.1273" fill="none" stroke="#27ae60" stroke-width="2.2"/>
+<text x="138" y="44.1273" class="b">enb1</text>
+<text x="618" y="66.6389" class="b">enb2</text>
+<path class="dash" d="M417.6,50 L417.6,220"/>
+<path class="dash" d="M438,50 L438,220" style="stroke:#e94560"/>
+<text x="413.6" y="60" text-anchor="end" class="s">enb2 3 dB better</text>
+<text x="442" y="60" class="r">480 ms later: the report</text>
+<path class="arr" d="M210,206 L390,206"/>
+<text x="300" y="200" text-anchor="middle" class="s">the car, 33 m/s</text>
+<text x="800" y="90" text-anchor="middle" class="s">event A3:</text>
+<text x="800" y="104" text-anchor="middle" class="s">a neighbour a3= dB,</text>
+<text x="800" y="118" text-anchor="middle" class="s">plus hyst=, better</text>
+<text x="800" y="132" text-anchor="middle" class="s">than the cell, for</text>
+<text x="800" y="146" text-anchor="middle" class="s">ttt= ms</text>
+<rect class="wbox" x="30" y="248" width="120" height="24" rx="4"/>
+<text x="90" y="264" text-anchor="middle" class="b">UE</text>
+<path class="dash" d="M90,272 L90,585"/>
+<rect class="wbox" x="270" y="248" width="120" height="24" rx="4"/>
+<text x="330" y="264" text-anchor="middle" class="b">enb1</text>
+<path class="dash" d="M330,272 L330,585"/>
+<rect class="wbox" x="510" y="248" width="120" height="24" rx="4"/>
+<text x="570" y="264" text-anchor="middle" class="b">enb2</text>
+<path class="dash" d="M570,272 L570,585"/>
+<rect class="wbox" x="730" y="248" width="120" height="24" rx="4"/>
+<text x="790" y="264" text-anchor="middle" class="b">MME, SGW</text>
+<path class="dash" d="M790,272 L790,585"/>
+<path class="arrp" d="M93,290 L327,290"/>
+<text x="210" y="285" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">measurement report: enb2, its rsrp</text>
+<path class="arrp" d="M333,315 L567,315"/>
+<text x="450" y="310" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">X2 handover request: KeNB*</text>
+<path class="arrp" d="M567,340 L333,340"/>
+<text x="450" y="335" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">X2 handover request ack: RNTI, preamble</text>
+<path class="arrp" d="M327,365 L93,365"/>
+<text x="210" y="360" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">RRC reconfiguration: the handover command</text>
+<path class="arrg" d="M333,390 L567,390"/>
+<text x="450" y="385" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">X2 SN status, then the packets enb1 held</text>
+<path class="arr" d="M93,415 L567,415"/>
+<text x="330" y="410" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">the dedicated preamble, no contention</text>
+<path class="arr" d="M567,440 L93,440"/>
+<text x="330" y="435" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">random access response</text>
+<path class="arrp" d="M93,465 L567,465"/>
+<text x="330" y="460" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">RRC reconfiguration complete</text>
+<path class="arrp" d="M573,490 L787,490"/>
+<text x="680" y="485" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">S1 path switch: the TEID of enb2</text>
+<path class="arrp" d="M787,515 L573,515"/>
+<text x="680" y="510" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">path switch acknowledge</text>
+<path class="arrp" d="M567,540 L333,540"/>
+<text x="450" y="535" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">X2 UE context release</text>
+<text x="450" y="603" text-anchor="middle" class="s">the address of the UE stays; a packet held by enb1 goes to enb2 over X2, none is lost</text>
+</svg>

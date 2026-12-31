@@ -5,8 +5,8 @@ OBJ_DIR=obj/
 EXE = cloonix-doorways
 VPATH=./src
 
-SRC = doorways.c llid_backdoor.c llid_traffic.c sock.c \
-      dispach.c kvmwifi.c
+SRC = doorways.c llid_backdoor.c llid_traffic.c \
+      dispach.c kvmwifi.c kvmbt.c
 
 # Wmissing-prototypes: a global with no header declaration is either meant to
 # be static, or is dead.
@@ -21,12 +21,12 @@ INCLUDES= -I./src \
 LIBS =   \
        -L${RPC_CLOWNIX} -lrpc_clownix \
        -L${IO_CLOWNIX} -lio_clownix \
-       -lssl -lcrypto -lrt -lm
+       -lssl -lcrypto -lrt
 
-CFLAGS+=-mtune=generic -fno-stack-protector
-CFLAGS+= -g -rdynamic $(WARNINGS) $(INCLUDES)
+CFLAGS+=-O2 -fno-strict-aliasing -Wno-stringop-truncation
+CFLAGS+= -g $(WARNINGS) $(INCLUDES)
 
-LDFLAGS+= -g -rdynamic
+LDFLAGS+= -g
 
 CC=gcc
 
@@ -40,7 +40,6 @@ $(OBJ_DIR)%.o: %.c
 
 $(EXE): $(OBJS)
 	$(CC) $(LDFLAGS) $^ $(LIBS) -o $(EXE) 
-	strip $(EXE)
 
 clean:
 	@-rm -vf $(OBJ_DIR)*.o *~ $(VPATH)/*~ $(EXE) core*

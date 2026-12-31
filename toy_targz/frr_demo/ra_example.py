@@ -157,10 +157,10 @@ def main():
 the network is left up. Things to try:
 
   the advertisement parameters of zebra:
-    cloonix cli %s ssh r1 "vtysh -c 'show interface eth0'"
+cloonix cli %s ssh r1 "vtysh -c 'show interface eth0'"
 
   the advertisements as they pass:
-    cloonix cli %s sniff r1 eth0 --dump "icmp6"
+cloonix cli %s sniff r1 eth0 --dump "icmp6"
 """ % (NET, NET))
 
 main()

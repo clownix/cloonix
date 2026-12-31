@@ -1,0 +1,1 @@
+{"fctident":"add_vm","tid":3,"name":"k1","vm_id":0,"vm_config_flags":0,"mem":1024,"cpu":2,"nb_tot_eth":2,"eth_table":[{"eth_type":1,"randmac":1,"mac_addr":[0,0,0,0,0,0]},{"eth_type":1,"randmac":1,"mac_addr":[0,0,0,0,0,0]}],"rootfs_input":"trixie.qcow2","linux_kernel":"","install_cdrom":"","added_cdrom":"","added_disk":""}

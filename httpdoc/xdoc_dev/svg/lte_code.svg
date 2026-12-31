@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 670" width="900" height="670" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.box{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+</style>
+<rect width="900" height="670" fill="#ffffff"/>
+<text x="20" y="22" class="t">cloonix-lte: its files, and the path of a packet (cloonsrc/lte)</text>
+<rect class="box" x="20" y="40" width="250" height="92" rx="5"/>
+<text x="28" y="56" class="m">lte_main.c</text>
+<text x="28" y="72" class="s">argv: net root name enbs pdns ues vhosts</text>
+<text x="28" y="85" class="s">a tap per attachment (intf_flags.c)</text>
+<text x="28" y="98" class="s">sigdiag: a2b_param_config lte, lte_sky_on</text>
+<text x="28" y="111" class="s">a beat of 2 ms: lte_tick()</text>
+<rect class="box" x="320" y="40" width="260" height="92" rx="5"/>
+<text x="328" y="56" class="m">lte_core.c</text>
+<text x="328" y="72" class="s">t_lte: cells, pdns, ues, the emm of each ue</text>
+<text x="328" y="85" class="s">lte_rx: a lan frame to a pgw or a modem</text>
+<text x="328" y="98" class="s">tti_run: s1, mme, radio, ues, cells</text>
+<text x="328" y="111" class="s">show, show events</text>
+<rect class="box" x="630" y="40" width="250" height="92" rx="5"/>
+<text x="638" y="56" class="m">lte_cnf.c</text>
+<text x="638" y="72" class="s">cnf [enb&lt;k&gt;|pdn&lt;k&gt;|ue&lt;k&gt;] key=value ...</text>
+<text x="638" y="85" class="s">all keys checked, then applied</text>
+<text x="638" y="98" class="s">path=: a file after the first line</text>
+<text x="638" y="111" class="s">a refusal names what the key takes</text>
+<rect class="box" x="20" y="158" width="250" height="92" rx="5"/>
+<text x="28" y="174" class="m">lte_radio.c</text>
+<text x="28" y="190" class="s">move_position: speed, heading, path</text>
+<text x="28" y="203" class="s">path loss TR 36.942, shadowing</text>
+<text x="28" y="216" class="s">fading of TS 36.104: EPA5 EVA70 ETU300</text>
+<text x="28" y="229" class="s">dl_sinr, ul_snr_re, the rsrp measured</text>
+<rect class="box" x="320" y="158" width="260" height="92" rx="5"/>
+<text x="328" y="174" class="m">lte_mac.c</text>
+<text x="328" y="190" class="s">mac pdus of TS 36.321, harq</text>
+<text x="328" y="203" class="s">random access, sr, bsr, phr, cqi</text>
+<text x="328" y="216" class="s">enb_tti: cfi, pf or rr, prbs and cces</text>
+<text x="328" y="229" class="s">ue_rx_dl, enb_ul_rx: decided by the sinr</text>
+<rect class="box" x="630" y="158" width="250" height="92" rx="5"/>
+<text x="638" y="174" class="m">lte_rlc.c</text>
+<text x="638" y="190" class="s">RLC of TS 36.322: TM, UM and AM</text>
+<text x="638" y="203" class="s">sdus cut and joined, segments, so</text>
+<text x="638" y="216" class="s">STATUS: ack and nacks, poll, t_reordering</text>
+<text x="638" y="229" class="s">an epoch: reset during a delivery</text>
+<rect class="box" x="20" y="276" width="250" height="92" rx="5"/>
+<text x="28" y="292" class="m">lte_pdcp.c</text>
+<text x="28" y="308" class="s">PDCP of TS 36.323: srb sn 5, drb sn 12</text>
+<text x="28" y="321" class="s">the counts of each direction</text>
+<text x="28" y="334" class="s">a radio bearer: rb_send, rb_unwrap</text>
+<text x="28" y="347" class="s">rb_reestablish at a handover</text>
+<rect class="box" x="320" y="276" width="260" height="92" rx="5"/>
+<text x="328" y="292" class="m">lte_sec.c</text>
+<text x="328" y="308" class="s">Milenage of TS 35.206</text>
+<text x="328" y="321" class="s">KASME, KeNB, KeNB*, the nas and as keys</text>
+<text x="328" y="334" class="s">128-EEA2: AES-CTR, 128-EIA2: AES-CMAC</text>
+<text x="328" y="347" class="s">libcrypto of cloonfs</text>
+<rect class="box" x="630" y="276" width="250" height="92" rx="5"/>
+<text x="638" y="292" class="m">lte_rrc.c</text>
+<text x="638" y="308" class="s">RRC of TS 36.331, the ue and the cell</text>
+<text x="638" y="321" class="s">setup, security, reconfiguration, release</text>
+<text x="638" y="334" class="s">A3, X2, the handover, t310, the paging</text>
+<text x="638" y="347" class="s">the cell side of S1 and X2</text>
+<rect class="box" x="20" y="394" width="250" height="92" rx="5"/>
+<text x="28" y="410" class="m">lte_nas.c</text>
+<text x="28" y="426" class="s">NAS of TS 24.301 byte for byte</text>
+<text x="28" y="439" class="s">attach, authentication, security mode</text>
+<text x="28" y="452" class="s">service request, detach, the guti</text>
+<text x="28" y="465" class="s">the ue and its usim, the mme and its hss</text>
+<rect class="box" x="320" y="394" width="260" height="92" rx="5"/>
+<text x="328" y="410" class="m">lte_epc.c</text>
+<text x="328" y="426" class="s">s1 and x2: t_s1 in s1q, due after s1_ms</text>
+<text x="328" y="439" class="s">GTP-U, the sgw, the paging buffer</text>
+<text x="328" y="452" class="s">the pgw of each pdn: arp, nat, gw</text>
+<text x="328" y="465" class="s">the modem of each ue: arp, dhcp, ping</text>
+<rect class="box" x="630" y="394" width="250" height="92" rx="5"/>
+<text x="638" y="410" class="m">lte_sky.c</text>
+<text x="638" y="426" class="s">the capture: pcap of link type 148</text>
+<text x="638" y="439" class="s">a header of 32 bytes, then the bytes</text>
+<text x="638" y="452" class="s">the socket &lt;lte&gt;_32_pcap_sock</text>
+<text x="638" y="465" class="s">4 MB waiting for the reader</text>
+<rect class="box" x="20" y="512" width="250" height="92" rx="5"/>
+<text x="28" y="528" class="m">lte_tab.c</text>
+<text x="28" y="544" class="s">the tables of TS 36.213: tbs, mcs, cqi</text>
+<text x="28" y="557" class="s">the link curves, the random draws</text>
+<text x="28" y="570" class="s">t_pk t_pq t_dq: bounded</text>
+<text x="28" y="583" class="s">who_word, the bytes of ip</text>
+<rect class="box" x="320" y="512" width="260" height="92" rx="5"/>
+<text x="328" y="528" class="m">lte_test.c</text>
+<text x="328" y="544" class="s">selftest: vectors, rlc, pdcp, mac</text>
+<text x="328" y="557" class="s">systems on a clock of their own</text>
+<text x="328" y="570" class="s">sub_lte_selftest.py runs it</text>
+<text x="328" y="583" class="s">item_tx hooked, no tap, no root</text>
+<rect class="sat" x="630" y="512" width="250" height="92" rx="5"/>
+<text x="638" y="528" class="m">uml_cloonix_switch lte.c</text>
+<text x="638" y="544" class="s">t_lte on a helper record of a2b.c</text>
+<text x="638" y="557" class="s">lte_add, lte_start; item.c:</text>
+<text x="638" y="570" class="s">the cnf, the settings, the capture</text>
+<text x="638" y="583" class="s">attachment words: pdn&lt;k&gt; ue&lt;k&gt;</text>
+<text x="20" y="652" class="m">lan -&gt; modem_rx -&gt; pdcp rlc -&gt; grant -&gt; mac pdu -&gt; enb_ul_rx -&gt; rlc pdcp -&gt; s1 gtp-u -&gt; pgw -&gt; lan</text>
+</svg>

@@ -1,4 +1,35 @@
 #!/bin/bash
+# cnt_common.sh - sourced by the builders of containers.
+
+# the arguments of the script, which cnt_common_begin starts again
+CNT_ARGS=("$@")
+
+# cnt_common_begin "<url> ..." [tool ...]: the tools and what is read of the
+# mirror, then the script again as the uid 0 of a namespace of its own.
+# --map-auto wants a line of the user in /etc/subuid and /etc/subgid.
+cnt_common_begin() {
+  local urls="$1" i
+  shift
+  CPATH="PATH=/usr/sbin:/usr/bin:/sbin:/bin"
+  # not on the PATH of a user
+  CHROOT=/usr/sbin/chroot
+  [ -x ${CHROOT} ] || CHROOT=/sbin/chroot
+  [ -x ${CHROOT} ] || { echo "ERROR: chroot not found"; exit 1; }
+  if [ -z "${CLOONIX_IN_USERNS}" ]; then
+    for i in wget unshare openssl "$@"; do
+      command -v ${i} >/dev/null 2>&1 || { echo "ERROR: ${i} required"; exit 1; }
+    done
+    for i in ${urls}; do
+      wget -q --spider --timeout=20 --tries=2 ${i} || \
+        { echo "ERROR: ${i} not reachable: vm_create/get_distro mirrors it, its"
+          echo "       check_www_links.sh publishes it"
+          exit 1; }
+    done
+    export CLOONIX_IN_USERNS=1
+    exec unshare --map-root-user --user --map-auto --mount -- "$0" "${CNT_ARGS[@]}"
+  fi
+  set -e
+}
 
 cnt_common_config() {
   ROOTFS="$1"
@@ -127,13 +158,32 @@ EOF
   return 0
 }
 
-# Delivered as <dir>.tar.gz in bulk (extracted once into <dir>_targz); packed
-# and erased in a user namespace, as it was built.
+# The tree of the image <name>, built in bulk/.<name>.build, a dot name the
+# server does not list; a tree left by a build that did not end is erased.
+cnt_common_tree() {
+  local t="/var/lib/cloonix/bulk/.$1.build"
+  if [ -e "${t}" ]; then
+    echo "erasing ${t}, left by a build that did not end" >&2
+    if [ "$(id -u)" = "0" ]; then
+      rm -rf "${t}"
+    else
+      unshare --map-root-user --user --map-auto -- rm -rf "${t}"
+    fi
+  fi
+  echo "${t}"
+}
+
+# The tree of cnt_common_tree packed, then put in place of <name>.tar.gz in
+# one rename: a net goes on with the image it has, its next add extracts the
+# new one (targz.c). Packed and erased in a user namespace, as it was built.
 cnt_common_pack() {
+  local name
   ROOTFS="$1"
-  TARGZ="${ROOTFS}.tar.gz"
-  if [ -z "${ROOTFS}" ] || [ ! -d "${ROOTFS}" ]; then
-    echo "cnt_common_pack: no such rootfs: ${ROOTFS}"
+  name=${ROOTFS##*/.}
+  name=${name%.build}
+  TARGZ="${ROOTFS%/*}/${name}.tar.gz"
+  if [ ! -d "${ROOTFS}" ] || [ "${ROOTFS}" = "${ROOTFS%/.*.build}" ]; then
+    echo "cnt_common_pack: no tree of cnt_common_tree: ${ROOTFS}"
     return 1
   fi
   # A builder already re-executed inside its namespace is uid 0 here.

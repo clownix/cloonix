@@ -24,7 +24,6 @@
 #define	SAP_TI			0x18
 #define SAP_OSINL2		0x20
 #define SAP_OSINL3		0x34
-#define	SAP_SNA3		0x40
 #define	SAP_BPDU		0x42
 #define	SAP_RS511		0x4E
 #define SAP_OSINL4		0x54
@@ -38,7 +37,6 @@
 #define	SAP_HPJD		0xB4
 #define	SAP_VINES1		0xBA
 #define	SAP_VINES2		0xBC
-#define	SAP_SNA4		0xC8
 #define	SAP_NETWARE2		0xE0
 #define	SAP_NETBIOS		0xF0
 #define	SAP_IBMNM		0xF4

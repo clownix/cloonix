@@ -1,0 +1,6395 @@
+/* packet-icmpv6.c
+ * Routines for ICMPv6 packet disassembly
+ *
+ * Wireshark - Network traffic analyzer
+ * By Gerald Combs <gerald@wireshark.org>
+ * Copyright 1998 Gerald Combs
+ *
+ * MobileIPv6 support added by Tomislav Borosa <tomislav.borosa@siemens.hr>
+ * Copyright 2006, Nicolas DICHTEL - 6WIND - <nicolas.dichtel@6wind.com>
+ *
+ * HMIPv6 support added by Martti Kuparinen <martti.kuparinen@iki.fi>
+ *
+ * FMIPv6 support added by Martin Andre <andre@clarinet.u-strasbg.fr>
+ *
+ * RPL support added by Colin O'Flynn & Owen Kirby.
+ *
+ * Enhance ICMPv6 dissector by Alexis La Goutte
+ *
+ * P2P-RPL support added by Cenk Gundogan <cnkgndgn@gmail.com>
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "config.h"
+
+#include <epan/packet.h>
+#include <epan/to_str.h>
+#include <epan/tfs.h>
+#include <wsutil/array.h>
+#include <epan/in_cksum.h>
+#include <epan/ipproto.h>
+#include <epan/expert.h>
+#include <epan/conversation.h>
+#include <epan/proto_data.h>
+#include <epan/strutil.h>
+
+#include <wsutil/pow2.h>
+
+#include "packet-dns.h"
+#include "packet-icmp.h"    /* same transaction_t used for both v4 and v6 */
+#include "packet-ip.h"
+
+void proto_register_icmpv6(void);
+void proto_reg_handoff_icmpv6(void);
+
+/*
+ * The information used comes from:
+ * RFC 1885/2463/4443: Internet Control Message Protocol (ICMPv6) for the Internet Protocol Version 6 (IPv6) Specification
+ * RFC 2461/4861: Neighbor Discovery for IP Version 6 (IPv6)
+ * RFC 2491: IPv6 over Non-Broadcast Multiple Access (NBMA) networks
+ * RFC 2710: Multicast Listener Discovery for IPv6
+ * RFC 2894: Router Renumbering for IPv6
+ * RFC 3122: Extensions to IPv6 Neighbor Discovery for Inverse Discovery Specification
+ * RFC 3775/6275: Mobility Support in IPv6
+ * RFC 3810: Multicast Listener Discovery Version 2 (MLDv2) for IPv6
+ * RFC 3971: SEcure Neighbor Discovery (SEND)
+ * RFC 4065: Instructions for Seamoby and Experimental Mobility Protocol IANA Allocations
+ * RFC 4068/5268/5568: Fast Handovers for Mobile IPv6 (Mobile IPv6 Fast Handovers)
+ * RFC 4140/5380: Hierarchical Mobile IPv6 Mobility Management (HMIPv6)
+ * RFC 4191: Default Router Preferences and More-Specific Routes
+ * RFC 4286: Multicast Router Discovery
+ * RFC 4620: IPv6 Node Information Queries
+ * RFC 5006/6106: IPv6 Router Advertisement Options for DNS Configuration
+ * RFC 5075/5175: IPv6 Router Advertisement Flags Option
+ * RFC 5269: Distributing a Symmetric Fast Mobile IPv6 (FMIPv6) Handover Key Using SEcure Neighbor Discovery (SEND)
+ * RFC 5271: Mobile IPv6 Fast Handovers for 3G CDMA Networks
+ * RFC 6275: Mobility Support in IPv6
+ * RFC 6495: Subject Key Identifier (SKI) SEND Name Type fields
+ * RFC 6496: Secure Proxy ND Support for SEND
+ * RFC 6550: RPL: IPv6 Routing Protocol for Low power and Lossy Networks
+ * RFC 6554: An IPv6 Routing Header for Source Routes with RPL
+ * RFC 6743: ICMP Locator Update message for ILNPv6
+ * RFC 6775: Neighbor Discovery Optimization for Low Power and Lossy Networks (6LoWPAN)
+ * RFC 6997: Reactive Discovery of Point-to-Point Routes in Low-Power and Lossy Networks
+ * RFC 7112: Implications of Oversized IPv6 Header Chains
+ * RFC 7400: 6LoWPAN-GHC: Generic Header Compression for IPv6 over Low-Power Wireless Personal Area Networks (6LoWPANs)
+ * RFC 7731: MPL Control Message
+ * RFC 8335: PROBE: A Utility for Probing Interfaces
+ * RFC 8781: Discovering PREF64 in Router Advertisements
+ * RFC 8505: Registration Extensions for IPv6 over Low-Power Wireless Personal Area Network (6LoWPAN) Neighbor Discovery
+ * RFC 8801: Discovering Provisioning Domain Names and Data
+ * http://www.iana.org/assignments/icmpv6-parameters (last updated 2016-02-24)
+ */
+
+static int proto_icmpv6;
+static int hf_icmpv6_type;
+static int hf_icmpv6_code;
+static int hf_icmpv6_checksum;
+static int hf_icmpv6_checksum_status;
+static int hf_icmpv6_reserved;
+static int hf_icmpv6_data;
+static int hf_icmpv6_unknown_data;
+static int hf_icmpv6_mtu;
+static int hf_icmpv6_pointer;
+static int hf_icmpv6_echo_identifier;
+static int hf_icmpv6_echo_sequence_number;
+static int hf_icmpv6_nonce;
+static int hf_icmpv6_data_time;
+static int hf_icmpv6_data_time_relative;
+
+/* RFC 2461/4861 : Neighbor Discovery for IP version 6 (IPv6) */
+static int hf_icmpv6_nd_ra_cur_hop_limit;
+static int hf_icmpv6_nd_ra_flag;
+static int hf_icmpv6_nd_ra_flag_m;
+static int hf_icmpv6_nd_ra_flag_o;
+static int hf_icmpv6_nd_ra_flag_h;
+static int hf_icmpv6_nd_ra_flag_prf;
+static int hf_icmpv6_nd_ra_flag_p;
+static int hf_icmpv6_nd_ra_flag_rsv;
+static int hf_icmpv6_nd_ra_router_lifetime;
+static int hf_icmpv6_nd_ra_reachable_time;
+static int hf_icmpv6_nd_ra_retrans_timer;
+static int hf_icmpv6_nd_ns_target_address;
+static int hf_icmpv6_nd_na_flag;
+static int hf_icmpv6_nd_na_flag_r;
+static int hf_icmpv6_nd_na_flag_s;
+static int hf_icmpv6_nd_na_flag_o;
+static int hf_icmpv6_nd_na_flag_rsv;
+static int hf_icmpv6_nd_na_target_address;
+static int hf_icmpv6_nd_rd_target_address;
+static int hf_icmpv6_nd_rd_destination_address;
+
+/* ND Options */
+static int hf_icmpv6_opt;
+static int hf_icmpv6_opt_type;
+static int hf_icmpv6_opt_length;
+static int hf_icmpv6_opt_linkaddr_mac;
+static int hf_icmpv6_opt_src_linkaddr_mac;
+static int hf_icmpv6_opt_target_linkaddr_mac;
+static int hf_icmpv6_opt_linkaddr;
+static int hf_icmpv6_opt_src_linkaddr;
+static int hf_icmpv6_opt_target_linkaddr;
+static int hf_icmpv6_opt_linkaddr_eui64;
+static int hf_icmpv6_opt_src_linkaddr_eui64;
+static int hf_icmpv6_opt_target_linkaddr_eui64;
+static int hf_icmpv6_opt_prefix_len;
+static int hf_icmpv6_opt_prefix_flag;
+static int hf_icmpv6_opt_prefix_flag_l;
+static int hf_icmpv6_opt_prefix_flag_a;
+static int hf_icmpv6_opt_prefix_flag_r;
+static int hf_icmpv6_opt_prefix_flag_reserved;
+static int hf_icmpv6_opt_prefix_valid_lifetime;
+static int hf_icmpv6_opt_prefix_preferred_lifetime;
+static int hf_icmpv6_opt_prefix;
+static int hf_icmpv6_opt_naack_option_code;
+static int hf_icmpv6_opt_naack_status;
+static int hf_icmpv6_opt_naack_supplied_ncoa;
+static int hf_icmpv6_opt_cga_pad_len;
+static int hf_icmpv6_opt_cga;
+static int hf_icmpv6_opt_cga_modifier;
+static int hf_icmpv6_opt_cga_subnet_prefix;
+static int hf_icmpv6_opt_cga_count;
+static int hf_icmpv6_opt_cga_ext_type;
+static int hf_icmpv6_opt_cga_ext_length;
+static int hf_icmpv6_opt_cga_ext_data;
+static int hf_icmpv6_opt_rsa_key_hash;
+static int hf_icmpv6_opt_digital_signature_padding;
+static int hf_icmpv6_opt_ps_key_hash;
+static int hf_icmpv6_opt_timestamp;
+static int hf_icmpv6_opt_nonce;
+static int hf_icmpv6_opt_certificate_padding;
+static int hf_icmpv6_opt_ipa_option_code;
+static int hf_icmpv6_opt_ipa_prefix_len;
+static int hf_icmpv6_opt_ipa_ipv6_address;
+static int hf_icmpv6_opt_nrpi_option_code;
+static int hf_icmpv6_opt_nrpi_prefix_len;
+static int hf_icmpv6_opt_nrpi_prefix;
+static int hf_icmpv6_opt_lla_option_code;
+static int hf_icmpv6_opt_lla_bytes;
+static int hf_icmpv6_opt_pvd_id_flags;
+static int hf_icmpv6_opt_pvd_id_flags_h;
+static int hf_icmpv6_opt_pvd_id_flags_l;
+static int hf_icmpv6_opt_pvd_id_flags_r;
+static int hf_icmpv6_opt_pvd_id_flags_reserved;
+static int hf_icmpv6_opt_pvd_id_delay;
+static int hf_icmpv6_opt_pvd_id_sequence_number;
+static int hf_icmpv6_opt_pvd_id_fqdn;
+static int hf_icmpv6_opt_map_dist;
+static int hf_icmpv6_opt_map_pref;
+static int hf_icmpv6_opt_map_flag;
+static int hf_icmpv6_opt_map_flag_r;
+static int hf_icmpv6_opt_map_flag_reserved;
+static int hf_icmpv6_opt_map_valid_lifetime;
+static int hf_icmpv6_opt_map_global_address;
+static int hf_icmpv6_opt_route_info_flag;
+static int hf_icmpv6_opt_route_info_flag_route_preference;
+static int hf_icmpv6_opt_route_info_flag_reserved;
+static int hf_icmpv6_opt_route_lifetime;
+static int hf_icmpv6_opt_name_type;
+static int hf_icmpv6_opt_name_x501;
+static int hf_icmpv6_opt_name_fqdn;
+static int hf_icmpv6_opt_cert_type;
+static int hf_icmpv6_opt_redirected_packet;
+static int hf_icmpv6_opt_mtu;
+static int hf_icmpv6_opt_nbma_shortcut_limit;
+static int hf_icmpv6_opt_advertisement_interval;
+static int hf_icmpv6_opt_home_agent_preference;
+static int hf_icmpv6_opt_home_agent_lifetime;
+static int hf_icmpv6_opt_ipv6_address;
+static int hf_icmpv6_opt_reserved;
+static int hf_icmpv6_opt_padding;
+static int hf_icmpv6_opt_rdnss_lifetime;
+static int hf_icmpv6_opt_rdnss;
+static int hf_icmpv6_opt_efo;
+static int hf_icmpv6_opt_efo_m;
+static int hf_icmpv6_opt_efo_o;
+static int hf_icmpv6_opt_efo_h;
+static int hf_icmpv6_opt_efo_prf;
+static int hf_icmpv6_opt_efo_p;
+static int hf_icmpv6_opt_efo_rsv;
+static int hf_icmpv6_opt_hkr_pad_length;
+static int hf_icmpv6_opt_hkr_at;
+static int hf_icmpv6_opt_hkr_reserved;
+static int hf_icmpv6_opt_hkr_encryption_public_key;
+static int hf_icmpv6_opt_hkr_padding;
+static int hf_icmpv6_opt_hkr_lifetime;
+static int hf_icmpv6_opt_hkr_encrypted_handover_key;
+static int hf_icmpv6_opt_hai_option_code;
+static int hf_icmpv6_opt_hai_length;
+static int hf_icmpv6_opt_hai_value;
+static int hf_icmpv6_opt_mn_option_code;
+static int hf_icmpv6_opt_mn_length;
+static int hf_icmpv6_opt_mn_value;
+static int hf_icmpv6_opt_dnssl_lifetime;
+static int hf_icmpv6_opt_dnssl;
+
+static int hf_icmpv6_opt_aro_status;
+static int hf_icmpv6_opt_earo_opaque;
+static int hf_icmpv6_opt_earo_flag;
+static int hf_icmpv6_opt_earo_flag_p;
+static int hf_icmpv6_opt_earo_flag_i;
+static int hf_icmpv6_opt_earo_flag_t;
+static int hf_icmpv6_opt_earo_flag_r;
+static int hf_icmpv6_opt_earo_tid;
+static int hf_icmpv6_opt_aro_registration_lifetime;
+static int hf_icmpv6_opt_aro_eui64;
+static int hf_icmpv6_opt_6co_context_length;
+static int hf_icmpv6_opt_6co_flag;
+static int hf_icmpv6_opt_6co_flag_c;
+static int hf_icmpv6_opt_6co_flag_cid;
+static int hf_icmpv6_opt_6co_flag_reserved;
+static int hf_icmpv6_opt_6co_valid_lifetime;
+static int hf_icmpv6_opt_6co_context_prefix;
+static int hf_icmpv6_opt_abro_version_low;
+static int hf_icmpv6_opt_abro_version_high;
+static int hf_icmpv6_opt_abro_valid_lifetime;
+static int hf_icmpv6_opt_abro_6lbr_address;
+static int hf_icmpv6_opt_6cio_unassigned1;
+static int hf_icmpv6_opt_6cio_flag_g;
+static int hf_icmpv6_opt_6cio_unassigned2;
+
+static int hf_icmpv6_opt_captive_portal;
+
+static int hf_icmpv6_opt_pref64_scaled_lifetime;
+static int hf_icmpv6_opt_pref64_plc;
+static int hf_icmpv6_opt_pref64_prefix;
+/* RFC 2710: Multicast Listener Discovery for IPv6 */
+static int hf_icmpv6_mld_mrd;
+static int hf_icmpv6_mld_multicast_address;
+
+/* RFC 2894: Router Renumbering for IPv6 */
+static int hf_icmpv6_rr_sequencenumber;
+static int hf_icmpv6_rr_segmentnumber;
+static int hf_icmpv6_rr_flag;
+static int hf_icmpv6_rr_flag_t;
+static int hf_icmpv6_rr_flag_r;
+static int hf_icmpv6_rr_flag_a;
+static int hf_icmpv6_rr_flag_s;
+static int hf_icmpv6_rr_flag_p;
+static int hf_icmpv6_rr_flag_rsv;
+static int hf_icmpv6_rr_maxdelay;
+static int hf_icmpv6_rr_pco_mp_part;
+static int hf_icmpv6_rr_pco_mp_opcode;
+static int hf_icmpv6_rr_pco_mp_oplength;
+static int hf_icmpv6_rr_pco_mp_ordinal;
+static int hf_icmpv6_rr_pco_mp_matchlen;
+static int hf_icmpv6_rr_pco_mp_minlen;
+static int hf_icmpv6_rr_pco_mp_maxlen;
+static int hf_icmpv6_rr_pco_mp_matchprefix;
+static int hf_icmpv6_rr_pco_up_part;
+static int hf_icmpv6_rr_pco_up_uselen;
+static int hf_icmpv6_rr_pco_up_keeplen;
+static int hf_icmpv6_rr_pco_up_flagmask;
+static int hf_icmpv6_rr_pco_up_flagmask_l;
+static int hf_icmpv6_rr_pco_up_flagmask_a;
+static int hf_icmpv6_rr_pco_up_flagmask_reserved;
+static int hf_icmpv6_rr_pco_up_raflags;
+static int hf_icmpv6_rr_pco_up_raflags_l;
+static int hf_icmpv6_rr_pco_up_raflags_a;
+static int hf_icmpv6_rr_pco_up_raflags_reserved;
+static int hf_icmpv6_rr_pco_up_validlifetime;
+static int hf_icmpv6_rr_pco_up_preferredlifetime;
+static int hf_icmpv6_rr_pco_up_flag;
+static int hf_icmpv6_rr_pco_up_flag_v;
+static int hf_icmpv6_rr_pco_up_flag_p;
+static int hf_icmpv6_rr_pco_up_flag_reserved;
+static int hf_icmpv6_rr_pco_up_useprefix;
+static int hf_icmpv6_rr_rm;
+static int hf_icmpv6_rr_rm_flag;
+static int hf_icmpv6_rr_rm_flag_b;
+static int hf_icmpv6_rr_rm_flag_f;
+static int hf_icmpv6_rr_rm_flag_reserved;
+static int hf_icmpv6_rr_rm_ordinal;
+static int hf_icmpv6_rr_rm_matchedlen;
+static int hf_icmpv6_rr_rm_interfaceindex;
+static int hf_icmpv6_rr_rm_matchedprefix;
+
+/* RFC 3810: Multicast Listener Discovery Version 2 (MLDv2) for IPv6 */
+static int hf_icmpv6_mld_mrc;
+static int hf_icmpv6_mld_flag;
+static int hf_icmpv6_mld_flag_s;
+static int hf_icmpv6_mld_flag_qrv;
+static int hf_icmpv6_mld_flag_rsv;
+static int hf_icmpv6_mld_qqi;
+static int hf_icmpv6_mld_nb_sources;
+static int hf_icmpv6_mld_source_address;
+static int hf_icmpv6_mldr_nb_mcast_records;
+static int hf_icmpv6_mldr_mar;
+static int hf_icmpv6_mldr_mar_record_type;
+static int hf_icmpv6_mldr_mar_aux_data_len;
+static int hf_icmpv6_mldr_mar_nb_sources;
+static int hf_icmpv6_mldr_mar_multicast_address;
+static int hf_icmpv6_mldr_mar_source_address;
+static int hf_icmpv6_mldr_mar_auxiliary_data;
+
+/* RFC3775/6275: Mobility Support in IPv6 */
+static int hf_icmpv6_mip6_identifier;
+static int hf_icmpv6_mip6_home_agent_address;
+static int hf_icmpv6_mip6_flag;
+static int hf_icmpv6_mip6_flag_m;
+static int hf_icmpv6_mip6_flag_o;
+static int hf_icmpv6_mip6_flag_rsv;
+
+/* RFC3971: SEcure Neighbor Discovery (SEND) */
+static int hf_icmpv6_send_identifier;
+static int hf_icmpv6_send_all_components;
+static int hf_icmpv6_send_component;
+
+/* RFC 4068/5268/5568: Fast Handovers for Mobile IPv6 ( Mobile IPv6 Fast Handovers ) */
+static int hf_icmpv6_fmip6_subtype;
+static int hf_icmpv6_fmip6_hi_flag;
+static int hf_icmpv6_fmip6_hi_flag_s;
+static int hf_icmpv6_fmip6_hi_flag_u;
+static int hf_icmpv6_fmip6_hi_flag_reserved;
+static int hf_icmpv6_fmip6_identifier;
+
+/* RFC 4286: Multicast Router Discovery */
+static int hf_icmpv6_mcast_ra_query_interval;
+static int hf_icmpv6_mcast_ra_robustness_variable;
+
+/* RFC 4620: IPv6 Node Information Queries */
+static int hf_icmpv6_ni_qtype;
+static int hf_icmpv6_ni_flag;
+static int hf_icmpv6_ni_flag_g;
+static int hf_icmpv6_ni_flag_s;
+static int hf_icmpv6_ni_flag_l;
+static int hf_icmpv6_ni_flag_c;
+static int hf_icmpv6_ni_flag_a;
+static int hf_icmpv6_ni_flag_t;
+static int hf_icmpv6_ni_flag_rsv;
+static int hf_icmpv6_ni_nonce;
+static int hf_icmpv6_ni_query_subject_ipv6;
+static int hf_icmpv6_ni_query_subject_fqdn;
+static int hf_icmpv6_ni_query_subject_ipv4;
+static int hf_icmpv6_ni_reply_node_ttl;
+static int hf_icmpv6_ni_reply_node_name;
+static int hf_icmpv6_ni_reply_node_address;
+static int hf_icmpv6_ni_reply_ipv4_address;
+
+/* RFC 4884: Extended ICMP */
+static int hf_icmpv6_length;
+
+/* RPL: RFC 6550/6997 : Routing and Discovery of P2P Routes in Low-Power and Lossy Networks. */
+static int hf_icmpv6_rpl_dis_flag;
+static int hf_icmpv6_rpl_dio_instance;
+static int hf_icmpv6_rpl_dio_version;
+static int hf_icmpv6_rpl_dio_rank;
+static int hf_icmpv6_rpl_dio_flag;
+static int hf_icmpv6_rpl_dio_flag_g;
+static int hf_icmpv6_rpl_dio_flag_0;
+static int hf_icmpv6_rpl_dio_flag_mop;
+static int hf_icmpv6_rpl_dio_flag_prf;
+static int hf_icmpv6_rpl_dio_dtsn;
+static int hf_icmpv6_rpl_dio_dagid;
+static int hf_icmpv6_rpl_dao_instance;
+static int hf_icmpv6_rpl_dao_flag;
+static int hf_icmpv6_rpl_dao_flag_k;
+static int hf_icmpv6_rpl_dao_flag_d;
+static int hf_icmpv6_rpl_dao_flag_rsv;
+static int hf_icmpv6_rpl_dao_sequence;
+static int hf_icmpv6_rpl_dao_dodagid;
+static int hf_icmpv6_rpl_daoack_instance;
+static int hf_icmpv6_rpl_daoack_flag;
+static int hf_icmpv6_rpl_daoack_flag_d;
+static int hf_icmpv6_rpl_daoack_flag_rsv;
+static int hf_icmpv6_rpl_daoack_sequence;
+static int hf_icmpv6_rpl_daoack_status;
+static int hf_icmpv6_rpl_daoack_dodagid;
+static int hf_icmpv6_rpl_cc_instance;
+static int hf_icmpv6_rpl_cc_flag;
+static int hf_icmpv6_rpl_cc_flag_r;
+static int hf_icmpv6_rpl_cc_flag_rsv;
+static int hf_icmpv6_rpl_cc_nonce;
+static int hf_icmpv6_rpl_cc_dodagid;
+static int hf_icmpv6_rpl_cc_destination_counter;
+static int hf_icmpv6_rpl_secure_flag;
+static int hf_icmpv6_rpl_secure_flag_t;
+static int hf_icmpv6_rpl_secure_flag_rsv;
+static int hf_icmpv6_rpl_secure_algorithm;
+static int hf_icmpv6_rpl_secure_kim;
+static int hf_icmpv6_rpl_secure_lvl;
+static int hf_icmpv6_rpl_secure_rsv;
+static int hf_icmpv6_rpl_secure_counter;
+static int hf_icmpv6_rpl_secure_key_source;
+static int hf_icmpv6_rpl_secure_key_index;
+static int hf_icmpv6_rpl_opt;
+static int hf_icmpv6_rpl_opt_type;
+static int hf_icmpv6_rpl_opt_length;
+static int hf_icmpv6_rpl_opt_reserved;
+static int hf_icmpv6_rpl_opt_padn;
+static int hf_icmpv6_rpl_opt_metric_type;
+static int hf_icmpv6_rpl_opt_metric_flags;
+static int hf_icmpv6_rpl_opt_metric_reserved;
+static int hf_icmpv6_rpl_opt_metric_flag_p;
+static int hf_icmpv6_rpl_opt_metric_flag_c;
+static int hf_icmpv6_rpl_opt_metric_flag_o;
+static int hf_icmpv6_rpl_opt_metric_flag_r;
+static int hf_icmpv6_rpl_opt_metric_a;
+static int hf_icmpv6_rpl_opt_metric_prec;
+static int hf_icmpv6_rpl_opt_metric_len;
+static int hf_icmpv6_rpl_opt_metric_nsa_object;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_reserved;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_flags;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_flag_a;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_flag_o;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_type;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_length;
+static int hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_data;
+static int hf_icmpv6_rpl_opt_metric_ne_object;
+static int hf_icmpv6_rpl_opt_metric_ne_object_flags;
+static int hf_icmpv6_rpl_opt_metric_ne_object_flag_i;
+static int hf_icmpv6_rpl_opt_metric_ne_object_type;
+static int hf_icmpv6_rpl_opt_metric_ne_object_flag_e;
+static int hf_icmpv6_rpl_opt_metric_ne_object_energy;
+static int hf_icmpv6_rpl_opt_metric_hp_object;
+static int hf_icmpv6_rpl_opt_metric_hp_object_reserved;
+static int hf_icmpv6_rpl_opt_metric_hp_object_flags;
+static int hf_icmpv6_rpl_opt_metric_hp_object_hp;
+static int hf_icmpv6_rpl_opt_metric_lt_object_lt;
+static int hf_icmpv6_rpl_opt_metric_ll_object_ll;
+static int hf_icmpv6_rpl_opt_metric_lql_object;
+static int hf_icmpv6_rpl_opt_metric_lql_object_res;
+static int hf_icmpv6_rpl_opt_metric_lql_object_val;
+static int hf_icmpv6_rpl_opt_metric_lql_object_counter;
+static int hf_icmpv6_rpl_opt_metric_etx_object_etx;
+static int hf_icmpv6_rpl_opt_metric_lc_object;
+static int hf_icmpv6_rpl_opt_metric_lc_object_res;
+static int hf_icmpv6_rpl_opt_metric_lc_object_lc;
+static int hf_icmpv6_rpl_opt_metric_lc_object_counter;
+static int hf_icmpv6_rpl_opt_metric_lc_object_reserved;
+static int hf_icmpv6_rpl_opt_metric_lc_object_flag_i;
+static int hf_icmpv6_rpl_opt_route_prefix_length;
+static int hf_icmpv6_rpl_opt_route_flag;
+static int hf_icmpv6_rpl_opt_route_pref;
+static int hf_icmpv6_rpl_opt_route_reserved;
+static int hf_icmpv6_rpl_opt_route_lifetime;
+static int hf_icmpv6_rpl_opt_route_prefix;
+static int hf_icmpv6_rpl_opt_config_flag;
+static int hf_icmpv6_rpl_opt_config_reserved;
+static int hf_icmpv6_rpl_opt_config_auth;
+static int hf_icmpv6_rpl_opt_config_pcs;
+static int hf_icmpv6_rpl_opt_config_doublings;
+static int hf_icmpv6_rpl_opt_config_min_interval;
+static int hf_icmpv6_rpl_opt_config_redundancy;
+static int hf_icmpv6_rpl_opt_config_rank_incr;
+static int hf_icmpv6_rpl_opt_config_hop_rank_inc;
+static int hf_icmpv6_rpl_opt_config_ocp;
+static int hf_icmpv6_rpl_opt_config_rsv;
+static int hf_icmpv6_rpl_opt_config_def_lifetime;
+static int hf_icmpv6_rpl_opt_config_lifetime_unit;
+static int hf_icmpv6_rpl_opt_target_flag;
+static int hf_icmpv6_rpl_opt_target_prefix_length;
+static int hf_icmpv6_rpl_opt_target_prefix;
+static int hf_icmpv6_rpl_opt_transit_flag;
+static int hf_icmpv6_rpl_opt_transit_flag_e;
+static int hf_icmpv6_rpl_opt_transit_flag_rsv;
+static int hf_icmpv6_rpl_opt_transit_pathseq;
+static int hf_icmpv6_rpl_opt_transit_pathctl;
+static int hf_icmpv6_rpl_opt_transit_pathctl_pc1;
+static int hf_icmpv6_rpl_opt_transit_pathctl_pc2;
+static int hf_icmpv6_rpl_opt_transit_pathctl_pc3;
+static int hf_icmpv6_rpl_opt_transit_pathctl_pc4;
+static int hf_icmpv6_rpl_opt_transit_pathlifetime;
+static int hf_icmpv6_rpl_opt_transit_parent;
+static int hf_icmpv6_rpl_opt_solicited_instance;
+static int hf_icmpv6_rpl_opt_solicited_flag;
+static int hf_icmpv6_rpl_opt_solicited_flag_v;
+static int hf_icmpv6_rpl_opt_solicited_flag_i;
+static int hf_icmpv6_rpl_opt_solicited_flag_d;
+static int hf_icmpv6_rpl_opt_solicited_flag_rsv;
+static int hf_icmpv6_rpl_opt_solicited_dodagid;
+static int hf_icmpv6_rpl_opt_solicited_version;
+static int hf_icmpv6_rpl_opt_prefix;
+static int hf_icmpv6_rpl_opt_prefix_flag;
+static int hf_icmpv6_rpl_opt_prefix_flag_l;
+static int hf_icmpv6_rpl_opt_prefix_flag_a;
+static int hf_icmpv6_rpl_opt_prefix_flag_r;
+static int hf_icmpv6_rpl_opt_prefix_flag_rsv;
+static int hf_icmpv6_rpl_opt_prefix_vlifetime;
+static int hf_icmpv6_rpl_opt_prefix_plifetime;
+static int hf_icmpv6_rpl_opt_prefix_length;
+static int hf_icmpv6_rpl_opt_targetdesc;
+static int hf_icmpv6_rpl_opt_route_discovery_flag;
+static int hf_icmpv6_rpl_opt_route_discovery_reply;
+static int hf_icmpv6_rpl_opt_route_discovery_hop_by_hop;
+static int hf_icmpv6_rpl_opt_route_discovery_num_of_routes;
+static int hf_icmpv6_rpl_opt_route_discovery_compr;
+static int hf_icmpv6_rpl_opt_route_discovery_lifetime;
+static int hf_icmpv6_rpl_opt_route_discovery_nh;
+static int hf_icmpv6_rpl_opt_route_discovery_maxrank;
+static int hf_icmpv6_rpl_opt_route_discovery_target_addr;
+static int hf_icmpv6_rpl_opt_route_discovery_addr_vec;
+static int hf_icmpv6_rpl_opt_route_discovery_addr_vec_addr;
+static int hf_icmpv6_rpl_p2p_dro_instance;
+static int hf_icmpv6_rpl_p2p_dro_version;
+static int hf_icmpv6_rpl_p2p_dro_flag;
+static int hf_icmpv6_rpl_p2p_dro_flag_stop;
+static int hf_icmpv6_rpl_p2p_dro_flag_ack;
+static int hf_icmpv6_rpl_p2p_dro_flag_seq;
+static int hf_icmpv6_rpl_p2p_dro_flag_reserved;
+static int hf_icmpv6_rpl_p2p_dro_dagid;
+static int hf_icmpv6_rpl_p2p_droack_flag;
+static int hf_icmpv6_rpl_p2p_droack_flag_seq;
+static int hf_icmpv6_rpl_p2p_droack_flag_reserved;
+
+/* RFC6743 Locator Update (156) */
+static int hf_icmpv6_ilnp_nb_locs;
+static int hf_icmpv6_ilnp_locator;
+static int hf_icmpv6_ilnp_preference;
+static int hf_icmpv6_ilnp_lifetime;
+
+static int hf_icmpv6_da_status;
+static int hf_icmpv6_da_rsv;
+static int hf_icmpv6_da_lifetime;
+static int hf_icmpv6_da_eui64;
+static int hf_icmpv6_da_raddr;
+
+static heur_dissector_list_t icmpv6_heur_subdissector_list;
+
+/* RFC 7731 MPL (159) */
+static int hf_icmpv6_mpl_seed_info_min_sequence;
+static int hf_icmpv6_mpl_seed_info_bm_len;
+static int hf_icmpv6_mpl_seed_info_s;
+static int hf_icmpv6_mpl_seed_info_seed_id;
+static int hf_icmpv6_mpl_seed_info_sequence;
+
+/* Extended Echo - Probe  (RFC8335)*/
+static int hf_icmpv6_ext_echo_seq_num;
+static int hf_icmpv6_ext_echo_req_reserved;
+static int hf_icmpv6_ext_echo_req_local;
+static int hf_icmpv6_ext_echo_rsp_state;
+static int hf_icmpv6_ext_echo_rsp_reserved;
+static int hf_icmpv6_ext_echo_rsp_active;
+static int hf_icmpv6_ext_echo_rsp_ipv4;
+static int hf_icmpv6_ext_echo_rsp_ipv6;
+
+/* Conversation related data */
+static int hf_icmpv6_resp_in;
+static int hf_icmpv6_resp_to;
+static int hf_icmpv6_no_resp;
+static int hf_icmpv6_resptime;
+
+typedef struct _icmpv6_conv_info_t {
+    wmem_tree_t *unmatched_pdus;
+    wmem_tree_t *matched_pdus;
+} icmpv6_conv_info_t;
+
+static icmp_transaction_t *transaction_start(packet_info *pinfo, proto_tree *tree, uint32_t *key);
+static icmp_transaction_t *transaction_end(packet_info *pinfo, proto_tree *tree, uint32_t *key);
+
+static int ett_icmpv6;
+static int ett_icmpv6_opt;
+static int ett_icmpv6_mar;
+static int ett_icmpv6_flag_prefix;
+static int ett_icmpv6_flag_map;
+static int ett_icmpv6_flag_pvd_id;
+static int ett_icmpv6_flag_route_info;
+static int ett_icmpv6_flag_6lowpan;
+static int ett_icmpv6_flag_efo;
+static int ett_icmpv6_flag_earo;
+static int ett_icmpv6_rpl_opt;
+static int ett_icmpv6_rpl_metric_type;
+static int ett_icmpv6_rpl_metric_flags;
+static int ett_icmpv6_rpl_metric_nsa_object;
+static int ett_icmpv6_rpl_metric_nsa_object_tlv_type;
+static int ett_icmpv6_rpl_metric_ne_object;
+static int ett_icmpv6_rpl_metric_hp_object;
+static int ett_icmpv6_rpl_metric_lql_object;
+static int ett_icmpv6_rpl_metric_lc_object;
+static int ett_icmpv6_rpl_flag_routing;
+static int ett_icmpv6_rpl_flag_config;
+static int ett_icmpv6_rpl_flag_transit;
+static int ett_icmpv6_rpl_flag_solicited;
+static int ett_icmpv6_rpl_flag_prefix;
+static int ett_icmpv6_rpl_route_discovery_flag;
+static int ett_icmpv6_rpl_route_discovery_addr_vec;
+static int ett_icmpv6_rpl_transit_pathctl;
+static int ett_icmpv6_rpl_p2p_dro_flag;
+static int ett_icmpv6_rpl_p2p_droack_flag;
+static int ett_icmpv6_flag_ni;
+static int ett_icmpv6_flag_rr;
+static int ett_icmpv6_rr_mp;
+static int ett_icmpv6_rr_up;
+static int ett_icmpv6_rr_up_flag_mask;
+static int ett_icmpv6_rr_up_flag_ra;
+static int ett_icmpv6_rr_up_flag;
+static int ett_icmpv6_rr_rm;
+static int ett_icmpv6_rr_rm_flag;
+static int ett_icmpv6_flag_mld;
+static int ett_icmpv6_flag_ra;
+static int ett_icmpv6_flag_na;
+static int ett_icmpv6_flag_mip6;
+static int ett_icmpv6_flag_fmip6;
+static int ett_icmpv6_flag_secure;
+static int ett_icmpv6_flag_rpl_dio;
+static int ett_icmpv6_flag_rpl_dao;
+static int ett_icmpv6_flag_rpl_daoack;
+static int ett_icmpv6_flag_rpl_cc;
+static int ett_icmpv6_opt_name;
+static int ett_icmpv6_cga_param_name;
+static int ett_icmpv6_mpl_seed_info;
+static int ett_icmpv6_mpl_seed_info_bm;
+
+static expert_field ei_icmpv6_invalid_option_length;
+static expert_field ei_icmpv6_undecoded_option;
+static expert_field ei_icmpv6_unknown_data;
+static expert_field ei_icmpv6_undecoded_rpl_option;
+static expert_field ei_icmpv6_undecoded_type;
+static expert_field ei_icmpv6_rr_pco_mp_matchlen;
+static expert_field ei_icmpv6_rr_pco_mp_matchedlen;
+static expert_field ei_icmpv6_checksum;
+static expert_field ei_icmpv6_resp_not_found;
+static expert_field ei_icmpv6_rpl_unknown_metric;
+static expert_field ei_icmpv6_rpl_p2p_hop_by_hop;
+static expert_field ei_icmpv6_rpl_p2p_num_of_routes;
+static expert_field ei_icmpv6_rpl_p2p_dro_rdo_zero;
+static expert_field ei_icmpv6_rpl_p2p_dro_zero;
+
+static dissector_handle_t icmpv6_handle;
+
+static dissector_handle_t ipv6_handle;
+static dissector_handle_t icmp_extension_handle;
+
+#define ICMP6_DST_UNREACH                 1
+#define ICMP6_PACKET_TOO_BIG              2
+#define ICMP6_TIME_EXCEEDED               3
+#define ICMP6_PARAM_PROB                  4
+#define ICMP6_ECHO_REQUEST              128
+#define ICMP6_ECHO_REPLY                129
+#define ICMP6_MEMBERSHIP_QUERY          130
+#define ICMP6_MEMBERSHIP_REPORT         131
+#define ICMP6_MEMBERSHIP_REDUCTION      132
+#define ICMP6_ND_ROUTER_SOLICIT         133
+#define ICMP6_ND_ROUTER_ADVERT          134
+#define ICMP6_ND_NEIGHBOR_SOLICIT       135
+#define ICMP6_ND_NEIGHBOR_ADVERT        136
+#define ICMP6_ND_REDIRECT               137
+#define ICMP6_ROUTER_RENUMBERING        138
+#define ICMP6_NI_QUERY                  139
+#define ICMP6_NI_REPLY                  140
+#define ICMP6_IND_SOLICIT               141
+#define ICMP6_IND_ADVERT                142
+#define ICMP6_MLDV2_REPORT              143
+#define ICMP6_MIP6_DHAAD_REQUEST        144
+#define ICMP6_MIP6_DHAAD_REPLY          145
+#define ICMP6_MIP6_MPS                  146
+#define ICMP6_MIP6_MPA                  147
+#define ICMP6_CERT_PATH_SOL             148
+#define ICMP6_CERT_PATH_AD              149
+#define ICMP6_EXPERIMENTAL_MOBILITY     150
+#define ICMP6_MCAST_ROUTER_ADVERT       151
+#define ICMP6_MCAST_ROUTER_SOLICIT      152
+#define ICMP6_MCAST_ROUTER_TERM         153
+#define ICMP6_FMIPV6_MESSAGES           154
+#define ICMP6_RPL_CONTROL               155
+#define ICMP6_ILNPV6                    156
+#define ICMP6_6LOWPANND_DAR             157
+#define ICMP6_6LOWPANND_DAC             158
+#define ICMP6_MPL_CONTROL               159
+#define ICMP6_EXTECHO                   160
+#define ICMP6_EXTECHOREPLY              161
+
+
+static const value_string icmpv6_type_val[] = {
+    { ICMP6_DST_UNREACH,           "Destination Unreachable" },                         /* [RFC4443] */
+    { ICMP6_PACKET_TOO_BIG,        "Packet Too Big" },                                  /* [RFC4443] */
+    { ICMP6_TIME_EXCEEDED,         "Time Exceeded" },                                   /* [RFC4443] */
+    { ICMP6_PARAM_PROB,            "Parameter Problem" },                               /* [RFC4443] */
+    { 100,                         "Private experimentation" },                         /* [RFC4443] */
+    { 101,                         "Private experimentation" },                         /* [RFC4443] */
+    { 127,                         "Reserved for expansion of ICMPv6 error messages" }, /* [RFC4443] */
+    { ICMP6_ECHO_REQUEST,          "Echo (ping) request" },                             /* [RFC4443] */
+    { ICMP6_ECHO_REPLY,            "Echo (ping) reply" },                               /* [RFC4443] */
+    { ICMP6_MEMBERSHIP_QUERY,      "Multicast Listener Query" },                        /* [RFC2710] */
+    { ICMP6_MEMBERSHIP_REPORT,     "Multicast Listener Report" },                       /* [RFC2710] */
+    { ICMP6_MEMBERSHIP_REDUCTION,  "Multicast Listener Done" },                         /* [RFC2710] */
+    { ICMP6_ND_ROUTER_SOLICIT,     "Router Solicitation" },                             /* [RFC4861] */
+    { ICMP6_ND_ROUTER_ADVERT,      "Router Advertisement" },                            /* [RFC4861] */
+    { ICMP6_ND_NEIGHBOR_SOLICIT,   "Neighbor Solicitation" },                           /* [RFC4861] */
+    { ICMP6_ND_NEIGHBOR_ADVERT,    "Neighbor Advertisement" },                          /* [RFC4861] */
+    { ICMP6_ND_REDIRECT,           "Redirect" },                                        /* [RFC4861] */
+    { ICMP6_ROUTER_RENUMBERING,    "Router Renumbering" },                              /* [RFC2894] */
+    { ICMP6_NI_QUERY,              "Node Information Query" },                          /* [RFC4620] */
+    { ICMP6_NI_REPLY,              "Node Information Reply" },                          /* [RFC4620] */
+    { ICMP6_IND_SOLICIT,           "Inverse Neighbor Discovery Solicitation" },         /* [RFC3122] */
+    { ICMP6_IND_ADVERT,            "Inverse Neighbor Discovery Advertisement" },        /* [RFC3122] */
+    { ICMP6_MLDV2_REPORT,          "Multicast Listener Report Message v2" },            /* [RFC3810] */
+    { ICMP6_MIP6_DHAAD_REQUEST,    "Home Agent Address Discovery Request" },            /* [RFC6275] */
+    { ICMP6_MIP6_DHAAD_REPLY,      "Home Agent Address Discovery Reply" },              /* [RFC6275] */
+    { ICMP6_MIP6_MPS,              "Mobile Prefix Solicitation" },                      /* [RFC6275] */
+    { ICMP6_MIP6_MPA,              "Mobile Prefix Advertisement" },                     /* [RFC6275] */
+    { ICMP6_CERT_PATH_SOL,         "Certification Path Solicitation" },                 /* [RFC3971] */
+    { ICMP6_CERT_PATH_AD,          "Certification Path Advertisement" },                /* [RFC3971] */
+    { ICMP6_EXPERIMENTAL_MOBILITY, "Experimental Mobility" },                           /* [RFC4065] */
+    { ICMP6_MCAST_ROUTER_ADVERT,   "Multicast Router Advertisement" },                  /* [RFC4286] */
+    { ICMP6_MCAST_ROUTER_SOLICIT,  "Multicast Router Solicitation" },                   /* [RFC4286] */
+    { ICMP6_MCAST_ROUTER_TERM,     "Multicast Router Termination" },                    /* [RFC4286] */
+    { ICMP6_FMIPV6_MESSAGES,       "FMIPv6" },                                          /* [RFC5568] */
+    { ICMP6_RPL_CONTROL,           "RPL Control" },                                     /* [RFC6550] */
+    { ICMP6_ILNPV6,                "Locator Update"},                                   /* [RFC6743] */
+    { ICMP6_6LOWPANND_DAR,         "Duplicate Address Request"},                        /* [RFC6775] */
+    { ICMP6_6LOWPANND_DAC,         "Duplicate Address Confirmation"},                   /* [RFC6775] */
+    { ICMP6_MPL_CONTROL,           "MPL Control Message"},                              /* [RFC7731] */
+    { ICMP6_EXTECHO,               "Extended Echo request"},                            /* [RFC8335] */
+    { ICMP6_EXTECHOREPLY,          "Extended Echo reply"},                              /* [RFC8335] */
+    { 200,                         "Private experimentation" },                         /* [RFC4443] */
+    { 201,                         "Private experimentation" },                         /* [RFC4443] */
+    { 255,                         "Reserved for expansion of ICMPv6 informational messages" }, /* [RFC4443] */
+    { 0, NULL }
+};
+
+#define ICMP6_DST_UNREACH_NOROUTE               0       /* no route to destination */
+#define ICMP6_DST_UNREACH_ADMIN                 1       /* administratively prohibited */
+#define ICMP6_DST_UNREACH_BEYONDSCOPE           2       /* beyond scope of source address */
+#define ICMP6_DST_UNREACH_ADDR                  3       /* address unreachable */
+#define ICMP6_DST_UNREACH_NOPORT                4       /* port unreachable */
+#define ICMP6_DST_UNREACH_INGR_EGR              5       /* source address failed ingress/egress policy */
+#define ICMP6_DST_UNREACH_REJECT                6       /* reject route to destination */
+#define ICMP6_DST_UNREACH_ERROR                 7       /* error in Source Routing Header */
+
+static const value_string icmpv6_unreach_code_val[] = {
+    { ICMP6_DST_UNREACH_NOROUTE,     "no route to destination" },
+    { ICMP6_DST_UNREACH_ADMIN,       "Administratively prohibited" },
+    { ICMP6_DST_UNREACH_BEYONDSCOPE, "Beyond scope of source address" },
+    { ICMP6_DST_UNREACH_ADDR,        "Address unreachable" },
+    { ICMP6_DST_UNREACH_NOPORT,      "Port unreachable" },
+    { ICMP6_DST_UNREACH_INGR_EGR,    "Source address failed ingress/egress policy" },
+    { ICMP6_DST_UNREACH_REJECT,      "Reject route to destination" },
+    { ICMP6_DST_UNREACH_ERROR,       "Error in Source Routing Header" }, /* [RFC6550] [RFC6554] */
+    { 0, NULL }
+};
+
+#define ICMP6_TIME_EXCEED_TRANSIT       0       /* ttl==0 in transit */
+#define ICMP6_TIME_EXCEED_REASSEMBLY    1       /* ttl==0 in reass */
+
+static const value_string icmpv6_timeex_code_val[] = {
+    { ICMP6_TIME_EXCEED_TRANSIT,    "hop limit exceeded in transit" },
+    { ICMP6_TIME_EXCEED_REASSEMBLY, "fragment reassembly time exceeded" },
+    { 0, NULL }
+};
+
+#define ICMP6_PARAMPROB_HEADER                  0       /* erroneous header field */
+#define ICMP6_PARAMPROB_NEXTHEADER              1       /* unrecognized next header */
+#define ICMP6_PARAMPROB_OPTION                  2       /* unrecognized option */
+#define ICMP6_PARAMPROB_FIRSTFRAG               3       /* IPv6 First Fragment has incomplete IPv6 Header Chain [RFC 7112] */
+
+static const value_string icmpv6_paramprob_code_val[] = {
+    { ICMP6_PARAMPROB_HEADER,     "erroneous header field encountered" },
+    { ICMP6_PARAMPROB_NEXTHEADER, "unrecognized Next Header type encountered" },
+    { ICMP6_PARAMPROB_OPTION,     "unrecognized IPv6 option encountered" },
+    { ICMP6_PARAMPROB_FIRSTFRAG,  "IPv6 First Fragment has incomplete IPv6 Header Chain" },
+    { 0, NULL }
+};
+
+
+/* RFC2894 - Router Renumbering for IPv6 */
+
+#define ICMP6_ROUTER_RENUMBERING_COMMAND          0     /* rr command */
+#define ICMP6_ROUTER_RENUMBERING_RESULT           1     /* rr result */
+#define ICMP6_ROUTER_RENUMBERING_SEQNUM_RESET   255     /* rr seq num reset */
+
+static const value_string icmpv6_rr_code_val[] = {
+    { ICMP6_ROUTER_RENUMBERING_COMMAND,      "Command" },
+    { ICMP6_ROUTER_RENUMBERING_RESULT,       "Result" },
+    { ICMP6_ROUTER_RENUMBERING_SEQNUM_RESET, "Sequence number reset" },
+    { 0, NULL }
+};
+
+#define RR_FLAG_T       0x80
+#define RR_FLAG_R       0x40
+#define RR_FLAG_A       0x20
+#define RR_FLAG_S       0x10
+#define RR_FLAG_P       0x08
+#define RR_FLAG_RSV     0x07
+
+static const value_string rr_pco_mp_opcode_val[] = {
+    { 1,    "Add" },
+    { 2,    "Change" },
+    { 3,    "Set Global" },
+    { 0,    NULL }
+};
+
+
+/* RFC3810 - Multicast Listener Discovery Version 2 (MLDv2) for IPv6 */
+
+#define MLDV2_PACKET_MINLEN 28
+
+#define MLD_FLAG_S      0x08
+#define MLD_FLAG_QRV    0x07
+#define MLD_FLAG_RSV    0xF0
+
+static const value_string mldr_record_type_val[] = {
+    { 1, "Include" },
+    { 2, "Exclude" },
+    { 3, "Changed to include" },
+    { 4, "Changed to exclude" },
+    { 5, "Allow new sources" },
+    { 6, "Block old sources" },
+    { 0, NULL }
+};
+
+/* RFC 4068/5268/5568: Fast Handovers for Mobile IPv6 ( Mobile IPv6 Fast Handovers ) */
+
+#define FMIP6_SUBTYPE_RTSOLPR   2
+#define FMIP6_SUBTYPE_PRRTADV   3
+#define FMIP6_SUBTYPE_HI        4
+#define FMIP6_SUBTYPE_HACK      5
+
+static const value_string fmip6_subtype_val[] = {
+    { FMIP6_SUBTYPE_RTSOLPR,    "Router Solicitation for Proxy Advertisement" },
+    { FMIP6_SUBTYPE_PRRTADV,    "Proxy Router Advertisement" },
+    { FMIP6_SUBTYPE_HI,         "Handover Initiate" },
+    { FMIP6_SUBTYPE_HACK,       "Handover Acknowledge" },
+    { 0,                        NULL }
+};
+
+static const value_string fmip6_prrtadv_code_val[] = {
+    { 0,   "MN should use AP-ID, AR-info tuple" },
+    { 1,   "Network Initiated Handover trigger" },
+    { 2,   "No new router information" },
+    { 3,   "Limited new router information" },
+    { 4,   "Unsolicited" },
+    { 0,    NULL }
+};
+
+static const value_string fmip6_hi_code_val[] = {
+    { 0,    "FBU sent from previous link" },
+    { 1,    "FBU sent from new link" },
+    { 0,    NULL }
+};
+
+static const value_string fmip6_hack_code_val[] = {
+    { 0,    "Handover Accepted, NCoA valid" },
+    { 1,    "Handover Accepted, NCoA not valid" },
+    { 2,    "Handover Accepted, NCoA in use" },
+    { 3,    "Handover Accepted, NCoA assigned" },
+    { 4,    "Handover Accepted, NCoA not assigned" },
+    { 128,  "Handover Not Accepted, reason unspecified" },
+    { 129,  "Administratively prohibited" },
+    { 130,  "Insufficient resources" },
+    { 0,    NULL }
+};
+
+#define FMIP6_HI_FLAG_S     0x80
+#define FMIP6_HI_FLAG_U     0x40
+#define FMIP6_HI_FLAG_RSV   0x3F
+
+/* RFC 4620 - IPv6 Node Information Queries */
+
+#define ICMP6_NI_SUBJ_IPV6      0   /* Query Subject is an IPv6 address */
+#define ICMP6_NI_SUBJ_FQDN      1   /* Query Subject is a Domain name */
+#define ICMP6_NI_SUBJ_IPV4      2   /* Query Subject is an IPv4 address */
+
+#define ICMP6_NI_SUCCESS        0   /* node information successful reply */
+#define ICMP6_NI_REFUSED        1   /* node information request is refused */
+#define ICMP6_NI_UNKNOWN        2   /* unknown Qtype */
+
+#define NI_QTYPE_NOOP           0   /* NOOP  */
+#define NI_QTYPE_SUPTYPES       1   /* Supported Qtypes (Obso) */
+#define NI_QTYPE_NODENAME       2   /* Node Name */
+#define NI_QTYPE_NODEADDR       3   /* Node Addresses */
+#define NI_QTYPE_IPV4ADDR       4   /* IPv4 Addresses */
+
+static const value_string ni_query_code_val[] = {
+    { ICMP6_NI_SUBJ_IPV6,   "Query subject = IPv6 addresses" },
+    { ICMP6_NI_SUBJ_FQDN,   "Query subject = DNS name or empty" },
+    { ICMP6_NI_SUBJ_IPV4,   "Query subject = IPv4 addresses" },
+    { 0, NULL }
+};
+
+static const value_string ni_reply_code_val[] = {
+    { ICMP6_NI_SUCCESS,   "Successful" },
+    { ICMP6_NI_REFUSED,   "Refused" },
+    { ICMP6_NI_UNKNOWN,   "Unknown query type" },
+    { 0, NULL }
+};
+static const value_string ni_qtype_val[] = {
+    { NI_QTYPE_NOOP,            "NOOP" },
+    { NI_QTYPE_SUPTYPES,        "Supported query types (Obsolete)" },
+    { NI_QTYPE_NODENAME,        "Node Name" },
+    { NI_QTYPE_NODEADDR,        "Node addresses" },
+    { NI_QTYPE_IPV4ADDR,        "IPv4 node addresses" },
+    { 0,                        NULL }
+};
+
+#define NI_FLAG_G       0x0020
+#define NI_FLAG_S       0x0010
+#define NI_FLAG_L       0x0008
+#define NI_FLAG_C       0x0004
+#define NI_FLAG_A       0x0002
+#define NI_FLAG_T       0x0001
+#define NI_FLAG_RSV     0xFFC0
+
+static const true_false_string tfs_ni_flag_a = {
+    "All unicast address",
+    "Unicast addresses on the queried interface"
+};
+
+#define ND_OPT_SOURCE_LINKADDR           1
+#define ND_OPT_TARGET_LINKADDR           2
+#define ND_OPT_PREFIX_INFORMATION        3
+#define ND_OPT_REDIRECTED_HEADER         4
+#define ND_OPT_MTU                       5
+#define ND_OPT_NBMA                      6
+#define ND_OPT_ADVINTERVAL               7
+#define ND_OPT_HOMEAGENT_INFO            8
+#define ND_OPT_SOURCE_ADDRLIST           9
+#define ND_OPT_TARGET_ADDRLIST          10
+#define ND_OPT_CGA                      11
+#define ND_OPT_RSA                      12
+#define ND_OPT_TIMESTAMP                13
+#define ND_OPT_NONCE                    14
+#define ND_OPT_TRUST_ANCHOR             15
+#define ND_OPT_CERTIFICATE              16
+#define ND_OPT_IP_ADDRESS_PREFIX        17
+#define ND_OPT_NEW_ROUTER_PREFIX_INFO   18
+#define ND_OPT_LINK_LAYER_ADDRESS       19
+#define ND_OPT_NEIGHBOR_ADV_ACK         20
+#define ND_OPT_PVD_ID                   21
+#define ND_OPT_MAP                      23
+#define ND_OPT_ROUTE_INFO               24
+#define ND_OPT_RECURSIVE_DNS_SERVER     25
+#define ND_OPT_FLAGS_EXTENSION          26
+#define ND_OPT_HANDOVER_KEY_REQUEST     27
+#define ND_OPT_HANDOVER_KEY_REPLY       28
+#define ND_OPT_HANDOVER_ASSIST_INFO     29
+#define ND_OPT_MOBILE_NODE_ID           30
+#define ND_OPT_DNS_SEARCH_LIST          31
+#define ND_OPT_PROXY_SIGNATURE          32
+#define ND_OPT_ADDR_REGISTRATION        33
+#define ND_OPT_6LOWPAN_CONTEXT          34
+#define ND_OPT_AUTH_BORDER_ROUTER       35
+#define ND_OPT_6CIO                     36
+#define ND_OPT_CAPPORT                  37
+#define ND_OPT_PREF64                   38
+
+static const value_string option_vals[] = {
+/*  1 */   { ND_OPT_SOURCE_LINKADDR,           "Source link-layer address" },
+/*  2 */   { ND_OPT_TARGET_LINKADDR,           "Target link-layer address" },
+/*  3 */   { ND_OPT_PREFIX_INFORMATION,        "Prefix information" },
+/*  4 */   { ND_OPT_REDIRECTED_HEADER,         "Redirected header" },
+/*  5 */   { ND_OPT_MTU,                       "MTU" },
+/*  6 */   { ND_OPT_NBMA,                      "NBMA Shortcut Limit Option" },             /* [RFC2491] */
+/*  7 */   { ND_OPT_ADVINTERVAL,               "Advertisement Interval" },                 /* [RFC6275] */
+/*  8 */   { ND_OPT_HOMEAGENT_INFO,            "Home Agent Information" },                 /* [RFC6275] */
+/*  9 */   { ND_OPT_SOURCE_ADDRLIST,           "Source Address List" },                    /* [RFC3122] */
+/* 10 */   { ND_OPT_TARGET_ADDRLIST,           "Target Address List" },                    /* [RFC3122] */
+/* 11 */   { ND_OPT_CGA,                       "CGA" },                                    /* [RFC3971] */
+/* 12 */   { ND_OPT_RSA,                       "RSA Signature" },                          /* [RFC3971] */
+/* 13 */   { ND_OPT_TIMESTAMP,                 "Timestamp" },                              /* [RFC3971] */
+/* 14 */   { ND_OPT_NONCE,                     "Nonce" },                                  /* [RFC3971] */
+/* 15 */   { ND_OPT_TRUST_ANCHOR,              "Trust Anchor" },                           /* [RFC3971] */
+/* 16 */   { ND_OPT_CERTIFICATE,               "Certificate" },                            /* [RFC3971] */
+/* 17 */   { ND_OPT_IP_ADDRESS_PREFIX,         "IP Address/Prefix Option" },               /* [RFC5568] */
+/* 18 */   { ND_OPT_NEW_ROUTER_PREFIX_INFO,    "New Router Prefix Information" },          /* [RFC4068] OBSO */
+/* 19 */   { ND_OPT_LINK_LAYER_ADDRESS,        "Link-layer Address" },                     /* [RFC5568] */
+/* 20 */   { ND_OPT_NEIGHBOR_ADV_ACK,          "Neighbor Advertisement Acknowledgment" },  /* [RFC5568] */
+/* 21 */   { ND_OPT_PVD_ID,                    "PvD ID" },                                 /* [RFC8801] */
+/* 22   Unassigned */
+/* 23 */   { ND_OPT_MAP,                       "MAP" },                                    /* [RFC4140] */
+/* 24 */   { ND_OPT_ROUTE_INFO,                "Route Information" },                      /* [RFC4191] */
+/* 25 */   { ND_OPT_RECURSIVE_DNS_SERVER,      "Recursive DNS Server" },                   /* [RFC6106] */
+/* 26 */   { ND_OPT_FLAGS_EXTENSION,           "RA Flags Extension" },                     /* [RFC5175] */
+/* 27 */   { ND_OPT_HANDOVER_KEY_REQUEST,      "Handover Key Request" },                   /* [RFC5269] */
+/* 28 */   { ND_OPT_HANDOVER_KEY_REPLY,        "Handover Key Reply" },                     /* [RFC5269] */
+/* 29 */   { ND_OPT_HANDOVER_ASSIST_INFO,      "Handover Assist Information" },            /* [RFC5271] */
+/* 30 */   { ND_OPT_MOBILE_NODE_ID,            "Mobile Node Identifier Option" },          /* [RFC5271] */
+/* 31 */   { ND_OPT_DNS_SEARCH_LIST,           "DNS Search List Option" },                 /* [RFC6106] */
+/* 32 */   { ND_OPT_PROXY_SIGNATURE,           "Proxy Signature (PS)" },                   /* [RFC6496] */
+/* 33 */   { ND_OPT_ADDR_REGISTRATION,         "Address Registration Option" },            /* [RFC6775] */
+/* 34 */   { ND_OPT_6LOWPAN_CONTEXT,           "6LoWPAN Context Option" },                 /* [RFC6775] */
+/* 35 */   { ND_OPT_AUTH_BORDER_ROUTER,        "Authoritative Border Router" },            /* [RFC6775] */
+/* 36 */   { ND_OPT_6CIO,                      "6LoWPAN Capability Indication Option" },   /* [RFC7400] */
+/* 37 */   { ND_OPT_CAPPORT,                   "DHCP Captive-Portal" },                    /* [RFC7710] */
+/* 38 */   { ND_OPT_PREF64,                    "PREF64 Option" },                          /* [RFC8781] */
+/* 39-137  Unassigned */
+   { 138,                              "CARD Request" },                           /* [RFC4065] */
+   { 139,                              "CARD Reply" },                             /* [RFC4065] */
+/* 140-252 Unassigned */
+   { 253,                              "RFC3692-style Experiment 1" },             /* [RFC4727] */
+   { 254,                              "RFC3692-style Experiment 2" },             /* [RFC4727] */
+   { 0,                                NULL }
+};
+
+#define ND_RA_FLAG_M    0x80
+#define ND_RA_FLAG_O    0x40
+#define ND_RA_FLAG_H    0x20
+#define ND_RA_FLAG_PRF  0x18
+#define ND_RA_FLAG_P    0x04
+#define ND_RA_FLAG_RSV  0x03
+
+#define ND_NA_FLAG_R    0x80000000
+#define ND_NA_FLAG_S    0x40000000
+#define ND_NA_FLAG_O    0x20000000
+#define ND_NA_FLAG_RSV  0x1FFFFFFF
+
+static const value_string nd_flag_router_pref[] = {
+    { 0, "Medium" },
+    { 1, "High" },
+    { 2, "Reserved" },
+    { 3, "Low" },
+    { 0, NULL}
+};
+
+static const value_string nd_opt_ipa_option_code_val[] = {
+    { 1, "Old Care-of Address" },
+    { 2, "New Care-of Address" },
+    { 3, "NAR's IP address" },
+    { 4, "NAR's Prefix (sent in PrRtAdv)" },
+    { 0, NULL }
+};
+
+static const value_string nd_opt_lla_option_code_val[] = {
+    { 0, "Wildcard" },
+    { 1, "Link-layer Address of the New Access Point" },
+    { 2, "Link-layer Address of the MN" },
+    { 3, "Link-layer Address of the NAR" },
+    { 4, "Link-layer Address of the source" },
+    { 5, "The AP belongs to the current interface of the router" },
+    { 6, "No prefix information available" },
+    { 7, "No fast handovers support available" },
+    { 0, NULL }
+};
+
+static const value_string nd_opt_hai_option_code_val[] = {
+    { 1, "Access Network Identifier (AN ID)" },
+    { 2, "Sector ID" },
+    { 0, NULL }
+};
+
+static const value_string nd_opt_mn_option_code_val[] = {
+    { 1, "NAI" },
+    { 2, "IMSI" },
+    { 0, NULL }
+};
+static const value_string nd_opt_naack_status_val[] = {
+    { 1,    "New CoA is invalid, perform address configuration" },
+    { 2,    "New CoA is invalid, use the supplied CoA" },
+    { 3,    "NCoA is invalid, use NAR's IP address as NCoA in FBU" },
+    { 4,    "PCoA supplied, do not send FBU" },
+    { 128,  "LLA is unrecognized" },
+    { 0,    NULL }
+};
+
+static const value_string nd_opt_earo_status_val[] = {
+    { 0,  "Success" },
+    { 1,  "Duplicate Address" },
+    { 2,  "Neighbor Cache Full" },
+    { 3,  "Moved" },
+    { 4,  "Removed" },
+    { 5,  "Validation Requested" },
+    { 6,  "Duplicate Source Address" },
+    { 7,  "Invalid Source Address" },
+    { 8,  "Registered Address Topologically Incorrect" },
+    { 9,  "6LBR Registry Saturated" },
+    { 10, "Validation Failed" },
+    { 11, "Registration Refresh Request" },
+    { 12, "Invalid Registration" },
+    { 0,  NULL }
+};
+
+#define ND_OPT_EARO_FLAG_P 0x30
+#define ND_OPT_EARO_FLAG_I 0x0C
+#define ND_OPT_EARO_FLAG_R 0x02
+#define ND_OPT_EARO_FLAG_T 0x01
+
+static const value_string nd_opt_earo_p_val[] = {
+    { 0, "Unicast" },
+    { 1, "Multicast" },
+    { 2, "Anycast" },
+    { 0, NULL }
+};
+
+static const value_string nd_opt_earo_i_val[] = {
+    { 0, "Default" },
+    { 0, NULL }
+};
+
+#define ND_OPT_6CO_FLAG_C        0x10
+#define ND_OPT_6CO_FLAG_CID      0x0F
+#define ND_OPT_6CO_FLAG_RESERVED 0xE0
+
+static const value_string nd_opt_da_status_val[] = {
+    { 0, "Success" },
+    { 1, "Duplicate Address" },
+    { 2, "Neighbor Cache Full" },
+    { 0, NULL }
+};
+
+static const value_string icmpv6_option_name_type_vals[] = {
+    { 1,    "DER Encoded X.501 Name" },
+    { 2,    "FQDN" },
+    { 3,    "SHA-1 Subject Key Identifier (SKI)" },
+    { 4,    "SHA-224 Subject Key Identifier (SKI)" },
+    { 5,    "SHA-256 Subject Key Identifier (SKI)" },
+    { 6,    "SHA-384 Subject Key Identifier (SKI)" },
+    { 7,    "SHA-512 Subject Key Identifier (SKI)" },
+    { 253,  "Reserved for Experimental Use" },
+    { 254,  "Reserved for Experimental Use" },
+    { 255,  "Reserved" },
+    { 0,    NULL }
+};
+
+static const value_string icmpv6_option_cert_type_vals[] = {
+    { 1,    "X.509v3 Certificate" },
+    { 0,    NULL }
+};
+
+/* RFC 4191: Default Router Preferences and More-Specific Routes  */
+
+#define ND_RA_FLAG_RTPREF_MASK  0x18 /* 00011000 */
+#define ND_RA_FLAG_RESERV_MASK  0xE7 /* 11100111 */
+
+/* RFC 5075/5175 : IPv6 Router Advertisement Flags Option */
+#define FLAGS_EO_M      0x8000
+#define FLAGS_EO_O      0x4000
+#define FLAGS_EO_H      0x2000
+#define FLAGS_EO_PRF    0x1800
+#define FLAGS_EO_P      0x0400
+#define FLAGS_EO_RSV    0x02FF
+
+
+/* RPL : RFC 6550 : Routing over Low-Power and Lossy Networks. */
+/* RPL ICMPv6 Codes */
+#define ICMP6_RPL_DIS           0x00   /* DODAG Information Solicitation */
+#define ICMP6_RPL_DIO           0x01   /* DODAG Information Object */
+#define ICMP6_RPL_DAO           0x02   /* Destination Advertisement Object */
+#define ICMP6_RPL_DAOACK        0x03   /* Destination Advertisement Object Ack */
+#define ICMP6_RPL_P2P_DRO       0x04   /* P2P Discovery Reply Object */
+#define ICMP6_RPL_P2P_DROACK    0x05   /* P2P Discovery Reply Object Acknowledgement */
+#define ICMP6_RPL_SDIS          0x80   /* Secure DODAG Information Solicitation */
+#define ICMP6_RPL_SDIO          0x81   /* Secure DODAG Information Object */
+#define ICMP6_RPL_SDAO          0x82   /* Secure Destination Advertisement Object */
+#define ICMP6_RPL_SDAOACK       0x83   /* Secure Destination Advertisement Object Ack */
+#define ICMP6_RPL_P2P_SDRO      0x84   /* Secure P2P Discovery Reply Object */
+#define ICMP6_RPL_P2P_SDROACK   0x85   /* Secure P2P Discovery Reply Object Acknowledgement */
+#define ICMP6_RPL_CC            0x8A   /* Consistency Check */
+
+
+/* RPL DIO Flags */
+#define RPL_DIO_FLAG_G           0x80
+#define RPL_DIO_FLAG_0           0x40
+#define RPL_DIO_FLAG_MOP         0x38
+#define RPL_DIO_FLAG_PRF         0x07
+
+/* RPL DAO Flags */
+#define RPL_DAO_FLAG_K                  0x80
+#define RPL_DAO_FLAG_D                  0x40
+#define RPL_DAO_FLAG_RESERVED           0x3F
+
+/* RPL DAO ACK Flags */
+#define RPL_DAOACK_FLAG_D               0x80
+#define RPL_DAOACK_FLAG_RESERVED        0x7F
+
+/* RPL CC Flags */
+#define RPL_CC_FLAG_R               0x80
+#define RPL_CC_FLAG_RESERVED        0x7F
+
+/* RPL Secure */
+#define ICMP6_RPL_SECURE    0x80
+
+#define RPL_SECURE_FLAG_T   0x80
+#define RPL_SECURE_FLAG_RSV 0x7F
+
+#define RPL_SECURE_LVL      0x07
+#define RPL_SECURE_KIM      0xC0
+#define RPL_SECURE_RSV      0x38
+
+/* RPL P2P DRO Flags */
+#define RPL_P2P_DRO_FLAG_S      0x8000
+#define RPL_P2P_DRO_FLAG_A      0x4000
+#define RPL_P2P_DRO_FLAG_SEQ    0x3000
+#define RPL_P2P_DRO_FLAG_RSV    0x0FFF
+
+/* RPL P2P DROACK Flags */
+#define RPL_P2P_DROACK_FLAG_SEQ    0xc000
+#define RPL_P2P_DROACK_FLAG_RSV    0x3FFF
+
+/* RPL Option Bitfields */
+#define RPL_OPT_PREFIX_FLAG_L           0x80
+#define RPL_OPT_PREFIX_FLAG_A           0x40
+#define RPL_OPT_PREFIX_FLAG_R           0x20
+#define RPL_OPT_PREFIX_FLAG_RSV         0x1F
+#define RPL_OPT_ROUTE_PREFERENCE        0x18
+#define RPL_OPT_ROUTE_RESERVED          0xE7
+#define RPL_OPT_CONFIG_FLAG_AUTH        0x08
+#define RPL_OPT_CONFIG_FLAG_PCS         0x07
+#define RPL_OPT_CONFIG_FLAG_RESERVED    0xF0
+#define RPL_OPT_TRANSIT_FLAG_E          0x80
+#define RPL_OPT_TRANSIT_FLAG_RSV        0x7F
+#define RPL_OPT_TRANSIT_PATHCTL_PC1     0xC0
+#define RPL_OPT_TRANSIT_PATHCTL_PC2     0x30
+#define RPL_OPT_TRANSIT_PATHCTL_PC3     0x0C
+#define RPL_OPT_TRANSIT_PATHCTL_PC4     0x03
+#define RPL_OPT_SOLICITED_FLAG_V        0x80
+#define RPL_OPT_SOLICITED_FLAG_I        0x40
+#define RPL_OPT_SOLICITED_FLAG_D        0x20
+#define RPL_OPT_SOLICITED_FLAG_RSV      0x1F
+#define RPL_OPT_ROUTE_DISCOVERY_R       0x80
+#define RPL_OPT_ROUTE_DISCOVERY_H       0x40
+#define RPL_OPT_ROUTE_DISCOVERY_N       0x30
+#define RPL_OPT_ROUTE_DISCOVERY_COMPR   0x0F
+#define RPL_OPT_ROUTE_DISCOVERY_L       0xC0
+#define RPL_OPT_ROUTE_DISCOVERY_MR_NH   0x3F
+
+/* RPL Metric Bitfields */
+#define RPL_METRIC_RESERVED              0xF800
+#define RPL_METRIC_FLAG_P                0x0400
+#define RPL_METRIC_FLAG_C                0x0200
+#define RPL_METRIC_FLAG_O                0x0100
+#define RPL_METRIC_FLAG_R                0x0080
+#define RPL_METRIC_A                     0x0070
+#define RPL_METRIC_PREC                  0x000F
+#define RPL_METRIC_NSA_OBJECT_RESERVED   0xFF00
+#define RPL_METRIC_NSA_OBJECT_FLAGS      0x00FC
+#define RPL_METRIC_NSA_OBJECT_FLAG_A     0x0002
+#define RPL_METRIC_NSA_OBJECT_FLAG_O     0x0001
+#define RPL_METRIC_NE_OBJECT_FLAGS       0xF000
+#define RPL_METRIC_NE_OBJECT_FLAG_I      0x0800
+#define RPL_METRIC_NE_OBJECT_TYPE        0x0600
+#define RPL_METRIC_NE_OBJECT_FLAG_E      0x0100
+#define RPL_METRIC_NE_OBJECT_ENERGY      0x00FF
+#define RPL_METRIC_HP_OBJECT_RESERVED    0xF000
+#define RPL_METRIC_HP_OBJECT_FLAGS       0x0F00
+#define RPL_METRIC_HP_OBJECT_HP          0x00FF
+#define RPL_METRIC_LQL_OBJECT_RES        0xFF
+#define RPL_METRIC_LQL_OBJECT_VAL        0xE0
+#define RPL_METRIC_LQL_OBJECT_COUNTER    0x1F
+#define RPL_METRIC_LC_OBJECT_RES         0xFF
+#define RPL_METRIC_LC_OBJECT_LC          0xFFC0
+#define RPL_METRIC_LC_OBJECT_COUNTER     0x003F
+#define RPL_METRIC_LC_OBJECT_RESERVED    0x003E
+#define RPL_METRIC_LC_OBJECT_FLAG_I      0x0001
+
+static const value_string rpl_dio_map_val[] = {
+    { 0, "No Downward routes maintained by RPL" },
+    { 1, "Non-Storing Mode of Operation" },
+    { 2, "Storing Mode of Operation with no multicast support" },
+    { 3, "Storing Mode of Operation with multicast support" },
+    { 4, "P2P Route Discovery Mode of Operation" },
+    { 0, NULL }
+};
+static const value_string rpl_code_val[] = {
+    { ICMP6_RPL_DIS,        "DODAG Information Solicitation" },
+    { ICMP6_RPL_DIO,        "DODAG Information Object" },
+    { ICMP6_RPL_DAO,        "Destination Advertisement Object" },
+    { ICMP6_RPL_DAOACK,     "Destination Advertisement Object Acknowledgment" },
+    { ICMP6_RPL_SDIS,       "Secure DODAG Information Solicitation" },
+    { ICMP6_RPL_SDIO,       "Secure DODAG Information Object" },
+    { ICMP6_RPL_SDAO,       "Secure Destination Advertisement Object" },
+    { ICMP6_RPL_SDAOACK,    "Secure Destination Advertisement Object Acknowledgment" },
+    { ICMP6_RPL_CC,         "Consistency Check" },
+    { ICMP6_RPL_P2P_DRO,    "P2P Discovery Reply Object" },
+    { ICMP6_RPL_P2P_SDRO,   "P2P Secure Discovery Reply Object" },
+    { ICMP6_RPL_P2P_DROACK, "P2P Discovery Reply Object Acknowledgement" },
+    { ICMP6_RPL_P2P_SDROACK,"P2P Secure Discovery Reply Object Acknowledgement" },
+    { 0, NULL }
+};
+
+static const value_string rpl_secure_algorithm_vals[] = {
+    { 0, "Encryption: CCM with AES-128 / Signature: RSA with SHA-256" },
+    { 0, NULL }
+};
+
+/* RPL Option Types */
+/* Pending IANA Assignment */
+#define RPL_OPT_PAD1            0   /* 1-byte padding */
+#define RPL_OPT_PADN            1   /* n-byte padding */
+#define RPL_OPT_METRIC          2   /* DAG metric container */
+#define RPL_OPT_ROUTING         3   /* Routing Information */
+#define RPL_OPT_CONFIG          4   /* DAG configuration */
+#define RPL_OPT_TARGET          5   /* RPL Target */
+#define RPL_OPT_TRANSIT         6   /* Transit */
+#define RPL_OPT_SOLICITED       7   /* Solicited Information */
+#define RPL_OPT_PREFIX          8   /* Destination prefix */
+#define RPL_OPT_TARGETDESC      9   /* RPL Target Descriptor */
+#define RPL_OPT_ROUTE_DISCOVERY 10  /* P2P Route Discovery */
+
+static const value_string rpl_option_vals[] = {
+    { RPL_OPT_PAD1,             "1-byte padding" },
+    { RPL_OPT_PADN,             "n-byte padding" },
+    { RPL_OPT_METRIC,           "DAG Metric container" },
+    { RPL_OPT_ROUTING,          "Routing Information"},
+    { RPL_OPT_CONFIG,           "DODAG configuration" },
+    { RPL_OPT_TARGET,           "RPL Target" },
+    { RPL_OPT_TRANSIT,          "Transit Information" },
+    { RPL_OPT_SOLICITED,        "Solicited Information"},
+    { RPL_OPT_PREFIX,           "Prefix Information"},
+    { RPL_OPT_TARGETDESC,       "RPL Target Descriptor"},
+    { RPL_OPT_ROUTE_DISCOVERY,  "P2P Route Discovery"},
+    { 0, NULL }
+};
+
+/* RPL Metric Types */
+/* RFC 6551 */
+#define RPL_METRIC_NSA 1  /* Node State and Attribute */
+#define RPL_METRIC_NE  2  /* Node Energy */
+#define RPL_METRIC_HP  3  /* Hop Count */
+#define RPL_METRIC_LT  4  /* Link Throughput */
+#define RPL_METRIC_LL  5  /* Link Latency */
+#define RPL_METRIC_LQL 6  /* Link Quality Level */
+#define RPL_METRIC_ETX 7  /* Link ETX */
+#define RPL_METRIC_LC  8  /* Link Color */
+
+static const value_string rpl_metric_vals[] = {
+  { RPL_METRIC_NSA,  "Node State and Attribute" },
+  { RPL_METRIC_NE,   "Node Energy" },
+  { RPL_METRIC_HP,   "Hop Count" },
+  { RPL_METRIC_LT,   "Link Throughput" },
+  { RPL_METRIC_LL,   "Link Latency" },
+  { RPL_METRIC_LQL,  "Link Quality Level" },
+  { RPL_METRIC_ETX,  "Link ETX" },
+  { RPL_METRIC_LC,   "Link Color" },
+  { 0, NULL }
+};
+
+/* RFC 7400 */
+#define ND_OPT_6CIO_FLAG_G          0x0001
+#define ND_OPT_6CIO_FLAG_UNASSIGNED 0xFFFE
+
+/* RFC 7731 */
+#define MPL_SEED_INFO_BM_LEN        0xFC
+#define MPL_SEED_INFO_S             0x03
+static const value_string mpl_seed_id_lengths[] = {
+    { 0, "0 bit, not included in MPL Seed Info" },
+    { 1, "16 bits" },
+    { 2, "64 bits" },
+    { 3, "128 bits" },
+    { 0, NULL}
+};
+static const uint8_t mpl_seed_id_code_to_length[] = { 0, 2, 8, 16 }; /* bytes */
+
+#define LIFETIME_INFINITY 0xFFFFFFFF
+
+static const value_string unique_infinity[] = {
+    { LIFETIME_INFINITY, "Infinity" },
+    { 0, NULL}
+};
+
+static const value_string dnssl_infinity[] = {
+    { 0, "DNSSL domain name MUST no longer be used" },
+    { LIFETIME_INFINITY, "Infinity" },
+    { 0, NULL}
+};
+
+static const value_string rdnss_infinity[] = {
+    { 0, "RDNSS address MUST no longer be used" },
+    { LIFETIME_INFINITY, "Infinity" },
+    { 0, NULL}
+};
+
+static const value_string ext_echo_req_code_str[] = {
+    { 0, "No error"},
+    { 0, NULL}
+};
+
+static const value_string ext_echo_reply_code_str[] = {
+    { 0, "No error"},
+    { 1, "Malformed Query"},
+    { 2, "No Such Interface"},
+    { 3, "No Such Table Entry"},
+    { 4, "Multiple Interfaces Satisfy Query"},
+    { 0, NULL}
+    };
+
+static const value_string ext_echo_reply_state_str[] = {
+    { 0, "Reserved"},
+    { 1, "Incomplete"},
+    { 2, "Reachable"},
+    { 3, "Stale"},
+    { 4, "Delay"},
+    { 5, "Probe"},
+    { 6, "Failed"},
+    { 0, NULL}
+    };
+
+
+/* RFC 8781 */
+#define ND_OPT_PREF64_SL          0xFFF8
+#define ND_OPT_PREF64_PLC         0x0007
+
+static const value_string pref64_plc_str[] = {
+    { 0, "96 bits prefix length"},
+    { 1, "64 bits prefix length"},
+    { 2, "56 bits prefix length"},
+    { 3, "48 bits prefix length"},
+    { 4, "40 bits prefix length"},
+    { 5, "32 bits prefix length"},
+    { 0, NULL}
+    };
+
+/* whenever a ICMPv6 packet is seen by the tap listener */
+
+static int
+dissect_contained_icmpv6(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree)
+{
+    bool      save_in_error_pkt;
+    int offset;
+
+    /* Save the current value of the "we're inside an error packet"
+       flag, and set that flag; subdissectors may treat packets
+       that are the payload of error packets differently from
+       "real" packets. */
+    save_in_error_pkt = pinfo->flags.in_error_pkt;
+    pinfo->flags.in_error_pkt = true;
+
+    /* tiny sanity check */
+    if ((tvb_get_uint8(tvb, 0) & 0xf0) == 0x60) {
+        /* The contained packet is an IPv6 datagram; dissect it. */
+        offset = call_dissector(ipv6_handle, tvb, pinfo, tree);
+    } else {
+        offset = call_data_dissector(tvb, pinfo, tree);
+    }
+
+    /* Restore the "we're inside an error packet" flag. */
+    pinfo->flags.in_error_pkt = save_in_error_pkt;
+
+    return offset;
+}
+
+
+/* ======================================================================= */
+static conversation_t *_find_or_create_conversation(packet_info *pinfo)
+{
+    conversation_t *conv = NULL;
+
+    /* Have we seen this conversation before? */
+    conv = find_conversation(pinfo->num, &pinfo->src, &pinfo->dst,
+        conversation_pt_to_conversation_type(pinfo->ptype), 0, 0, 0);
+    if (conv == NULL) {
+        /* No, this is a new conversation. */
+        conv = conversation_new(pinfo->num, &pinfo->src, &pinfo->dst,
+            conversation_pt_to_conversation_type(pinfo->ptype), 0, 0, 0);
+    }
+    return conv;
+}
+
+/* ======================================================================= */
+/*
+    Note: We are tracking conversations via these keys:
+
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                             |G|            Checksum           |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |           Identifier          |        Sequence Number        |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                            VLAN ID                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+*/
+static icmp_transaction_t *transaction_start(packet_info *pinfo, proto_tree *tree, uint32_t *key)
+{
+    conversation_t     *conversation;
+    icmpv6_conv_info_t *icmpv6_info;
+    icmp_transaction_t *icmpv6_trans;
+    wmem_tree_key_t     icmpv6_key[3];
+    proto_item         *it;
+
+    /* Handle the conversation tracking */
+    conversation = _find_or_create_conversation(pinfo);
+    icmpv6_info = (icmpv6_conv_info_t *)conversation_get_proto_data(conversation, proto_icmpv6);
+    if (icmpv6_info == NULL) {
+        icmpv6_info = wmem_new(wmem_file_scope(), icmpv6_conv_info_t);
+        icmpv6_info->unmatched_pdus = wmem_tree_new(wmem_file_scope());
+        icmpv6_info->matched_pdus = wmem_tree_new(wmem_file_scope());
+        conversation_add_proto_data(conversation, proto_icmpv6, icmpv6_info);
+    }
+
+    if (!PINFO_FD_VISITED(pinfo)) {
+        /*
+         * This is a new request, create a new transaction structure and map it
+         * to the unmatched table.
+         */
+        icmpv6_key[0].length = 3;
+        icmpv6_key[0].key = key;
+        icmpv6_key[1].length = 0;
+        icmpv6_key[1].key = NULL;
+
+        icmpv6_trans = wmem_new(wmem_file_scope(), icmp_transaction_t);
+        icmpv6_trans->rqst_frame = pinfo->num;
+        icmpv6_trans->resp_frame = 0;
+        icmpv6_trans->rqst_time = pinfo->abs_ts;
+        nstime_set_zero(&icmpv6_trans->resp_time);
+        wmem_tree_insert32_array(icmpv6_info->unmatched_pdus, icmpv6_key, (void *)icmpv6_trans);
+    } else {
+        /* Already visited this frame */
+        uint32_t frame_num = pinfo->num;
+
+        icmpv6_key[0].length = 3;
+        icmpv6_key[0].key = key;
+        icmpv6_key[1].length = 1;
+        icmpv6_key[1].key = &frame_num;
+        icmpv6_key[2].length = 0;
+        icmpv6_key[2].key = NULL;
+
+        icmpv6_trans = (icmp_transaction_t *)wmem_tree_lookup32_array(icmpv6_info->matched_pdus, icmpv6_key);
+    }
+
+    if (icmpv6_trans == NULL) {
+        if (pinfo->dst.type == AT_IPv6 &&
+                    in6_addr_is_multicast((const ws_in6_addr *)pinfo->dst.data)) {
+            /* XXX We should support multicast echo requests, but we don't currently */
+            /* Note the multicast destination and skip transaction tracking */
+            col_append_str(pinfo->cinfo, COL_INFO, " (multicast)");
+        } else if (PINFO_FD_VISITED(pinfo)) {
+            /* No response found - add field and expert info */
+            it = proto_tree_add_item(tree, hf_icmpv6_no_resp, NULL, 0, 0,
+                                     ENC_NA);
+            proto_item_set_generated(it);
+
+            col_append_str(pinfo->cinfo, COL_INFO, " (no response found!)");
+
+            /* Expert info.  TODO: add to _icmp_transaction_t type and sequence number
+               so can report here (and in taps) */
+            expert_add_info_format(pinfo, it, &ei_icmpv6_resp_not_found,
+                                   "No response seen to ICMPv6 request in frame %u",
+                                   pinfo->num);
+        }
+
+        return NULL;
+    }
+
+    /* Print state tracking in the tree */
+    if (icmpv6_trans->resp_frame) {
+        if (tree) {
+            it = proto_tree_add_uint(tree, hf_icmpv6_resp_in, NULL, 0, 0,
+                icmpv6_trans->resp_frame);
+            proto_item_set_generated(it);
+        }
+        col_append_frame_number(pinfo, COL_INFO, " (reply in %d)", icmpv6_trans->resp_frame);
+    }
+
+    return icmpv6_trans;
+
+} /* transaction_start() */
+
+/* ======================================================================= */
+static icmp_transaction_t *transaction_end(packet_info *pinfo, proto_tree *tree, uint32_t *key)
+{
+    conversation_t     *conversation;
+    icmpv6_conv_info_t *icmpv6_info;
+    icmp_transaction_t *icmpv6_trans;
+    wmem_tree_key_t     icmpv6_key[3];
+    proto_item         *it;
+    nstime_t            ns;
+    double resp_time;
+
+    conversation = find_conversation(pinfo->num, &pinfo->src, &pinfo->dst,
+        conversation_pt_to_conversation_type(pinfo->ptype), 0, 0, 0);
+    if (conversation == NULL)
+        return NULL;
+
+    icmpv6_info = (icmpv6_conv_info_t *)conversation_get_proto_data(conversation, proto_icmpv6);
+    if (icmpv6_info == NULL)
+        return NULL;
+
+    if (!PINFO_FD_VISITED(pinfo)) {
+        uint32_t frame_num;
+
+        icmpv6_key[0].length = 3;
+        icmpv6_key[0].key = key;
+        icmpv6_key[1].length = 0;
+        icmpv6_key[1].key = NULL;
+
+        icmpv6_trans = (icmp_transaction_t *)wmem_tree_lookup32_array(icmpv6_info->unmatched_pdus, icmpv6_key);
+        if (icmpv6_trans == NULL)
+            return NULL;
+
+        /* we have already seen this response, or an identical one */
+        if (icmpv6_trans->resp_frame != 0)
+            return NULL;
+
+        icmpv6_trans->resp_frame = pinfo->num;
+
+        /*
+         * we found a match.  Add entries to the matched table for both
+         * request and reply frames
+         */
+        icmpv6_key[0].length = 3;
+        icmpv6_key[0].key = key;
+        icmpv6_key[1].length = 1;
+        icmpv6_key[1].key = &frame_num;
+        icmpv6_key[2].length = 0;
+        icmpv6_key[2].key = NULL;
+
+        frame_num = icmpv6_trans->rqst_frame;
+        wmem_tree_insert32_array(icmpv6_info->matched_pdus, icmpv6_key, (void *)icmpv6_trans);
+
+        frame_num = icmpv6_trans->resp_frame;
+        wmem_tree_insert32_array(icmpv6_info->matched_pdus, icmpv6_key, (void *)icmpv6_trans);
+    } else {
+        /* Already visited this frame */
+        uint32_t frame_num = pinfo->num;
+
+        icmpv6_key[0].length = 3;
+        icmpv6_key[0].key = key;
+        icmpv6_key[1].length = 1;
+        icmpv6_key[1].key = &frame_num;
+        icmpv6_key[2].length = 0;
+        icmpv6_key[2].key = NULL;
+
+        icmpv6_trans = (icmp_transaction_t *)wmem_tree_lookup32_array(icmpv6_info->matched_pdus, icmpv6_key);
+        if (icmpv6_trans == NULL)
+            return NULL;
+    }
+
+    /* Print state tracking in the tree */
+    if (tree) {
+        it = proto_tree_add_uint(tree, hf_icmpv6_resp_to, NULL, 0, 0,
+            icmpv6_trans->rqst_frame);
+        proto_item_set_generated(it);
+    }
+
+    nstime_delta(&ns, &pinfo->abs_ts, &icmpv6_trans->rqst_time);
+    icmpv6_trans->resp_time = ns;
+    if (tree) {
+        resp_time = nstime_to_msec(&ns);
+        it = proto_tree_add_double_format_value(tree, hf_icmpv6_resptime, NULL,
+            0, 0, resp_time, "%.3f ms", resp_time);
+        proto_item_set_generated(it);
+    }
+
+    col_append_frame_number(pinfo, COL_INFO, " (request in %d)",
+        icmpv6_trans->rqst_frame);
+
+    return icmpv6_trans;
+
+} /* transaction_end() */
+
+// This is recursive, but we'll run out of PDU before we'll run out of stack.
+// NOLINTNEXTLINE(misc-no-recursion)
+static int dissect_icmpv6_nd_opt(tvbuff_t *tvb, int offset, packet_info *pinfo, proto_tree *tree)
+{
+    proto_tree *icmp6opt_tree;
+    proto_item *ti, *ti_opt, *ti_opt_len;
+    uint8_t     opt_type;
+    int         opt_len;
+    int         opt_offset;
+    tvbuff_t   *opt_tvb;
+    unsigned    used_bytes;
+
+    while ((int)tvb_reported_length(tvb) > offset) {
+        /* there are more options */
+
+        /* ICMPv6 Option */
+        opt_len = tvb_get_uint8(tvb, offset + 1) * 8;
+        ti = proto_tree_add_item(tree, hf_icmpv6_opt, tvb, offset, opt_len, ENC_NA);
+        icmp6opt_tree = proto_item_add_subtree(ti, ett_icmpv6_opt);
+        opt_offset = offset;
+
+        /* Option type */
+        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_type, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+        opt_type = tvb_get_uint8(tvb, opt_offset);
+        opt_offset += 1;
+
+        /* Add option name to option root label */
+        proto_item_append_text(ti, " (%s", val_to_str(opt_type, option_vals, "Unknown %d"));
+
+        /* Option length */
+        ti_opt_len = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_length, tvb,opt_offset, 1, ENC_BIG_ENDIAN);
+        opt_offset += 1;
+
+        /* Add length value in bytes */
+        proto_item_append_text(ti_opt_len, " (%i bytes)", opt_len);
+
+        if(opt_len == 0){
+            expert_add_info_format(pinfo, ti_opt_len, &ei_icmpv6_invalid_option_length, "Invalid option length (Zero)");
+            return opt_offset;
+        }
+
+        /* decode... */
+        switch (opt_type) {
+            case ND_OPT_SOURCE_LINKADDR: /* Source Link-layer Address (1) */
+            {
+                const char *link_str;
+                /* if the opt len is 8, the Link Addr is MAC Address */
+                if(opt_len == 8){
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_linkaddr_mac, tvb, opt_offset, 6, ENC_NA);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_src_linkaddr_mac, tvb, opt_offset, 6, ENC_NA);
+                    proto_item_set_hidden(ti_opt);
+
+                    link_str = tvb_ether_to_str(pinfo->pool, tvb, opt_offset);
+                    col_append_fstr(pinfo->cinfo, COL_INFO, " from %s", link_str);
+                    proto_item_append_text(ti, " : %s", link_str);
+                /* if the opt len is 16 and the 6 last bytes is 0n the Link Addr is EUI64 Address */
+                }else if(opt_len == 16 && tvb_get_ntohl(tvb, opt_offset + 8) == 0 && tvb_get_ntohs(tvb, opt_offset + 12) == 0){
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_linkaddr_eui64, tvb, opt_offset, 8, ENC_BIG_ENDIAN);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_src_linkaddr_eui64, tvb, opt_offset, 8, ENC_BIG_ENDIAN);
+                    proto_item_set_hidden(ti_opt);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_linkaddr, tvb, opt_offset, 8, ENC_NA);
+                    proto_item_set_hidden(ti_opt);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_src_linkaddr, tvb, opt_offset, 8, ENC_NA);
+                    proto_item_set_hidden(ti_opt);
+
+                    /* Padding: 6 bytes */
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset + 8, 6, ENC_NA);
+
+                    link_str = tvb_eui64_to_str(pinfo->pool, tvb, opt_offset);
+                    col_append_fstr(pinfo->cinfo, COL_INFO, " from %s", link_str);
+                    proto_item_append_text(ti, " : %s", link_str);
+                }else{
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_linkaddr, tvb, opt_offset, opt_len-2, ENC_NA);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_src_linkaddr, tvb, opt_offset, opt_len-2, ENC_NA);
+                    proto_item_set_hidden(ti_opt);
+                }
+                opt_offset += opt_len;
+
+                break;
+            }
+            case ND_OPT_TARGET_LINKADDR: /* Target Link-layer Address (2) */
+            {
+                const char *link_str;
+                /* if the opt len is 8, the Link Addr is MAC Address */
+                if(opt_len == 8){
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_linkaddr_mac, tvb, opt_offset, 6, ENC_NA);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_target_linkaddr_mac, tvb, opt_offset, 6, ENC_NA);
+                    proto_item_set_hidden(ti_opt);
+
+                    link_str = tvb_ether_to_str(pinfo->pool, tvb, opt_offset);
+                    col_append_fstr(pinfo->cinfo, COL_INFO, " is at %s", link_str);
+                    proto_item_append_text(ti, " : %s", link_str);
+
+                /* if the opt len is 16 and the 6 last bytes is 0n the Link Addr is EUI64 Address */
+                }else if(opt_len == 16 && tvb_get_ntohl(tvb, opt_offset + 8) == 0 && tvb_get_ntohs(tvb, opt_offset + 12) == 0){
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_linkaddr_eui64, tvb, opt_offset, 8, ENC_BIG_ENDIAN);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_target_linkaddr_eui64, tvb, opt_offset, 8, ENC_BIG_ENDIAN);
+                    proto_item_set_hidden(ti_opt);
+
+                    /* Padding: 6 bytes */
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset + 8, 6, ENC_NA);
+
+                    link_str = tvb_eui64_to_str(pinfo->pool, tvb, opt_offset);
+                    col_append_fstr(pinfo->cinfo, COL_INFO, " from %s", link_str);
+                    proto_item_append_text(ti, " : %s", link_str);
+                }else{
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_linkaddr, tvb, opt_offset, opt_len-2, ENC_NA);
+                    ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_target_linkaddr, tvb, opt_offset, opt_len-2, ENC_NA);
+                    proto_item_set_hidden(ti_opt);
+                }
+                opt_offset += opt_len;
+                break;
+            }
+            case ND_OPT_PREFIX_INFORMATION: /* Prefix Information (3) */
+            {
+                static int * const prefix_flag[] = {
+                    &hf_icmpv6_opt_prefix_flag_l,
+                    &hf_icmpv6_opt_prefix_flag_a,
+                    &hf_icmpv6_opt_prefix_flag_r,
+                    &hf_icmpv6_opt_prefix_flag_reserved,
+                    NULL
+                };
+
+                uint32_t lifetime;
+                uint8_t prefix_len;
+                /* RFC 4861 */
+
+                /* Prefix Length */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_prefix_len, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                prefix_len = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_opt_prefix_flag, ett_icmpv6_flag_prefix, prefix_flag, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Prefix Valid Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_prefix_valid_lifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+
+                /* Prefix Preferred Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_prefix_preferred_lifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 4, ENC_NA);
+                opt_offset += 4;
+
+                /* Prefix */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_prefix, tvb, opt_offset, 16, ENC_NA);
+                proto_item_append_text(ti, " : %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), prefix_len);
+                opt_offset += 16;
+
+                break;
+            }
+            case ND_OPT_REDIRECTED_HEADER: /* Redirected Header (4) */
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 6, ENC_NA);
+                opt_offset += 6;
+
+                if (opt_len > 8) {
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_redirected_packet, tvb, opt_offset, opt_len - 8, ENC_NA);
+                    opt_tvb = tvb_new_subset_length(tvb, opt_offset, opt_len - 8);
+                    opt_offset += dissect_contained_icmpv6(opt_tvb, pinfo, icmp6opt_tree);
+                }
+                break;
+            case ND_OPT_MTU: /* MTU (5) */
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset += 2;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_mtu, tvb, opt_offset, 4, ENC_BIG_ENDIAN);
+                proto_item_append_text(ti, " : %d", tvb_get_ntohl(tvb, opt_offset));
+                opt_offset += 4;
+                break;
+            case ND_OPT_NBMA: /* NBMA Shortcut Limit Option (6) */
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_nbma_shortcut_limit, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                proto_item_append_text(ti, " : %d", tvb_get_uint8(tvb, opt_offset));
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 1, ENC_NA);
+                opt_offset += 1;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 4, ENC_NA);
+                opt_offset += 4;
+
+                break;
+            case ND_OPT_ADVINTERVAL: /* Advertisement Interval Option (7) */
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset += 2;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_advertisement_interval, tvb, opt_offset, 4, ENC_BIG_ENDIAN);
+                proto_item_append_text(ti, " : %d", tvb_get_ntohl(tvb, opt_offset));
+                opt_offset += 4;
+
+                break;
+            case ND_OPT_HOMEAGENT_INFO: /* Home Agent Information Option (8) */
+            {
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset += 2;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_home_agent_preference, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_home_agent_lifetime, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+                break;
+            }
+            case  ND_OPT_SOURCE_ADDRLIST: /* Source Address List (9) */
+            case  ND_OPT_TARGET_ADDRLIST: /* Target Address List (10)*/
+            {
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 6, ENC_NA);
+                opt_offset += 6;
+
+                while(opt_offset < (offset + opt_len) ) {
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_ipv6_address, tvb, opt_offset, 16, ENC_NA);
+                    proto_item_append_text(ti, " %s", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset));
+                    opt_offset += 16;
+                }
+                break;
+            }
+            case ND_OPT_CGA: /* CGA Option (11) */
+            {
+                proto_tree *cga_tree;
+                proto_item *cga_item;
+                uint16_t ext_data_len;
+                uint8_t padd_length;
+                int par_len;
+
+                /* Pad Length */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_cga_pad_len, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                padd_length = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* Reserved 8 bits */
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 1, ENC_NA);
+                opt_offset += 1;
+
+                /* CGA Parameters A variable-length field containing the CGA Parameters data
+                 * structure described in Section 4 of
+                 * "Cryptographically Generated Addresses (CGA)", RFC3972.
+                 */
+                par_len = opt_len -4 -padd_length;
+                cga_item = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_cga, tvb, opt_offset, par_len, ENC_NA);
+                par_len += opt_offset;
+
+                cga_tree = proto_item_add_subtree(cga_item, ett_icmpv6_cga_param_name);
+                proto_tree_add_item(cga_tree, hf_icmpv6_opt_cga_modifier, tvb, opt_offset, 16, ENC_NA);
+                opt_offset += 16;
+
+                proto_tree_add_item(cga_tree, hf_icmpv6_opt_cga_subnet_prefix, tvb, opt_offset, 8, ENC_NA);
+                opt_offset += 8;
+
+                proto_tree_add_item(cga_tree, hf_icmpv6_opt_cga_count, tvb, opt_offset, 1, ENC_NA);
+                opt_offset += 1;
+
+                /* cloonix webshark, no ASN.1: the public key and the
+                 * extensions stay bytes of the CGA parameters */
+                opt_offset = par_len;
+
+                /* Process RFC 4581*/
+                while (opt_offset < par_len) {
+                    proto_tree_add_item(cga_tree, hf_icmpv6_opt_cga_ext_type, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                    opt_offset += 2;
+
+                    ext_data_len = tvb_get_ntohs(tvb, opt_offset);
+                    proto_tree_add_item(cga_tree, hf_icmpv6_opt_cga_ext_length, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                    opt_offset += 2;
+
+                    proto_tree_add_item(cga_tree, hf_icmpv6_opt_cga_ext_data, tvb, opt_offset, ext_data_len, ENC_NA);
+                    opt_offset += ext_data_len;
+                }
+
+                /* Padding */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset, padd_length, ENC_NA);
+                opt_offset += padd_length;
+                break;
+            }
+            case ND_OPT_RSA: /* RSA Signature Option (12) */
+            {
+                int par_len;
+                /*5.2.  RSA Signature Option */
+                /* Reserved, A 16-bit field reserved for future use. */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset = opt_offset + 2;
+
+                /* Key Hash
+                 * A 128-bit field containing the most significant (leftmost) 128
+                 * bits of a SHA-1 [14] hash of the public key used for constructing
+                 * the signature.
+                 */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_rsa_key_hash, tvb, opt_offset, 16, ENC_NA);
+                opt_offset = opt_offset + 16;
+
+                /* Digital Signature */
+                par_len = opt_len - 20;
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_digital_signature_padding , tvb, opt_offset, par_len, ENC_NA);
+                opt_offset += par_len;
+
+                /* Padding */
+                /* TODO: Calculate padding length and exclude from the signature */
+                break;
+            }
+            case ND_OPT_TIMESTAMP: /* Timestamp Option (13) */
+                /* Reserved A 48-bit field reserved for future use. */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 6, ENC_NA);
+                opt_offset += 6;
+
+                /* Timestamp
+                 * A 64-bit unsigned integer field containing a timestamp.  The value
+                 * indicates the number of seconds since January 1, 1970, 00:00 UTC,
+                 * by using a fixed point format.  In this format, the integer number
+                 * of seconds is contained in the first 48 bits of the field, and the
+                 * remaining 16 bits indicate the number of 1/64K fractions of a
+                 * second.
+                 */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_timestamp, tvb, opt_offset, 8, ENC_TIME_RFC_3971|ENC_BIG_ENDIAN);
+                opt_offset += 8;
+                break;
+            case ND_OPT_NONCE: /* Nonce option (14) */
+
+                /* 5.3.2.  Nonce Option */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_nonce, tvb, opt_offset, opt_len - 2, ENC_NA);
+                opt_offset += opt_len -2;
+                break;
+            case ND_OPT_TRUST_ANCHOR: /* Trust Anchor Option (15) */
+            {
+                proto_tree *name_tree;
+                proto_item *name_item;
+                uint8_t name_type;
+                uint8_t padd_length;
+                int par_len;
+
+                /* Name Type */
+                name_type = tvb_get_uint8(tvb, opt_offset);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_name_type, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Pad Length */
+                padd_length = tvb_get_uint8(tvb, opt_offset);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_cga_pad_len, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                par_len = opt_len - 4 - padd_length;
+
+                switch (name_type){
+                    case 1:
+                        /* DER Encoded X.501 Name */
+                        name_item = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_name_x501, tvb, opt_offset, par_len, ENC_NA);
+                        name_tree = proto_item_add_subtree(name_item, ett_icmpv6_opt_name);
+                        break;
+                    case 2:
+                        /* FQDN */
+                        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_name_fqdn, tvb, opt_offset, par_len, ENC_ASCII);
+                        break;
+                    default:
+                        break;
+                }
+                opt_offset += par_len;
+
+                /* Padding */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset, padd_length, ENC_NA);
+                opt_offset += padd_length;
+
+                break;
+            }
+            case ND_OPT_CERTIFICATE: /* Certificate Option (16) */
+            {
+                uint8_t cert_type;
+                uint8_t padd_length;
+
+                /* Cert Type */
+                cert_type = tvb_get_uint8(tvb, opt_offset);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_cert_type, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 1, ENC_NA);
+                opt_offset += 1;
+
+                /* Certificate */
+
+                /* cloonix webshark, no ASN.1: the certificate as bytes */
+                padd_length = opt_len - 4;
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_certificate_padding, tvb, opt_offset, padd_length, ENC_NA);
+                opt_offset += padd_length;
+                break;
+
+            }
+            case ND_OPT_IP_ADDRESS_PREFIX: /* IP Address/Prefix Option (17) */
+            {
+                uint8_t prefix_len;
+
+                /* Option-code */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_ipa_option_code, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Prefix Len */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_ipa_prefix_len, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                prefix_len = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 4, ENC_NA);
+                opt_offset += 4;
+
+                /* IPv6 Address */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_ipa_ipv6_address, tvb, opt_offset, 16, ENC_NA);
+                proto_item_append_text(ti, " %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), prefix_len);
+                opt_offset += 16;
+
+                break;
+            }
+            case ND_OPT_NEW_ROUTER_PREFIX_INFO: /* New Router Prefix Information Option (18) OBSO... */
+            {
+
+                uint8_t prefix_len;
+
+                /* Option-code */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_nrpi_option_code, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Prefix Len */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_nrpi_prefix_len, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                prefix_len = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 4, ENC_NA);
+                opt_offset += 4;
+
+                /* Prefix */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_nrpi_prefix, tvb, opt_offset, 16, ENC_NA);
+                proto_item_append_text(ti, " %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), prefix_len);
+                opt_offset += 16;
+
+                break;
+            }
+            case ND_OPT_LINK_LAYER_ADDRESS: /* Link-layer Address Option (19) */
+            {
+                /* Option-Code */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_lla_option_code, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Link Layer Address */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_lla_bytes, tvb, opt_offset, opt_len-3, ENC_NA);
+                opt_offset += opt_len - 3;
+                break;
+            }
+
+            case ND_OPT_NEIGHBOR_ADV_ACK: /* Neighbor Advertisement Acknowledgment Option (20) */
+            {
+                uint8_t status;
+
+                /* Option-Code */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_naack_option_code, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Status */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_naack_status, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                status = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                if(status == 2){
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_naack_supplied_ncoa, tvb, opt_offset, 16, ENC_NA);
+                    opt_offset += 16;
+                }else{
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, opt_len - 4, ENC_NA);
+                    opt_offset += opt_len - 4;
+                }
+                break;
+            }
+            case ND_OPT_PVD_ID: /* PvD ID (21) */
+            {
+                int dns_len;
+                const char *dns_name, *name_out;
+                uint64_t flags;
+
+                static int * const pvd_id_flags[] = {
+                    &hf_icmpv6_opt_pvd_id_flags_h,
+                    &hf_icmpv6_opt_pvd_id_flags_l,
+                    &hf_icmpv6_opt_pvd_id_flags_r,
+                    &hf_icmpv6_opt_pvd_id_flags_reserved,
+                    NULL
+                };
+
+                /* Flags */
+                proto_tree_add_bitmask_with_flags_ret_uint64(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_opt_pvd_id_flags,
+                  ett_icmpv6_flag_pvd_id, pvd_id_flags, ENC_BIG_ENDIAN, BMT_NO_FALSE | BMT_NO_INT, &flags);
+
+                /* Delay */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_pvd_id_delay, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* Sequence Number */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_pvd_id_sequence_number, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* PvD ID FQDN */
+                used_bytes = get_dns_name(tvb, opt_offset, 0, opt_offset, &dns_name, &dns_len);
+                name_out = format_text(pinfo->pool, dns_name, dns_len);
+                proto_tree_add_string(icmp6opt_tree, hf_icmpv6_opt_pvd_id_fqdn, tvb, opt_offset, used_bytes, name_out);
+                proto_item_append_text(ti, " : %s", name_out);
+                opt_offset += used_bytes;
+
+                /* Padding */
+                if (opt_offset & 0x07) {
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset, 8 - (opt_offset & 0x07), ENC_NA);
+                    opt_offset += 8 - (opt_offset & 0x07);
+                }
+
+                /*
+                 * When the R-flag is set, a full Router Advertisement message header as specified in [RFC4861].
+                 * The sender MUST set the Type field to 134 (the value for "Router Advertisement") and set the Code field to 0.
+                 * Receivers MUST ignore both of these fields. The Checksum field MUST be set to 0 by the sender;
+                 * non-zero checksums MUST be ignored by the receiver without causing the processing of the message to fail.
+                 * All other fields are to be set and parsed as specified in [RFC4861] or any updating documents.
+                 */
+                if(flags & 0x200) {
+                    tvbuff_t *ra_tvb;
+                    ra_tvb = tvb_new_subset_length(tvb, opt_offset, 16);
+                    call_dissector(icmpv6_handle, ra_tvb, pinfo, icmp6opt_tree);
+                    opt_offset += 16;
+                }
+
+                /* Options */
+                opt_offset = dissect_icmpv6_nd_opt(tvb, opt_offset, pinfo, icmp6opt_tree);
+
+                break;
+            }
+            case ND_OPT_MAP: /* MAP Option (23) */
+            {
+                static int * const map_flags[] = {
+                    &hf_icmpv6_opt_map_flag_r,
+                    &hf_icmpv6_opt_map_flag_reserved,
+                    NULL
+                };
+
+                uint32_t lifetime;
+
+                /* Dist */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_map_dist, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+
+                /* Pref */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_map_pref, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_opt_map_flag, ett_icmpv6_flag_map, map_flags, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Valid Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_map_valid_lifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                opt_offset += 4;
+
+                /* Global Address */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_map_global_address, tvb, opt_offset, 16, ENC_NA);
+                opt_offset += 16;
+                break;
+            }
+            case ND_OPT_ROUTE_INFO: /* Route Information Option (24) */
+            {
+                /* RFC 4191 */
+                uint8_t prefix_len;
+                uint8_t route_preference;
+                uint32_t lifetime;
+                ws_in6_addr prefix;
+                address prefix_addr;
+                static int * const route_flags[] = {
+                    &hf_icmpv6_opt_route_info_flag_route_preference,
+                    &hf_icmpv6_opt_route_info_flag_reserved,
+                    NULL
+                };
+
+                /* Prefix Len */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_prefix_len, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                prefix_len = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_opt_route_info_flag, ett_icmpv6_flag_route_info, route_flags, ENC_BIG_ENDIAN);
+
+                route_preference = tvb_get_uint8(tvb, opt_offset);
+                route_preference = (route_preference & ND_RA_FLAG_RTPREF_MASK) >> 3;
+                proto_item_append_text(ti, " : %s", val_to_str(route_preference, nd_flag_router_pref, "Unknown %d") );
+                opt_offset += 1;
+
+                /* Route Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_route_lifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+
+                /* Prefix */
+                switch(opt_len){
+                    case 8: /* Default Option Length without prefix */
+                        proto_item_append_text(ti, " ::/%d", prefix_len);
+                        break;
+                    case 16:
+                        memset(&prefix, 0, sizeof(prefix));
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 8);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_prefix, tvb, opt_offset, 8, &prefix);
+                        set_address(&prefix_addr, AT_IPv6, 16, prefix.bytes);
+                        proto_item_append_text(ti, " %s/%d", address_to_str(pinfo->pool, &prefix_addr), prefix_len);
+                        opt_offset += 8;
+                        break;
+                    case 24:
+                        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_prefix, tvb, opt_offset, 16, ENC_NA);
+                        proto_item_append_text(ti, " %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), prefix_len);
+                        opt_offset += 16;
+                        break;
+                    default:
+                        expert_add_info(pinfo, ti_opt_len, &ei_icmpv6_invalid_option_length);
+                        break;
+                }
+                break;
+
+            }
+
+            case ND_OPT_RECURSIVE_DNS_SERVER: /* Recursive DNS Server Option (25) */
+            {
+                uint32_t lifetime;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset += 2;
+
+                /* RDNSS Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_rdnss_lifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+
+                while(opt_offset < (offset + opt_len) ) {
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_rdnss, tvb, opt_offset, 16, ENC_NA);
+                    proto_item_append_text(ti, " %s", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset));
+                    opt_offset += 16;
+
+                }
+                break;
+            }
+            case ND_OPT_FLAGS_EXTENSION: /* RA Flags Extension Option (26) */
+            {
+                static int * const extension_flags[] = {
+                    &hf_icmpv6_opt_efo_m,
+                    &hf_icmpv6_opt_efo_o,
+                    &hf_icmpv6_opt_efo_h,
+                    &hf_icmpv6_opt_efo_prf,
+                    &hf_icmpv6_opt_efo_p,
+                    &hf_icmpv6_opt_efo_rsv,
+                    NULL
+                };
+
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_opt_efo, ett_icmpv6_flag_efo, extension_flags, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 4, ENC_NA);
+                opt_offset += 4;
+                break;
+            }
+            case ND_OPT_HANDOVER_KEY_REQUEST: /* Handover Key Request Option (27) */
+            {
+                int par_len;
+                unsigned padd_length;
+
+                /* Pad Length */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_pad_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                padd_length = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* AT */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_at, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_reserved, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Handover Key Encryption Public Key */
+                par_len = opt_len-4-padd_length;
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_encryption_public_key, tvb, opt_offset, par_len, ENC_NA);
+                opt_offset += par_len;
+
+                /* Padding */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_padding, tvb, opt_offset, padd_length, ENC_NA);
+                opt_offset += 1;
+                break;
+            }
+            case ND_OPT_HANDOVER_KEY_REPLY: /* Handover Key Reply Option (28) */
+            {
+                int par_len;
+                unsigned padd_length;
+
+                /* Pad Length */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_pad_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                padd_length = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* AT */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_at, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_reserved, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Lifetime */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_lifetime, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* Encrypted Handover Key */
+                par_len = opt_len-6-padd_length;
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_encrypted_handover_key, tvb, opt_offset, par_len, ENC_NA);
+                opt_offset += par_len;
+
+                /* Padding */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hkr_padding, tvb, opt_offset, padd_length, ENC_NA);
+                opt_offset += 1;
+                break;
+            }
+            case ND_OPT_HANDOVER_ASSIST_INFO: /* Handover Assist Information Option (29) */
+            {
+                uint8_t hai_len;
+                int padd_length;
+                /* Option-Code */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hai_option_code, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* HAI Length */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hai_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                hai_len = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* HAI Value */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_hai_value, tvb, opt_offset, hai_len, ENC_NA);
+                opt_offset += hai_len;
+
+                /* Padding... */
+                padd_length = opt_len - opt_offset;
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset, padd_length, ENC_NA);
+                opt_offset += padd_length;
+
+                break;
+            }
+            case ND_OPT_MOBILE_NODE_ID: /* Mobile Node Identifier Option (30) */
+            {
+                uint8_t mn_len;
+                int padd_length;
+                /* Option-Code */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_mn_option_code, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* MN Length */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_mn_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                mn_len = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* MN Value */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_mn_value, tvb, opt_offset, mn_len, ENC_NA);
+                opt_offset += mn_len;
+
+                /* Padding... */
+                padd_length = opt_len - opt_offset;
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset, padd_length, ENC_NA);
+                opt_offset += padd_length;
+
+                break;
+            }
+            case ND_OPT_DNS_SEARCH_LIST: /* DNS Search List Option (31) */
+            {
+                uint32_t lifetime;
+                int dnssl_len;
+                const char *dnssl_name, *name_out;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset += 2;
+
+                /* DNSSL Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_dnssl_lifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+                while(opt_offset < (offset + opt_len) ) {
+
+                    if(tvb_get_uint8(tvb, opt_offset) == 0){
+                        /* Padding... */
+                        int padd_length = (offset + opt_len) - opt_offset;
+                        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_padding, tvb, opt_offset, padd_length, ENC_NA);
+                        opt_offset += padd_length;
+                        break;
+                    }
+                    used_bytes = get_dns_name(tvb, opt_offset, 0, opt_offset, &dnssl_name, &dnssl_len);
+                    name_out = format_text(pinfo->pool, dnssl_name, dnssl_len);
+                    proto_tree_add_string(icmp6opt_tree, hf_icmpv6_opt_dnssl, tvb, opt_offset, used_bytes, name_out);
+                    proto_item_append_text(ti, " %s", name_out);
+                    opt_offset += used_bytes;
+
+                }
+                break;
+            }
+            case ND_OPT_PROXY_SIGNATURE: /* Proxy Signature Option (32) */
+            {
+                int par_len;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset +=  2;
+
+                /* Key Hash
+                 * A 128-bit field containing the most significant (leftmost) 128
+                 * bits of a SHA-1 [14] hash of the public key used for constructing
+                 * the signature.
+                 */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_ps_key_hash, tvb, opt_offset, 16, ENC_NA);
+                opt_offset += 16;
+
+                /* Digital Signature */
+                par_len = opt_len - 20;
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_digital_signature_padding , tvb, opt_offset, par_len, ENC_NA);
+                opt_offset += par_len;
+                /* Padding */
+                /* TODO: Calculate padding length and exclude from the signature */
+                break;
+            }
+            case ND_OPT_ADDR_REGISTRATION: /* Address Registration (TBD1 Pending IANA...) */
+            {
+                /* 6lowpan-ND */
+                uint8_t status;
+                static int * const earo_flags[] = {
+                    &hf_icmpv6_opt_earo_flag_p,
+                    &hf_icmpv6_opt_earo_flag_i,
+                    &hf_icmpv6_opt_earo_flag_r,
+                    &hf_icmpv6_opt_earo_flag_t,
+                    NULL
+                };
+
+                /* Status */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_aro_status, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                status = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /* EARO Opaque */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_earo_opaque, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* EARO Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_opt_earo_flag, ett_icmpv6_flag_earo, earo_flags, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* EARO Transaction ID */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_earo_tid, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Lifetime */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_aro_registration_lifetime, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* EUI-64 */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_aro_eui64, tvb, opt_offset, 8, ENC_BIG_ENDIAN);
+                proto_item_append_text(ti, " : Register %s %s", tvb_eui64_to_str(pinfo->pool, tvb, opt_offset), val_to_str(status, nd_opt_earo_status_val, "Unknown %d"));
+                opt_offset += 8;
+
+            }
+            break;
+            case ND_OPT_6LOWPAN_CONTEXT: /* 6LoWPAN Context (TBD2 Pending IANA...) */
+            {
+                /* 6lowpan-ND */
+                uint8_t context_id;
+                uint8_t context_len;
+                ws_in6_addr context_prefix;
+                address context_prefix_addr;
+                static int * const _6lowpan_context_flags[] = {
+                    &hf_icmpv6_opt_6co_flag_c,
+                    &hf_icmpv6_opt_6co_flag_cid,
+                    &hf_icmpv6_opt_6co_flag_reserved,
+                    NULL
+                };
+
+                /* Context Length */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_6co_context_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                context_len = tvb_get_uint8(tvb, opt_offset);
+                opt_offset += 1;
+
+                /*  Flags & CID */
+                context_id = tvb_get_uint8(tvb, opt_offset) & ND_OPT_6CO_FLAG_CID;
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_opt_6co_flag, ett_icmpv6_flag_6lowpan, _6lowpan_context_flags, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_reserved, tvb, opt_offset, 2, ENC_NA);
+                opt_offset += 2;
+
+                /* Lifetime */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_6co_valid_lifetime, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* Context */
+                memset(&context_prefix.bytes, 0, sizeof(context_prefix));
+                switch(opt_len){
+                    case 8: /* Default Option Length without context prefix */
+                        proto_item_append_text(ti, " ::/%d", context_len);
+                        break;
+                    case 16:
+                        tvb_memcpy(tvb, (uint8_t *)&context_prefix.bytes, opt_offset, 8);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_6co_context_prefix, tvb, opt_offset, 8, &context_prefix);
+                        set_address(&context_prefix_addr, AT_IPv6, 16, context_prefix.bytes);
+                        proto_item_append_text(ti, " %s/%d", address_to_str(pinfo->pool, &context_prefix_addr), context_len);
+                        opt_offset += 8;
+                        break;
+                    case 24:
+                        tvb_memcpy(tvb, (uint8_t *)&context_prefix.bytes, opt_offset, 16);
+                        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_6co_context_prefix, tvb, opt_offset, 16, ENC_NA);
+                        proto_item_append_text(ti, " %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), context_len);
+                        opt_offset += 16;
+                        break;
+                    default:
+                        expert_add_info(pinfo, ti_opt_len, &ei_icmpv6_invalid_option_length);
+                        break;
+                }
+                /* cloonix webshark: no 6LoWPAN dissector to give the context to */
+                (void)context_id;
+            }
+            break;
+            case ND_OPT_AUTH_BORDER_ROUTER: /* Authoritative Border Router (33) */
+            {
+                uint32_t version_low, version_high, valid_lifetime;
+
+                /* Version low*/
+                proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_abro_version_low, tvb, opt_offset, 2, ENC_BIG_ENDIAN, &version_low);
+                opt_offset += 2;
+
+                /* Version high */
+                proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_abro_version_high, tvb, opt_offset, 2, ENC_BIG_ENDIAN, &version_high);
+                opt_offset += 2;
+
+                /* Valid lifetime */
+                proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_abro_valid_lifetime, tvb, opt_offset, 2, ENC_BIG_ENDIAN, &valid_lifetime);
+                opt_offset += 2;
+
+                /* 6LBR Address */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_abro_6lbr_address, tvb, opt_offset, 16, ENC_NA);
+                proto_item_append_text(ti, " : Version %d.%d, Valid Lifetime : %d, 6LBR : %s", version_high, version_low, valid_lifetime, tvb_ip6_to_str(pinfo->pool, tvb, opt_offset));
+                opt_offset += 16;
+
+            }
+            break;
+            case ND_OPT_6CIO: /* 6LoWPAN Capability Indication Option (35) */
+            {
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_6cio_unassigned1, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_6cio_flag_g, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_6cio_unassigned2, tvb, opt_offset, 4, ENC_BIG_ENDIAN);
+                opt_offset += 4;
+
+
+            }
+            break;
+            case ND_OPT_CAPPORT: /* DHCP Captive-Portal Option (37) */
+            {
+                proto_item *ti_cp;
+
+                ti_cp = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_captive_portal, tvb, opt_offset, opt_len-2, ENC_ASCII);
+                proto_item_set_url(ti_cp);
+                opt_offset += opt_len - 2;
+
+            }
+            break;
+            case ND_OPT_PREF64: /* PREF64 Option (38) */
+            {
+                ws_in6_addr prefix;
+                uint32_t plc;
+
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_opt_pref64_scaled_lifetime, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_opt_pref64_plc, tvb, opt_offset, 2, ENC_BIG_ENDIAN, &plc);
+                opt_offset += 2;
+
+                /* Prefix */
+                memset(&prefix.bytes, 0, sizeof(prefix));
+                switch(plc){
+                    case 0: /* 96 bits prefix length */
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 12);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_pref64_prefix, tvb, opt_offset, 12, &prefix);
+                        break;
+                    case 1: /* 64 bits prefix length */
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 8);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_pref64_prefix, tvb, opt_offset, 8, &prefix);
+                        break;
+                    case 2: /* 56 bits prefix length */
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 7);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_pref64_prefix, tvb, opt_offset, 7, &prefix);
+                        break;
+                    case 3: /* 48 bits prefix length */
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 6);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_pref64_prefix, tvb, opt_offset, 6, &prefix);
+                        break;
+                    case 4: /* 40 bits prefix length */
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 5);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_pref64_prefix, tvb, opt_offset, 5, &prefix);
+                        break;
+                    case 5: /* 32 bits prefix length */
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 4);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_opt_pref64_prefix, tvb, opt_offset, 4, &prefix);
+                        break;
+                    default:
+                        expert_add_info(pinfo, ti_opt_len, &ei_icmpv6_invalid_option_length);
+                        break;
+                }
+                opt_offset += 12;
+            }
+            break;
+            default :
+                expert_add_info_format(pinfo, ti, &ei_icmpv6_undecoded_option,
+                                       "Dissector for ICMPv6 Option (%d)"
+                                       " code not implemented, Contact Wireshark developers"
+                                       " if you want this supported", opt_type);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_data, tvb, opt_offset, opt_len-2, ENC_NA);
+                opt_offset += opt_len - 2;
+                break;
+
+        } /* switch (opt_type) */
+
+        offset += opt_len;
+
+        if(offset > opt_offset){
+            ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_unknown_data, tvb, opt_offset, offset - opt_offset, ENC_NA);
+            expert_add_info(pinfo, ti_opt, &ei_icmpv6_unknown_data);
+        }
+        /* Close the ) to option root label */
+        proto_item_append_text(ti, ")");
+    }
+    return offset;
+}
+
+
+/* RPL: RFC 6550/6997 : Routing and Discovery of P2P Routes in Low-Power and Lossy Networks. */
+static int
+dissect_icmpv6_rpl_opt(tvbuff_t *tvb, int offset, packet_info *pinfo, proto_tree *tree, uint8_t icmp6_code)
+{
+    proto_tree *icmp6opt_tree, *flag_tree;
+    proto_item *ti, *ti_opt, *ti_opt_len, *ti_opt_reply, *ti_opt_hop_by_hop, *ti_opt_num_of_routes,
+               *ti_opt_lifetime, *ti_opt_mr_nh = NULL;
+    uint8_t     opt_type;
+    int         opt_len;
+    int         opt_offset;
+
+    while ((int)tvb_reported_length(tvb) > offset) {
+        /* there are more options */
+
+        /* ICMPv6 RPL Option */
+        ti = proto_tree_add_item(tree, hf_icmpv6_rpl_opt, tvb, offset, 1, ENC_NA);
+        icmp6opt_tree = proto_item_add_subtree(ti, ett_icmpv6_rpl_opt);
+        opt_offset = offset;
+
+        /* Option type */
+        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_type, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+        opt_type = tvb_get_uint8(tvb, opt_offset);
+        opt_offset += 1;
+
+        /* Add option name to option root label */
+        proto_item_append_text(ti, " (%s", val_to_str(opt_type, rpl_option_vals, "Unknown %d"));
+
+        /* The Pad1 option is a special case, and contains no data. */
+        if (opt_type == RPL_OPT_PAD1) {
+            offset += 1;
+            proto_item_append_text(ti, ")");
+            continue;
+        }
+
+        /* Option length */
+        ti_opt_len = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+        opt_len = tvb_get_uint8(tvb, opt_offset);
+        proto_item_set_len(ti, opt_len + 2);
+        opt_offset += 1;
+
+        /* decode... */
+        switch (opt_type) {
+            case RPL_OPT_PADN:
+                /* n-byte padding */
+                ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_padn, tvb, opt_offset, opt_len, ENC_NA);
+                proto_item_append_text(ti_opt, " (Length : %i bytes)", opt_len);
+                opt_offset += opt_len;
+                break;
+            case RPL_OPT_METRIC: {
+                /* DAG metric container */
+                /* See RFC 6551 for formatting. */
+
+                proto_tree *metric_constraint_tree;
+                proto_item *ti_metric_constraint;
+                uint8_t metric_constraint_type;
+                int metric_len;
+
+                while (opt_offset < offset + opt_len) {
+                    static int * const rpl_metric_flags[] = {
+                        &hf_icmpv6_rpl_opt_metric_reserved,
+                        &hf_icmpv6_rpl_opt_metric_flag_p,
+                        &hf_icmpv6_rpl_opt_metric_flag_c,
+                        &hf_icmpv6_rpl_opt_metric_flag_o,
+                        &hf_icmpv6_rpl_opt_metric_flag_r,
+                        &hf_icmpv6_rpl_opt_metric_a,
+                        &hf_icmpv6_rpl_opt_metric_prec,
+                        NULL
+                    };
+                    uint16_t metric_constraint_flags;
+
+                    /* Metric/Constraint type */
+                    metric_constraint_type = tvb_get_uint8(tvb, opt_offset);
+                    ti_metric_constraint = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_metric_type, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                    metric_constraint_tree = proto_item_add_subtree(ti_metric_constraint, ett_icmpv6_rpl_metric_type);
+                    opt_offset += 1;
+
+                    /* Flags */
+                    proto_tree_add_bitmask(metric_constraint_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_metric_flags, ett_icmpv6_rpl_metric_flags, rpl_metric_flags, ENC_BIG_ENDIAN);
+                    metric_constraint_flags = tvb_get_uint16(tvb, opt_offset, ENC_BIG_ENDIAN);
+                    opt_offset += 2;
+
+                    /* Metric length */
+                    metric_len = tvb_get_uint8(tvb, opt_offset);
+                    proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_len, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                    proto_item_set_len(ti_metric_constraint, metric_len + 4);
+                    opt_offset += 1;
+
+                    /* Metric/Constraint Type */
+                    switch(metric_constraint_type) {
+                        case RPL_METRIC_NSA: /* Node State and Attribute Object */
+                            {
+                            static int * const metric_nsa_flags[] = {
+                                &hf_icmpv6_rpl_opt_metric_nsa_object_reserved,
+                                &hf_icmpv6_rpl_opt_metric_nsa_object_flags,
+                                &hf_icmpv6_rpl_opt_metric_nsa_object_flag_a,
+                                &hf_icmpv6_rpl_opt_metric_nsa_object_flag_o,
+                                NULL
+                            };
+
+                            proto_item *ti_metric_nsa_object =  proto_tree_add_bitmask(metric_constraint_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_metric_nsa_object,
+                                                    ett_icmpv6_rpl_metric_nsa_object, metric_nsa_flags, ENC_BIG_ENDIAN);
+                            proto_item_set_len(ti_metric_nsa_object, 2);
+                            opt_offset += 2;
+                            metric_len -= 2;
+
+
+                            while(metric_len > 0){
+                              /* TLV */
+                              tvb_get_uint8(tvb, opt_offset);
+                              proto_item *ti_metric_nsa_tlv = proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                              proto_tree * metric_nsa_tlv_tree = proto_item_add_subtree(ti_metric_nsa_tlv, ett_icmpv6_rpl_metric_nsa_object_tlv_type);
+
+                              /* TLV type */
+                              proto_tree_add_item(metric_nsa_tlv_tree, hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_type, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                              opt_offset += 1;
+                              metric_len -= 1;
+
+                              /* TLV length */
+                              int nsa_tlv_len = tvb_get_uint8(tvb, opt_offset);
+                              proto_tree_add_item(metric_nsa_tlv_tree, hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                              proto_item_set_len(ti_metric_nsa_tlv, nsa_tlv_len + 2);
+                              opt_offset += 1;
+                              metric_len -= 1;
+
+                              /* TLV data */
+                              proto_tree_add_item(metric_nsa_tlv_tree, hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_data, tvb, opt_offset, nsa_tlv_len, ENC_NA);
+                              opt_offset += nsa_tlv_len;
+                              metric_len -= nsa_tlv_len;
+                            }
+                            break;
+                            }
+                        case RPL_METRIC_NE: /* Node Energy */
+                            {
+                            static int * const metric_ne_flags[] = {
+                                &hf_icmpv6_rpl_opt_metric_ne_object_flags,
+                                &hf_icmpv6_rpl_opt_metric_ne_object_flag_i,
+                                &hf_icmpv6_rpl_opt_metric_ne_object_type,
+                                &hf_icmpv6_rpl_opt_metric_ne_object_flag_e,
+                                &hf_icmpv6_rpl_opt_metric_ne_object_energy,
+                                NULL
+                            };
+
+                            for (; metric_len > 0; metric_len -= 2) {
+                                proto_tree_add_bitmask(metric_constraint_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_metric_ne_object,
+                                                    ett_icmpv6_rpl_metric_ne_object, metric_ne_flags, ENC_BIG_ENDIAN);
+                                opt_offset += 2;
+                            }
+                            break;
+                            }
+                        case RPL_METRIC_HP: /* Hop Count Object */
+                            {
+                            static int * const metric_hp_flags[] = {
+                                &hf_icmpv6_rpl_opt_metric_hp_object_reserved,
+                                &hf_icmpv6_rpl_opt_metric_hp_object_flags,
+                                &hf_icmpv6_rpl_opt_metric_hp_object_hp,
+                                NULL
+                            };
+                            proto_tree_add_bitmask(metric_constraint_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_metric_hp_object,
+                                                    ett_icmpv6_rpl_metric_hp_object, metric_hp_flags, ENC_BIG_ENDIAN);
+                            opt_offset += 2;
+                            break;
+                            }
+                        case RPL_METRIC_LT: /* Link Throughput Object */
+                            for (; metric_len > 0; metric_len -= 4) {
+                                proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_lt_object_lt, tvb, opt_offset, 4, ENC_BIG_ENDIAN);
+                                opt_offset += 4;
+                            }
+                            break;
+                        case RPL_METRIC_LL: /* Link Latency Object */
+                            for (; metric_len > 0; metric_len -= 4) {
+                                proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_ll_object_ll, tvb, opt_offset, 4, ENC_BIG_ENDIAN);
+                                opt_offset += 4;
+                            }
+                            break;
+                        case RPL_METRIC_LQL: /* Link Quality Level Object */
+                            {
+                            static int * const metric_lql_flags[] = {
+                                &hf_icmpv6_rpl_opt_metric_lql_object_val,
+                                &hf_icmpv6_rpl_opt_metric_lql_object_counter,
+                                NULL
+                            };
+
+                            proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_lql_object_res, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                            opt_offset += 1;
+                            metric_len -= 1;
+                            for (; metric_len > 0; metric_len -= 1) {
+                                proto_tree_add_bitmask(metric_constraint_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_metric_lql_object,
+                                                    ett_icmpv6_rpl_metric_lql_object, metric_lql_flags, ENC_BIG_ENDIAN);
+                                opt_offset += 1;
+                            }
+                            break;
+                            }
+                        case RPL_METRIC_ETX: /* ETX Object */
+                            for (; metric_len > 0; metric_len -= 2) {
+                                proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_etx_object_etx, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                                opt_offset += 2;
+                            }
+                            break;
+                        case RPL_METRIC_LC: /* Link Color Object */
+                            proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_lc_object_res, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                            opt_offset += 1;
+                            metric_len -= 1;
+                            for (; metric_len > 0; metric_len -= 2) {
+                                ti_opt = proto_tree_add_item(metric_constraint_tree, hf_icmpv6_rpl_opt_metric_lc_object, tvb, opt_offset, 2, ENC_NA);
+                                flag_tree = proto_item_add_subtree(ti_opt, ett_icmpv6_rpl_metric_lc_object);
+                                proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_metric_lc_object_lc, tvb, opt_offset, 2, ENC_NA);
+                                if (metric_constraint_flags & RPL_METRIC_FLAG_C) {
+                                    proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_metric_lc_object_reserved, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                                    proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_metric_lc_object_flag_i, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                                } else if (metric_constraint_flags & RPL_METRIC_FLAG_R) {
+                                    proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_metric_lc_object_counter, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                                } else {
+                                    expert_add_info(pinfo, ti_opt, &ei_icmpv6_rpl_unknown_metric);
+                                }
+                                opt_offset += 2;
+                            }
+                            break;
+                        default:
+                            expert_add_info(pinfo, ti_opt_len, &ei_icmpv6_rpl_unknown_metric);
+                            break;
+                    }
+                }
+                break;
+            }
+            case RPL_OPT_ROUTING: {
+                uint8_t prefix_len;
+                ws_in6_addr prefix;
+                address prefix_addr;
+                uint32_t lifetime;
+
+                static int * const rpl_flags[] = {
+                    &hf_icmpv6_rpl_opt_route_pref,
+                    &hf_icmpv6_rpl_opt_route_reserved,
+                    NULL
+                };
+
+                /* Prefix length */
+                prefix_len = tvb_get_uint8(tvb, opt_offset);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_prefix_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset +=1;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_route_flag,
+                                    ett_icmpv6_rpl_flag_routing, rpl_flags, ENC_BIG_ENDIAN);
+                opt_offset +=1;
+
+                /* Prefix lifetime. */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_rpl_opt_route_lifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+
+                switch(opt_len){
+                    case 6: /* Default Option Length without prefix */
+                        proto_item_append_text(ti, " ::/%d", prefix_len);
+                        break;
+                    case 14:
+                        memset(&prefix, 0, sizeof(prefix));
+                        tvb_memcpy(tvb, (uint8_t *)&prefix.bytes, opt_offset, 8);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_rpl_opt_route_prefix, tvb, opt_offset, 8, &prefix);
+                        set_address(&prefix_addr, AT_IPv6, 16, prefix.bytes);
+                        proto_item_append_text(ti, " %s/%d", address_to_str(pinfo->pool, &prefix_addr), prefix_len);
+                        opt_offset += 8;
+                        break;
+                    case 22:
+                        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_prefix, tvb, opt_offset, 16, ENC_NA);
+                        proto_item_append_text(ti, " %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), prefix_len);
+                        opt_offset += 16;
+                        break;
+                    default:
+                        expert_add_info(pinfo, ti_opt_len, &ei_icmpv6_invalid_option_length);
+                        break;
+                }
+                break;
+            }
+            case RPL_OPT_CONFIG: {
+                static int * const rpl_config_flags[] = {
+                    &hf_icmpv6_rpl_opt_config_reserved,
+                    &hf_icmpv6_rpl_opt_config_auth,
+                    &hf_icmpv6_rpl_opt_config_pcs,
+                    NULL
+                };
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_config_flag,
+                                    ett_icmpv6_rpl_flag_config, rpl_config_flags, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* DIOIntervalDoublings */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_doublings, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* DIOIntervalMin */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_min_interval, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* DIORedundancyConstant */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_redundancy, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* MaxRankIncrease */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_rank_incr, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* MinHopRankInc */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_hop_rank_inc, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* OCP */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_ocp, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_rsv, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Default Lifetime */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_def_lifetime, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Lifetime Unit */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_config_lifetime_unit, tvb, opt_offset, 2, ENC_BIG_ENDIAN);
+                opt_offset += 2;
+                break;
+            }
+            case RPL_OPT_TARGET: {
+                uint8_t             prefix_len;
+                ws_in6_addr   target_prefix;
+                address target_prefix_addr;
+
+                /* Flag */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_target_flag, tvb, opt_offset, 1, ENC_NA);
+                opt_offset += 1;
+
+                /* Prefix length */
+                prefix_len = tvb_get_uint8(tvb, opt_offset);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_target_prefix_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Target Prefix */
+
+                switch(opt_len){
+                    case 2: /* Default Option Length without prefix */
+                        proto_item_append_text(ti, " ::/%d", prefix_len);
+                        break;
+                    case 10:
+                        memset(&target_prefix, 0, sizeof(target_prefix));
+                        tvb_memcpy(tvb, (uint8_t *)&target_prefix.bytes, opt_offset, 8);
+                        proto_tree_add_ipv6(icmp6opt_tree, hf_icmpv6_rpl_opt_target_prefix, tvb, opt_offset, 8, &target_prefix);
+                        set_address(&target_prefix_addr, AT_IPv6, 16, target_prefix.bytes);
+                        proto_item_append_text(ti, " %s/%d", address_to_str(pinfo->pool, &target_prefix_addr), prefix_len);
+                        opt_offset += 8;
+                        break;
+                    case 18:
+                        proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_target_prefix, tvb, opt_offset, 16, ENC_NA);
+                        proto_item_append_text(ti, " %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), prefix_len);
+                        opt_offset += 16;
+                        break;
+                    default:
+                        expert_add_info(pinfo, ti_opt_len, &ei_icmpv6_invalid_option_length);
+                        break;
+                }
+                break;
+            }
+            case RPL_OPT_TRANSIT: {
+                static int * const rpl_transit_flags[] = {
+                    &hf_icmpv6_rpl_opt_transit_flag_e,
+                    &hf_icmpv6_rpl_opt_transit_flag_rsv,
+                    NULL
+                };
+                static int * const rpl_transit_pathctl[] = {
+                    &hf_icmpv6_rpl_opt_transit_pathctl_pc1,
+                    &hf_icmpv6_rpl_opt_transit_pathctl_pc2,
+                    &hf_icmpv6_rpl_opt_transit_pathctl_pc3,
+                    &hf_icmpv6_rpl_opt_transit_pathctl_pc4,
+                    NULL,
+                };
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_transit_flag,
+                                    ett_icmpv6_rpl_flag_transit, rpl_transit_flags, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Path Control */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_transit_pathctl,
+                                    ett_icmpv6_rpl_transit_pathctl, rpl_transit_pathctl, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Path Sequence */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_transit_pathseq, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Path Lifetime */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_transit_pathlifetime, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Option contains parent */
+                if(opt_len > 4)
+                {
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_transit_parent, tvb, opt_offset, 16, ENC_NA);
+                    proto_item_append_text(ti, " %s", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset));
+                    opt_offset += 16;
+                }
+
+                break;
+            }
+            case RPL_OPT_SOLICITED: {
+                static int * const rpl_solicited_flags[] = {
+                    &hf_icmpv6_rpl_opt_solicited_flag_v,
+                    &hf_icmpv6_rpl_opt_solicited_flag_i,
+                    &hf_icmpv6_rpl_opt_solicited_flag_d,
+                    &hf_icmpv6_rpl_opt_solicited_flag_rsv,
+                    NULL
+                };
+
+                /*Instance ID */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_solicited_instance, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_solicited_flag,
+                                    ett_icmpv6_rpl_flag_solicited, rpl_solicited_flags, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* DODAG ID */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_solicited_dodagid, tvb, opt_offset, 16, ENC_NA);
+                opt_offset += 16;
+
+                /* Version Number */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_solicited_version, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                break;
+            }
+            case RPL_OPT_PREFIX: {
+                /* Destination prefix option. */
+                uint32_t lifetime;
+                uint32_t prefix_len;
+                static int * const rpl_prefix_flags[] = {
+                    &hf_icmpv6_rpl_opt_prefix_flag_l,
+                    &hf_icmpv6_rpl_opt_prefix_flag_a,
+                    &hf_icmpv6_rpl_opt_prefix_flag_r,
+                    &hf_icmpv6_rpl_opt_prefix_flag_rsv,
+                    NULL
+                };
+
+                /* Prefix length */
+                proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_rpl_opt_prefix_length, tvb, opt_offset, 1, ENC_BIG_ENDIAN, &prefix_len);
+                opt_offset +=1;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6opt_tree, tvb, opt_offset, hf_icmpv6_rpl_opt_prefix_flag,
+                                    ett_icmpv6_rpl_flag_prefix, rpl_prefix_flags, ENC_BIG_ENDIAN);
+                opt_offset += 1;
+
+                /* Valid Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_rpl_opt_prefix_vlifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+
+                /* Preferred Lifetime */
+                ti_opt = proto_tree_add_item_ret_uint(icmp6opt_tree, hf_icmpv6_rpl_opt_prefix_plifetime, tvb, opt_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+                if (lifetime != LIFETIME_INFINITY) {
+                  proto_item_append_text(ti_opt, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+                }
+                opt_offset += 4;
+
+                /* 4 reserved bytes. */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_reserved, tvb, opt_offset, 4, ENC_NA);
+                opt_offset += 4;
+
+                /* Prefix */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_prefix, tvb, opt_offset, 16, ENC_NA);
+                proto_item_append_text(ti, " %s/%d", tvb_ip6_to_str(pinfo->pool, tvb, opt_offset), prefix_len);
+                opt_offset += 16;
+
+                break;
+            }
+
+            case RPL_OPT_TARGETDESC: {
+
+                /* Descriptor */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_targetdesc, tvb, opt_offset, 4, ENC_BIG_ENDIAN);
+                opt_offset += 4;
+                break;
+            }
+
+            case RPL_OPT_ROUTE_DISCOVERY: {
+                int num_of_addr = 0;
+                uint8_t flags = 0, compr = 0, addr_len = 0, lt_mr_nh = 0;
+                uint8_t addr[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+                /* Flags */
+                ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_discovery_flag, tvb, opt_offset, 1, ENC_NA);
+                flag_tree = proto_item_add_subtree(ti_opt, ett_icmpv6_rpl_route_discovery_flag);
+
+                flags = tvb_get_uint8(tvb, opt_offset);
+                compr = flags & RPL_OPT_ROUTE_DISCOVERY_COMPR;
+
+                /* Reply */
+                ti_opt_reply = proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_route_discovery_reply, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+
+                /* Hop-by-Hop */
+                ti_opt_hop_by_hop = proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_route_discovery_hop_by_hop, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+
+                /* Num of Source Routes */
+                ti_opt_num_of_routes = proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_route_discovery_num_of_routes, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+
+                /* Compr */
+                proto_tree_add_item(flag_tree, hf_icmpv6_rpl_opt_route_discovery_compr, tvb, opt_offset, 1, ENC_BIG_ENDIAN);
+                opt_offset +=1;
+
+                /* Lifetime / MaxRank / NH */
+                lt_mr_nh = tvb_get_uint8(tvb, opt_offset);
+                ti_opt_lifetime = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_discovery_lifetime, tvb, opt_offset, 1, ENC_NA);
+
+                if ((icmp6_code == ICMP6_RPL_P2P_DRO) || (icmp6_code == ICMP6_RPL_P2P_SDRO)) {
+                    proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_discovery_nh, tvb, opt_offset, 1, ENC_NA);
+                } else {
+                    ti_opt_mr_nh = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_discovery_maxrank, tvb, opt_offset, 1, ENC_NA);
+                }
+
+                opt_offset +=1;
+
+                /* add expert and auxiliary info */
+                switch (icmp6_code) {
+                    case ICMP6_RPL_P2P_SDRO:
+                    case ICMP6_RPL_P2P_DRO:
+
+                        if (flags & RPL_OPT_ROUTE_DISCOVERY_R) {
+                            expert_add_info(pinfo, ti_opt_reply, &ei_icmpv6_rpl_p2p_dro_rdo_zero);
+                        }
+
+                        if (flags & RPL_OPT_ROUTE_DISCOVERY_N) {
+                            expert_add_info(pinfo, ti_opt_num_of_routes, &ei_icmpv6_rpl_p2p_dro_rdo_zero);
+                        }
+
+                        if (lt_mr_nh & RPL_OPT_ROUTE_DISCOVERY_L) {
+                            expert_add_info(pinfo, ti_opt_lifetime, &ei_icmpv6_rpl_p2p_dro_rdo_zero);
+                        }
+
+                        break;
+                    default:
+
+                        if (flags & RPL_OPT_ROUTE_DISCOVERY_H) {
+                            if (!(flags & RPL_OPT_ROUTE_DISCOVERY_R)) {
+                                expert_add_info(pinfo, ti_opt_hop_by_hop, &ei_icmpv6_rpl_p2p_hop_by_hop);
+                            }
+
+                            if (flags & RPL_OPT_ROUTE_DISCOVERY_N) {
+                                expert_add_info(pinfo, ti_opt_num_of_routes, &ei_icmpv6_rpl_p2p_num_of_routes);
+                            }
+                        }
+
+                        proto_item_append_text(ti_opt_lifetime, " (%u sec)", pow4(uint32_t, (lt_mr_nh & RPL_OPT_ROUTE_DISCOVERY_L) >> 6));
+
+                        if (!(lt_mr_nh & RPL_OPT_ROUTE_DISCOVERY_MR_NH)) {
+                            proto_item_append_text(ti_opt_mr_nh, " (Infinity)");
+                        }
+
+                        break;
+                }
+
+                /* TargetAddr */
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_discovery_target_addr, tvb, opt_offset, 16, ENC_NA);
+                opt_offset +=16;
+
+                addr_len = (16 - compr);
+                num_of_addr = (opt_len - 18) / addr_len;
+
+                /* Address Vector */
+                ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_rpl_opt_route_discovery_addr_vec, tvb, opt_offset, (opt_len - 18), ENC_NA);
+                flag_tree = proto_item_add_subtree(ti_opt, ett_icmpv6_rpl_route_discovery_addr_vec);
+
+                proto_item_append_text(flag_tree, " (%d Address%s)", num_of_addr, num_of_addr != 1 ? "es" : "");
+
+                while (num_of_addr--) {
+                    memset(addr, 0, sizeof(addr));
+                    tvb_memcpy(tvb, addr + compr, opt_offset, addr_len);
+                    proto_tree_add_ipv6(flag_tree, hf_icmpv6_rpl_opt_route_discovery_addr_vec_addr, tvb, opt_offset, addr_len, (ws_in6_addr *)addr);
+                    opt_offset += addr_len;
+                }
+
+                break;
+            }
+            default :
+                expert_add_info_format(pinfo, ti, &ei_icmpv6_undecoded_rpl_option,
+                                       "Dissector for ICMPv6 RPL Option"
+                                       " (%d) code not implemented, Contact"
+                                       " Wireshark developers if you want this supported", opt_type);
+                proto_tree_add_item(icmp6opt_tree, hf_icmpv6_data, tvb, opt_offset, opt_len, ENC_NA);
+                opt_offset += opt_len;
+                break;
+        } /* switch (opt_type) */
+
+        offset += opt_len + 2;
+
+        if(offset > opt_offset){
+            ti_opt = proto_tree_add_item(icmp6opt_tree, hf_icmpv6_unknown_data, tvb, opt_offset, offset - opt_offset, ENC_NA);
+            expert_add_info(pinfo, ti_opt, &ei_icmpv6_unknown_data);
+        }
+
+        /* Close the ) to option root label */
+        proto_item_append_text(ti, ")");
+    } /* while */
+    return offset;
+}
+
+static int
+dissect_rpl_control(tvbuff_t *tvb, int rpl_offset, packet_info *pinfo, proto_tree *icmp6_tree, uint8_t icmp6_type, uint8_t icmp6_code)
+{
+    proto_item *ti;
+
+    /* Secure RPL ? (ICMP Code start to 0x8x) */
+    if(icmp6_code & ICMP6_RPL_SECURE)
+    {
+        uint8_t kim, lvl;
+        static int * const rpl_secure_flags[] = {
+            &hf_icmpv6_rpl_secure_flag_t,
+            &hf_icmpv6_rpl_secure_flag_rsv,
+            NULL
+        };
+        static int * const rpl_secure_flags2[] = {
+            &hf_icmpv6_rpl_secure_kim,
+            &hf_icmpv6_rpl_secure_lvl,
+            &hf_icmpv6_rpl_secure_rsv,
+            NULL
+        };
+
+        /* Flags */
+        proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_secure_flag,
+                            ett_icmpv6_flag_secure, rpl_secure_flags, ENC_BIG_ENDIAN);
+        rpl_offset += 1;
+
+        /* Algorithm */
+        proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_algorithm, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+        rpl_offset += 1;
+
+        /* KIM & LVL */
+        proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_secure_flag,
+                            ett_icmpv6_flag_secure, rpl_secure_flags2, ENC_BIG_ENDIAN);
+        kim = tvb_get_uint8(tvb, rpl_offset) & RPL_SECURE_KIM >> 6;
+        lvl = tvb_get_uint8(tvb, rpl_offset) & RPL_SECURE_LVL;
+        rpl_offset += 1;
+
+        /* Flags */
+        proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_flag, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+        rpl_offset += 1;
+
+        /* Counter */
+        proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_counter, tvb, rpl_offset, 4, ENC_BIG_ENDIAN);
+        rpl_offset += 4;
+
+        /*  Key Identifier */
+        switch(kim){
+            case 0:
+            {
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_key_index, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+                rpl_offset += 1;
+                break;
+            }
+            case 1:
+            {
+                /* No Key Identifier */
+                break;
+            }
+            case 2:
+            {
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_key_source, tvb, rpl_offset, 8, ENC_NA);
+                rpl_offset += 8;
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_key_index, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+                rpl_offset += 1;
+                break;
+            }
+            case 3:
+            {
+                if(lvl == 1 || lvl == 3)
+                {
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_key_source, tvb, rpl_offset, 8, ENC_NA);
+                    rpl_offset += 8;
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_secure_key_index, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+                    rpl_offset += 1;
+                }
+                break;
+            }
+
+        }
+
+    }
+    switch(icmp6_code){
+        case ICMP6_RPL_DIS: /* DODAG Information Solicitation (0) */
+        case ICMP6_RPL_SDIS: /* Secure DODAG Information Solicitation (128) */
+        {
+            /* Flags */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dis_flag, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Reserved */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, rpl_offset, 1, ENC_NA);
+            rpl_offset += 1;
+
+            /* RPL Options */
+            rpl_offset = dissect_icmpv6_rpl_opt(tvb, rpl_offset, pinfo, icmp6_tree, icmp6_code);
+            break;
+        }
+        case ICMP6_RPL_DIO: /* DODAG Information Object (1) */
+        case ICMP6_RPL_SDIO: /* Secure DODAG Information Object (129) */
+        {
+            static int * const rpl_dio_flags[] = {
+                &hf_icmpv6_rpl_dio_flag_g,
+                &hf_icmpv6_rpl_dio_flag_0,
+                &hf_icmpv6_rpl_dio_flag_mop,
+                &hf_icmpv6_rpl_dio_flag_prf,
+                NULL
+            };
+
+            /* RPLInstanceID */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dio_instance, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Version Number */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dio_version, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Rank */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dio_rank, tvb, rpl_offset, 2, ENC_BIG_ENDIAN);
+            rpl_offset += 2;
+
+            /* Flags */
+            proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_dio_flag,
+                                ett_icmpv6_flag_rpl_dio, rpl_dio_flags, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Destination Advertisement Trigger Sequence Number (DTSN) */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dio_dtsn, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Flags */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dio_flag, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Reserved */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, rpl_offset, 1, ENC_NA);
+            rpl_offset += 1;
+
+            /* DODAGID */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dio_dagid, tvb, rpl_offset, 16, ENC_NA);
+            rpl_offset += 16;
+
+            /* RPL Options */
+            rpl_offset = dissect_icmpv6_rpl_opt(tvb, rpl_offset, pinfo, icmp6_tree, icmp6_code);
+            break;
+        }
+        case ICMP6_RPL_DAO: /* Destination Advertisement Object (2) */
+        case ICMP6_RPL_SDAO: /* Secure Destination Advertisement Object (130) */
+        {
+            uint8_t flags;
+            static int * const rpl_dao_flags[] = {
+                &hf_icmpv6_rpl_dao_flag_k,
+                &hf_icmpv6_rpl_dao_flag_d,
+                &hf_icmpv6_rpl_dao_flag_rsv,
+                NULL
+            };
+
+            /* DAO Instance */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dao_instance, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Flags */
+            proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_dao_flag,
+                                ett_icmpv6_flag_rpl_dao, rpl_dao_flags, ENC_BIG_ENDIAN);
+            flags = tvb_get_uint8(tvb, rpl_offset);
+            rpl_offset += 1;
+
+            /* Reserved */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, rpl_offset, 1, ENC_NA);
+            rpl_offset += 1;
+
+            /* Sequence */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dao_sequence, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* DODAGID */
+            if(flags & RPL_DAO_FLAG_D)
+            {
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_dao_dodagid, tvb, rpl_offset, 16, ENC_NA);
+                rpl_offset += 16;
+            }
+            /* Options */
+            rpl_offset = dissect_icmpv6_rpl_opt(tvb, rpl_offset, pinfo, icmp6_tree, icmp6_code);
+            break;
+        }
+        case ICMP6_RPL_DAOACK: /* Destination Advertisement Object Acknowledgment (3) */
+        case ICMP6_RPL_SDAOACK: /* Secure Destination Advertisement Object Acknowledgment (131) */
+        {
+            uint8_t flags;
+            static int * const rpl_daoack_flags[] = {
+                &hf_icmpv6_rpl_daoack_flag_d,
+                &hf_icmpv6_rpl_daoack_flag_rsv,
+                NULL
+            };
+
+            /* DAO Instance */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_daoack_instance, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Flags */
+            proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_daoack_flag,
+                                ett_icmpv6_flag_rpl_daoack, rpl_daoack_flags, ENC_BIG_ENDIAN);
+            flags = tvb_get_uint8(tvb, rpl_offset);
+            rpl_offset += 1;
+
+            /* DAO Sequence */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_daoack_sequence, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Status */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_daoack_status, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* DODAGID */
+            if(flags & RPL_DAOACK_FLAG_D)
+            {
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_daoack_dodagid, tvb, rpl_offset, 16, ENC_NA);
+                rpl_offset += 16;
+            }
+
+            /* Options */
+            rpl_offset = dissect_icmpv6_rpl_opt(tvb, rpl_offset, pinfo, icmp6_tree, icmp6_code);
+            break;
+        }
+       case ICMP6_RPL_CC:
+       {
+            static int * const rpl_cc_flags[] = {
+                &hf_icmpv6_rpl_cc_flag_r,
+                &hf_icmpv6_rpl_cc_flag_rsv,
+                NULL
+            };
+
+            /* CC Instance */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_cc_instance, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Flags */
+            proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_cc_flag,
+                                ett_icmpv6_flag_rpl_cc, rpl_cc_flags, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* CC Nonce */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_cc_nonce, tvb, rpl_offset, 2, ENC_BIG_ENDIAN);
+            rpl_offset += 2;
+
+            /* DODAGID */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_cc_dodagid, tvb, rpl_offset, 16, ENC_NA);
+            rpl_offset += 16;
+
+            /* Destination Counter */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_cc_destination_counter, tvb, rpl_offset, 4, ENC_BIG_ENDIAN);
+            rpl_offset += 4;
+
+            /* Options */
+            rpl_offset = dissect_icmpv6_rpl_opt(tvb, rpl_offset, pinfo, icmp6_tree, icmp6_code);
+            break;
+       }
+        case ICMP6_RPL_P2P_DRO: /* P2P Discovery Reply Object (0x4) */
+        case ICMP6_RPL_P2P_SDRO: /* Secure P2P Discovery Reply Object (0x84) */
+        {
+            static int * const rpl_p2p_dro_flags[] = {
+                &hf_icmpv6_rpl_p2p_dro_flag_stop,
+                &hf_icmpv6_rpl_p2p_dro_flag_ack,
+                &hf_icmpv6_rpl_p2p_dro_flag_seq,
+                &hf_icmpv6_rpl_p2p_dro_flag_reserved,
+                NULL
+            };
+
+            /* RPLInstanceID */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_p2p_dro_instance, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Version Number */
+            ti = proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_p2p_dro_version, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            if (tvb_get_uint8(tvb, rpl_offset)) {
+                expert_add_info(pinfo, ti, &ei_icmpv6_rpl_p2p_dro_zero);
+            }
+            rpl_offset += 1;
+
+            /* Flags */
+            proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_p2p_dro_flag,
+                                ett_icmpv6_rpl_p2p_dro_flag, rpl_p2p_dro_flags, ENC_BIG_ENDIAN);
+            rpl_offset += 2;
+
+            /* DODAGID */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_p2p_dro_dagid, tvb, rpl_offset, 16, ENC_NA);
+            rpl_offset += 16;
+
+            /* RPL Options */
+            rpl_offset = dissect_icmpv6_rpl_opt(tvb, rpl_offset, pinfo, icmp6_tree, icmp6_code);
+            break;
+        }
+        case ICMP6_RPL_P2P_DROACK:  /* P2P Discovery Reply Object Acknowledgement (0x5) */
+        case ICMP6_RPL_P2P_SDROACK: /* Secure P2P Discovery Reply Object Acknowledgement (0x85) */
+        {
+            static int * const rpl_p2p_droack_flags[] = {
+                &hf_icmpv6_rpl_p2p_droack_flag_seq,
+                &hf_icmpv6_rpl_p2p_droack_flag_reserved,
+                NULL
+            };
+
+            /* RPLInstanceID */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_p2p_dro_instance, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            rpl_offset += 1;
+
+            /* Version Number */
+            ti = proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_p2p_dro_version, tvb, rpl_offset, 1, ENC_BIG_ENDIAN);
+            if (tvb_get_uint8(tvb, rpl_offset)) {
+                expert_add_info(pinfo, ti, &ei_icmpv6_rpl_p2p_dro_zero);
+            }
+            rpl_offset += 1;
+
+            /* Flags */
+            proto_tree_add_bitmask(icmp6_tree, tvb, rpl_offset, hf_icmpv6_rpl_p2p_droack_flag,
+                                ett_icmpv6_rpl_p2p_droack_flag, rpl_p2p_droack_flags, ENC_BIG_ENDIAN);
+            rpl_offset += 2;
+
+            /* DODAGID */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_rpl_p2p_dro_dagid, tvb, rpl_offset, 16, ENC_NA);
+            rpl_offset += 16;
+            break;
+        }
+
+    }
+    return rpl_offset;
+}
+/* RFC 4620 - IPv6 Node Information Queries */
+
+static int
+dissect_nodeinfo(tvbuff_t *tvb, int ni_offset, packet_info *pinfo, proto_tree *tree, uint8_t icmp6_type, uint8_t icmp6_code)
+{
+    uint16_t    qtype;
+    unsigned    used_bytes;
+    static int * const ni_flags[] = {
+        &hf_icmpv6_ni_flag_g,
+        &hf_icmpv6_ni_flag_s,
+        &hf_icmpv6_ni_flag_l,
+        &hf_icmpv6_ni_flag_c,
+        &hf_icmpv6_ni_flag_a,
+        &hf_icmpv6_ni_flag_t,
+        &hf_icmpv6_ni_flag_rsv,
+        NULL
+    };
+
+    /* Qtype */
+    proto_tree_add_item(tree, hf_icmpv6_ni_qtype, tvb, ni_offset, 2, ENC_BIG_ENDIAN);
+    qtype = tvb_get_ntohs(tvb, ni_offset);
+    ni_offset += 2;
+
+    /* Flags */
+    proto_tree_add_bitmask(tree, tvb, ni_offset, hf_icmpv6_ni_flag,
+                        ett_icmpv6_flag_ni, ni_flags, ENC_BIG_ENDIAN);
+    ni_offset += 2;
+
+    /* Nonce */
+    proto_tree_add_item(tree, hf_icmpv6_ni_nonce, tvb, ni_offset, 8, ENC_BIG_ENDIAN);
+    ni_offset += 8;
+
+    /* Data ? */
+    if(tvb_reported_length_remaining(tvb, ni_offset) == 0){
+        return ni_offset;
+    }
+
+    if(icmp6_type == ICMP6_NI_QUERY){
+        switch(icmp6_code){
+            case ICMP6_NI_SUBJ_IPV6: {
+                proto_tree_add_item(tree, hf_icmpv6_ni_query_subject_ipv6, tvb, ni_offset, 16, ENC_NA);
+                ni_offset += 16;
+                break;
+            }
+            case ICMP6_NI_SUBJ_FQDN: {
+                int fqdn_len;
+                const char *fqdn_name;
+                used_bytes = get_dns_name(tvb, ni_offset, 0, ni_offset, &fqdn_name, &fqdn_len);
+                proto_tree_add_string(tree, hf_icmpv6_ni_query_subject_fqdn, tvb, ni_offset, used_bytes,
+                    format_text(pinfo->pool, fqdn_name, fqdn_len));
+                ni_offset += used_bytes;
+                break;
+            }
+            case ICMP6_NI_SUBJ_IPV4: {
+                proto_tree_add_item(tree, hf_icmpv6_ni_query_subject_ipv4, tvb, ni_offset, 4, ENC_BIG_ENDIAN);
+                ni_offset += 4;
+                break;
+            }
+        }
+    } else { /* It is ICMP6_NI_REPLY */
+        switch(qtype){
+            case NI_QTYPE_NOOP:
+                break;
+            case NI_QTYPE_NODENAME: {
+                int node_name_len;
+                const char *node_name;
+                /* TTL */
+                proto_tree_add_item(tree, hf_icmpv6_ni_reply_node_ttl, tvb, ni_offset, 4, ENC_BIG_ENDIAN);
+                ni_offset += 4;
+                /* Data ? */
+                if(tvb_reported_length_remaining(tvb, ni_offset) == 0){
+                    return ni_offset;
+                }
+                while(ni_offset < (int)tvb_reported_length(tvb) ) {
+
+                    if(tvb_get_uint8(tvb, ni_offset) == 0){ /* if Zero there is padding, skip the loop */
+                        break;
+                    }
+                    /* Node Name */
+                    used_bytes = get_dns_name(tvb, ni_offset, 0, ni_offset, &node_name, &node_name_len);
+                    proto_tree_add_string(tree, hf_icmpv6_ni_reply_node_name, tvb, ni_offset, used_bytes,
+                        format_text(pinfo->pool, node_name, node_name_len));
+                    ni_offset += used_bytes;
+                }
+                break;
+            }
+            case NI_QTYPE_NODEADDR: {
+                while(ni_offset < (int)tvb_reported_length(tvb) ) {
+                    /* TTL */
+                    proto_tree_add_item(tree, hf_icmpv6_ni_reply_node_ttl, tvb, ni_offset, 4, ENC_BIG_ENDIAN);
+                    ni_offset += 4;
+                    /* Node Addresses */
+                    proto_tree_add_item(tree, hf_icmpv6_ni_reply_node_address, tvb, ni_offset, 16, ENC_NA);
+                    ni_offset += 16;
+                }
+                break;
+            }
+            case NI_QTYPE_IPV4ADDR: {
+                while(ni_offset < (int)tvb_reported_length(tvb) ) {
+                    /* TTL */
+                    proto_tree_add_item(tree, hf_icmpv6_ni_reply_node_ttl, tvb, ni_offset, 4, ENC_BIG_ENDIAN);
+                    ni_offset += 4;
+                    /* IPv4 Address */
+                    proto_tree_add_item(tree, hf_icmpv6_ni_reply_ipv4_address, tvb, ni_offset, 4, ENC_BIG_ENDIAN);
+                    ni_offset += 4;
+                }
+                break;
+            }
+        }
+    }
+    return ni_offset;
+}
+/* RFC 2894 - Router Renumbering for IPv6 */
+
+static int
+dissect_rrenum(tvbuff_t *tvb, int rr_offset, packet_info *pinfo, proto_tree *tree, uint8_t icmp6_type, uint8_t icmp6_code)
+{
+    proto_tree *mp_tree, *up_tree, *rm_tree;
+    proto_item *ti,        *ti_mp,   *ti_up,   *ti_rm;
+    static int * const rr_flags[] = {
+        &hf_icmpv6_rr_flag_t,
+        &hf_icmpv6_rr_flag_r,
+        &hf_icmpv6_rr_flag_a,
+        &hf_icmpv6_rr_flag_s,
+        &hf_icmpv6_rr_flag_p,
+        &hf_icmpv6_rr_flag_rsv,
+        NULL
+    };
+
+    /* Sequence Number */
+    proto_tree_add_item(tree, hf_icmpv6_rr_sequencenumber, tvb, rr_offset, 4, ENC_BIG_ENDIAN);
+    rr_offset += 4;
+
+    /* Segment Number */
+    proto_tree_add_item(tree, hf_icmpv6_rr_segmentnumber, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+    rr_offset += 1;
+
+    /* Flags */
+    proto_tree_add_bitmask(tree, tvb, rr_offset, hf_icmpv6_rr_flag,
+                        ett_icmpv6_flag_rr, rr_flags, ENC_BIG_ENDIAN);
+    rr_offset += 1;
+
+    /* Max Delay */
+    proto_tree_add_item(tree, hf_icmpv6_rr_maxdelay, tvb, rr_offset, 2, ENC_BIG_ENDIAN);
+    rr_offset += 2;
+
+    /* Reserved */
+    proto_tree_add_item(tree, hf_icmpv6_reserved, tvb, rr_offset, 4, ENC_NA);
+    rr_offset += 4;
+
+    /* Data ? */
+    if(tvb_reported_length_remaining(tvb, rr_offset) == 0){
+        return rr_offset;
+    }
+
+    if(icmp6_code == ICMP6_ROUTER_RENUMBERING_COMMAND){
+        /* Match-Prefix Part */
+        uint8_t opcode, matchlen, minlen, maxlen;
+
+        ti_mp = proto_tree_add_item(tree, hf_icmpv6_rr_pco_mp_part, tvb, rr_offset, 24, ENC_NA);
+        mp_tree = proto_item_add_subtree(ti_mp, ett_icmpv6_rr_mp);
+
+        /* OpCode */
+        proto_tree_add_item(mp_tree, hf_icmpv6_rr_pco_mp_opcode, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        opcode = tvb_get_uint8(tvb, rr_offset);
+        rr_offset += 1;
+
+        /* OpLength */
+        proto_tree_add_item(mp_tree, hf_icmpv6_rr_pco_mp_oplength, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        rr_offset += 1;
+
+        /* Ordinal */
+        proto_tree_add_item(mp_tree, hf_icmpv6_rr_pco_mp_ordinal, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        rr_offset += 1;
+
+        /* MatchLen  */
+        ti = proto_tree_add_item(mp_tree, hf_icmpv6_rr_pco_mp_matchlen, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        matchlen = tvb_get_uint8(tvb, rr_offset);
+        if (matchlen > 128) {
+            expert_add_info(pinfo, ti, &ei_icmpv6_rr_pco_mp_matchlen);
+        }
+        rr_offset += 1;
+
+        /* MinLen  */
+        proto_tree_add_item(mp_tree, hf_icmpv6_rr_pco_mp_minlen, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        minlen = tvb_get_uint8(tvb, rr_offset);
+        rr_offset += 1;
+
+        /* MaxLen  */
+        proto_tree_add_item(mp_tree, hf_icmpv6_rr_pco_mp_maxlen, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        maxlen = tvb_get_uint8(tvb, rr_offset);
+        rr_offset += 1;
+
+        /* Reserved  */
+        proto_tree_add_item(mp_tree, hf_icmpv6_reserved, tvb, rr_offset, 2, ENC_NA);
+        rr_offset += 2;
+
+        /* Match Prefix  */
+        proto_tree_add_item(mp_tree, hf_icmpv6_rr_pco_mp_matchprefix, tvb, rr_offset, 16, ENC_NA);
+
+        /* Add Info (Prefix, Length...) to Match Prefix Part label */
+        proto_item_append_text(ti_mp, ": %s %s/%u (%u-%u)", val_to_str(opcode, rr_pco_mp_opcode_val, "Unknown %d"), tvb_ip6_to_str(pinfo->pool, tvb, rr_offset), matchlen, minlen, maxlen);
+        rr_offset += 16;
+
+        while ((int)tvb_reported_length(tvb) > rr_offset) {
+            /* Use-Prefix Part */
+            uint8_t uselen, keeplen;
+            uint32_t lifetime;
+            static int * const mask_flags[] = {
+                &hf_icmpv6_rr_pco_up_flagmask_l,
+                &hf_icmpv6_rr_pco_up_flagmask_a,
+                &hf_icmpv6_rr_pco_up_flagmask_reserved,
+                NULL
+            };
+            static int * const ra_flags[] = {
+                &hf_icmpv6_rr_pco_up_raflags_l,
+                &hf_icmpv6_rr_pco_up_raflags_a,
+                &hf_icmpv6_rr_pco_up_raflags_reserved,
+                NULL
+            };
+            static int * const up_flags[] = {
+                &hf_icmpv6_rr_pco_up_flag_v,
+                &hf_icmpv6_rr_pco_up_flag_p,
+                &hf_icmpv6_rr_pco_up_flag_reserved,
+                NULL
+            };
+
+            ti_up = proto_tree_add_item(tree, hf_icmpv6_rr_pco_up_part, tvb, rr_offset, 32, ENC_NA);
+            up_tree = proto_item_add_subtree(ti_up, ett_icmpv6_rr_up);
+
+            /* UseLen */
+            proto_tree_add_item(up_tree, hf_icmpv6_rr_pco_up_uselen, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+            uselen = tvb_get_uint8(tvb, rr_offset);
+            rr_offset += 1;
+
+            /* KeepLen */
+            proto_tree_add_item(up_tree, hf_icmpv6_rr_pco_up_keeplen, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+            keeplen = tvb_get_uint8(tvb, rr_offset);
+            rr_offset += 1;
+
+            /* FlagMask */
+            proto_tree_add_bitmask(up_tree, tvb, rr_offset, hf_icmpv6_rr_pco_up_flagmask, ett_icmpv6_rr_up_flag_mask, mask_flags, ENC_BIG_ENDIAN);
+            rr_offset += 1;
+
+            /* RaFlags */
+            proto_tree_add_bitmask(up_tree, tvb, rr_offset, hf_icmpv6_rr_pco_up_raflags, ett_icmpv6_rr_up_flag_ra, ra_flags, ENC_BIG_ENDIAN);
+            rr_offset += 1;
+
+            /* Valid Lifetime */
+            ti = proto_tree_add_item_ret_uint(up_tree, hf_icmpv6_rr_pco_up_validlifetime, tvb, rr_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+            if (lifetime != LIFETIME_INFINITY) {
+              proto_item_append_text(ti, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+            }
+            rr_offset += 4;
+
+            /* Preferred Lifetime */
+            ti = proto_tree_add_item_ret_uint(up_tree, hf_icmpv6_rr_pco_up_preferredlifetime, tvb, rr_offset, 4, ENC_BIG_ENDIAN, &lifetime);
+            if (lifetime != LIFETIME_INFINITY) {
+              proto_item_append_text(ti, " (%s)", unsigned_time_secs_to_str(pinfo->pool, lifetime));
+            }
+            rr_offset += 4;
+
+            /* Flags */
+            proto_tree_add_bitmask(up_tree, tvb, rr_offset, hf_icmpv6_rr_pco_up_flag, ett_icmpv6_rr_up_flag, up_flags, ENC_BIG_ENDIAN);
+            rr_offset += 4;
+
+            /* UsePrefix */
+            proto_tree_add_item(up_tree, hf_icmpv6_rr_pco_up_useprefix, tvb, rr_offset, 16, ENC_NA);
+
+            /* Add Info (Prefix, Length...) to Use Prefix Part label */
+            proto_item_append_text(ti_up, ": %s/%u (keep %u)", tvb_ip6_to_str(pinfo->pool, tvb, rr_offset), uselen, keeplen);
+            rr_offset += 16;
+        }
+
+    }else if(icmp6_code == ICMP6_ROUTER_RENUMBERING_RESULT){
+        while ((int)tvb_reported_length(tvb) > rr_offset) {
+        uint8_t matchlen;
+        uint32_t interfaceindex;
+        static int * const rm_flags[] = {
+            &hf_icmpv6_rr_rm_flag_reserved,
+            &hf_icmpv6_rr_rm_flag_b,
+            &hf_icmpv6_rr_rm_flag_f,
+            NULL
+        };
+        /* Result Message */
+
+        ti_rm = proto_tree_add_item(tree, hf_icmpv6_rr_rm, tvb, rr_offset, 24, ENC_NA);
+        rm_tree = proto_item_add_subtree(ti_rm, ett_icmpv6_rr_rm);
+
+        /* Flags */
+        proto_tree_add_bitmask(rm_tree, tvb, rr_offset, hf_icmpv6_rr_rm_flag, ett_icmpv6_rr_rm_flag, rm_flags, ENC_BIG_ENDIAN);
+        rr_offset +=2;
+
+        /* Ordinal */
+        proto_tree_add_item(rm_tree, hf_icmpv6_rr_rm_ordinal, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        rr_offset +=1;
+
+        /* MatchLen */
+        ti = proto_tree_add_item(rm_tree, hf_icmpv6_rr_rm_matchedlen, tvb, rr_offset, 1, ENC_BIG_ENDIAN);
+        matchlen = tvb_get_uint8(tvb, rr_offset);
+        if (matchlen > 128) {
+            expert_add_info(pinfo, ti, &ei_icmpv6_rr_pco_mp_matchedlen);
+        }
+        rr_offset +=1;
+
+        /* InterfaceIndex */
+        proto_tree_add_item(rm_tree, hf_icmpv6_rr_rm_interfaceindex, tvb, rr_offset, 4, ENC_BIG_ENDIAN);
+        interfaceindex = tvb_get_ntohl(tvb, rr_offset);
+        rr_offset +=4;
+
+        /* MatchedPrefix */
+        proto_tree_add_item(rm_tree, hf_icmpv6_rr_rm_matchedprefix, tvb, rr_offset, 16, ENC_NA);
+
+        /* Add Info (Prefix, Length...) to Use Resultant Message label */
+        proto_item_append_text(ti_rm, ": %s/%u (interface %u)", tvb_ip6_to_str(pinfo->pool, tvb, rr_offset), matchlen, interfaceindex);
+        rr_offset +=16;
+        }
+    }
+    return rr_offset;
+}
+
+
+static int
+dissect_mldrv2( tvbuff_t *tvb, uint32_t offset, packet_info *pinfo, proto_tree *tree )
+{
+    proto_tree *mar_tree;
+    proto_item *ti_mar;
+    int         mldr_offset = offset;
+
+    /* Reserved */
+    proto_tree_add_item(tree, hf_icmpv6_reserved, tvb, mldr_offset, 2, ENC_NA );
+    mldr_offset += 2;
+
+    /* Nr of Mcast Address Records (M) */
+    proto_tree_add_item(tree, hf_icmpv6_mldr_nb_mcast_records, tvb, mldr_offset, 2, ENC_BIG_ENDIAN );
+    mldr_offset += 2;
+
+    /* Multicast Address Record */
+    while(mldr_offset < (int)tvb_reported_length(tvb) ) {
+        uint8_t aux_data_len, record_type;
+        uint16_t i, nb_sources;
+
+        ti_mar = proto_tree_add_item(tree, hf_icmpv6_mldr_mar, tvb, mldr_offset, -1, ENC_NA);
+        mar_tree = proto_item_add_subtree(ti_mar, ett_icmpv6_mar);
+
+        /* Record Type */
+        proto_tree_add_item(mar_tree, hf_icmpv6_mldr_mar_record_type, tvb, mldr_offset, 1, ENC_BIG_ENDIAN);
+        record_type = tvb_get_uint8(tvb, mldr_offset);
+        mldr_offset += 1;
+
+        /* Aux Data Len */
+        proto_tree_add_item(mar_tree, hf_icmpv6_mldr_mar_aux_data_len, tvb, mldr_offset, 1, ENC_BIG_ENDIAN);
+        aux_data_len = tvb_get_uint8(tvb, mldr_offset);
+        mldr_offset += 1;
+
+        /* Number of Sources (N) */
+        proto_tree_add_item(mar_tree, hf_icmpv6_mldr_mar_nb_sources, tvb, mldr_offset, 2, ENC_BIG_ENDIAN);
+        nb_sources = tvb_get_ntohs(tvb, mldr_offset);
+        mldr_offset += 2;
+
+        /* Multicast Address */
+        proto_tree_add_item(mar_tree, hf_icmpv6_mldr_mar_multicast_address, tvb, mldr_offset, 16, ENC_NA);
+        proto_item_append_text(ti_mar, " %s: %s", val_to_str(record_type, mldr_record_type_val,"Unknown Record Type (%d)"), tvb_ip6_to_str(pinfo->pool, tvb, mldr_offset));
+        mldr_offset += 16;
+
+        /* Source Address */
+        for (i=0; i < nb_sources; i++){
+            proto_tree_add_item(mar_tree, hf_icmpv6_mldr_mar_source_address, tvb, mldr_offset, 16, ENC_NA);
+            mldr_offset += 16;
+        }
+
+        /* Auxiliary Data ? */
+        if(aux_data_len)
+        {
+            proto_tree_add_item(mar_tree, hf_icmpv6_mldr_mar_auxiliary_data, tvb, mldr_offset, aux_data_len * 4, ENC_NA);
+            mldr_offset += aux_data_len * 4;
+        }
+
+        /* Multicast Address Record Length */
+        proto_item_set_len(ti_mar, 4 + 16 + (16 * nb_sources) + (aux_data_len * 4));
+
+    }
+    return mldr_offset;
+}
+
+static int
+dissect_mpl_control(tvbuff_t *tvb, int offset, packet_info *pinfo, proto_tree *tree, uint8_t type, uint8_t code)
+{
+    proto_tree *seed_info_tree, *bm_tree;
+    proto_item *ti;
+    const int length_of_fixed_part = 2;
+    int body_offset = offset;
+    uint8_t min_seqno, bm_len, s;
+    int remaining, id_len = 0;
+    uint16_t seed_info_index = 0;
+    char *seed_id = NULL;
+    int i, j;
+    uint8_t b;
+
+    if (code != 0) {
+        /* code must be 0 */
+        ti = proto_tree_add_item(tree, hf_icmpv6_unknown_data, tvb, body_offset, 1, ENC_NA);
+        expert_add_info_format(pinfo, ti, &ei_icmpv6_unknown_data, "Code must be 0");
+        return body_offset;
+    }
+
+    remaining = tvb_captured_length_remaining(tvb, body_offset);
+    while (remaining >= length_of_fixed_part) {
+        seed_info_index++;
+
+        seed_info_tree = proto_tree_add_subtree_format(tree, tvb, body_offset, length_of_fixed_part, ett_icmpv6_mpl_seed_info, NULL,
+                                                       "MPL Seed Info: [%u]", seed_info_index);
+
+        min_seqno = tvb_get_uint8(tvb, body_offset);
+        proto_tree_add_item(seed_info_tree, hf_icmpv6_mpl_seed_info_min_sequence, tvb, body_offset, 1, ENC_BIG_ENDIAN);
+        body_offset++;
+
+        bm_len = tvb_get_uint8(tvb, body_offset) >> 2;
+        s = tvb_get_uint8(tvb, body_offset) & 0x03;
+        proto_tree_add_item(seed_info_tree, hf_icmpv6_mpl_seed_info_bm_len, tvb, body_offset, 1, ENC_BIG_ENDIAN);
+        proto_tree_add_item(seed_info_tree, hf_icmpv6_mpl_seed_info_s, tvb, body_offset, 1, ENC_BIG_ENDIAN);
+        body_offset++;
+
+        id_len = mpl_seed_id_code_to_length[s];
+        if ((remaining - length_of_fixed_part) < id_len) {
+            /* Invalid length; remaining data is too short for Seed ID */
+            ti = proto_tree_add_item(seed_info_tree, hf_icmpv6_unknown_data, tvb, body_offset,
+                                     remaining - length_of_fixed_part, ENC_NA);
+            expert_add_info_format(pinfo, ti, &ei_icmpv6_unknown_data,
+                                   "Remaining data, %u bytes, is too short for Seed ID of %u bytes",
+                                   remaining - length_of_fixed_part, id_len);
+            return remaining - length_of_fixed_part;
+        }
+        switch (s) {
+            case 0:
+                seed_id = address_to_str(pinfo->pool, &pinfo->src);
+                break;
+            case 1:
+                seed_id = wmem_strdup_printf(pinfo->pool, "%04x", tvb_get_ntohs(tvb, body_offset));
+                break;
+            case 2:
+                seed_id = tvb_eui64_to_str(pinfo->pool, tvb, body_offset);
+                break;
+            case 3:
+                seed_id = tvb_ip6_to_str(pinfo->pool, tvb, body_offset);
+                break;
+            default:
+                /* not reached */
+                break;
+        }
+        proto_tree_add_string(seed_info_tree, hf_icmpv6_mpl_seed_info_seed_id, tvb, body_offset, id_len, seed_id);
+        body_offset += id_len;
+
+        if((remaining - length_of_fixed_part - id_len) < bm_len) {
+            /* Invalid length; remaining data is too short for Buffered Messages */
+            ti = proto_tree_add_item(seed_info_tree, hf_icmpv6_unknown_data, tvb, body_offset,
+                                     remaining - length_of_fixed_part - id_len, ENC_NA);
+            expert_add_info_format(pinfo, ti, &ei_icmpv6_unknown_data,
+                                   "Remaining data, %u bytes, is too short for Buffered Messages of %u bytes",
+                                   remaining - length_of_fixed_part - id_len, bm_len);
+            return body_offset - length_of_fixed_part - id_len;
+        }
+
+        if (bm_len > 0) {
+            bm_tree = proto_tree_add_subtree_format(seed_info_tree, tvb, body_offset, bm_len, ett_icmpv6_mpl_seed_info_bm, NULL,
+                                                    "Buffered Messages");
+            for (i = 0; i < bm_len; i++) {
+                b = tvb_get_uint8(tvb, body_offset + i);
+                for (j = 0; j < 8; j++) {
+                    if (b & (0x80 >> j)) {
+                        /* From RFC 1982: s' = (s + n) modulo (2 ^ SERIAL_BITS), where SERIAL_BITS is 8 */
+                        proto_tree_add_uint(bm_tree, hf_icmpv6_mpl_seed_info_sequence, tvb, body_offset + i, 1, (min_seqno + 8 * i + j) % 0x100);
+                    }
+                }
+            }
+        }
+        body_offset += bm_len;
+
+        remaining = tvb_captured_length_remaining(tvb, body_offset);
+    }
+
+    if (remaining != 0) {
+        /* Invalid length; there is remaining data after dissecting MPL Control Message */
+        ti = proto_tree_add_item(tree, hf_icmpv6_unknown_data, tvb, body_offset, body_offset - offset, ENC_NA);
+        expert_add_info_format(pinfo, ti, &ei_icmpv6_unknown_data,
+                               "%u bytes data is left after dissecting MPL Control Message", remaining);
+    }
+
+    return body_offset;
+}
+
+
+static int
+dissect_icmpv6(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void *data)
+{
+    proto_tree         *icmp6_tree = NULL;
+    proto_item         *ti         = NULL, *checksum_item = NULL, *code_item = NULL;
+    const char         *code_name  = NULL;
+    unsigned            length     = 0, reported_length;
+    vec_t               cksum_vec[4];
+    uint32_t            phdr[2];
+    uint16_t            cksum;
+    int                 offset;
+    tvbuff_t           *next_tvb;
+    uint8_t             icmp6_type, icmp6_code;
+    icmp_transaction_t *trans      = NULL;
+    ws_ip6 *iph = WS_IP6_PTR(data);
+
+    col_set_str(pinfo->cinfo, COL_PROTOCOL, "ICMPv6");
+    col_clear(pinfo->cinfo, COL_INFO);
+
+    offset = 0;
+
+    if (tree) {
+        ti = proto_tree_add_item(tree, proto_icmpv6, tvb, offset, -1, ENC_NA);
+        icmp6_tree = proto_item_add_subtree(ti, ett_icmpv6);
+
+        /* Type */
+        proto_tree_add_item(icmp6_tree, hf_icmpv6_type, tvb, offset, 1, ENC_BIG_ENDIAN);
+    }
+    icmp6_type = tvb_get_uint8(tvb, offset);
+    offset += 1;
+
+    col_add_str(pinfo->cinfo, COL_INFO, val_to_str(icmp6_type, icmpv6_type_val, "Unknown (%d)"));
+
+    if (tree)
+        code_item = proto_tree_add_item(icmp6_tree, hf_icmpv6_code, tvb, offset, 1, ENC_BIG_ENDIAN);
+
+    icmp6_code = tvb_get_uint8(tvb, offset);
+    offset += 1;
+
+    switch (icmp6_type) {
+        case ICMP6_DST_UNREACH:
+            code_name = val_to_str_const(icmp6_code, icmpv6_unreach_code_val, "Unknown");
+            break;
+        case ICMP6_TIME_EXCEEDED:
+            code_name = val_to_str(icmp6_code, icmpv6_timeex_code_val, "Unknown (%d)");
+            break;
+        case ICMP6_PARAM_PROB:
+            code_name = val_to_str(icmp6_code, icmpv6_paramprob_code_val, "Unknown (%d)");
+            break;
+        case ICMP6_ROUTER_RENUMBERING:
+            code_name = val_to_str(icmp6_code, icmpv6_rr_code_val, "Unknown (%d)");
+            break;
+        case ICMP6_NI_QUERY:
+            code_name = val_to_str(icmp6_code, ni_query_code_val, "Unknown (%d)");
+            break;
+        case ICMP6_NI_REPLY:
+            code_name = val_to_str(icmp6_code, ni_reply_code_val, "Unknown (%d)");
+            break;
+        case ICMP6_RPL_CONTROL:
+            code_name = val_to_str(icmp6_code, rpl_code_val, "Unknown (%d)");
+            break;
+        case ICMP6_EXTECHO:
+            code_name = val_to_str(icmp6_code, ext_echo_req_code_str, "Unknown (%d)");
+            break;
+        case ICMP6_EXTECHOREPLY:
+            code_name = val_to_str(icmp6_code, ext_echo_reply_code_str, "Unknown (%d)");
+            break;
+    }
+
+    if (code_name)
+        col_append_fstr(pinfo->cinfo, COL_INFO, " (%s)", code_name);
+
+    /* RFC 4380
+     * 2.7.   Teredo UDP Port
+     * 5.2.9. Direct IPv6 Connectivity Test  */
+    if (pinfo->destport == 3544 && icmp6_type == ICMP6_ECHO_REQUEST) {
+        col_set_str(pinfo->cinfo, COL_PROTOCOL, "Teredo");
+        col_set_str(pinfo->cinfo, COL_INFO, "Direct IPv6 Connectivity Test");
+    }
+
+    if (code_name)
+        proto_item_append_text(code_item, " (%s)", code_name);
+
+    cksum = tvb_get_ntohs(tvb, offset);
+    length = tvb_captured_length(tvb);
+    reported_length = tvb_reported_length(tvb);
+    if (!pinfo->fragmented && length >= reported_length && !pinfo->flags.in_error_pkt) {
+        /* The packet isn't part of a fragmented datagram, isn't truncated,
+         * and we aren't in an ICMP error packet, so we can checksum it.
+         */
+
+        /* Set up the fields of the pseudo-header. */
+        SET_CKSUM_VEC_PTR(cksum_vec[0], (const uint8_t *)pinfo->src.data, pinfo->src.len);
+        SET_CKSUM_VEC_PTR(cksum_vec[1], (const uint8_t *)pinfo->dst.data, pinfo->dst.len);
+        phdr[0] = g_htonl(reported_length);
+        phdr[1] = g_htonl(IP_PROTO_ICMPV6);
+        SET_CKSUM_VEC_PTR(cksum_vec[2], (const uint8_t *)&phdr, 8);
+        SET_CKSUM_VEC_TVB(cksum_vec[3], tvb, 0, reported_length);
+
+        proto_tree_add_checksum(icmp6_tree, tvb, 2, hf_icmpv6_checksum, hf_icmpv6_checksum_status, &ei_icmpv6_checksum, pinfo, in_cksum(cksum_vec, 4),
+                                ENC_BIG_ENDIAN, PROTO_CHECKSUM_VERIFY|PROTO_CHECKSUM_IN_CKSUM);
+    } else {
+        checksum_item = proto_tree_add_checksum(icmp6_tree, tvb, 2, hf_icmpv6_checksum, hf_icmpv6_checksum_status, &ei_icmpv6_checksum, pinfo, 0,
+                                                ENC_BIG_ENDIAN, PROTO_CHECKSUM_NO_FLAGS);
+        proto_item_append_text(checksum_item, " [%s]",
+            pinfo->flags.in_error_pkt ? "in ICMP error packet" : "fragmented datagram");
+    }
+    offset += 2;
+
+    if (icmp6_type == ICMP6_ECHO_REQUEST || icmp6_type == ICMP6_ECHO_REPLY) {
+        uint16_t identifier, sequence;
+
+        /* Identifier */
+        proto_tree_add_item(icmp6_tree, hf_icmpv6_echo_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+        identifier = tvb_get_ntohs(tvb, offset);
+        offset += 2;
+
+        /* Sequence Number */
+        if (tree)
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_echo_sequence_number, tvb, offset, 2, ENC_BIG_ENDIAN);
+        sequence = tvb_get_ntohs(tvb, offset);
+        offset += 2;
+
+        col_append_fstr(pinfo->cinfo, COL_INFO, " id=0x%04x, seq=%u",
+            identifier, sequence);
+        if (iph != NULL) {
+            col_append_fstr(pinfo->cinfo, COL_INFO, ", hop limit=%u",
+                            iph->ip6_hop);
+        }
+
+        if (pinfo->destport == 3544 && icmp6_type == ICMP6_ECHO_REQUEST) {
+            /* RFC 4380
+             * 2.7.   Teredo UDP Port
+             * 5.2.9. Direct IPv6 Connectivity Test
+             *
+             * TODO: Clarify the nonce:  The RFC states, "(It is recommended to
+             * use a random number [the nonce] at least 64 bits long.)"
+             *
+             * Shouldn't the nonce be at least 8 then?  Why not just use (-1),
+             * as it could really be any length, couldn't it?
+             */
+            proto_tree_add_item(icmp6_tree, hf_icmpv6_nonce, tvb, offset, 4, ENC_NA);
+            offset += 4;
+        } else {
+            if (!pinfo->flags.in_error_pkt) {
+                uint32_t conv_key[3];
+
+                conv_key[1] = ((uint32_t)identifier << 16) | sequence;
+                conv_key[2] = 0;
+
+                if (icmp6_type == ICMP6_ECHO_REQUEST) {
+                    conv_key[0] = (uint32_t)cksum;
+                    if (conv_key[0] == 0xffff)
+                        conv_key[0] = 0;
+                    trans = transaction_start(pinfo, icmp6_tree, conv_key);
+                } else { /* ICMP6_ECHO_REPLY */
+                    uint16_t tmp[2];
+
+                    tmp[0] = ~cksum;
+                    tmp[1] = ~0x0100; /* The difference between echo request & reply */
+                    SET_CKSUM_VEC_PTR(cksum_vec[0], (uint8_t *)tmp, sizeof(tmp));
+                    conv_key[0] = in_cksum(cksum_vec, 1);
+                    trans = transaction_end(pinfo, icmp6_tree, conv_key);
+                }
+            }
+
+            /* Interpret the first 8 or 16 bytes of the Echo data as a timestamp
+             * But only if it does look like it's a timestamp.
+             */
+
+            nstime_t ts, time_relative;
+            int len = get_best_guess_timestamp(tvb, offset, &pinfo->abs_ts, &ts);
+            if (len) {
+                proto_tree_add_time(icmp6_tree, hf_icmpv6_data_time, tvb, offset, len, &ts);
+                nstime_delta(&time_relative, &pinfo->abs_ts, &ts);
+                ti = proto_tree_add_time(icmp6_tree, hf_icmpv6_data_time_relative, tvb, offset, len, &time_relative);
+                proto_item_set_generated(ti);
+                offset += len;
+            }
+            heur_dtbl_entry_t *hdtbl_entry;
+            next_tvb = tvb_new_subset_remaining(tvb, offset);
+            bool result = dissector_try_heuristic(icmpv6_heur_subdissector_list, next_tvb, pinfo, tree, &hdtbl_entry, NULL);
+            if (!result) {
+                offset += call_data_dissector(next_tvb, pinfo, icmp6_tree);
+            }
+            else {
+                offset += tvb_reported_length(next_tvb);
+            }
+        }
+    }
+
+    if (1) { /* There are expert infos buried in here so always execute */
+        /* decode... */
+        /* FIXME: The following messages MUST have a TTL^WHop-Limit of 255:
+                133-137, 141-142, 148-149. Detect this and add expert items. */
+        switch (icmp6_type) {
+            case ICMP6_DST_UNREACH: /* Destination Unreachable (1) */
+            case ICMP6_TIME_EXCEEDED: /* Time Exceeded (3) */
+            {
+                char orig_datagram_length = tvb_get_uint8(tvb, offset);
+                if (orig_datagram_length) {
+                  /* RFC 4884 Original datagram length */
+                  proto_tree_add_item(icmp6_tree, hf_icmpv6_length, tvb, offset, 1, ENC_NA);
+                  offset += 1;
+                  proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 3, ENC_NA);
+                  offset += 3;
+                } else {
+                  /* Reserved */
+                  proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 4, ENC_NA);
+                  offset += 4;
+                }
+
+                next_tvb = tvb_new_subset_remaining(tvb, offset);
+                int contained_len = dissect_contained_icmpv6(next_tvb, pinfo, icmp6_tree);
+                if (orig_datagram_length) {
+                  offset += 8 * orig_datagram_length;
+                  tvbuff_t * extension_tvb = tvb_new_subset_remaining(tvb, offset);
+                  offset += call_dissector(icmp_extension_handle, extension_tvb, pinfo, icmp6_tree);
+                } else {
+                  offset += contained_len;
+                }
+                break;
+            }
+            case ICMP6_PACKET_TOO_BIG: /* Packet Too Big (2) */
+                /* MTU */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_mtu, tvb, offset, 4, ENC_BIG_ENDIAN);
+                offset += 4;
+
+                next_tvb = tvb_new_subset_remaining(tvb, offset);
+                offset += dissect_contained_icmpv6(next_tvb, pinfo, icmp6_tree);
+                break;
+            case ICMP6_PARAM_PROB: /* Parameter Problem (4) */
+                /* MTU */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_pointer, tvb, offset, 4, ENC_BIG_ENDIAN);
+                offset += 4;
+
+                next_tvb = tvb_new_subset_remaining(tvb, offset);
+                offset += dissect_contained_icmpv6(next_tvb, pinfo, icmp6_tree);
+                break;
+            case ICMP6_ECHO_REQUEST:    /* Echo Request (128) */
+            case ICMP6_ECHO_REPLY:      /* Echo Reply (129) */
+                /* Already handled above */
+                break;
+            case ICMP6_MEMBERSHIP_QUERY: /* Multicast Listener Query (130) */
+            case ICMP6_MEMBERSHIP_REPORT: /* Multicast Listener Report (131) */
+            case ICMP6_MEMBERSHIP_REDUCTION: /* Multicast Listener Done (132) */
+            {
+                /* It is MLDv2 packet ? (the min length for a MLDv2 packet is 28) */
+                if ((icmp6_type == ICMP6_MEMBERSHIP_QUERY) && (length >= MLDV2_PACKET_MINLEN)) {
+                    uint32_t mrc;
+                    uint16_t qqi, i, nb_sources;
+                    static int * const mld_flags[] = {
+                        &hf_icmpv6_mld_flag_s,
+                        &hf_icmpv6_mld_flag_qrv,
+                        &hf_icmpv6_mld_flag_rsv,
+                        NULL
+                    };
+
+                    /* Maximum Response Code */
+                    mrc = tvb_get_ntohs(tvb, offset);
+                    if (mrc >= 32768){
+                        mrc = ((mrc & 0x0fff) | 0x1000) << (((mrc & 0x7000) >> 12) + 3);
+                    }
+                    proto_tree_add_uint(icmp6_tree, hf_icmpv6_mld_mrc, tvb, offset, 2, mrc);
+                    offset += 2;
+
+                    /* Reserved */
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 2, ENC_NA);
+                    offset += 2;
+
+                    /* Multicast Address */
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_mld_multicast_address, tvb, offset, 16, ENC_NA);
+                    offset += 16;
+
+                    /* Flag */
+                    proto_tree_add_bitmask(icmp6_tree, tvb, offset, hf_icmpv6_mld_flag, ett_icmpv6_flag_mld, mld_flags, ENC_BIG_ENDIAN);
+                    offset += 1;
+
+                    /* QQI */
+                    qqi = tvb_get_uint8(tvb, offset);
+                    if (qqi >= 128){
+                        qqi = ((qqi & 0x0f) | 0x10) << (((qqi & 0x70) >> 4) + 3);
+                    }
+                    proto_tree_add_uint(icmp6_tree, hf_icmpv6_mld_qqi, tvb, offset, 1, qqi);
+                    offset += 1;
+
+                    /* Number of Sources */
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_mld_nb_sources, tvb, offset, 2, ENC_BIG_ENDIAN);
+                    nb_sources = tvb_get_ntohs(tvb, offset);
+                    offset += 2;
+
+                    /* Source Address */
+                    for (i=0; i < nb_sources; i++){
+                        proto_tree_add_item(icmp6_tree, hf_icmpv6_mld_source_address, tvb, offset, 16, ENC_NA);
+                        offset += 16;
+                    }
+
+                }else{ /* It is a MLDv1 Packet */
+
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_mld_mrd, tvb, offset, 2, ENC_BIG_ENDIAN);
+                    offset += 2;
+
+                    /* Reserved */
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 2, ENC_NA);
+                    offset += 2;
+
+                    /* Multicast Address */
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_mld_multicast_address, tvb, offset, 16, ENC_NA);
+                    offset += 16;
+                }
+                break;
+            }
+            case ICMP6_ND_ROUTER_SOLICIT: /* Router Solicitation (133) */
+            {
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 4, ENC_NA);
+                offset += 4;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_ND_ROUTER_ADVERT: /* Router Advertisement (134) */
+            {
+                static int * const nd_ra_flags[] = {
+                    &hf_icmpv6_nd_ra_flag_m,
+                    &hf_icmpv6_nd_ra_flag_o,
+                    &hf_icmpv6_nd_ra_flag_h,
+                    &hf_icmpv6_nd_ra_flag_prf,
+                    &hf_icmpv6_nd_ra_flag_p,
+                    &hf_icmpv6_nd_ra_flag_rsv,
+                    NULL
+                };
+
+                /* Current hop limit */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_ra_cur_hop_limit, tvb, offset, 1, ENC_BIG_ENDIAN);
+                offset += 1;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6_tree, tvb, offset, hf_icmpv6_nd_ra_flag, ett_icmpv6_flag_ra, nd_ra_flags, ENC_BIG_ENDIAN);
+                offset += 1;
+
+                /* Router lifetime */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_ra_router_lifetime, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Reachable time */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_ra_reachable_time, tvb, offset, 4, ENC_BIG_ENDIAN);
+                offset += 4;
+
+                /* Retrans timer */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_ra_retrans_timer, tvb, offset, 4, ENC_BIG_ENDIAN);
+                offset += 4;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_ND_NEIGHBOR_SOLICIT: /* Neighbor Solicitation (135) */
+            {
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 4, ENC_NA);
+                offset += 4;
+
+                /* Target Address */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_ns_target_address, tvb, offset, 16, ENC_NA);
+                col_append_fstr(pinfo->cinfo, COL_INFO, " for %s", tvb_ip6_to_str(pinfo->pool, tvb, offset));
+
+                offset += 16;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_ND_NEIGHBOR_ADVERT: /* Neighbor Advertisement (136) */
+            {
+                uint32_t na_flags;
+                wmem_strbuf_t *flags_strbuf = wmem_strbuf_create(pinfo->pool);
+                static int * const nd_na_flags[] = {
+                    &hf_icmpv6_nd_na_flag_r,
+                    &hf_icmpv6_nd_na_flag_s,
+                    &hf_icmpv6_nd_na_flag_o,
+                    &hf_icmpv6_nd_na_flag_rsv,
+                    NULL
+                };
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6_tree, tvb, offset, hf_icmpv6_nd_na_flag, ett_icmpv6_flag_na, nd_na_flags, ENC_BIG_ENDIAN);
+                na_flags = tvb_get_ntohl(tvb, offset);
+                offset += 4;
+
+                /* Target Address */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_na_target_address, tvb, offset, 16, ENC_NA);
+
+
+                if (na_flags & ND_NA_FLAG_R) {
+                    wmem_strbuf_append(flags_strbuf, "rtr, ");
+                }
+                if (na_flags & ND_NA_FLAG_S) {
+                    wmem_strbuf_append(flags_strbuf, "sol, ");
+                }
+                if (na_flags & ND_NA_FLAG_O) {
+                    wmem_strbuf_append(flags_strbuf, "ovr, ");
+                }
+                if (wmem_strbuf_get_len(flags_strbuf) > 2) {
+                    wmem_strbuf_truncate(flags_strbuf, wmem_strbuf_get_len(flags_strbuf) - 2);
+                } else {
+                    wmem_strbuf_truncate(flags_strbuf, 0);
+                    wmem_strbuf_append(flags_strbuf, "none");
+                }
+
+                col_append_fstr(pinfo->cinfo, COL_INFO, " %s (%s)", tvb_ip6_to_str(pinfo->pool, tvb, offset), wmem_strbuf_get_str(flags_strbuf));
+                offset += 16;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_ND_REDIRECT: /* Redirect Message (137) */
+            {
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 4, ENC_NA);
+                offset += 4;
+
+                /* Target Address */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_rd_target_address, tvb, offset, 16, ENC_NA);
+                offset += 16;
+
+                /* Destination Address */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_nd_rd_destination_address, tvb, offset, 16, ENC_NA);
+                offset += 16;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_ROUTER_RENUMBERING: /* Router Renumbering (138) */
+            {
+                offset = dissect_rrenum(tvb, offset, pinfo, icmp6_tree, icmp6_type, icmp6_code);
+                break;
+            }
+            case ICMP6_NI_QUERY: /* ICMP Node Information Query (139) */
+            case ICMP6_NI_REPLY: /* ICMP Node Information Response (140) */
+            {
+                offset = dissect_nodeinfo(tvb, offset, pinfo, icmp6_tree, icmp6_type, icmp6_code);
+                break;
+            }
+            case ICMP6_IND_SOLICIT: /* Inverse Neighbor Discovery Solicitation Message (141) */
+            case ICMP6_IND_ADVERT: /* Inverse Neighbor Discovery Advertisement Message (142) */
+            {
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 4, ENC_NA);
+                offset += 4;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_MLDV2_REPORT: /* Version 2 Multicast Listener Report (143) */
+            {
+                offset = dissect_mldrv2( tvb, offset, pinfo, icmp6_tree );
+                break;
+            }
+            case ICMP6_MIP6_DHAAD_REQUEST: /* Home Agent Address Discovery Request Message (144) */
+            {
+                /* Identifier */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_mip6_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 2, ENC_NA);
+                offset += 2;
+
+                break;
+            }
+            case ICMP6_MIP6_DHAAD_REPLY: /* Home Agent Address Discovery Reply Message (145) */
+            {
+                /* Identifier */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_mip6_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 2, ENC_NA);
+                offset += 2;
+
+                /* Show all Home Agent Addresses */
+                while((int)length > offset)
+                {
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_mip6_home_agent_address, tvb, offset, 16, ENC_NA);
+                    offset += 16;
+                }
+                break;
+            }
+            case ICMP6_MIP6_MPS: /* Mobile Prefix Solicitation (146) */
+            {
+                /* Identifier */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_mip6_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 2, ENC_NA);
+                offset += 2;
+                break;
+            }
+            case ICMP6_MIP6_MPA: /* Mobile Prefix Advertisement (147) */
+            {
+                static int * const mip6_flags[] = {
+                    &hf_icmpv6_mip6_flag_m,
+                    &hf_icmpv6_mip6_flag_o,
+                    &hf_icmpv6_mip6_flag_rsv,
+                    NULL
+                };
+
+                /* Identifier */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_mip6_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Flags */
+                proto_tree_add_bitmask(icmp6_tree, tvb, offset, hf_icmpv6_mip6_flag, ett_icmpv6_flag_mip6, mip6_flags, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_CERT_PATH_SOL: /* Certification Path Solicitation Message (148) */
+            {
+
+                /* Identifier */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_send_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Component  */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_send_component, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_CERT_PATH_AD: /* Certification Path Advertisement Message (149) */
+            {
+
+                /* Identifier */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_send_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* All Components */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_send_all_components, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Component  */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_send_component, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 2, ENC_NA);
+                offset += 2;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_EXPERIMENTAL_MOBILITY: /* ICMP messages utilized by experimental mobility protocols (150) */
+            case ICMP6_FMIPV6_MESSAGES:  /* FMIPv6 Messages (154)*/
+            {
+                uint8_t subtype;
+
+                /* Subtype */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_fmip6_subtype, tvb, offset, 1, ENC_BIG_ENDIAN);
+                subtype = tvb_get_uint8(tvb, offset);
+                col_append_fstr(pinfo->cinfo, COL_INFO, " (%s)", val_to_str(subtype, fmip6_subtype_val, "Unknown (%d)"));
+                offset += 1;
+
+                switch(subtype){
+                    case FMIP6_SUBTYPE_RTSOLPR:
+                    {
+                        /* Reserved */
+                        proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 1, ENC_NA);
+                    }
+                    break;
+                    case FMIP6_SUBTYPE_PRRTADV:
+                    {
+                        proto_item_append_text(code_item, " (%s)", val_to_str(icmp6_code, fmip6_prrtadv_code_val, "Unknown %d") );
+                        /* Reserved */
+                        proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 1, ENC_NA);
+                    }
+                    break;
+                    case FMIP6_SUBTYPE_HI:
+                    {
+                        static int * const fmip6_hi_flags[] = {
+                            &hf_icmpv6_fmip6_hi_flag_s,
+                            &hf_icmpv6_fmip6_hi_flag_u,
+                            &hf_icmpv6_fmip6_hi_flag_reserved,
+                            NULL
+                        };
+
+                        proto_item_append_text(code_item, " (%s)", val_to_str(icmp6_code, fmip6_hi_code_val, "Unknown %d") );
+                        /* Flags */
+                        proto_tree_add_bitmask(icmp6_tree, tvb, offset, hf_icmpv6_fmip6_hi_flag, ett_icmpv6_flag_fmip6, fmip6_hi_flags, ENC_BIG_ENDIAN);
+                    }
+                    break;
+                    case FMIP6_SUBTYPE_HACK:
+                    {
+                        proto_item_append_text(code_item, " (%s)", val_to_str(icmp6_code, fmip6_hack_code_val, "Unknown %d") );
+                        /* Reserved */
+                        proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 1, ENC_NA);
+                    }
+                    break;
+                }
+                offset +=1;
+
+                /* Identifier */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_fmip6_identifier, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Show options */
+                offset = dissect_icmpv6_nd_opt(tvb, offset, pinfo, icmp6_tree);
+                break;
+            }
+            case ICMP6_MCAST_ROUTER_ADVERT: /* Multicast Router Advertisement (151) */
+            {
+                /* Query Interval */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_mcast_ra_query_interval, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* Robustness Variable */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_mcast_ra_robustness_variable, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+            }
+            case ICMP6_MCAST_ROUTER_SOLICIT: /* Multicast Router Solicitation (152) */
+            case ICMP6_MCAST_ROUTER_TERM: /* Multicast Router Termination (153) */
+            {
+                /* No Action... */
+                break;
+            }
+            case ICMP6_RPL_CONTROL: /* RPL Control (155) */
+            {
+                /* RPL: RFC 6550 : Routing over Low-Power and Lossy Networks. */
+                offset = dissect_rpl_control(tvb, offset, pinfo, icmp6_tree, icmp6_type, icmp6_code);
+                break;
+            }
+            case ICMP6_ILNPV6: /* Locator Update (156) */
+            {
+                uint8_t nb_locs, i;
+                /* Number of locs */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ilnp_nb_locs, tvb, offset, 1, ENC_BIG_ENDIAN);
+                nb_locs = tvb_get_uint8(tvb, offset);
+                offset += 1;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 1, ENC_NA);
+                offset += 1;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_reserved, tvb, offset, 2, ENC_NA);
+                offset += 2;
+
+                /* Locator / Preference / Lifetime */
+                for (i=0; i < nb_locs; i++){
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_ilnp_locator, tvb, offset, 8, ENC_NA);
+                    offset += 8;
+
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_ilnp_preference, tvb, offset, 2, ENC_NA);
+                    offset += 2;
+
+                    proto_tree_add_item(icmp6_tree, hf_icmpv6_ilnp_lifetime, tvb, offset, 2, ENC_NA);
+                    offset += 2;
+
+                }
+                break;
+            }
+            case ICMP6_6LOWPANND_DAR:
+            case ICMP6_6LOWPANND_DAC:
+            {
+                /* Status */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_da_status, tvb, offset, 1, ENC_BIG_ENDIAN);
+                offset += 1;
+
+                /* Reserved */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_da_rsv, tvb, offset, 1, ENC_BIG_ENDIAN);
+                offset += 1;
+
+                /* Lifetime */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_da_lifetime, tvb, offset, 2, ENC_BIG_ENDIAN);
+                offset += 2;
+
+                /* EUI-64 */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_da_eui64, tvb, offset, 8, ENC_BIG_ENDIAN);
+                offset += 8;
+
+                /* Address */
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_da_raddr, tvb, offset, 16, ENC_NA);
+                offset += 16;
+                break;
+            }
+            case ICMP6_MPL_CONTROL: /* MPL Control (159) */
+            {
+                /* RFC 7731: Multicast Protocol for Low-Power and Lossy Networks (MPL) */
+                offset = dissect_mpl_control(tvb, offset, pinfo, icmp6_tree, icmp6_type, icmp6_code);
+                break;
+            }
+
+            case ICMP6_EXTECHO: /* Extended Echo - Probe - (RFC8335) */
+            {
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_echo_identifier, tvb, offset, 2,
+                                    ENC_BIG_ENDIAN);
+                offset += 2;
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_seq_num, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                offset += 1;
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_req_reserved, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_req_local, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                offset += 1;
+
+                tvbuff_t * extension_tvb = tvb_new_subset_remaining(tvb, offset);
+                offset += call_dissector(icmp_extension_handle, extension_tvb, pinfo, icmp6_tree);
+                break;
+            }
+
+            case ICMP6_EXTECHOREPLY:
+            {
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_echo_identifier, tvb, offset, 2,
+                                    ENC_BIG_ENDIAN);
+                offset += 2;
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_seq_num, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                offset += 1;
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_rsp_state, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_rsp_reserved, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_rsp_active, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_rsp_ipv4, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_ext_echo_rsp_ipv6, tvb, offset, 1,
+                                    ENC_BIG_ENDIAN);
+                offset += 1;
+                break;
+            }
+
+            default:
+                expert_add_info_format(pinfo, ti, &ei_icmpv6_undecoded_type,
+                                       "Dissector for ICMPv6 Type (%d)"
+                                       " code not implemented, Contact Wireshark"
+                                       " developers if you want this supported", icmp6_type);
+                proto_tree_add_item(icmp6_tree, hf_icmpv6_data, tvb, offset, -1, ENC_NA);
+                break;
+        } /* switch (icmp6_type) */
+    } /* if (1) */
+
+    if (!PINFO_FD_VISITED(pinfo)) {
+        icmp_info_t *p_icmp_info = wmem_new(wmem_file_scope(), icmp_info_t);
+        p_icmp_info->type = icmp6_type;
+        p_icmp_info->code = icmp6_code;
+        p_add_proto_data(wmem_file_scope(), pinfo, proto_icmpv6, 0, p_icmp_info);
+    }
+
+    return offset;
+}
+
+void
+proto_register_icmpv6(void)
+{
+    static hf_register_info hf[] = {
+        { &hf_icmpv6_type,
+          { "Type", "icmpv6.type", FT_UINT8, BASE_DEC, VALS(icmpv6_type_val), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_code,
+          { "Code", "icmpv6.code", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_checksum,
+          { "Checksum", "icmpv6.checksum", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_checksum_status,
+          { "Checksum Status", "icmpv6.checksum.status", FT_UINT8, BASE_NONE, VALS(proto_checksum_vals), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_reserved,
+          { "Reserved", "icmpv6.reserved", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_data,
+          { "Data", "icmpv6.data", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_unknown_data,
+          { "Unknown Data", "icmpv6.unknown_data", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mtu,
+          { "MTU", "icmpv6.mtu", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_pointer,
+          { "Pointer", "icmpv6.pointer", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_echo_identifier,
+          { "Identifier", "icmpv6.echo.identifier", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_echo_sequence_number,
+          { "Sequence", "icmpv6.echo.sequence_number", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nonce,
+          { "Nonce", "icmpv6.nonce", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_data_time,
+          { "Timestamp from Echo data", "icmpv6.data_time",
+            FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x0,
+            NULL,
+            HFILL }},
+        { &hf_icmpv6_data_time_relative,
+          { "Timestamp from Echo data (relative)", "icmpv6.data_time_relative",
+            FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
+            NULL,
+            HFILL }},
+        /* RFC 2461/4861 : Neighbor Discovery for IP version 6 (IPv6) */
+        { &hf_icmpv6_nd_ra_cur_hop_limit,
+          { "Cur hop limit", "icmpv6.nd.ra.cur_hop_limit", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_flag,
+          { "Flags", "icmpv6.nd.ra.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_flag_m,
+          { "Managed address configuration", "icmpv6.nd.ra.flag.m", FT_BOOLEAN, 8, TFS(&tfs_set_notset), ND_RA_FLAG_M,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_flag_o,
+          { "Other configuration", "icmpv6.nd.ra.flag.o", FT_BOOLEAN, 8, TFS(&tfs_set_notset), ND_RA_FLAG_O,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_flag_h,
+          { "Home Agent", "icmpv6.nd.ra.flag.h", FT_BOOLEAN, 8, TFS(&tfs_set_notset), ND_RA_FLAG_H,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_flag_prf,
+          { "Prf (Default Router Preference)", "icmpv6.nd.ra.flag.prf", FT_UINT8, BASE_DEC, VALS(nd_flag_router_pref), ND_RA_FLAG_PRF,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_flag_p,
+          { "ND Proxy", "icmpv6.nd.ra.flag.p", FT_BOOLEAN, 8, TFS(&tfs_set_notset), ND_RA_FLAG_P,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_flag_rsv,
+          { "Reserved", "icmpv6.nd.ra.flag.rsv", FT_UINT8, BASE_DEC, NULL, ND_RA_FLAG_RSV,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_router_lifetime,
+          { "Router lifetime (s)", "icmpv6.nd.ra.router_lifetime", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_reachable_time,
+          { "Reachable time (ms)", "icmpv6.nd.ra.reachable_time", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ra_retrans_timer,
+          { "Retrans timer (ms)", "icmpv6.nd.ra.retrans_timer", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_ns_target_address,
+          { "Target Address", "icmpv6.nd.ns.target_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_na_flag,
+          { "Flags", "icmpv6.nd.na.flag", FT_UINT32, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_na_flag_r,
+          { "Router", "icmpv6.nd.na.flag.r", FT_BOOLEAN, 32, TFS(&tfs_set_notset), ND_NA_FLAG_R,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_na_flag_s,
+          { "Solicited", "icmpv6.nd.na.flag.s", FT_BOOLEAN, 32, TFS(&tfs_set_notset), ND_NA_FLAG_S,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_na_flag_o,
+          { "Override", "icmpv6.nd.na.flag.o", FT_BOOLEAN, 32, TFS(&tfs_set_notset), ND_NA_FLAG_O,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_na_flag_rsv,
+          { "Reserved", "icmpv6.nd.na.flag.rsv", FT_UINT32, BASE_DEC, NULL, ND_NA_FLAG_RSV,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_na_target_address,
+          { "Target Address", "icmpv6.nd.na.target_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_rd_target_address,
+          { "Target Address", "icmpv6.nd.rd.target_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_nd_rd_destination_address,
+          { "Destination Address", "icmpv6.rd.na.destination_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt,
+          { "ICMPv6 Option", "icmpv6.opt", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_type,
+          { "Type", "icmpv6.opt.type", FT_UINT8, BASE_DEC, VALS(option_vals), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_length,
+          { "Length", "icmpv6.opt.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_reserved,
+          { "Reserved", "icmpv6.opt.reserved", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_padding,
+          { "Padding", "icmpv6.opt.padding", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_linkaddr,
+          { "Link-layer address", "icmpv6.opt.linkaddr", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_opt_src_linkaddr,
+          { "Source Link-layer address", "icmpv6.opt.src_linkaddr", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_opt_target_linkaddr,
+          { "Target Link-layer address", "icmpv6.opt.target_linkaddr", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_linkaddr_mac,
+          { "Link-layer address", "icmpv6.opt.linkaddr", FT_ETHER, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_opt_src_linkaddr_mac,
+          { "Source Link-layer address", "icmpv6.opt.src_linkaddr", FT_ETHER, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_opt_target_linkaddr_mac,
+          { "Target Link-layer address", "icmpv6.opt.target_linkaddr", FT_ETHER, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_linkaddr_eui64,
+          { "Link-layer address", "icmpv6.opt.linkaddr_eui64", FT_EUI64, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_opt_src_linkaddr_eui64,
+          { "Source Link-layer address", "icmpv6.opt.src_linkaddr_eui64", FT_EUI64, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_opt_target_linkaddr_eui64,
+          { "Target Link-layer address", "icmpv6.opt.target_linkaddr_eui64", FT_EUI64, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_len,
+          { "Prefix Length", "icmpv6.opt.prefix.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_flag,
+          { "Flag", "icmpv6.opt.prefix.flag", FT_UINT8, BASE_HEX, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_flag_l,
+          { "On-link flag(L)", "icmpv6.opt.prefix.flag.l", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x80,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_flag_a,
+          { "Autonomous address-configuration flag(A)", "icmpv6.opt.prefix.flag.a", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x40,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_flag_r,
+          { "Router address flag(R)", "icmpv6.opt.prefix.flag.r", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x20,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_flag_reserved,
+          { "Reserved", "icmpv6.opt.prefix.flag.reserved", FT_UINT8, BASE_DEC, NULL, 0x1f,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_valid_lifetime,
+          { "Valid Lifetime", "icmpv6.opt.prefix.valid_lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix_preferred_lifetime,
+          { "Preferred Lifetime", "icmpv6.opt.prefix.preferred_lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_prefix,
+          { "Prefix", "icmpv6.opt.prefix", FT_IPv6, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga_pad_len,
+          { "Pad Length", "icmpv6.opt.cga.pad_length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga,
+          { "CGA", "icmpv6.opt.cga", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga_modifier,
+          { "Modifier", "icmpv6.opt.cga.modifier", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga_subnet_prefix,
+          { "Subnet Prefix", "icmpv6.opt.cga.subnet_prefix", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga_count,
+          { "Count", "icmpv6.opt.cga.count", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga_ext_type,
+          { "Ext Type", "icmpv6.opt.cga.ext_type", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga_ext_length,
+          { "Ext Length", "icmpv6.opt.cga.ext_length", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cga_ext_data,
+          { "Ext Data", "icmpv6.opt.cga.ext_data", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_rsa_key_hash,
+          { "Key Hash", "icmpv6.opt.rsa.key_hash", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_digital_signature_padding,
+          { "Digital Signature and Padding", "icmpv6.opt.digital_signature_padding", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_ps_key_hash,
+          { "Key Hash", "icmpv6.opt.ps.key_hash", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_timestamp,
+          { "Timestamp", "icmpv6.opt.timestamp", FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_nonce,
+          { "Nonce", "icmpv6.opt.nonce", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_certificate_padding,
+          { "Certificate and Padding", "icmpv6.opt.certificate_padding", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_ipa_option_code,
+          { "Option-code", "icmpv6.opt.ipa.option_code", FT_UINT8, BASE_DEC, VALS(nd_opt_ipa_option_code_val), 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_ipa_prefix_len,
+          { "Prefix Length", "icmpv6.opt.ipa.prefix_len", FT_UINT8, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_ipa_ipv6_address,
+          { "IPv6 Address", "icmpv6.opt.ipa.ipv6_address", FT_IPv6, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_nrpi_option_code,
+          { "Option-code", "icmpv6.opt.nrpi.option_code", FT_UINT8, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_nrpi_prefix_len,
+          { "Prefix Length", "icmpv6.opt.nrpi.prefix_len", FT_UINT8, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_nrpi_prefix,
+          { "Prefix", "icmpv6.opt.nrpi.prefix", FT_IPv6, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_lla_option_code,
+          { "Option-code", "icmpv6.opt.lla.option_code", FT_UINT8, BASE_DEC, VALS(nd_opt_lla_option_code_val), 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_lla_bytes,
+          { "Link-Layer Address", "icmpv6.opt.lla.bytes", FT_BYTES, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_naack_option_code,
+          { "Option-Code", "icmpv6.opt.naack.option_code", FT_UINT8, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_naack_status,
+          { "Status", "icmpv6.opt.naack.status", FT_UINT8, BASE_DEC, VALS(nd_opt_naack_status_val), 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_naack_supplied_ncoa,
+          { "Supplied NCoA", "icmpv6.opt.naack.supplied_ncoa", FT_IPv6, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+
+        { &hf_icmpv6_opt_pvd_id_flags,
+          { "Flags", "icmpv6.opt.pvd_id.flags", FT_UINT16, BASE_HEX, NULL, 0xFFF0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pvd_id_flags_h,
+          { "H Flag", "icmpv6.opt.pvd_id.flags.h", FT_BOOLEAN, 16, NULL, 0x8000,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pvd_id_flags_l,
+          { "L Flag", "icmpv6.opt.pvd_id.flags.l", FT_BOOLEAN, 16, NULL, 0x4000,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pvd_id_flags_r,
+          { "R Flag", "icmpv6.opt.pvd_id.flags.r", FT_BOOLEAN, 16, NULL, 0x2000,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pvd_id_flags_reserved,
+          { "Reserved", "icmpv6.opt.pvd_id.flags.reserved", FT_UINT16, BASE_HEX, NULL, 0x1FF0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pvd_id_delay,
+          { "Delay", "icmpv6.opt.pvd_id.delay", FT_UINT16, BASE_DEC, NULL, 0x000F,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pvd_id_sequence_number,
+          { "Sequence Number", "icmpv6.opt.pvd_id.sequence_number", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pvd_id_fqdn,
+          { "PvD ID FQDN", "icmpv6.opt.pvd_id.fqdn", FT_STRING, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+
+
+        { &hf_icmpv6_opt_map_dist,
+          { "Distance", "icmpv6.opt.map.distance", FT_UINT8, BASE_DEC, NULL, 0xF0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_map_pref,
+          { "Preference", "icmpv6.opt.map.preference", FT_UINT8, BASE_DEC, NULL, 0x0F,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_map_flag,
+          { "Flag", "icmpv6.opt.map.flag", FT_UINT8, BASE_HEX, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_map_flag_r,
+          { "RCoA Flag", "icmpv6.opt.map.flag.r", FT_BOOLEAN, 8, NULL, 0x80,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_map_flag_reserved,
+          { "Reserved", "icmpv6.opt.map.flag.reserved", FT_UINT8, BASE_DEC, NULL, 0x7F,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_map_valid_lifetime,
+          { "Valid Lifetime", "icmpv6.opt.map.valid_lifetime", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_map_global_address,
+          { "Global Address", "icmpv6.opt.map.global_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_route_info_flag,
+          { "Flag", "icmpv6.opt.route_info.flag", FT_UINT8, BASE_HEX, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_route_info_flag_route_preference,
+          { "Route Preference", "icmpv6.opt.route_info.flag.route_preference", FT_UINT8, BASE_DEC, VALS(nd_flag_router_pref), ND_RA_FLAG_RTPREF_MASK,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_route_info_flag_reserved,
+          { "Reserved", "icmpv6.opt.route_info.flag.reserved", FT_UINT8, BASE_DEC, NULL, ND_RA_FLAG_RESERV_MASK,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_route_lifetime,
+          { "Route Lifetime", "icmpv6.opt.route_lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_name_type,
+          { "Name Type", "icmpv6.opt.name_type", FT_UINT8, BASE_DEC, VALS(icmpv6_option_name_type_vals), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_name_x501,
+          { "DER Encoded X.501 Name", "icmpv6.opt.name_x501", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_name_fqdn,
+          { "FQDN", "icmpv6.opt.name_type.fqdn", FT_STRING, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_cert_type,
+          { "Cert Type", "icmpv6.opt.cert_type", FT_UINT8, BASE_DEC, VALS(icmpv6_option_cert_type_vals), 0x0,
+            NULL, HFILL }},
+        /* RFC3971:  SEcure Neighbor Discovery (SEND) */
+        { &hf_icmpv6_send_identifier,
+          { "Identifier", "icmpv6.send.identifier", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_send_all_components,
+          { "All Components", "icmpv6.send.all_components", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_send_component,
+          { "Component", "icmpv6.send.component", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+
+        { &hf_icmpv6_opt_redirected_packet,
+          { "Redirected Packet", "icmpv6.opt.redirected_packet", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_mtu,
+          { "MTU", "icmpv6.opt.mtu", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_nbma_shortcut_limit,
+          { "Shortcut Limit", "icmpv6.opt.nbma.shortcut_limit", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_advertisement_interval,
+          { "Advertisement Interval", "icmpv6.opt.advertisement_interval", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_home_agent_preference,
+          { "Home Agent Preference", "icmpv6.opt.home_agent_preference", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_home_agent_lifetime,
+          { "Home Agent Preference", "icmpv6.opt.home_agent_lifetime", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_ipv6_address,
+          { "IPv6 Address", "icmpv6.opt.ipv6_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_rdnss_lifetime,
+          { "Lifetime", "icmpv6.opt.rdnss.lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(rdnss_infinity), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_rdnss,
+          { "Recursive DNS Servers", "icmpv6.opt.rdnss", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_efo,
+          { "Flags Expansion Option", "icmpv6.opt.efo", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_efo_m,
+          { "Managed address configuration", "icmpv6.opt.efo.m", FT_BOOLEAN, 16, TFS(&tfs_set_notset), FLAGS_EO_M,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_efo_o,
+          { "Other configuration", "icmpv6.opt.efo.o", FT_BOOLEAN, 16, TFS(&tfs_set_notset), FLAGS_EO_O,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_efo_h,
+          { "Home Agent", "icmpv6.opt.efo.h", FT_BOOLEAN, 16, TFS(&tfs_set_notset), FLAGS_EO_H,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_efo_prf,
+          { "Prf (Default Router Preference)", "icmpv6.opt.efo.prf", FT_UINT16, BASE_DEC, VALS(nd_flag_router_pref), FLAGS_EO_PRF,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_efo_p,
+          { "Proxy", "icmpv6.opt.efo.p", FT_BOOLEAN, 16, TFS(&tfs_set_notset), FLAGS_EO_P,
+           NULL, HFILL }},
+        { &hf_icmpv6_opt_efo_rsv,
+          { "Reserved", "icmpv6.opt.efo.rsv", FT_UINT16, BASE_DEC, NULL, FLAGS_EO_RSV,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hkr_pad_length,
+          { "Pad Length", "icmpv6.opt.hkr.pad_length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hkr_at,
+          { "AT", "icmpv6.opt.hkr.at", FT_UINT8, BASE_DEC, NULL, 0xF0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hkr_reserved,
+          { "Reserved", "icmpv6.opt.hkr.reserved", FT_UINT8, BASE_DEC, NULL, 0x0F,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hkr_encryption_public_key,
+          { "Handover Key Encryption Public Key", "icmpv6.opt.hkr.encryption_public_key", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hkr_padding,
+          { "Padding", "icmpv6.opt.hkr.padding", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hkr_lifetime,
+          { "Padding", "icmpv6.opt.hkr.lifetime", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hkr_encrypted_handover_key,
+          { "Encrypted Handover Key", "icmpv6.opt.hkr.encrypted_handover_key", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hai_option_code,
+          { "Option-Code", "icmpv6.opt.hai.option_code", FT_UINT8, BASE_DEC, VALS(nd_opt_hai_option_code_val), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hai_length,
+          { "HAI-Length", "icmpv6.opt.hai.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_hai_value,
+          { "HAI-Value", "icmpv6.opt.hai.value", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_mn_option_code,
+          { "Option-Code", "icmpv6.opt.mn.option_code", FT_UINT8, BASE_DEC, VALS(nd_opt_mn_option_code_val), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_mn_length,
+          { "MN-Length", "icmpv6.opt.mn.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_mn_value,
+          { "MN-Value", "icmpv6.opt.mn.value", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_dnssl_lifetime,
+          { "Lifetime", "icmpv6.opt.dnssl.lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(dnssl_infinity), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_dnssl,
+          { "Domain Names", "icmpv6.opt.dnssl", FT_STRING, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_aro_status,
+          { "Status", "icmpv6.opt.aro.status", FT_UINT8, BASE_DEC, VALS(nd_opt_earo_status_val), 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_earo_opaque,
+          { "Opaque", "icmpv6.opt.earo.opaque", FT_UINT8, BASE_HEX, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_earo_flag,
+          { "Flags", "icmpv6.opt.earo.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_earo_flag_p,
+          { "P", "icmpv6.opt.earo.flag.p", FT_UINT8, BASE_DEC, VALS(nd_opt_earo_p_val), ND_OPT_EARO_FLAG_P,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_earo_flag_i,
+          { "I", "icmpv6.opt.earo.flag.i", FT_UINT8, BASE_DEC, VALS(nd_opt_earo_i_val), ND_OPT_EARO_FLAG_I,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_earo_flag_r,
+          { "R", "icmpv6.opt.earo.flag.r", FT_BOOLEAN, 8, TFS(&tfs_set_notset), ND_OPT_EARO_FLAG_R,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_earo_flag_t,
+          { "T", "icmpv6.opt.earo.flag.t", FT_BOOLEAN, 8, TFS(&tfs_set_notset), ND_OPT_EARO_FLAG_T,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_earo_tid,
+          { "TID (Transaction ID)", "icmpv6.opt.earo.tid", FT_UINT8, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_aro_registration_lifetime,
+          { "Registration  Lifetime", "icmpv6.opt.aro.registration_lifetime", FT_UINT16, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_aro_eui64,
+          { "EUI-64", "icmpv6.opt.aro.eui64", FT_EUI64, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6co_context_length,
+          { "Context Length", "icmpv6.opt.6co.context_length", FT_UINT8, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6co_flag,
+          { "Flag", "icmpv6.opt.6co.flag", FT_UINT8, BASE_HEX, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6co_flag_c,
+          { "Compression Flag", "icmpv6.opt.6co.flag.c", FT_BOOLEAN, 8, TFS(&tfs_set_notset), ND_OPT_6CO_FLAG_C,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6co_flag_cid,
+          { "CID", "icmpv6.opt.6co.flag.cid", FT_UINT8, BASE_DEC, NULL, ND_OPT_6CO_FLAG_CID,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6co_flag_reserved,
+          { "Reserved", "icmpv6.opt.6co.flag.reserved", FT_UINT8, BASE_DEC, NULL, ND_OPT_6CO_FLAG_RESERVED,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6co_valid_lifetime,
+          { "Lifetime", "icmpv6.opt.6co.valid_lifetime", FT_UINT16, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6co_context_prefix,
+          { "Context Prefix", "icmpv6.opt.6co.context_prefix", FT_IPv6, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_abro_version_low,
+          { "Version Low", "icmpv6.opt.abro.version_low", FT_UINT16, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_abro_version_high,
+          { "Version", "icmpv6.opt.abro.version_high", FT_UINT16, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_abro_valid_lifetime,
+          { "Valid Lifetime", "icmpv6.opt.abro.valid_lifetime", FT_UINT16, BASE_DEC, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_abro_6lbr_address,
+          { "6LBR Address", "icmpv6.opt.abro.6lbr_address", FT_IPv6, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6cio_unassigned1,
+          { "Unassigned", "icmpv6.opt.6cio.unassigned1", FT_UINT16, BASE_HEX, NULL, ND_OPT_6CIO_FLAG_UNASSIGNED,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6cio_flag_g,
+          { "G", "icmpv6.opt.6cio.flag_g", FT_UINT16, BASE_HEX, NULL, ND_OPT_6CIO_FLAG_G,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_6cio_unassigned2,
+          { "Unassigned", "icmpv6.opt.6cio.unassigned2", FT_UINT32, BASE_HEX, NULL, 0x00,
+            NULL, HFILL }},
+
+        { &hf_icmpv6_opt_captive_portal,
+           { "Captive Portal", "icmpv6.opt.captive_portal", FT_STRING, BASE_NONE, NULL, 0x00,
+             NULL, HFILL }},
+
+        { &hf_icmpv6_opt_pref64_scaled_lifetime,
+          { "Scaled Lifetime", "icmpv6.opt.pref64.scaled_lifetime", FT_UINT16, BASE_DEC, NULL, ND_OPT_PREF64_SL,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pref64_plc,
+          { "PLC (Prefix Length Code)", "icmpv6.opt.pref64.plc", FT_UINT16, BASE_HEX, VALS(pref64_plc_str), ND_OPT_PREF64_PLC,
+            NULL, HFILL }},
+        { &hf_icmpv6_opt_pref64_prefix,
+          { "Prefix", "icmpv6.opt.pref64.prefix", FT_IPv6, BASE_NONE, NULL, 0x00,
+            NULL, HFILL }},
+
+        /* RFC2710:  Multicast Listener Discovery for IPv6 */
+        { &hf_icmpv6_mld_mrd,
+          { "Maximum Response Delay [ms]", "icmpv6.mld.maximum_response_delay", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mld_multicast_address,
+          { "Multicast Address", "icmpv6.mld.multicast_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        /* RFC 2894: Router Renumbering for IPv6 */
+        { &hf_icmpv6_rr_sequencenumber,
+           { "Sequence Number", "icmpv6.rr.sequence_number", FT_UINT32, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_segmentnumber,
+           { "Segment Number", "icmpv6.rr.segment_number", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_flag,
+           { "Flags", "icmpv6.rr.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_flag_t,
+           { "Test Command", "icmpv6.rr.flag.t", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RR_FLAG_T,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_flag_r,
+           { "Result requested", "icmpv6.rr.flag.r", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RR_FLAG_R,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_flag_a,
+           { "All Interfaces", "icmpv6.rr.flag.a", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RR_FLAG_A,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_flag_s,
+           { "Site-specific", "icmpv6.rr.flag.s", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RR_FLAG_S,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_flag_p,
+           { "Processed previously", "icmpv6.rr.flag.p", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RR_FLAG_P,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_flag_rsv,
+           { "Reserved", "icmpv6.rr.flag.rsv", FT_UINT8, BASE_DEC, NULL, RR_FLAG_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_maxdelay,
+           { "Max Delay", "icmpv6.rr.maxdelay", FT_UINT16, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+
+        { &hf_icmpv6_rr_pco_mp_part,
+           { "Match-Prefix Part", "icmpv6.rr.pco.mp", FT_NONE, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_mp_opcode,
+           { "OpCode", "icmpv6.rr.pco.mp.opcode", FT_UINT8, BASE_DEC, VALS(rr_pco_mp_opcode_val), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_mp_oplength,
+           { "OpLength", "icmpv6.rr.pco.mp.oplength", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_mp_ordinal,
+           { "Ordinal", "icmpv6.rr.pco.mp.ordinal", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_mp_matchlen,
+           { "MatchLen", "icmpv6.rr.pco.mp.matchlen", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_mp_minlen,
+           { "MinLen", "icmpv6.rr.pco.mp.minlen", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_mp_maxlen,
+           { "MaxLen", "icmpv6.rr.pco.mp.maxlen", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_mp_matchprefix,
+           { "MatchPrefix", "icmpv6.rr.pco.mp.matchprefix", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_part,
+           { "Use-Prefix Part", "icmpv6.rr.pco.up", FT_NONE, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_uselen,
+           { "UseLen", "icmpv6.rr.pco.up.uselen", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_keeplen,
+           { "KeepLen", "icmpv6.rr.pco.up.keeplen", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_flagmask,
+           { "FlagMask", "icmpv6.rr.pco.up.flagmask", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+
+        { &hf_icmpv6_rr_pco_up_flagmask_l,
+          { "On-link flag(L)", "icmpv6.rr.pco.up.flagmask.l", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x80,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_flagmask_a,
+          { "Autonomous address-configuration flag(A)", "icmpv6.rr.pco.up.flagmask.a", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x40,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_flagmask_reserved,
+          { "Reserved", "icmpv6.rr.pco.up.flagmask.reserved", FT_UINT8, BASE_DEC, NULL, 0x3f,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_raflags,
+           { "RAFlags", "icmpv6.rr.pco.up.raflags", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_raflags_l,
+          { "On-link flag(L)", "icmpv6.rr.pco.up.flagmask.l", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x80,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_raflags_a,
+          { "Autonomous address-configuration flag(A)", "icmpv6.rr.pco.up.flagmask.a", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x40,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_raflags_reserved,
+          { "Reserved", "icmpv6.rr.pco.up.flagmask.reserved", FT_UINT8, BASE_DEC, NULL, 0x3f,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_validlifetime,
+           { "Valid Lifetime", "icmpv6.rr.pco.up.validlifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_preferredlifetime,
+           { "Preferred Lifetime", "icmpv6.rr.pco.up.preferredlifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_flag,
+           { "Flags", "icmpv6.rr.pco.up.flag", FT_UINT32, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_flag_v,
+          { "Decrement valid lifetime", "icmpv6.rr.pco.up.flag.v", FT_BOOLEAN, 32, TFS(&tfs_set_notset), 0x80000000,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_flag_p,
+          { "Decrement preferred lifetime", "icmpv6.rr.pco.up.flag.p", FT_BOOLEAN, 32, TFS(&tfs_set_notset), 0x40000000,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_flag_reserved,
+          { "Reserved", "icmpv6.rr.pco.up.flag.reserved", FT_UINT32, BASE_DEC, NULL, 0x3FFFFFFF,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_pco_up_useprefix,
+           { "UsePrefix", "icmpv6.rr.pco.up.useprefix", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_rm,
+           { "Result Message", "icmpv6.rr.rm", FT_NONE, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_flag,
+           { "Flags", "icmpv6.rr.rm.flag", FT_UINT16, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_flag_b,
+          { "Bounds", "icmpv6.rr.rm.flag.b", FT_BOOLEAN, 16, TFS(&tfs_set_notset), 0x0002,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_flag_f,
+          { "Forbidden", "icmpv6.rr.rm.flag.f", FT_BOOLEAN, 16, TFS(&tfs_set_notset), 0x0001,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_flag_reserved,
+          { "Reserved", "icmpv6.rr.rm.flag.reserved", FT_UINT16, BASE_DEC, NULL, 0xFFFC,
+            NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_ordinal,
+           { "Ordinal", "icmpv6.rr.rm.ordinal", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_matchedlen,
+           { "MatchedLen", "icmpv6.rr.rm.matchedlen", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_interfaceindex,
+           { "InterfaceIndex", "icmpv6.rr.rm.interfaceindex", FT_UINT32, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rr_rm_matchedprefix,
+           { "MatchedPrefix", "icmpv6.rr.rm.matchedprefix", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+
+        /* RFC3775/6275: Mobility Support in IPv6 */
+        { &hf_icmpv6_mip6_identifier,
+          { "Identifier", "icmpv6.mip6.identifier", FT_UINT16, BASE_DEC_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mip6_home_agent_address,
+          { "Home Agent Address", "icmpv6.mip6.home_agent_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mip6_flag,
+          { "Flags", "icmpv6.mip6.flag", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mip6_flag_m,
+          { "Managed address configuration", "icmpv6.mip6.flag.m", FT_BOOLEAN, 16, TFS(&tfs_set_notset), FLAGS_EO_M,
+            NULL, HFILL }},
+        { &hf_icmpv6_mip6_flag_o,
+          { "Other configuration", "icmpv6.mip6.flag.o", FT_BOOLEAN, 16, TFS(&tfs_set_notset), FLAGS_EO_O,
+            NULL, HFILL }},
+        { &hf_icmpv6_mip6_flag_rsv,
+          { "Reserved", "icmpv6.mip6.flag.rsv", FT_UINT16, BASE_DEC, NULL, 0x3FFF,
+            NULL, HFILL }},
+
+        /* RFC3810: Multicast Listener Discovery Version 2 (MLDv2) for IPv6 */
+        { &hf_icmpv6_mld_mrc,
+          { "Maximum Response Code", "icmpv6.mld.maximum_response_code", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_mld_flag,
+          { "Flags", "icmpv6.mld.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_mld_flag_s,
+          { "Suppress Router-Side Processing", "icmpv6.mld.flag.s", FT_BOOLEAN, 8, NULL, MLD_FLAG_S,
+            NULL, HFILL }},
+       { &hf_icmpv6_mld_flag_qrv,
+          { "QRV (Querier's Robustness Variable)", "icmpv6.mld.flag.qrv", FT_UINT8, BASE_DEC, NULL, MLD_FLAG_QRV,
+            NULL, HFILL }},
+       { &hf_icmpv6_mld_flag_rsv,
+          { "Reserved", "icmpv6.mld.flag.reserved", FT_UINT8, BASE_DEC, NULL, MLD_FLAG_RSV,
+            NULL, HFILL }},
+       { &hf_icmpv6_mld_qqi,
+          { "QQIC (Querier's Query Interval Code)", "icmpv6.mld.qqi", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_mld_nb_sources,
+          { "Number of Sources", "icmpv6.mld.nb_sources", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+       { &hf_icmpv6_mld_source_address,
+          { "Source Address", "icmpv6.mld.source_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_nb_mcast_records,
+          { "Number of Multicast Address Records", "icmpv6.mldr.nb_mcast_records", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_mar,
+          { "Multicast Address Record", "icmpv6.mldr.mar", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_mar_record_type,
+          { "Record Type", "icmpv6.mldr.mar.record_type", FT_UINT8, BASE_DEC, VALS(mldr_record_type_val), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_mar_aux_data_len,
+          { "Aux Data Len", "icmpv6.mldr.mar.aux_data_len", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_mar_nb_sources,
+          { "Number of Sources", "icmpv6.mldr.mar.nb_sources", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_mar_multicast_address,
+          { "Multicast Address", "icmpv6.mldr.mar.multicast_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_mar_source_address,
+          { "Source Address", "icmpv6.mldr.mar.source_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mldr_mar_auxiliary_data,
+          { "Auxiliary Data", "icmpv6.mldr.mar.auxiliary_data", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        /* RFC 4068/5268/5568: Fast Handovers for Mobile IPv6 ( Mobile IPv6 Fast Handovers ) */
+        { &hf_icmpv6_fmip6_subtype,
+           { "Subtype", "icmpv6.fmip6.subtype", FT_UINT8, BASE_DEC, VALS(fmip6_subtype_val), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_fmip6_hi_flag,
+          { "Flag", "icmpv6.fmip6.hi.flag", FT_UINT8, BASE_HEX, NULL, 0x00,
+            NULL, HFILL }},
+        { &hf_icmpv6_fmip6_hi_flag_s,
+          { "Assigned address configuration", "icmpv6.fmip6.hi.flag.s", FT_BOOLEAN, 8, TFS(&tfs_set_notset), FMIP6_HI_FLAG_S,
+            NULL, HFILL }},
+        { &hf_icmpv6_fmip6_hi_flag_u,
+          { "Buffer", "icmpv6.fmip6.hi.flag.a", FT_BOOLEAN, 8, TFS(&tfs_set_notset), FMIP6_HI_FLAG_U,
+            NULL, HFILL }},
+        { &hf_icmpv6_fmip6_hi_flag_reserved,
+          { "Reserved", "icmpv6.fmip6.hi.flag.reserved", FT_UINT8, BASE_DEC, NULL, FMIP6_HI_FLAG_RSV,
+            NULL, HFILL }},
+        { &hf_icmpv6_fmip6_identifier,
+          { "Identifier", "icmpv6.fmip6.identifier", FT_UINT16, BASE_DEC_HEX, NULL, 0x0,
+            NULL, HFILL }},
+
+        /* RFC 4286: Multicast Router Discovery */
+        { &hf_icmpv6_mcast_ra_query_interval,
+          { "Query Interval", "icmpv6.mcast_ra.query_interval", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_mcast_ra_robustness_variable,
+          { "Robustness Variable", "icmpv6.mcast_ra.robustness_variable", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+
+        /* RFC 4620: IPv6 Node Information Queries */
+        { &hf_icmpv6_ni_qtype,
+           { "Qtype", "icmpv6.ni.qtype", FT_UINT16, BASE_DEC, VALS(ni_qtype_val), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag,
+           { "Flags", "icmpv6.ni.flag", FT_UINT16, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag_g,
+           { "Global-scope addresses", "icmpv6.ni.flag.g", FT_BOOLEAN, 16, TFS(&tfs_set_notset), NI_FLAG_G,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag_s,
+           { "Site-local addresses", "icmpv6.ni.flag.s", FT_BOOLEAN, 16, TFS(&tfs_set_notset), NI_FLAG_S,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag_l,
+           { "Link-local addresses", "icmpv6.ni.flag.l", FT_BOOLEAN, 16, TFS(&tfs_set_notset), NI_FLAG_L,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag_c,
+           { "Compression", "icmpv6.ni.flag.c", FT_BOOLEAN, 16, TFS(&tfs_set_notset), NI_FLAG_C,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag_a,
+           { "Unicast Addresses", "icmpv6.ni.flag.a", FT_BOOLEAN, 16, TFS(&tfs_ni_flag_a), NI_FLAG_A,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag_t,
+           { "Truncated", "icmpv6.ni.flag.t", FT_BOOLEAN, 16, TFS(&tfs_set_notset), NI_FLAG_T,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_flag_rsv,
+           { "Reserved", "icmpv6.ni.flag.rsv", FT_UINT16, BASE_HEX, NULL, NI_FLAG_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_nonce,
+           { "Nonce", "icmpv6.ni.nonce", FT_UINT64, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_query_subject_ipv6,
+           { "IPv6 subject address", "icmpv6.ni.query.subject_ipv6", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_query_subject_fqdn,
+           { "FQDN subject", "icmpv6.ni.query.subject_fqdn", FT_STRING, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_query_subject_ipv4,
+           { "IPv4 subject address", "icmpv6.ni.query.subject_ipv4", FT_IPv4, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_reply_node_ttl,
+           { "TTL", "icmpv6.ni.reply.node_ttl", FT_UINT32, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_reply_node_name,
+           { "Name Node", "icmpv6.ni.reply.node_name", FT_STRING, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_reply_node_address,
+           { "IPv6 Node address", "icmpv6.ni.reply.node_address", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_ni_reply_ipv4_address,
+           { "IPv4 Node address", "icmpv6.ni.reply.ipv4_address", FT_IPv4, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+
+        /* RFC 4884: Extended ICMP */
+        { &hf_icmpv6_length,
+          { "Length of original datagram", "icmpv6.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+
+        /* RPL: RFC 6550 : Routing over Low-Power and Lossy Networks. */
+        { &hf_icmpv6_rpl_dis_flag,
+           { "Flags", "icmpv6.rpl.dis.flags", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_instance,
+           { "RPLInstanceID", "icmpv6.rpl.dio.instance", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_version,
+           { "Version", "icmpv6.rpl.dio.version", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_rank,
+           { "Rank", "icmpv6.rpl.dio.rank", FT_UINT16, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_flag,
+           { "Flags", "icmpv6.rpl.dio.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_flag_g,
+           { "Grounded (G)", "icmpv6.rpl.dio.flag.g", FT_BOOLEAN, 8, NULL, RPL_DIO_FLAG_G,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_flag_0,
+           { "Zero", "icmpv6.rpl.dio.flag.0", FT_BOOLEAN, 8, NULL, RPL_DIO_FLAG_0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_flag_mop,
+           { "Mode of Operation (MOP)", "icmpv6.rpl.dio.flag.mop", FT_UINT8, BASE_HEX, VALS(rpl_dio_map_val), RPL_DIO_FLAG_MOP,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_flag_prf,
+           { "DODAG Preference", "icmpv6.rpl.dio.flag.preference", FT_UINT8, BASE_DEC, NULL, RPL_DIO_FLAG_PRF,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_dtsn,
+           { "Destination Advertisement Trigger Sequence Number (DTSN)", "icmpv6.rpl.dio.dtsn", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dio_dagid,
+           { "DODAGID", "icmpv6.rpl.dio.dagid", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dao_instance,
+           { "RPLInstanceID", "icmpv6.rpl.dao.instance", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dao_flag,
+           { "Flags", "icmpv6.rpl.dao.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dao_flag_k,
+           { "DAO-ACK Request (K)", "icmpv6.rpl.dao.flag.k", FT_BOOLEAN, 8, NULL, RPL_DAO_FLAG_K,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dao_flag_d,
+           { "DODAGID Present (D)", "icmpv6.rpl.dao.flag.d", FT_BOOLEAN, 8, NULL, RPL_DAO_FLAG_D,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dao_flag_rsv,
+           { "Reserved", "icmpv6.rpl.dao.flag.rsv", FT_UINT8, BASE_DEC, NULL, RPL_DAO_FLAG_RESERVED,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dao_sequence,
+           { "DAO Sequence", "icmpv6.rpl.dao.sequence", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_dao_dodagid,
+           { "DODAGID", "icmpv6.rpl.dao.dodagid", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_daoack_instance,
+           { "RPLInstanceID", "icmpv6.rpl.daoack.instance", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_daoack_flag,
+           { "Flag", "icmpv6.rpl.daoack.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_daoack_flag_d,
+           { "DODAGID Present (D)", "icmpv6.rpl.daoack.flag.d", FT_BOOLEAN, 8, NULL, RPL_DAOACK_FLAG_D,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_daoack_flag_rsv,
+           { "Reserved", "icmpv6.rpl.daoack.flag.rsv", FT_UINT8, BASE_DEC, NULL, RPL_DAOACK_FLAG_RESERVED,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_daoack_sequence,
+           { "DAO-ACK Sequence", "icmpv6.rpl.daoack.sequence", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_daoack_status,
+           { "Status", "icmpv6.rpl.daoack.status", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_daoack_dodagid,
+           { "DODAGID", "icmpv6.rpl.daoack.dodagid", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_cc_instance,
+           { "RPLInstanceID", "icmpv6.rpl.cc.instance", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_cc_flag,
+           { "Flag", "icmpv6.rpl.cc.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_cc_flag_r,
+           { "Response (R)", "icmpv6.rpl.cc.flag.r", FT_BOOLEAN, 8, NULL, RPL_CC_FLAG_R,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_cc_flag_rsv,
+           { "Reserved", "icmpv6.rpl.cc.flag.rsv", FT_UINT8, BASE_DEC, NULL, RPL_CC_FLAG_RESERVED,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_cc_nonce,
+           { "CC Nonce", "icmpv6.rpl.cc.nonce", FT_UINT16, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_cc_dodagid,
+           { "DODAGID", "icmpv6.rpl.cc.dodagid", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_cc_destination_counter,
+           { "Destination Counter", "icmpv6.rpl.cc.destination_counter", FT_UINT32, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_flag,
+           { "Flags", "icmpv6.rpl.secure.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_flag_t,
+           { "Counter is Time (T)", "icmpv6.rpl.secure.flag.t", FT_BOOLEAN, 8, NULL, RPL_SECURE_FLAG_T,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_flag_rsv,
+           { "Reserved", "icmpv6.rpl.secure.flag.rsv", FT_UINT8, BASE_DEC, NULL, RPL_SECURE_FLAG_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_algorithm,
+           { "Algorithm", "icmpv6.rpl.secure.algorithm", FT_UINT8, BASE_DEC, VALS(rpl_secure_algorithm_vals), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_kim,
+           { "Key Identifier Mode (KIM)", "icmpv6.rpl.secure.kim", FT_UINT8, BASE_DEC, NULL, RPL_SECURE_KIM,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_lvl,
+           { "Security Level (LVL)", "icmpv6.rpl.secure.lvl", FT_UINT8, BASE_DEC, NULL, RPL_SECURE_LVL,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_rsv,
+           { "Reserved", "icmpv6.rpl.secure.rsv", FT_UINT8, BASE_DEC, NULL, RPL_SECURE_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_counter,
+           { "Counter", "icmpv6.rpl.secure.counter", FT_UINT32, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_key_source,
+           { "Key Source", "icmpv6.rpl.secure.key.source", FT_BYTES, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_secure_key_index,
+           { "Key Source", "icmpv6.rpl.secure.key.index", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt,
+          { "ICMPv6 RPL Option", "icmpv6.opt", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_type,
+          { "Type", "icmpv6.rpl.opt.type", FT_UINT8, BASE_DEC, VALS(rpl_option_vals), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_length,
+          { "Length", "icmpv6.rpl.opt.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_reserved,
+          { "Reserved", "icmpv6.rpl.opt.reserved", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_padn,
+          { "Paddn", "icmpv6.rpl.opt.padn", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_type,
+          { "Routing Metric/Constraint Type", "icmpv6.rpl.opt.metric.type", FT_UINT8, BASE_DEC, VALS(rpl_metric_vals), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_flags,
+          { "Flags","icmpv6.rpl.opt.metric.flags", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_reserved,
+          { "Reserved Flags","icmpv6.rpl.opt.metric.reserved", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_RESERVED,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_flag_p,
+          { "Flag P","icmpv6.rpl.opt.metric.flag.p", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_FLAG_P,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_flag_c,
+          { "Flag C","icmpv6.rpl.opt.metric.flag.c", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_FLAG_C,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_flag_o,
+          { "Flag O","icmpv6.rpl.opt.metric.flag.o", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_FLAG_O,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_flag_r,
+          { "Flag R","icmpv6.rpl.opt.metric.flag.r", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_FLAG_R,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_a,
+          { "A Field","icmpv6.rpl.opt.metric.flag.a", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_A,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_prec,
+          { "Precedence field","icmpv6.rpl.opt.metric.prec", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_PREC,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_len,
+          { "Metric Length", "icmpv6.rpl.opt.metric.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object,
+          { "Node State and Attribute Object","icmpv6.rpl.opt.metric.nsa.object", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_reserved,
+          { "Reserved field","icmpv6.rpl.opt.metric.nsa.object.reserved", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_NSA_OBJECT_RESERVED,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_flags,
+          { "Flags","icmpv6.rpl.opt.metric.nsa.object.flags", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_NSA_OBJECT_FLAGS,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_flag_a,
+          { "Flag A", "icmpv6.rpl.opt.metric.nsa.object.flag.a", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_NSA_OBJECT_FLAG_A,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_flag_o,
+          { "Flag O", "icmpv6.rpl.opt.metric.nsa.object.flag.o", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_NSA_OBJECT_FLAG_O,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object,
+          { "Node State and Attribute Optional TLV", "icmpv6.rpl.opt.metric.nsa.object.opttlv.object", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_type,
+          { "Node State and Attribute Optional TLV Type", "icmpv6.rpl.opt.metric.nsa.object.opttlv.object.type", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_length,
+          { "Node State and Attribute Optional TLV Length", "icmpv6.rpl.opt.metric.nsa.object.opttlv.object.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_nsa_object_opttlv_object_data,
+          { "Raw Data", "icmpv6.rpl.opt.metric.nsa.object.opttlv.object.data", FT_BYTES, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_ne_object,
+          { "Node Energy Object","icmpv6.rpl.opt.metric.ne.object", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_ne_object_flags,
+          { "Flags field","icmpv6.rpl.opt.metric.ne.object.flags", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_NE_OBJECT_FLAGS,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_ne_object_flag_i,
+          { "Flag I","icmpv6.rpl.opt.metric.ne.object.flag.i", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_NE_OBJECT_FLAG_I,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_ne_object_type,
+          { "Type", "icmpv6.rpl.opt.metric.ne.object.type", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_NE_OBJECT_TYPE,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_ne_object_flag_e,
+          { "Flag E", "icmpv6.rpl.opt.metric.ne.object.flag.e", FT_BOOLEAN, 16, TFS(&tfs_set_notset), RPL_METRIC_NE_OBJECT_FLAG_E,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_ne_object_energy,
+          { "Energy", "icmpv6.rpl.opt.metric.ne.object.energy", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_NE_OBJECT_ENERGY,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_hp_object,
+          { "Hop Count Object","icmpv6.rpl.opt.metric.hp.object", FT_UINT16, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_hp_object_reserved,
+          { "Reserved field","icmpv6.rpl.opt.metric.hp.object.reserved", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_HP_OBJECT_RESERVED,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_hp_object_flags,
+          { "Flags","icmpv6.rpl.opt.metric.hp.object.flags", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_HP_OBJECT_FLAGS,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_hp_object_hp,
+          { "Hop Count", "icmpv6.rpl.opt.metric.hp.object.hp", FT_UINT16, BASE_DEC, NULL, RPL_METRIC_HP_OBJECT_HP,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lt_object_lt,
+          { "Link Throughput", "icmpv6.rpl.opt.metric.lt.object.lt", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_ll_object_ll,
+          { "Link Latency", "icmpv6.rpl.opt.metric.ll.object.ll", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lql_object,
+          { "Link Quality Level Object","icmpv6.rpl.opt.metric.lql.object", FT_UINT8, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lql_object_res,
+          { "Reserved field","icmpv6.rpl.opt.metric.lql.object.res", FT_UINT8, BASE_HEX, NULL, RPL_METRIC_LQL_OBJECT_RES,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lql_object_val,
+          { "Val(ue)","icmpv6.rpl.opt.metric.lql.object.val", FT_UINT8, BASE_HEX, NULL, RPL_METRIC_LQL_OBJECT_VAL,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lql_object_counter,
+          { "Counter", "icmpv6.rpl.opt.metric.lql.object.counter", FT_UINT8, BASE_DEC, NULL, RPL_METRIC_LQL_OBJECT_COUNTER,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_etx_object_etx,
+          { "ETX", "icmpv6.rpl.opt.metric.etx.object.etx", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lc_object,
+          { "Link Color Object","icmpv6.rpl.opt.metric.lc.object", FT_NONE, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lc_object_res,
+          { "Reserved field","icmpv6.rpl.opt.metric.lc.object.res", FT_UINT8, BASE_HEX, NULL, RPL_METRIC_LC_OBJECT_RES,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lc_object_lc,
+          { "Link Color","icmpv6.rpl.opt.metric.lc.object.lc", FT_UINT16, BASE_HEX, NULL, RPL_METRIC_LC_OBJECT_LC,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lc_object_counter,
+          { "Counter", "icmpv6.rpl.opt.metric.lc.object.counter", FT_UINT16, BASE_DEC, NULL, RPL_METRIC_LC_OBJECT_COUNTER,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lc_object_reserved,
+          { "Reserved", "icmpv6.rpl.opt.metric.lc.object.reserved", FT_UINT16, BASE_DEC, NULL, RPL_METRIC_LC_OBJECT_RESERVED,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_metric_lc_object_flag_i,
+          { "Flag I", "icmpv6.rpl.opt.metric.lc.object.flag.i", FT_UINT16, BASE_DEC, NULL, RPL_METRIC_LC_OBJECT_FLAG_I,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_prefix_length,
+           { "Prefix Length", "icmpv6.rpl.opt.route.prefix_length", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_flag,
+           { "Flag","icmpv6.rpl.opt.route.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_pref,
+           { "Preference","icmpv6.rpl.opt.route.pref", FT_UINT8, BASE_DEC, VALS(nd_flag_router_pref), RPL_OPT_ROUTE_PREFERENCE,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_reserved,
+           { "Reserved","icmpv6.rpl.opt.route.reserved", FT_UINT8, BASE_DEC, NULL, RPL_OPT_ROUTE_RESERVED,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_lifetime,
+           { "Route Lifetime", "icmpv6.rpl.opt.route.lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_prefix,
+           { "Prefix", "icmpv6.rpl.opt.route.prefix", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_flag,
+           { "Flag","icmpv6.rpl.opt.config.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_reserved,
+           { "Reserved","icmpv6.rpl.opt.config.reserved", FT_UINT8, BASE_DEC, NULL, RPL_OPT_CONFIG_FLAG_RESERVED,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_auth,
+           { "Authentication Enabled","icmpv6.rpl.opt.config.auth", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RPL_OPT_CONFIG_FLAG_AUTH,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_pcs,
+           { "Path Control Size", "icmpv6.rpl.opt.config.pcs", FT_UINT8, BASE_DEC, NULL, RPL_OPT_CONFIG_FLAG_PCS,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_doublings,
+           { "DIOIntervalDoublings","icmpv6.rpl.opt.config.interval_double", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_min_interval,
+           { "DIOIntervalMin", "icmpv6.rpl.opt.config.interval_min", FT_UINT16, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_redundancy,
+           { "DIORedundancyConstant", "icmpv6.rpl.opt.config.redundancy", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_rank_incr,
+           { "MaxRankInc", "icmpv6.rpl.opt.config.max_rank_inc", FT_UINT16, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_hop_rank_inc,
+           { "MinHopRankInc", "icmpv6.rpl.opt.config.min_hop_rank_inc", FT_UINT16, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_ocp,
+           { "OCP (Objective Code Point)","icmpv6.rpl.opt.config.ocp", FT_UINT16, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_rsv,
+           { "Reserved", "icmpv6.rpl.opt.config.rsv", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_def_lifetime,
+           { "Default Lifetime", "icmpv6.rpl.opt.config.def_lifetime", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_config_lifetime_unit,
+           { "Lifetime Unit", "icmpv6.rpl.opt.config.lifetime_unit", FT_UINT16, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_target_flag,
+           { "Reserved", "icmpv6.rpl.opt.target.flag", FT_NONE, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_target_prefix_length,
+           { "Target Length", "icmpv6.rpl.opt.target.prefix_length", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_target_prefix,
+           { "Target", "icmpv6.rpl.opt.target.prefix", FT_IPv6, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_flag,
+           { "Flags", "icmpv6.rpl.opt.transit.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+         { &hf_icmpv6_rpl_opt_transit_flag_e,
+           { "External", "icmpv6.rpl.opt.transit.flag.e", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RPL_OPT_TRANSIT_FLAG_E,
+             NULL, HFILL }},
+         { &hf_icmpv6_rpl_opt_transit_flag_rsv,
+           { "Reserved", "icmpv6.rpl.opt.transit.flag.rsv", FT_UINT8, BASE_DEC, NULL, RPL_OPT_TRANSIT_FLAG_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_pathctl,
+           { "Path Control", "icmpv6.rpl.opt.transit.pathctl", FT_UINT8, BASE_HEX, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_pathctl_pc1,
+           { "PC1", "icmpv6.rpl.opt.transit.pathctl.pc1", FT_UINT8, BASE_HEX, NULL, RPL_OPT_TRANSIT_PATHCTL_PC1,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_pathctl_pc2,
+           { "PC2", "icmpv6.rpl.opt.transit.pathctl.pc2", FT_UINT8, BASE_HEX, NULL, RPL_OPT_TRANSIT_PATHCTL_PC2,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_pathctl_pc3,
+           { "PC3", "icmpv6.rpl.opt.transit.pathctl.pc3", FT_UINT8, BASE_HEX, NULL, RPL_OPT_TRANSIT_PATHCTL_PC3,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_pathctl_pc4,
+           { "PC4", "icmpv6.rpl.opt.transit.pathctl.pc4", FT_UINT8, BASE_HEX, NULL, RPL_OPT_TRANSIT_PATHCTL_PC4,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_pathseq,
+           { "Path Sequence", "icmpv6.rpl.opt.transit.pathseq", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_pathlifetime,
+           { "Path Lifetime", "icmpv6.rpl.opt.transit.pathlifetime", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_transit_parent,
+           { "Parent Address", "icmpv6.rpl.opt.transit.parent", FT_IPv6, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_solicited_instance,
+           { "Instance", "icmpv6.rpl.opt.solicited.instance", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_solicited_flag,
+           { "Flag", "icmpv6.rpl.opt.solicited.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_solicited_flag_v,
+           { "Version predicate", "icmpv6.rpl.opt.solicited.flag.v", FT_BOOLEAN, 8, NULL, RPL_OPT_SOLICITED_FLAG_V,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_solicited_flag_i,
+           { "InstanceID predicate","icmpv6.rpl.opt.solicited.flag.i", FT_BOOLEAN, 8, NULL, RPL_OPT_SOLICITED_FLAG_I,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_solicited_flag_d,
+           { "DODAGID predicate", "icmpv6.rpl.opt.solicited.flag.d", FT_BOOLEAN, 8, NULL, RPL_OPT_SOLICITED_FLAG_D,
+              NULL, HFILL }},
+         { &hf_icmpv6_rpl_opt_solicited_flag_rsv,
+           { "Reserved", "icmpv6.rpl.opt.solicited.flag.rsv", FT_UINT8, BASE_DEC, NULL, RPL_OPT_SOLICITED_FLAG_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_solicited_dodagid,
+           { "DODAGID", "icmpv6.rpl.opt.solicited.dodagid", FT_IPv6, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_solicited_version,
+           { "Version", "icmpv6.rpl.opt.solicited.version", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+
+        { &hf_icmpv6_rpl_opt_prefix_length,
+           { "Prefix Length", "icmpv6.rpl.opt.prefix.length", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix_flag,
+           { "Flag", "icmpv6.rpl.opt.prefix.flag", FT_UINT8, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix_flag_l,
+           { "On Link", "icmpv6.rpl.opt.prefix.flag.l", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RPL_OPT_PREFIX_FLAG_L,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix_flag_a,
+           { "Auto Address Config","icmpv6.rpl.opt.config.flag.a", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RPL_OPT_PREFIX_FLAG_A,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix_flag_r,
+           { "Router Address", "icmpv6.rpl.opt.config.flag.r", FT_BOOLEAN, 8, TFS(&tfs_set_notset), RPL_OPT_PREFIX_FLAG_R,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix_flag_rsv,
+           { "Reserved", "icmpv6.rpl.opt.config.flag.rsv", FT_UINT8, BASE_DEC, NULL, RPL_OPT_PREFIX_FLAG_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix_vlifetime,
+           { "Valid Lifetime", "icmpv6.rpl.opt.prefix.valid_lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix_plifetime,
+           { "Preferred Lifetime", "icmpv6.rpl.opt.prefix.preferred_lifetime", FT_UINT32, BASE_DEC|BASE_SPECIAL_VALS, VALS(unique_infinity), 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_prefix,
+           { "Destination Prefix", "icmpv6.rpl.opt.prefix", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_targetdesc,
+           { "Descriptor", "icmpv6.rpl.opt.targetdesc.descriptor", FT_UINT32, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+
+        { &hf_icmpv6_rpl_opt_route_discovery_flag,
+           { "Flags", "icmpv6.rpl.opt.routediscovery.flag", FT_NONE, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_reply,
+           { "Reply", "icmpv6.rpl.opt.routediscovery.flag.reply", FT_BOOLEAN, 8, TFS(&tfs_yes_no), RPL_OPT_ROUTE_DISCOVERY_R,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_hop_by_hop,
+           { "Hop-by-Hop", "icmpv6.rpl.opt.routediscovery.flag.hopbyhop", FT_BOOLEAN, 8, TFS(&tfs_yes_no), RPL_OPT_ROUTE_DISCOVERY_H,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_num_of_routes,
+           { "Number of Routes", "icmpv6.rpl.opt.routediscovery.flag.numofroutes", FT_UINT8, BASE_DEC, NULL, RPL_OPT_ROUTE_DISCOVERY_N,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_compr,
+           { "Compr", "icmpv6.rpl.opt.routediscovery.flag.compr", FT_UINT8, BASE_DEC, NULL, RPL_OPT_ROUTE_DISCOVERY_COMPR,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_lifetime,
+           { "Lifetime", "icmpv6.rpl.opt.routediscovery.lifetime", FT_UINT8, BASE_DEC, NULL, RPL_OPT_ROUTE_DISCOVERY_L,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_maxrank,
+           { "MaxRank", "icmpv6.rpl.opt.routediscovery.maxrank", FT_UINT8, BASE_DEC, NULL, RPL_OPT_ROUTE_DISCOVERY_MR_NH,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_nh,
+           { "NH", "icmpv6.rpl.opt.routediscovery.nh", FT_UINT8, BASE_DEC, NULL, RPL_OPT_ROUTE_DISCOVERY_MR_NH,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_target_addr,
+           { "Target Address", "icmpv6.rpl.opt.routediscovery.targetaddr", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_addr_vec,
+           { "Address Vector", "icmpv6.rpl.opt.routediscovery.addr_vec", FT_NONE, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_opt_route_discovery_addr_vec_addr,
+          { "Address", "icmpv6.rpl.opt.routediscovery.addrvec.addr", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_instance,
+           { "RPLInstanceID", "icmpv6.rpl.p2p.dro.instance", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_version,
+           { "Version", "icmpv6.rpl.p2p.dro.version", FT_UINT8, BASE_DEC, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_flag,
+           { "Flags", "icmpv6.rpl.p2p.dro.flag", FT_UINT16, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_flag_stop,
+           { "Stop", "icmpv6.rpl.p2p.dro.flag.stop", FT_BOOLEAN, 16, TFS(&tfs_yes_no), RPL_P2P_DRO_FLAG_S,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_flag_ack,
+           { "Ack", "icmpv6.rpl.p2p.dro.flag.ack", FT_BOOLEAN, 16, TFS(&tfs_yes_no), RPL_P2P_DRO_FLAG_A,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_flag_seq,
+           { "Seq", "icmpv6.rpl.p2p.dro.flag.seq", FT_UINT16, BASE_DEC, NULL, RPL_P2P_DRO_FLAG_SEQ,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_flag_reserved,
+           { "Reserved", "icmpv6.rpl.p2p.dro.flag.reserved", FT_UINT16, BASE_DEC, NULL, RPL_P2P_DRO_FLAG_RSV,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_dro_dagid,
+           { "DODAGID", "icmpv6.rpl.p2p.dro.dagid", FT_IPv6, BASE_NONE, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_droack_flag,
+           { "Flags", "icmpv6.rpl.p2p.droack.flag", FT_UINT16, BASE_HEX, NULL, 0x0,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_droack_flag_seq,
+           { "Seq", "icmpv6.rpl.p2p.droack.flag.seq", FT_UINT16, BASE_DEC, NULL, RPL_P2P_DROACK_FLAG_SEQ,
+             NULL, HFILL }},
+        { &hf_icmpv6_rpl_p2p_droack_flag_reserved,
+           { "Reserved", "icmpv6.rpl.p2p.droack.flag.reserved", FT_UINT16, BASE_DEC, NULL, RPL_P2P_DROACK_FLAG_RSV,
+             NULL, HFILL }},
+
+        /* RFC6743 Locator Update (156) */
+
+        { &hf_icmpv6_ilnp_nb_locs,
+          { "Num of Locs", "icmpv6.ilnp.nb_locs", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_ilnp_locator,
+          { "Locator", "icmpv6.ilnp.nb_locator", FT_UINT64, BASE_HEX, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_ilnp_preference,
+          { "Preference", "icmpv6.ilnp.nb_preference", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_ilnp_lifetime,
+          { "Lifetime", "icmpv6.ilnp.nb_lifetime", FT_UINT32, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+
+        /* 6lowpan-nd: Neighbour Discovery for 6LoWPAN Networks */
+        { &hf_icmpv6_da_status,
+          { "Status", "icmpv6.6lowpannd.da.status", FT_UINT8, BASE_DEC, VALS(nd_opt_da_status_val), 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_da_rsv,
+          { "Reserved", "icmpv6.6lowpannd.da.rsv", FT_UINT8, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_da_lifetime,
+          { "Lifetime", "icmpv6.6lowpannd.da.lifetime", FT_UINT16, BASE_DEC, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_da_eui64,
+          { "EUI-64", "icmpv6.6lowpannd.da.eui64", FT_EUI64, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+        { &hf_icmpv6_da_raddr,
+          { "Registered Address", "icmpv6.6lowpannd.da.reg_addr", FT_IPv6, BASE_NONE, NULL, 0x0,
+            NULL, HFILL }},
+
+        /* Extended Echo - Probe - RFC8335 */
+        { &hf_icmpv6_ext_echo_seq_num,
+         { "Sequence number", "icmpv6.ext.echo.seq", FT_UINT8, BASE_DEC_HEX, NULL, 0x0,
+           NULL, HFILL}},
+        { &hf_icmpv6_ext_echo_req_reserved,
+         { "Reserved", "icmpv6.ext.echo.req.res", FT_UINT8, BASE_HEX, NULL, 0xFE,
+           NULL, HFILL}},
+        { &hf_icmpv6_ext_echo_req_local,
+         { "Local bit", "icmpv6.ext.echo.req.local", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x01,
+           NULL, HFILL}},
+        { &hf_icmpv6_ext_echo_rsp_state,
+         { "State", "icmpv6.ext.echo.rsp.state", FT_UINT8, BASE_DEC, VALS(ext_echo_reply_state_str), 0xE0,
+           NULL, HFILL}},
+        { &hf_icmpv6_ext_echo_rsp_reserved,
+         { "Reserved", "icmpv6.ext.echo.rsp.res", FT_UINT8, BASE_HEX, NULL, 0x18,
+           NULL, HFILL}},
+        { &hf_icmpv6_ext_echo_rsp_active,
+         { "Active bit", "icmpv6.ext.echo.rsp.active", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x04,
+           NULL, HFILL}},
+        { &hf_icmpv6_ext_echo_rsp_ipv4,
+         { "IPv4 bit", "icmpv6.ext.echo.rsp.ipv4", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x02,
+           NULL, HFILL}},
+        { &hf_icmpv6_ext_echo_rsp_ipv6,
+         { "IPv6 bit", "icmpv6.ext.echo.rsp.ipv6", FT_BOOLEAN, 8, TFS(&tfs_set_notset), 0x01,
+           NULL, HFILL}},
+
+        /* Conversation-related [generated] header fields */
+        { &hf_icmpv6_resp_in,
+            { "Response In", "icmpv6.resp_in", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+        {&hf_icmpv6_no_resp,
+            {"No response seen", "icmpv6.no_resp", FT_NONE, BASE_NONE, NULL, 0x0,
+             NULL, HFILL}},
+        { &hf_icmpv6_resp_to,
+            { "Response To", "icmpv6.resp_to", FT_FRAMENUM, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_resptime,
+            { "Response Time", "icmpv6.resptime", FT_DOUBLE, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+
+        /* RFC 7731: Multicast Protocol for Low-Power and Lossy Networks (MPL) */
+        { &hf_icmpv6_mpl_seed_info_min_sequence,
+            { "MinSequence", "icmpv6.mpl.seed_info.min_sequence", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_mpl_seed_info_bm_len,
+            { "Buffered Messages Length", "icmpv6.mpl.seed_info.bm_len", FT_UINT8, BASE_DEC, NULL, MPL_SEED_INFO_BM_LEN,
+              NULL, HFILL }},
+        { &hf_icmpv6_mpl_seed_info_s,
+            { "Seed ID Length", "icmpv6.mpl.seed_info.s", FT_UINT8, BASE_DEC, VALS(mpl_seed_id_lengths), MPL_SEED_INFO_S,
+              NULL, HFILL }},
+        { &hf_icmpv6_mpl_seed_info_seed_id,
+            { "Seed ID", "icmpv6.mpl.seed_info.seed_id", FT_STRING, BASE_NONE, NULL, 0x0,
+              NULL, HFILL }},
+        { &hf_icmpv6_mpl_seed_info_sequence,
+            { "Sequence", "icmpv6.mpl.seed_info.sequence", FT_UINT8, BASE_DEC, NULL, 0x0,
+              NULL, HFILL }}
+
+    };
+
+    static int *ett[] = {
+        &ett_icmpv6,
+        &ett_icmpv6_opt,
+        &ett_icmpv6_mar,
+        &ett_icmpv6_flag_prefix,
+        &ett_icmpv6_flag_map,
+        &ett_icmpv6_flag_pvd_id,
+        &ett_icmpv6_flag_route_info,
+        &ett_icmpv6_flag_earo,
+        &ett_icmpv6_flag_6lowpan,
+        &ett_icmpv6_flag_efo,
+        &ett_icmpv6_rpl_opt,
+        &ett_icmpv6_rpl_metric_type,
+        &ett_icmpv6_rpl_metric_flags,
+        &ett_icmpv6_rpl_metric_nsa_object,
+        &ett_icmpv6_rpl_metric_nsa_object_tlv_type,
+        &ett_icmpv6_rpl_metric_ne_object,
+        &ett_icmpv6_rpl_metric_hp_object,
+        &ett_icmpv6_rpl_metric_lql_object,
+        &ett_icmpv6_rpl_metric_lc_object,
+        &ett_icmpv6_rpl_flag_routing,
+        &ett_icmpv6_rpl_flag_config,
+        &ett_icmpv6_rpl_flag_transit,
+        &ett_icmpv6_rpl_flag_solicited,
+        &ett_icmpv6_rpl_flag_prefix,
+        &ett_icmpv6_rpl_route_discovery_flag,
+        &ett_icmpv6_rpl_route_discovery_addr_vec,
+        &ett_icmpv6_rpl_transit_pathctl,
+        &ett_icmpv6_rpl_p2p_dro_flag,
+        &ett_icmpv6_rpl_p2p_droack_flag,
+        &ett_icmpv6_flag_ni,
+        &ett_icmpv6_flag_rr,
+        &ett_icmpv6_rr_mp,
+        &ett_icmpv6_rr_up,
+        &ett_icmpv6_rr_up_flag_mask,
+        &ett_icmpv6_rr_up_flag_ra,
+        &ett_icmpv6_rr_up_flag,
+        &ett_icmpv6_rr_rm,
+        &ett_icmpv6_rr_rm_flag,
+        &ett_icmpv6_flag_mld,
+        &ett_icmpv6_flag_ra,
+        &ett_icmpv6_flag_na,
+        &ett_icmpv6_flag_mip6,
+        &ett_icmpv6_flag_fmip6,
+        &ett_icmpv6_flag_secure,
+        &ett_icmpv6_flag_rpl_dio,
+        &ett_icmpv6_flag_rpl_dao,
+        &ett_icmpv6_flag_rpl_daoack,
+        &ett_icmpv6_flag_rpl_cc,
+        &ett_icmpv6_opt_name,
+        &ett_icmpv6_cga_param_name,
+        &ett_icmpv6_mpl_seed_info,
+        &ett_icmpv6_mpl_seed_info_bm
+    };
+
+    static ei_register_info ei[] = {
+        { &ei_icmpv6_invalid_option_length, { "icmpv6.invalid_option_length", PI_MALFORMED, PI_ERROR, "Invalid Option Length", EXPFILL }},
+        { &ei_icmpv6_undecoded_option, { "icmpv6.undecoded.option", PI_UNDECODED, PI_NOTE, "Undecoded option", EXPFILL }},
+        { &ei_icmpv6_unknown_data, { "icmpv6.unknown_data.expert", PI_MALFORMED, PI_ERROR, "Unknown Data (not interpreted)", EXPFILL }},
+        { &ei_icmpv6_undecoded_rpl_option, { "icmpv6.undecoded.rpl_option", PI_UNDECODED, PI_NOTE, "Undecoded RPL Option", EXPFILL }},
+        { &ei_icmpv6_undecoded_type, { "icmpv6.undecoded.type", PI_UNDECODED, PI_NOTE, "Undecoded type", EXPFILL }},
+        { &ei_icmpv6_rr_pco_mp_matchlen, { "icmpv6.rr.pco.mp.matchlen.gt128", PI_PROTOCOL, PI_WARN, "MatchLen is greater than 128", EXPFILL }},
+        { &ei_icmpv6_rr_pco_mp_matchedlen, { "icmpv6.rr.pco.mp.matchedlen.gt128", PI_PROTOCOL, PI_WARN, "MatchedLen is greater than 128", EXPFILL }},
+        { &ei_icmpv6_checksum, { "icmpv6.checksum_bad.expert", PI_CHECKSUM, PI_WARN, "Bad checksum", EXPFILL }},
+        { &ei_icmpv6_resp_not_found, { "icmpv6.resp_not_found", PI_SEQUENCE, PI_WARN, "Response not found", EXPFILL }},
+        { &ei_icmpv6_rpl_unknown_metric, { "icmpv6.rpl.unknown.metric", PI_UNDECODED, PI_NOTE, "Unknown RPL metric/constraint type", EXPFILL }},
+        { &ei_icmpv6_rpl_p2p_hop_by_hop, { "icmpv6.rpl.p2p.hop_by_hop", PI_PROTOCOL, PI_WARN, "Reply MUST be set to one in order to establish a Hop-by-Hop Route", EXPFILL }},
+        { &ei_icmpv6_rpl_p2p_num_of_routes, { "icmpv6.rpl.p2p.num_of_routes", PI_PROTOCOL, PI_WARN, "This field MUST be set to zero when Hop-by-Hop Routes are being discovered", EXPFILL }},
+        { &ei_icmpv6_rpl_p2p_dro_rdo_zero, { "icmpv6.rpl.p2p.dro.rdo.zero", PI_PROTOCOL, PI_WARN, "This field MUST be set to zero when the P2P-RDO is included in a P2P-DRO", EXPFILL }},
+        { &ei_icmpv6_rpl_p2p_dro_zero, { "icmpv6.rpl.p2p.dro.zero", PI_PROTOCOL, PI_WARN, "This field MUST be set to zero", EXPFILL }},
+    };
+
+    expert_module_t* expert_icmpv6;
+
+    proto_icmpv6 = proto_register_protocol("Internet Control Message Protocol v6",
+                                           "ICMPv6", "icmpv6");
+    proto_register_field_array(proto_icmpv6, hf, array_length(hf));
+    proto_register_subtree_array(ett, array_length(ett));
+    expert_icmpv6 = expert_register_protocol(proto_icmpv6);
+    expert_register_field_array(expert_icmpv6, ei, array_length(ei));
+
+    icmpv6_handle = register_dissector("icmpv6", dissect_icmpv6, proto_icmpv6);
+    icmpv6_heur_subdissector_list = register_heur_dissector_list_with_description("icmpv6", "ICMPv6 Echo payload", proto_icmpv6);
+}
+
+void
+proto_reg_handoff_icmpv6(void)
+{
+
+    dissector_add_uint("ip.proto", IP_PROTO_ICMPV6, icmpv6_handle);
+
+    /*
+     * Get a handle for the IPv6 dissector.
+     */
+    ipv6_handle = find_dissector_add_dependency("ipv6", proto_icmpv6);
+    icmp_extension_handle = find_dissector("icmp_extension");
+}

@@ -40,11 +40,6 @@
 #define XCEPT_CODE_ANY  0
 #define XCEPT_BAD_ALLOC 1
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-enum { except_no_call, except_call };
 
 typedef struct {
     unsigned long except_group;
@@ -89,20 +84,10 @@ void except_setup_try(struct except_stacknode *,
 struct except_stacknode *except_pop(void);
 
 int except_init(void);
-void except_deinit(void);
  void except_rethrow(except_t *);
  void except_throw(long, long, const char *);
  void except_throwd(long, long, const char *, void *);
  void except_vthrowf(long group, long code, const char *fmt, va_list vl);
- void except_throwf(long, long, const char *, ...)
-    G_GNUC_PRINTF(3, 4);
-void (*except_unhandled_catcher(void (*)(except_t *)))(except_t *);
-extern unsigned long except_code(except_t *);
-extern unsigned long except_group(except_t *);
-extern const char *except_message(except_t *);
-extern void *except_data(except_t *);
-void *except_take_data(except_t *);
-void except_set_allocator(void *(*)(size_t), void (*)(void *));
 void *except_alloc(size_t);
 void except_free(void *);
 
@@ -111,9 +96,6 @@ void except_free(void *);
 #define except_message(E) ((E)->except_message)
 #define except_data(E) ((E)->except_dyndata)
 
-#ifdef __cplusplus
-}
-#endif
 
 #define except_cleanup_push(F, C)                               \
     {                                                           \
@@ -127,33 +109,10 @@ void except_free(void *);
             except_cl.except_func(except_cl.except_context);    \
     }
 
-#define except_checked_cleanup_pop(F, E)                        \
-            except_pop();                                       \
-        assert (except_cl.except_func == (F));                  \
-        if (E)                                                  \
-            except_cl.except_func(except_cl.except_context);    \
-    }
-
 
 /* --- Variants to allow nesting of except_cleanup_push w/o "shadowing" variables */
-#define except_cleanup_push_pfx(pfx, F, C)                      \
-    {                                                           \
-        struct except_stacknode pfx##_except_sn;                \
-        struct except_cleanup pfx##_except_cl;                  \
-        except_setup_clean(&pfx##_except_sn, &pfx##_except_cl, F, C)
 
-#define except_cleanup_pop_pfx(pfx, E)                          \
-        except_pop();                                           \
-        if (E)                                                  \
-            pfx##_except_cl.except_func(pfx##_except_cl.except_context);\
-    }
 
-#define except_checked_cleanup_pop_pfx(pfx, F, E)               \
-            except_pop();                                       \
-        assert (pfx##_except_cl.except_func == (F));            \
-        if (E)                                                  \
-            pfx##_except_cl.except_func(pfx##_except_cl.except_context);\
-    }
 /* ---------- */
 
 

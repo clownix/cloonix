@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.dash{stroke:#7a8695;stroke-width:1.2;fill:none;stroke-dasharray:4 3}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+</style>
+<rect width="900" height="420" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">Forty years of open source under one cloonix</text>
+<path class="lin" d="M40,220 L870,220"/>
+<path class="lin" d="M50,215 L50,225"/>
+<text x="50" y="240" text-anchor="middle" class="s">1985</text>
+<path class="lin" d="M152.5,215 L152.5,225"/>
+<text x="152.5" y="240" text-anchor="middle" class="s">1990</text>
+<path class="lin" d="M255,215 L255,225"/>
+<text x="255" y="240" text-anchor="middle" class="s">1995</text>
+<path class="lin" d="M357.5,215 L357.5,225"/>
+<text x="357.5" y="240" text-anchor="middle" class="s">2000</text>
+<path class="lin" d="M460,215 L460,225"/>
+<text x="460" y="240" text-anchor="middle" class="s">2005</text>
+<path class="lin" d="M562.5,215 L562.5,225"/>
+<text x="562.5" y="240" text-anchor="middle" class="s">2010</text>
+<path class="lin" d="M665,215 L665,225"/>
+<text x="665" y="240" text-anchor="middle" class="s">2015</text>
+<path class="lin" d="M767.5,215 L767.5,225"/>
+<text x="767.5" y="240" text-anchor="middle" class="s">2020</text>
+<path class="lin" d="M870,215 L870,225"/>
+<text x="870" y="240" text-anchor="middle" class="s">2025</text>
+<path class="dash" d="M91,220 L91,182"/>
+<circle cx="91" cy="220" r="5" fill="#c8a24a" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="50" y="154" width="82" height="32" rx="4"/>
+<text x="91" y="168" text-anchor="middle" class="b" style="font-size:10.5px">GNU screen</text>
+<text x="91" y="180" text-anchor="middle" class="s" style="font-size:9px">Laumann</text>
+<path class="dash" d="M111.5,220 L111.5,258"/>
+<circle cx="111.5" cy="220" r="5" fill="#27ae60" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="49.5" y="258" width="124" height="32" rx="4"/>
+<text x="111.5" y="272" text-anchor="middle" class="b" style="font-size:10.5px">libpcap, tcpdump</text>
+<text x="111.5" y="284" text-anchor="middle" class="s" style="font-size:9px">LBL</text>
+<path class="dash" d="M214,220 L214,182"/>
+<circle cx="214" cy="220" r="5" fill="#c0392b" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="187" y="154" width="54" height="32" rx="4"/>
+<text x="214" y="168" text-anchor="middle" class="b" style="font-size:10.5px">Debian</text>
+<text x="214" y="180" text-anchor="middle" class="s" style="font-size:9px">Murdock</text>
+<path class="dash" d="M255,220 L255,258"/>
+<circle cx="255" cy="220" r="5" fill="#1b6535" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="218.2" y="258" width="73.6" height="32" rx="4"/>
+<text x="255" y="272" text-anchor="middle" class="b" style="font-size:10.5px">SLiRP</text>
+<text x="255" y="284" text-anchor="middle" class="s" style="font-size:9px">Gasparovski</text>
+<path class="dash" d="M316.5,220 L316.5,182"/>
+<circle cx="316.5" cy="220" r="5" fill="#27ae60" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="282.5" y="154" width="68" height="32" rx="4"/>
+<text x="316.5" y="168" text-anchor="middle" class="b" style="font-size:10.5px">Ethereal</text>
+<text x="316.5" y="180" text-anchor="middle" class="s" style="font-size:9px">Combs</text>
+<path class="dash" d="M316.5,220 L316.5,296"/>
+<circle cx="316.5" cy="220" r="5" fill="#3498db" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="288.1" y="296" width="56.8" height="32" rx="4"/>
+<text x="316.5" y="310" text-anchor="middle" class="b" style="font-size:10.5px">VNC</text>
+<text x="316.5" y="322" text-anchor="middle" class="s" style="font-size:9px">Olivetti</text>
+<path class="dash" d="M316.5,220 L316.5,144"/>
+<circle cx="316.5" cy="220" r="5" fill="#e94560" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="271.3" y="116" width="90.4" height="32" rx="4"/>
+<text x="316.5" y="130" text-anchor="middle" class="b" style="font-size:10.5px">OpenSSL</text>
+<text x="316.5" y="142" text-anchor="middle" class="s" style="font-size:9px">SSLeay of 1995</text>
+<path class="dash" d="M378,220 L378,334"/>
+<circle cx="378" cy="220" r="5" fill="#555555" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="324" y="334" width="108" height="32" rx="4"/>
+<text x="378" y="348" text-anchor="middle" class="b" style="font-size:10.5px">bridge of linux</text>
+<text x="378" y="360" text-anchor="middle" class="s" style="font-size:9px">Buytenhek</text>
+<path class="dash" d="M419,220 L419,258"/>
+<circle cx="419" cy="220" r="5" fill="#8080ff" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="393.4" y="258" width="51.2" height="32" rx="4"/>
+<text x="419" y="272" text-anchor="middle" class="b" style="font-size:10.5px">QEMU</text>
+<text x="419" y="284" text-anchor="middle" class="s" style="font-size:9px">Bellard</text>
+<path class="dash" d="M439.5,220 L439.5,182"/>
+<circle cx="439.5" cy="220" r="5" fill="#c8a24a" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="413.9" y="154" width="51.2" height="32" rx="4"/>
+<text x="439.5" y="168" text-anchor="middle" class="b" style="font-size:10.5px">dtach</text>
+<text x="439.5" y="180" text-anchor="middle" class="s" style="font-size:9px">Crigler</text>
+<path class="dash" d="M480.5,220 L480.5,144"/>
+<circle cx="480.5" cy="220" r="5" fill="#8080ff" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="457.7" y="116" width="45.6" height="32" rx="4"/>
+<text x="480.5" y="130" text-anchor="middle" class="b" style="font-size:10.5px">KVM</text>
+<text x="480.5" y="142" text-anchor="middle" class="s" style="font-size:9px">Kivity</text>
+<path class="dash" d="M501,220 L501,258"/>
+<circle cx="501" cy="220" r="5" fill="#8080ff" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="474" y="258" width="54" height="32" rx="4"/>
+<text x="501" y="272" text-anchor="middle" class="b" style="font-size:10.5px">virtio</text>
+<text x="501" y="284" text-anchor="middle" class="s" style="font-size:9px">Russell</text>
+<path class="dash" d="M501,220 L501,106"/>
+<circle cx="501" cy="220" r="5" fill="#6666cc" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="461.4" y="78" width="79.2" height="32" rx="4"/>
+<text x="501" y="92" text-anchor="middle" class="b" style="font-size:10.5px">cgroups</text>
+<text x="501" y="104" text-anchor="middle" class="s" style="font-size:9px">Menage, Seth</text>
+<path class="dash" d="M562.5,220 L562.5,182"/>
+<circle cx="562.5" cy="220" r="5" fill="#3498db" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="539" y="154" width="47" height="32" rx="4"/>
+<text x="562.5" y="168" text-anchor="middle" class="b" style="font-size:10.5px">noVNC</text>
+<text x="562.5" y="180" text-anchor="middle" class="s" style="font-size:9px">Martin</text>
+<path class="dash" d="M624,220 L624,258"/>
+<circle cx="624" cy="220" r="5" fill="#6666cc" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="597" y="258" width="54" height="32" rx="4"/>
+<text x="624" y="272" text-anchor="middle" class="b" style="font-size:10.5px">Docker</text>
+<text x="624" y="284" text-anchor="middle" class="s" style="font-size:9px">Hykes</text>
+<path class="dash" d="M644.5,220 L644.5,182"/>
+<circle cx="644.5" cy="220" r="5" fill="#3498db" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="610.5" y="154" width="68" height="32" rx="4"/>
+<text x="644.5" y="168" text-anchor="middle" class="b" style="font-size:10.5px">xterm.js</text>
+<text x="644.5" y="180" text-anchor="middle" class="s" style="font-size:9px">SourceLair</text>
+<path class="dash" d="M726.5,220 L726.5,144"/>
+<circle cx="726.5" cy="220" r="5" fill="#c0392b" stroke="#ffffff" stroke-width="1.5"/>
+<rect class="wbox" x="685.5" y="116" width="82" height="32" rx="4"/>
+<text x="726.5" y="130" text-anchor="middle" class="b" style="font-size:10.5px">mmdebstrap</text>
+<text x="726.5" y="142" text-anchor="middle" class="s" style="font-size:9px">Schauer</text>
+<circle cx="60" cy="404" r="5" fill="#8080ff" stroke="#ffffff" stroke-width="1.5"/>
+<text x="69" y="408" class="s">kvm</text>
+<circle cx="144" cy="404" r="5" fill="#6666cc" stroke="#ffffff" stroke-width="1.5"/>
+<text x="153" y="408" class="s">cnt</text>
+<circle cx="228" cy="404" r="5" fill="#555555" stroke="#ffffff" stroke-width="1.5"/>
+<text x="237" y="408" class="s">lan</text>
+<circle cx="312" cy="404" r="5" fill="#1b6535" stroke="#ffffff" stroke-width="1.5"/>
+<text x="321" y="408" class="s">nat</text>
+<circle cx="396" cy="404" r="5" fill="#27ae60" stroke="#ffffff" stroke-width="1.5"/>
+<text x="405" y="408" class="s">capture</text>
+<circle cx="480" cy="404" r="5" fill="#e94560" stroke="#ffffff" stroke-width="1.5"/>
+<text x="489" y="408" class="s">the two ports</text>
+<circle cx="564" cy="404" r="5" fill="#c8a24a" stroke="#ffffff" stroke-width="1.5"/>
+<text x="573" y="408" class="s">console</text>
+<circle cx="648" cy="404" r="5" fill="#3498db" stroke="#ffffff" stroke-width="1.5"/>
+<text x="657" y="408" class="s">browser</text>
+<circle cx="732" cy="404" r="5" fill="#c0392b" stroke="#ffffff" stroke-width="1.5"/>
+<text x="741" y="408" class="s">guest images</text>
+</svg>

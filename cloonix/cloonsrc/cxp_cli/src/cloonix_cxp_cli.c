@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The host end of the cloonix exec pipe: ssh, scp and get. */
 
 #include <stdio.h>
@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <termios.h>
 #include <sys/types.h>
@@ -21,8 +22,10 @@
 #include <openssl/evp.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include "own_crypto.h"
 
 #include "glob_common.h"
+#include "net_bytes.h"
 #include "cxp_wire.h"
 
 #define DOORS_HDR       (16 + MSG_DIGEST_LEN)
@@ -51,27 +54,11 @@ static const EVP_MD *g_md;
 static int g_sock = -1;
 static SSL *g_ssl;
 static int g_nb_pkt;
+/* DOORS_UNSIGNED: asked, then the server does it */
+static int g_bare;
 static volatile sig_atomic_t g_winch;
 static struct termios g_saved_tio;
 static int g_tio_saved;
-
-static int write_all(int fd, const void *buf, int len)
-{
-  const char *p = (const char *) buf;
-  int done = 0, n;
-  while (done < len)
-    {
-    n = write(fd, p + done, len - done);
-    if (n <= 0)
-      {
-      if ((n < 0) && (errno == EINTR))
-        continue;
-      return -1;
-      }
-    done += n;
-    }
-  return 0;
-}
 
 static int sock_write(const void *buf, int len)
 {
@@ -87,6 +74,12 @@ static int sock_write(const void *buf, int len)
     done += n;
     }
   return 0;
+}
+
+static int sock_room(void)
+{
+  struct pollfd p = { g_sock, POLLOUT, 0 };
+  return poll(&p, 1, 0) != 0;
 }
 
 static int sock_read(void *buf, int len)
@@ -139,9 +132,14 @@ static int doors_tx(int type, int val, const char *payload, int len)
   head[i++] = (type >> 8) & 0xFF; head[i++] = type & 0xFF;
   head[i++] = (val >> 8)  & 0xFF; head[i++] = val & 0xFF;
   head[i++] = (g_nb_pkt >> 8) & 0xFF; head[i++] = g_nb_pkt & 0xFF;
-  md = HMAC(g_md, g_key, MSG_DIGEST_LEN,
-            (const unsigned char *) payload, (unsigned int) len, NULL, &md_len);
-  memcpy(head + i, md, MSG_DIGEST_LEN);
+  if (g_bare)
+    memset(head + i, 0, MSG_DIGEST_LEN);
+  else
+    {
+    md = HMAC(g_md, g_key, MSG_DIGEST_LEN, (const unsigned char *) payload,
+              (unsigned int) len, NULL, &md_len);
+    memcpy(head + i, md, MSG_DIGEST_LEN);
+    }
   i += MSG_DIGEST_LEN;
   head[i++] = 0xDE; head[i++] = 0xCA;
   if (sock_write(head, DOORS_HDR))
@@ -185,7 +183,7 @@ static int doors_feed(const char *data, int len)
       return 0;
     if ((b[0] != 0xCA) || (b[1] != 0xFE))
       return -1;
-    plen = (b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7];
+    plen = (int) get32(b + 4);
     type = (b[8] << 8) | b[9];
     val  = (b[10] << 8) | b[11];
     (void) type;
@@ -233,7 +231,7 @@ static int cxp_next(int *op, char **payload, int *plen)
   unsigned char *b = (unsigned char *) g_strm_buf;
   if (g_strm_len < 5)
     return 0;
-  tot = (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+  tot = (int) get32(b);
   if ((tot < 1) || (tot > 4 * 1024 * 1024))
     return -1;
   if (g_strm_len < 4 + tot)
@@ -356,15 +354,33 @@ static void send_winch(void)
   cxp_tx(OP_WINCH, msg, (int) strlen(msg));
 }
 
+/* the word of doorways, said to who reads it; cloonix_client.py has them too */
+static const char *leg_refused(const char *why, int len)
+{
+  if ((len == 17) && (!strncmp(why, "KO_name_not_found", len)))
+    return ", no machine of that name in the net, or one with no agent: "
+           "its Console, in the canvas";
+  if ((len == 16) && (!strncmp(why, "KO_ping_to_agent", len)))
+    return ", its agent does not answer: it boots still, or "
+           "\"cloonix cli <net> why\" says more";
+  if ((len == 17) && (!strncmp(why, "KO_bad_connection", len)))
+    return ", its agent is not connected yet: it boots still, or "
+           "\"cloonix cli <net> why\" says more";
+  return "";
+}
+
 int main(int argc, char **argv)
 {
-  char req[512], msg[8192], cmd[4096], esc[8192];
-  char buf[16384];
-  int i, n, op, plen, exit_code = 0, linked = 0, done = 0;
-  int stdin_open = 1;
+  char req[512], cmd[4096], esc[6 * sizeof(cmd) + 8], msg[sizeof(esc) + 32];
+  static char buf[MAX_DOORS_BUF - DOORS_HDR - 5];
+  int i, n, op, plen, exit_code = 255, linked = 0, done = 0;
+  int stdin_open = 1, full = 0, room = 200000;
   char *payload, *passwd;
   struct winsize ws;
+  sigset_t winch_set, open_set;
 
+  /* the mask pselect waits under: the one this process started with */
+  sigprocmask(SIG_BLOCK, NULL, &open_set);
   if (argc < 4)
     {
     fprintf(stderr,
@@ -404,8 +420,13 @@ int main(int argc, char **argv)
 
   n = snprintf(req, sizeof(req),
                "DBSSH_CLI_DOORS_REQ name=%s cookie=%s" CLOONIX_WIRE_VERSION_FMT,
-               argv[3], CXP_COOKIE, CLOONIX_WIRE_VERSION);
-  if (doors_tx(DOORS_TYPE_DBSSH, DOORS_VAL_INIT_LINK, req, n + 1))
+               argv[3], CXP_COOKIE, CLOONIX_WIRE_VERSION) + 1;
+  if ((argv[1][0] == '/') && (n + sizeof(DOORS_UNSIGNED) < sizeof(req)))
+    {
+    memcpy(req + n - 1, DOORS_UNSIGNED, sizeof(DOORS_UNSIGNED) - 1);
+    n += sizeof(DOORS_UNSIGNED) - 2;
+    }
+  if (doors_tx(DOORS_TYPE_DBSSH, DOORS_VAL_INIT_LINK, req, n))
     {
     fprintf(stderr, "cannot send the leg request\n");
     return 1;
@@ -427,17 +448,34 @@ int main(int argc, char **argv)
     b = (unsigned char *) g_doors_buf;
     if (g_doors_len >= DOORS_HDR)
       {
-      int lp = (b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7];
+      int lp = (int) get32(b + 4);
       int val = (b[10] << 8) | b[11];
+      if ((lp < 0) || (lp > MAX_DOORS_BUF))
+        {
+        fprintf(stderr, "cloonix answered the leg request for %s with a "
+                "frame of %d bytes, %d at most\n", argv[3], lp, MAX_DOORS_BUF);
+        return 1;
+        }
       if (g_doors_len >= DOORS_HDR + lp)
         {
         if (val == DOORS_VAL_LINK_KO)
           {
-          fprintf(stderr, "cloonix refused the leg to %s\n", argv[3]);
+          /* the reason, the first word of the answer: KO_<why> */
+          int len = 0;
+          char *why = g_doors_buf + DOORS_HDR;
+          while ((len < lp) && (len < 80) && (why[len] > 0x20) &&
+                 (why[len] < 0x7f))
+            len++;
+          fprintf(stderr, "cloonix refused the leg to %s%s%.*s%s\n", argv[3],
+                  len ? ": " : "", len, why, leg_refused(why, len));
           return 1;
           }
         if (val == DOORS_VAL_LINK_OK)
+          {
           linked = 1;
+          for (i = 0; (i < MSG_DIGEST_LEN) && (!b[14 + i]); i++);
+          g_bare = ((argv[1][0] == '/') && (i == MSG_DIGEST_LEN));
+          }
         else if (val != DOORS_VAL_NONE)
           {
           /* Anything else here means the two ends do not agree on what the
@@ -456,12 +494,19 @@ int main(int argc, char **argv)
     }
 
   cmd[0] = 0;
-  for (i = 4; i < argc; i++)
+  for (i = 4, n = 0; i < argc; i++)
     {
-    if (cmd[0])
-      strncat(cmd, " ", sizeof(cmd) - strlen(cmd) - 1);
-    strncat(cmd, argv[i], sizeof(cmd) - strlen(cmd) - 1);
+    n += snprintf(cmd + n, sizeof(cmd) - n, "%s%s", n ? " " : "", argv[i]);
+    if (n >= (int) sizeof(cmd))
+      {
+      fprintf(stderr, "a command of more than %d bytes, refused\n",
+              (int) sizeof(cmd) - 1);
+      return 1;
+      }
     }
+  /* no terminal here: a shell that reads its lines and ends with them */
+  if ((!cmd[0]) && (!isatty(0)))
+    snprintf(cmd, sizeof(cmd), "exec $(command -v bash || echo sh)");
   cxp_json_escape(cmd, esc, sizeof(esc));
 
   if (cmd[0])
@@ -494,24 +539,40 @@ int main(int argc, char **argv)
         atexit(restore_tio);
         }
       }
+    /* blocked but in pselect: a resize is never left for the next one */
     signal(SIGWINCH, on_winch);
+    sigemptyset(&winch_set);
+    sigaddset(&winch_set, SIGWINCH);
+    sigprocmask(SIG_BLOCK, &winch_set, NULL);
     }
 
   signal(SIGPIPE, SIG_IGN);
+  /* wider than two frames, so that one goes whole when it has some room */
+  setsockopt(g_sock, SOL_SOCKET, SO_SNDBUF, &room, sizeof(room));
 
   while (!done)
     {
-    fd_set rfds;
+    fd_set rfds, wfds;
     int maxfd = g_sock;
+    if (g_winch)
+      {
+      g_winch = 0;
+      send_winch();
+      }
     FD_ZERO(&rfds);
+    FD_ZERO(&wfds);
     FD_SET(g_sock, &rfds);
-    if (stdin_open)
+    /* a command that waits for its output to be read takes no more input:
+       waiting in a write here would lock both */
+    if (full)
+      FD_SET(g_sock, &wfds);
+    else if (stdin_open)
       FD_SET(0, &rfds);
     /* A tls record already decrypted is not seen by select. */
     if ((g_ssl) && (SSL_pending(g_ssl) > 0))
       {
-      struct timeval tv = {0, 0};
-      if (select(maxfd + 1, &rfds, NULL, NULL, &tv) < 0)
+      struct timespec tv = {0, 0};
+      if (pselect(maxfd + 1, &rfds, &wfds, NULL, &tv, &open_set) < 0)
         {
         if (errno == EINTR)
           continue;
@@ -519,20 +580,17 @@ int main(int argc, char **argv)
         }
       FD_SET(g_sock, &rfds);
       }
-    else if (select(maxfd + 1, &rfds, NULL, NULL, NULL) < 0)
+    else if (pselect(maxfd + 1, &rfds, &wfds, NULL, NULL, &open_set) < 0)
       {
       if (errno == EINTR)
-        {
-        if (g_winch)
-          {
-          g_winch = 0;
-          send_winch();
-          }
         continue;
-        }
       break;
       }
-    if ((stdin_open) && (FD_ISSET(0, &rfds)))
+    if (FD_ISSET(g_sock, &wfds))
+      full = 0;
+    if (FD_ISSET(0, &rfds) && (!sock_room()))
+      full = 1;
+    else if (FD_ISSET(0, &rfds))
       {
       n = read(0, buf, sizeof(buf));
       if (n > 0)
@@ -549,7 +607,11 @@ int main(int argc, char **argv)
       {
       n = sock_read(buf, sizeof(buf));
       if (n <= 0)
+        {
+        restore_tio();
+        fprintf(stderr, "cloonix closed the leg to %s\n", argv[3]);
         break;
+        }
       if (doors_feed(buf, n))
         {
         fprintf(stderr, "bad frame from cloonix\n");
@@ -591,7 +653,6 @@ int main(int argc, char **argv)
           {
           write_all(2, payload, plen);
           write_all(2, "\n", 1);
-          exit_code = 255;
           done = 1;
           }
         cxp_pop(plen);

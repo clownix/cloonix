@@ -1,318 +1,351 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* bulk for the canvas and for dump images, read by a thread: a busy disk, */
+/* a bulk on a slow or remote filesystem never holds the loop. The loop */
+/* asks a walk, the thread fills g_scan, the loop looks for its end every */
+/* 20 ms and reads g_scan only between two walks: no fd for it. */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <pwd.h>
-#include <dirent.h>
-#include <errno.h>
-#include <stdint.h>
-#include <sys/stat.h>
-#include <sys/sysmacros.h>
+#include <signal.h>
+#include <pthread.h>
 
 #include "io_clownix.h"
-#include "commun_daemon.h"
 #include "rpc_clownix.h"
 #include "cfg_store.h"
 #include "event_subscriber.h"
 #include "llid_trace.h"
-#include "utils_cmd_line_maker.h"
-#include "targz.h"
+#include "bulk_scan.h"
+#include "slowperiodic.h"
+#include "uml_clownix_switch.h"
 
-static int ends_with_suffix(char *str, char *suffix)
-{
-  int result = 0;
-  size_t lenstr, lensuffix;
-  if (!str || !suffix)
-    KOUT(" ");
-  lenstr = strlen(str);
-  lensuffix = strlen(suffix);
-  if ((lenstr==0) || (lensuffix==0))
-    KOUT("ERROR %lu %lu", lenstr, lensuffix);
-  if (lensuffix < lenstr)
-    result = (strncmp(str + lenstr - lensuffix, suffix, lensuffix) == 0);
-  return result;
-}
+/* the beat of the waits, the walk every 10 beats, a dump images answered
+   within SCAN_WAIT_MS by a walk begun after it; its end looked for each
+   TAKE_BEAT */
+#define SCAN_BEAT     100
+#define SCAN_EVERY    10
+#define SCAN_WAIT_MS  10000
+#define TAKE_BEAT     2
+#define OWNERS        16
 
-static int is_duplicate(t_slowperiodic *slowperiodic, char *name, int max)
+typedef struct t_img_req
 {
-  int i, result = 0;
-  for (i=0; i<max; i++)
+  int llid;
+  int tid;
+  int in_walk;
+  unsigned long asked_ms;
+  struct t_img_req *next;
+} t_img_req;
+
+static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
+/* under g_mx */
+static int g_asked;
+static int g_ready;
+static t_bulk_scan g_scan;
+
+static int g_thread_on;
+static int g_take_on;
+static int g_walking;
+static unsigned long g_walk_ms;
+static int g_stuck_said;
+static t_img_req *g_head_req;
+static char g_bulk[MAX_PATH_LEN];
+static char g_bulk_host[MAX_PATH_LEN];
+static char g_runner[MAX_NAME_LEN];
+static int g_nb_said;
+static char g_said[BULK_NOTES][MAX_PATH_LEN];
+
+static void *walk_thread(void *unused)
+{
+  (void) unused;
+  pthread_mutex_lock(&g_mx);
+  for (;;)
     {
-    if (!strcmp(slowperiodic[i].name, name))
-      result = 1;
+    while (!g_asked)
+      pthread_cond_wait(&g_cv, &g_mx);
+    g_asked = 0;
+    pthread_mutex_unlock(&g_mx);
+    bulk_scan(&g_scan, g_bulk, g_bulk_host);
+    pthread_mutex_lock(&g_mx);
+    g_ready = 1;
     }
-  return result;
+  return NULL;
 }
 
-/* A cnt rootfs is a directory with the shell crun starts; no init needed, */
-/* cloonixsbininit is the host copy. Anything else under bulk is skipped. */
-static int has_cnt_rootfs(char *bulk, char *image)
+/* A fork keeps no thread: the next walk starts another, a walk lost is
+   asked again. */
+static void atfork_child(void)
 {
-  int i, result = 0;
-  struct stat sb;
-  char target[MAX_PATH_LEN];
-  char *shell[2] = {"bin/sh", "usr/bin/sh"};
-  if (!strcmp(image, "self_rootfs"))
-    return 1;
-  for (i=0; i<2; i++)
+  t_img_req *r;
+  pthread_mutex_init(&g_mx, NULL);
+  pthread_cond_init(&g_cv, NULL);
+  g_asked = 0;
+  g_ready = 0;
+  g_thread_on = 0;
+  g_walking = 0;
+  for (r = g_head_req; r; r = r->next)
+    r->in_walk = 0;
+}
+
+/* Said once while it lasts, again if it comes back. */
+static void notes_say(t_bulk_scan *s)
+{
+  int i, j, known;
+  for (i = 0; i < s->nb_notes; i++)
     {
-    memset(target, 0, MAX_PATH_LEN);
-    snprintf(target, MAX_PATH_LEN-1, "%s/%s/%s", bulk, image, shell[i]);
-    if (lstat(target, &sb))
+    for (known = 0, j = 0; (!known) && (j < g_nb_said); j++)
+      known = !strcmp(g_said[j], s->notes[i]);
+    if (known)
       continue;
-    if (((sb.st_mode & S_IFMT) == S_IFLNK) ||
-        ((sb.st_mode & S_IFMT) == S_IFREG))
-      {
-      result = 1;
-      break;
-      }
-    KERR("ERROR BAD SHELL %s/%s/%s", bulk, image, shell[i]);
+    if (s->note_level[i] == BULK_ERROR)
+      KERR("ERROR reading bulk: %s", s->notes[i]);
+    else if (s->note_level[i] == BULK_WARNING)
+      KERR("WARNING reading bulk: %s", s->notes[i]);
+    else
+      KTRC("reading bulk: %s", s->notes[i]);
     }
-  if (result == 0)
-    KTRC("%s/%s has no /bin/sh, not a container rootfs", bulk, image);
-  return result;
+  g_nb_said = s->nb_notes;
+  for (i = 0; i < s->nb_notes; i++)
+    memcpy(g_said[i], s->notes[i], MAX_PATH_LEN);
 }
 
-static int entry_is_reg(char *dir, struct dirent *ent)
+/* A list at its bound: said when it gets there, again once it was below. */
+static void bound_said(int *said, int full, char *what)
 {
-  struct stat sb;
-  char full[MAX_PATH_LEN];
-  if (ent->d_type == DT_REG)
-    return 1;
-  if (ent->d_type != DT_UNKNOWN)
-    return 0;
-  snprintf(full, MAX_PATH_LEN-1, "%s/%s", dir, ent->d_name);
-  if (lstat(full, &sb) != 0)
-    return 0;
-  return S_ISREG(sb.st_mode) ? 1 : 0;
+  if (full && !(*said))
+    KERR("WARNING bulk: %s, %d names listed, the most: the others are "
+         "not shown", what, MAX_BULK_FILES-1);
+  *said = full;
 }
 
-static int entry_is_dir(char *dir, struct dirent *ent)
+/* getpwuid in the loop, once for a uid that has a name */
+static void owner_name(long uid, char *owner)
 {
-  struct stat sb;
-  char full[MAX_PATH_LEN];
-  if (ent->d_type == DT_DIR)
-    return 1;
-  if (ent->d_type != DT_UNKNOWN)
-    return 0;
-  snprintf(full, MAX_PATH_LEN-1, "%s/%s", dir, ent->d_name);
-  if (lstat(full, &sb) != 0)
-    return 0;
-  return S_ISDIR(sb.st_mode) ? 1 : 0;
-}
-
-static void helper_get_cnt(char *path,
-                           t_slowperiodic **slowperiodic,
-                           int *nb, int max)
-{
-  DIR *dirptr;
-  struct dirent *ent;
-  dirptr = opendir(path);
-  if (dirptr != NULL)
-    {
-    while ((ent = readdir(dirptr)) != NULL)
-      {
-      if (strlen(ent->d_name) == 0)
-        {
-        KERR("ERROR %s", path);
-        continue;
-        }
-      if (ent->d_name[0] == '.')
-        continue;
-      if (entry_is_dir(path, ent))
-        {
-        if (has_cnt_rootfs(path, ent->d_name))
-          {
-          if (!is_duplicate(*slowperiodic, ent->d_name, *nb))
-            {
-            strncpy((*slowperiodic)[*nb].name, ent->d_name, MAX_NAME_LEN-1);
-            *nb += 1;
-            }
-          }
-        }
-      if (*nb >= max)
-        break;
-      }
-    if (closedir(dirptr))
-      KOUT("%d", errno);
-    }
-}
-
-static int get_bulk_files_cnt(t_slowperiodic **slowperiodic)
-{ 
-  int max = (MAX_BULK_FILES-1), nb = 0, len = max * sizeof(t_slowperiodic);
-  *slowperiodic=(t_slowperiodic *)clownix_malloc(len, 39);
-  memset(*slowperiodic, 0, len);
-  helper_get_cnt(cfg_get_bulk(), slowperiodic, &nb, max);
-  helper_get_cnt(cfg_get_bulk_host(), slowperiodic, &nb, max);
-  return nb;
-}
-
-static void helper_get(char *path,
-                       t_slowperiodic **slowperiodic,
-                       char *suffix, int *nb, int max)
-{
-  DIR *dirptr;
-  struct dirent *ent;
-  dirptr = opendir(path);
-  if (dirptr != NULL)
-    {
-    while ((ent = readdir(dirptr)) != NULL)
-      {
-      if (strlen(ent->d_name) == 0)
-        {
-        KERR("ERROR %s %s", path, suffix);
-        continue;
-        }
-      if (!strcmp(ent->d_name, "."))
-        continue;
-      if (!strcmp(ent->d_name, ".."))
-        continue;
-      if (entry_is_reg(path, ent))
-        {
-        if (ends_with_suffix(ent->d_name, suffix))
-          {
-          if (!is_duplicate(*slowperiodic, ent->d_name, *nb))
-            {
-            strncpy((*slowperiodic)[*nb].name, ent->d_name, MAX_NAME_LEN-1);
-            *nb += 1;
-            }
-          }
-        }
-      if (*nb >= max)
-        break;
-      }
-    if (closedir(dirptr))
-      KOUT("%d", errno);
-    }
-}
-
-static int get_bulk_files(t_slowperiodic **slowperiodic, char *suffix)
-{
-  int max = (MAX_BULK_FILES-1), nb = 0, len = max * sizeof(t_slowperiodic);
-  *slowperiodic=(t_slowperiodic *)clownix_malloc(len, 39);
-  memset(*slowperiodic, 0, len);
-  helper_get(cfg_get_bulk(), slowperiodic, suffix, &nb, max);
-  helper_get(cfg_get_bulk_host(), slowperiodic, suffix, &nb, max);
-  return nb;
-}
-
-/* Owner of the tree: usr/ of a directory (its top may differ), the file for a qcow2. */
-static void owner_of(char *bulk, char *name, int is_dir, char *owner)
-{
-  struct stat sb;
+  static long uids[OWNERS];
+  static char names[OWNERS][MAX_NAME_LEN];
+  static int nb;
   struct passwd *pw;
-  char path[MAX_PATH_LEN];
-  int rc;
+  int i;
+  for (i = 0; i < nb; i++)
+    if (uids[i] == uid)
+      {
+      memcpy(owner, names[i], MAX_NAME_LEN);
+      return;
+      }
   memset(owner, 0, MAX_NAME_LEN);
-  snprintf(path, MAX_PATH_LEN-1, "%s/%s/usr", bulk, name);
-  rc = is_dir ? stat(path, &sb) : -1;
-  if (rc)
+  pw = getpwuid((uid_t) uid);
+  if (!pw)
     {
-    snprintf(path, MAX_PATH_LEN-1, "%s/%s", bulk, name);
-    rc = stat(path, &sb);
-    }
-  if (rc)
-    {
-    KERR("WARNING %s/%s: owner unreadable, %s", bulk, name, strerror(errno));
-    strncpy(owner, "?", MAX_NAME_LEN-1);
+    snprintf(owner, MAX_NAME_LEN, "uid%ld", uid);
     return;
     }
-  pw = getpwuid(sb.st_uid);
-  if (pw)
-    strncpy(owner, pw->pw_name, MAX_NAME_LEN-1);
-  else
-    snprintf(owner, MAX_NAME_LEN-1, "uid%d", sb.st_uid);
+  strncpy(owner, pw->pw_name, MAX_NAME_LEN-1);
+  if (nb < OWNERS)
+    {
+    uids[nb] = uid;
+    memcpy(names[nb], owner, MAX_NAME_LEN);
+    nb += 1;
+    }
 }
 
-static int owned_list(char *bulk, t_image_item *items, int nb, int max)
+static void req_free(t_img_req *r)
 {
-  t_slowperiodic *lst;
-  int i, n, len = max * sizeof(t_slowperiodic);
-  lst = (t_slowperiodic *) clownix_malloc(len, 39);
-  memset(lst, 0, len);
-  n = 0;
-  helper_get_cnt(bulk, &lst, &n, max);
-  for (i=0; (i<n) && (nb<max); i++, nb++)
-    {
-    strcpy(items[nb].kind, targz_is_extracted_name(lst[i].name) ?
-                           "targz" : "cnt");
-    strncpy(items[nb].name, lst[i].name, MAX_NAME_LEN-1);
-    owner_of(bulk, lst[i].name, 1, items[nb].owner);
-    }
-  memset(lst, 0, len);
-  n = 0;
-  helper_get(bulk, &lst, ".tar.gz", &n, max);
-  for (i=0; (i<n) && (nb<max); i++, nb++)
-    {
-    strcpy(items[nb].kind, "tar.gz");
-    strncpy(items[nb].name, lst[i].name, MAX_NAME_LEN-1);
-    owner_of(bulk, lst[i].name, 0, items[nb].owner);
-    }
-  memset(lst, 0, len);
-  n = 0;
-  helper_get(bulk, &lst, ".qcow2", &n, max);
-  for (i=0; (i<n) && (nb<max); i++, nb++)
-    {
-    strcpy(items[nb].kind, "qcow2");
-    strncpy(items[nb].name, lst[i].name, MAX_NAME_LEN-1);
-    owner_of(bulk, lst[i].name, 0, items[nb].owner);
-    }
-  clownix_free(lst, __FUNCTION__);
-  return nb;
+  t_img_req **p;
+  for (p = &g_head_req; *p && (*p != r); p = &((*p)->next));
+  if (*p)
+    *p = r->next;
+  clownix_free(r, __FUNCTION__);
 }
 
-/* Everything add can take, with its owner: bulk then bulk_host. */
-int slowperiodic_images(t_image_item **items)
-{
-  int max = (MAX_BULK_FILES-1), nb;
-  *items = (t_image_item *) clownix_malloc(max * sizeof(t_image_item), 39);
-  memset(*items, 0, max * sizeof(t_image_item));
-  nb = owned_list(cfg_get_bulk(), *items, 0, max);
-  if (strcmp(cfg_get_bulk(), cfg_get_bulk_host()))
-    nb = owned_list(cfg_get_bulk_host(), *items, nb, max);
-  return nb;
-}
+static void kick(void);
 
-static void action_send_slowperiodic(void)
+static void deliver(t_bulk_scan *s)
 {
-  int llid, tid, prev_llid = 0, nb_qcow2, nb_cnt;
-  t_slowperiodic *slowperiodic_qcow2;
-  t_slowperiodic *slowperiodic_cnt;
-  nb_qcow2 = get_bulk_files(&slowperiodic_qcow2, ".qcow2");
-  nb_cnt = get_bulk_files_cnt(&slowperiodic_cnt);
+  static int said_qcow2, said_cnt, said_images;
+  int i, llid, tid, prev_llid = 0;
+  t_img_req *r, *next;
+  if (g_stuck_said)
+    KERR("WARNING the read of bulk ended after %lu ms",
+         cloonix_get_msec() - g_walk_ms);
+  g_stuck_said = 0;
+  g_walking = 0;
+  notes_say(s);
+  bound_said(&said_qcow2, s->full_qcow2, "the kvm images of the canvas");
+  bound_said(&said_cnt, s->full_cnt, "the cnt images of the canvas");
+  bound_said(&said_images, s->full_images, "dump images");
   while (llid_get_event2llid(sub_evt_slowperiodic, prev_llid, &llid, &tid))
     {
     prev_llid = llid;
-    if (msg_exist_channel(llid))
-      {
-      if (nb_qcow2)
-        send_slowperiodic_qcow2(llid, tid, nb_qcow2, slowperiodic_qcow2);
-      if (nb_cnt)
-        send_slowperiodic_cnt(llid, tid, nb_cnt, slowperiodic_cnt);
-      }
-    else
+    if (!msg_exist_channel(llid))
       KERR("WARNING slowperiodic subscriber llid %d has no channel", llid);
+    else
+      {
+      if (s->nb_qcow2)
+        send_slowperiodic_qcow2(llid, tid, s->nb_qcow2, s->qcow2);
+      if (s->nb_cnt)
+        send_slowperiodic_cnt(llid, tid, s->nb_cnt, s->cnt);
+      }
     }
-  clownix_free(slowperiodic_qcow2, __FUNCTION__);
-  clownix_free(slowperiodic_cnt, __FUNCTION__);
+  for (i = 0; i < s->nb_images; i++)
+    if (s->owner_uid[i] >= 0)
+      owner_name(s->owner_uid[i], s->images[i].owner);
+  for (r = g_head_req; r; r = next)
+    {
+    next = r->next;
+    if (!r->in_walk)
+      continue;
+    if (!msg_exist_channel(r->llid))
+      KERR("WARNING dump images: its client left before bulk was read");
+    else
+      send_images_resp(r->llid, r->tid, g_runner, s->nb_images, s->images);
+    req_free(r);
+    }
+  if (g_head_req)
+    kick();
 }
 
-static void timeout_collect_slowperiodic(void *data)
+static void take(void)
 {
-  action_send_slowperiodic();
-  clownix_timeout_add(1000, timeout_collect_slowperiodic, NULL, NULL, NULL);
+  int ready;
+  pthread_mutex_lock(&g_mx);
+  ready = g_ready;
+  g_ready = 0;
+  pthread_mutex_unlock(&g_mx);
+  if (ready)
+    deliver(&g_scan);
+}
+
+static void timer_take(void *data);
+
+/* one chain while a walk lasts */
+static void take_arm(void)
+{
+  if (!g_take_on)
+    {
+    g_take_on = 1;
+    clownix_timeout_add(TAKE_BEAT, timer_take, NULL, NULL, NULL);
+    }
+}
+
+static void timer_take(void *data)
+{
+  (void) data;
+  g_take_on = 0;
+  take();
+  if (g_walking)
+    take_arm();
+}
+
+static int thread_start(void)
+{
+  pthread_attr_t attr;
+  pthread_t th;
+  sigset_t all, old;
+  int err;
+  /* every signal to the loop */
+  sigfillset(&all);
+  pthread_sigmask(SIG_BLOCK, &all, &old);
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  err = pthread_create(&th, &attr, walk_thread, NULL);
+  pthread_attr_destroy(&attr);
+  pthread_sigmask(SIG_SETMASK, &old, NULL);
+  if (err)
+    {
+    KERR("ERROR the thread of the bulk read: %s", strerror(err));
+    return -1;
+    }
+  g_thread_on = 1;
+  return 0;
+}
+
+/* The thread starts at the first walk, after the fork of the daemon. */
+static void kick(void)
+{
+  t_img_req *r;
+  if (g_walking || (!get_uml_cloonix_started()))
+    return;
+  if ((!g_thread_on) && thread_start())
+    return;
+  for (r = g_head_req; r; r = r->next)
+    r->in_walk = 1;
+  g_walking = 1;
+  g_walk_ms = cloonix_get_msec();
+  pthread_mutex_lock(&g_mx);
+  g_asked = 1;
+  pthread_cond_signal(&g_cv);
+  pthread_mutex_unlock(&g_mx);
+  take_arm();
+}
+
+static void timer_walk(void *data)
+{
+  static int beats;
+  unsigned long now = cloonix_get_msec();
+  t_img_req *r, *next;
+  char err[MAX_PATH_LEN];
+  (void) data;
+  if (g_walking && (!g_stuck_said) && (now - g_walk_ms > SCAN_WAIT_MS))
+    {
+    g_stuck_said = 1;
+    KERR("WARNING the read of %s has not ended in %d s: the canvas lists "
+         "and dump images wait for it", g_bulk, SCAN_WAIT_MS / 1000);
+    }
+  for (r = g_head_req; r; r = next)
+    {
+    next = r->next;
+    if (now - r->asked_ms <= SCAN_WAIT_MS)
+      continue;
+    snprintf(err, sizeof(err), "the read of %s has not ended in %d s",
+             g_bulk, SCAN_WAIT_MS / 1000);
+    if (msg_exist_channel(r->llid))
+      {
+      KERR("WARNING dump images refused: %s", err);
+      send_status_ko(r->llid, r->tid, err);
+      }
+    req_free(r);
+    }
+  beats += 1;
+  if ((beats >= SCAN_EVERY) || g_head_req)
+    {
+    beats = 0;
+    kick();
+    }
+  clownix_timeout_every(SCAN_BEAT, timer_walk, NULL);
+}
+
+void slowperiodic_images_req(int llid, int tid)
+{
+  t_img_req *r = (t_img_req *) clownix_malloc(sizeof(t_img_req), 39);
+  memset(r, 0, sizeof(t_img_req));
+  r->llid = llid;
+  r->tid = tid;
+  r->asked_ms = cloonix_get_msec();
+  r->next = g_head_req;
+  g_head_req = r;
+  kick();
 }
 
 void recv_slowperiodic_sub(int llid, int tid)
 {
   event_subscribe(sub_evt_slowperiodic, llid, tid);
-  action_send_slowperiodic();
+  kick();
 }
 
+/* Before the loop: the paths and the user, never read again. */
 void slowperiodic_init(void)
 {
-  clownix_timeout_add(1000, timeout_collect_slowperiodic, NULL, NULL, NULL);
+  struct passwd *pw = getpwuid(getuid());
+  memset(g_runner, 0, MAX_NAME_LEN);
+  if (pw)
+    strncpy(g_runner, pw->pw_name, MAX_NAME_LEN-1);
+  else
+    snprintf(g_runner, MAX_NAME_LEN, "uid%d", getuid());
+  snprintf(g_bulk, MAX_PATH_LEN, "%s", cfg_get_bulk());
+  snprintf(g_bulk_host, MAX_PATH_LEN, "%s", cfg_get_bulk_host());
+  pthread_atfork(NULL, NULL, atfork_child);
+  clownix_timeout_every(SCAN_BEAT, timer_walk, NULL);
 }
-

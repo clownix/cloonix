@@ -1,8 +1,9 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include <errno.h>
 #include <sys/types.h>
 #include <sys/time.h>
 #include <sys/stat.h>
@@ -15,11 +16,9 @@
 #include "cfg_store.h"
 #include "wifi_air.h"
 #include "heartbeat.h"
-#include "machine_create.h"
-#include "event_subscriber.h"
-#include "pid_clone.h"
 #include "automates.h"
 #include "llid_trace.h"
+#include "bulk_scan.h"
 
 static int get_my_open_fds_qty(void)
 {
@@ -39,19 +38,39 @@ static int get_my_open_fds_qty(void)
         }
       }
     if (closedir(dirptr))
-      KOUT(" ");
+      KOUT("ERROR closedir of the fd dir: %s", strerror(errno));
+    }
+  else
+    {
+    KERR("WARNING %s unreadable, the fds not counted: %s", dir,
+         strerror(errno));
+    result = -1;
     }
   return result;
 }
 
+/* Undeclared fds over those of the first beat: said on a new high, at most
+   every ten minutes. The fd of a walk of bulk is no loss. */
 static void loss_of_fd_trap(void)
 {
-  int open_fds, declared_fds;
-  open_fds = get_my_open_fds_qty();
-  declared_fds =  (int) cfg_get_trace_fd_qty(0);
-  if (open_fds - declared_fds > 8)
-    KERR("WARNING open fds:%d declared fds:%d diff:%d",
-         open_fds, declared_fds, open_fds - declared_fds);
+  static int base = -1, said_diff;
+  static unsigned long said_ms;
+  unsigned long now = cloonix_get_msec();
+  int open_fds, declared_fds, diff;
+  open_fds = bulk_scan_fds_less(get_my_open_fds_qty);
+  if (open_fds < 0)
+    return;
+  declared_fds =  llid_trace_nb();
+  diff = open_fds - declared_fds;
+  if (base < 0)
+    base = diff;
+  if ((diff > base) && ((diff > said_diff) || (now - said_ms > 600000)))
+    {
+    KERR("WARNING open fds:%d declared fds:%d diff:%d, %d at the start",
+         open_fds, declared_fds, diff, base);
+    said_diff = diff;
+    said_ms = now;
+    }
 }
 
 /* Malloc counters: reported on a new high, at most every ten minutes. */
@@ -125,35 +144,26 @@ static void malloc_watchdog(void)
   }
 }
 
-static void heartbeat (int delta)
+static void timer_half_second(void *data)
 {
   static int count = 0;
-  static int seconde_count = 0;
-  static int ten_seconde_count = 0;
-  count++;
-  if (!(count%HALF_SEC_BEAT))
+  (void) data;
+  count += 1;
+  if (!(count % 2))
+    {
+    pcap_relay_beat();
+    wifi_air_beat();
+    }
+  if (count == 20)
     {
     count = 0;
-    seconde_count++;
-    ten_seconde_count++;
-    if (seconde_count == 2)
-      {
-      seconde_count = 0;
-      llid_count_beat();
-      pcap_relay_beat();
-      wifi_air_beat();
-      }
-    if (ten_seconde_count == 20)
-      {
-      ten_seconde_count = 0;
-      loss_of_fd_trap();
-      malloc_watchdog();
-      }
-    automates_safety_heartbeat();
+    loss_of_fd_trap();
+    malloc_watchdog();
     }
+  clownix_timeout_every(HALF_SEC_BEAT, timer_half_second, NULL);
 }
 
 void init_heartbeat(void)
 {
-  msg_mngt_heartbeat_init(heartbeat);
+  clownix_timeout_every(HALF_SEC_BEAT, timer_half_second, NULL);
 }

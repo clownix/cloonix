@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8e44ad"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.pur{fill:#f5eefa;stroke:#8e44ad;stroke-width:1.5}
+.zonep{fill:#faf5fd;stroke:#8e44ad;stroke-width:1.5;stroke-dasharray:7 4}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arr2{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a);marker-start:url(#as)}
+.arrp{stroke:#8e44ad;stroke-width:2;fill:none;marker-end:url(#ap)}
+.dash{stroke:#7a8695;stroke-width:1.2;fill:none;stroke-dasharray:4 3}
+.wavep{stroke:#8e44ad;stroke-width:1.8;fill:none}
+.cloud{fill:#e3e6ea;stroke:#7a8695;stroke-width:1.2}
+</style>
+<rect width="900" height="360" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">The pieces of an LTE network, all in one lte</text>
+<rect class="zonep" x="15" y="40" width="870" height="250" rx="10"/>
+<rect class="wbox" x="60" y="120" width="20" height="36" rx="4"/>
+<rect x="63" y="125" width="14" height="24" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<circle cx="70" cy="152.5" r="1.8" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<text x="70" y="170" text-anchor="middle" class="s">a phone, UE,</text>
+<text x="70" y="184" text-anchor="middle" class="s">a SIM inside</text>
+<rect class="wbox" x="60" y="205" width="20" height="36" rx="4"/>
+<rect x="63" y="210" width="14" height="24" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<circle cx="70" cy="237.5" r="1.8" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<path class="wavep" d="M98.9,134 A8,8 0 0 1 98.9,142"/>
+<path class="wavep" d="M105,130.5 A15,15 0 0 1 105,145.5"/>
+<path class="wavep" d="M111.1,127 A22,22 0 0 1 111.1,149"/>
+<path class="wavep" d="M98.9,218 A8,8 0 0 1 98.9,226"/>
+<path class="wavep" d="M105,214.5 A15,15 0 0 1 105,229.5"/>
+<path class="wavep" d="M111.1,211 A22,22 0 0 1 111.1,233"/>
+<path d="M196,160 L210,98 L224,160" fill="none" stroke="#0f3460" stroke-width="1.8"/>
+<path d="M199.4,145 L220.6,145" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M202.8,130 L217.2,130" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M206.2,115 L213.8,115" fill="none" stroke="#0f3460" stroke-width="1"/>
+<rect x="202.5" y="102" width="5" height="14" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<rect x="212.5" y="102" width="5" height="14" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<path class="wavep" d="M218.2,98.3 A10,10 0 0 1 218.2,109.7"/>
+<path class="wavep" d="M223.9,94.2 A17,17 0 0 1 223.9,113.8"/>
+<path class="wavep" d="M229.7,90.2 A24,24 0 0 1 229.7,117.8"/>
+<path class="wavep" d="M201.8,109.7 A10,10 0 0 1 201.8,98.3"/>
+<path class="wavep" d="M196.1,113.8 A17,17 0 0 1 196.1,94.2"/>
+<path class="wavep" d="M190.3,117.8 A24,24 0 0 1 190.3,90.2"/>
+<text x="210" y="174" text-anchor="middle" class="s">eNodeB</text>
+<path d="M198.8,268 L210,218.4 L221.2,268" fill="none" stroke="#0f3460" stroke-width="1.8"/>
+<path d="M201.5,256 L218.5,256" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M204.2,244 L215.8,244" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M206.9,232 L213.1,232" fill="none" stroke="#0f3460" stroke-width="1"/>
+<rect x="204" y="221.6" width="4" height="11.2" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<rect x="212" y="221.6" width="4" height="11.2" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1"/>
+<path class="wavep" d="M216.6,218.6 A8,8 0 0 1 216.6,227.8"/>
+<path class="wavep" d="M221.1,215.4 A13.6,13.6 0 0 1 221.1,231"/>
+<path class="wavep" d="M225.7,212.2 A19.2,19.2 0 0 1 225.7,234.2"/>
+<path class="wavep" d="M203.4,227.8 A8,8 0 0 1 203.4,218.6"/>
+<path class="wavep" d="M198.9,231 A13.6,13.6 0 0 1 198.9,215.4"/>
+<path class="wavep" d="M194.3,234.2 A19.2,19.2 0 0 1 194.3,212.2"/>
+<text x="218" y="192" class="s">X2</text>
+<path class="dash" d="M210,170 L210,205"/>
+<rect class="pur" x="330" y="70" width="360" height="200" rx="10"/>
+<text x="510" y="92" text-anchor="middle" class="b">the core, EPC</text>
+<rect class="wbox" x="350" y="108" width="140" height="52" rx="6"/>
+<text x="420" y="131" text-anchor="middle" class="b">MME</text>
+<text x="420" y="146" text-anchor="middle" class="s">signalling, mobility</text>
+<rect class="wbox" x="530" y="108" width="140" height="52" rx="6"/>
+<text x="600" y="131" text-anchor="middle" class="b">HSS</text>
+<text x="600" y="146" text-anchor="middle" class="s">the subscribers</text>
+<rect class="wbox" x="350" y="194" width="140" height="52" rx="6"/>
+<text x="420" y="217" text-anchor="middle" class="b">SGW</text>
+<text x="420" y="232" text-anchor="middle" class="s">the user plane</text>
+<rect class="wbox" x="530" y="194" width="140" height="52" rx="6"/>
+<text x="600" y="217" text-anchor="middle" class="b">PGW</text>
+<text x="600" y="232" text-anchor="middle" class="s">the IP address</text>
+<path class="arr2" d="M490,134 L528,134"/>
+<text x="509" y="128" text-anchor="middle" class="s">S6a</text>
+<path class="arr2" d="M420,162 L420,192"/>
+<text x="426" y="181" class="s">S11</text>
+<path class="arr2" d="M490,220 L528,220"/>
+<text x="509" y="214" text-anchor="middle" class="s">S5</text>
+<path class="arrp" d="M232,118 L348,130"/>
+<text x="286" y="112" text-anchor="middle" class="s">S1-MME</text>
+<path class="arr" d="M232,150 L348,214"/>
+<text x="282" y="196" text-anchor="middle" class="s">S1-U</text>
+<path class="cloud" d="M755,236.5 a18,18 0 0 1 3,-30 a21,22.5 0 0 1 33,-13.5 a21,21 0 0 1 36,3 a18,18 0 0 1 18,40.5 Z"/>
+<text x="800" y="225" text-anchor="middle" class="s">internet</text>
+<path class="arr" d="M670,220 L742,220"/>
+<text x="706" y="212" text-anchor="middle" class="s">SGi</text>
+<text x="120" y="306" class="s">radio: OFDMA down, SC-FDMA up, frames of 10 ms</text>
+<text x="120" y="320" class="s">signalling: S1AP over SCTP, NAS, Diameter</text>
+<text x="500" y="306" class="s">user data: inside GTP-U tunnels over UDP, a bearer</text>
+<text x="500" y="320" class="s">per flow, from the eNodeB through the SGW to the PGW</text>
+<rect class="zonep" x="15" y="336" width="870" height="20" rx="4"/>
+<text x="450" y="350" text-anchor="middle" class="s">3GPP release 8, 2008: the fourth medium of cloonix, beside the cable, wifi and the satellite</text>
+</svg>

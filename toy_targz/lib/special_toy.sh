@@ -1,53 +1,70 @@
 #!/bin/bash
 # Sourced by create_<name>_toy_targz.sh (NAME, IMAGE, KEEP): the toy without
-# kvm, its image merged into self_rootfs, KEEP demos and <name>_demo/.
+# kvm, its image merged into self_rootfs, KEEP demos and the demos of
+# <name>_demo/, if it has any. IMAGE may name several: the first is read with
+# <name>_demo/needs, each other one, an image of a KEEP demo, with
+# <name>_demo/needs.<image>.
 HERE=$(cd "$(dirname "$0")" && pwd)
-set -e
+set -eE
+# the command that stops the making of the toy says itself, in the log of
+# doitall.sh, a function's included; on stderr, not inside a $(...) whose
+# failure the caller may take
+trap 'ERR_RC=$?; [ ${BASH_SUBSHELL} -gt 0 ] || echo "${BASH_SOURCE[0]##*/} of ${NAME}: line ${LINENO} failed (exit ${ERR_RC}): ${BASH_COMMAND}" >&2' ERR
 if [ -z "${NAME}" ] || [ -z "${IMAGE}" ] || [ ! -d ${HERE}/${NAME}_demo ]; then
   echo "lib/special_toy.sh is sourced by create_<name>_toy_targz.sh"
   exit 1
 fi
+# one line: the KEEP of a create_<name>_toy_targz.sh may span several
+KEEP=$(echo ${KEEP})
 AREA="${NAME}_demo"
 SPEC_DEMO="${HERE}/${AREA}"
-IMAGE_TARGZ="/var/lib/cloonix/bulk/${IMAGE}.tar.gz"
+IMAGE_MAIN=${IMAGE%% *}
 TOY_NAME="cloonix-${NAME}-toy"
 WORK="/tmp/${TOY_NAME}_work_${USER}"
 TOP="${WORK}/${TOY_NAME}"
 CLOONFS="${TOP}/rootfs/cloonix/cloonfs"
 DEMOS="${CLOONFS}/share/cloonix/demos"
 AUDIO="${CLOONFS}/bin/jscloonix/audio"
-if [ ! -d ${SPEC_DEMO} ] || [ -z "$(ls ${SPEC_DEMO}/*.py 2>/dev/null)" ]; then
-  echo "no demo in ${SPEC_DEMO}"
+# the demos of <name>_demo, none for a toy of demos of the bundle
+OWN=$(cd ${SPEC_DEMO} && find . -maxdepth 1 -name "*.py" -printf "%f\n" | sort)
+if [ -z "${OWN}${KEEP}" ]; then
+  echo "no demo in ${SPEC_DEMO} and none kept"
   exit 1
 fi
-# every demo has its narration clip, checked before the long part
-for f in ${SPEC_DEMO}/*.py; do
-  if [ ! -s ${SPEC_DEMO}/audio/$(basename ${f} .py).ogg ]; then
-    echo "${SPEC_DEMO}/audio/$(basename ${f} .py).ogg missing: make it with"
-    echo "${SPEC_DEMO}/audio/make_voice.py $(basename ${f})"
+# every demo has its narration clip, every act line of voice its own:
+# checked before the long part
+CLIPS="$(for d in ${OWN}; do echo ${d%.py}.ogg; done)
+$(awk '$2 == "act" { n = split($1, p, "/"); sub(/\.py$/, "", p[n])
+                     print p[n] ".act" $3 ".ogg" }' ${SPEC_DEMO}/voice)"
+for c in ${CLIPS}; do
+  if [ ! -s ${SPEC_DEMO}/audio/${c} ]; then
+    echo "${SPEC_DEMO}/audio/${c} missing: make it with"
+    echo "cd ${HERE}/../debug"
+    echo "./demo_voice.py ../toy_targz/${AREA}/voice ${c%%.*}.py"
     exit 1
   fi
 done
-if [ ! -r ${IMAGE_TARGZ} ]; then
-  echo "${IMAGE_TARGZ} not found, fetch it:"
-  echo "cd /var/lib/cloonix/bulk"
-  echo "wget https://clownix.net/downloads/cnt_demo_bulk/${IMAGE}.tar.gz"
-  echo "or build it:"
-  echo "cd vm_create/cnt_kvm_demo && ./cnt_${IMAGE}.sh"
-  exit 1
-fi
+for img in ${IMAGE}; do
+  if [ ! -r /var/lib/cloonix/bulk/${img}.tar.gz ]; then
+    echo "/var/lib/cloonix/bulk/${img}.tar.gz not found, fetch it:"
+    echo "cloonix get ${img}"
+    echo "or build it:"
+    echo "cd vm_create/cnt_kvm_demo && ./cnt_${img}.sh"
+    exit 1
+  fi
+  if [ ${img} != ${IMAGE_MAIN} ] && [ ! -r ${SPEC_DEMO}/needs.${img} ]; then
+    echo "${SPEC_DEMO}/needs.${img} missing: what the toy takes from ${img}"
+    exit 1
+  fi
+done
 rm -rf ${WORK}
-mkdir -p ${WORK}
-# HOME redirected: the classic toy lands in WORK, not over ${HOME}'s.
+mkdir ${WORK}
 cd ${HERE}
-HOME=${WORK} ./create_toy_targz.sh > ${WORK}/create_toy_targz.log 2>&1 || {
-  echo "create_toy_targz.sh failed, see ${WORK}/create_toy_targz.log"
+TOY_TREE=${TOP} ./create_toy_targz.sh > ${WORK}/create_toy_targz.log 2>&1 || {
+  echo "create_toy_targz.sh failed, the end of ${WORK}/create_toy_targz.log:"
+  tail -n 30 ${WORK}/create_toy_targz.log
   exit 1
 }
-TOY=$(ls ${WORK}/cloonix-toy.tar.xz)
-tar -C ${WORK} -xpf ${TOY}
-rm -f ${TOY}
-mv ${WORK}/$(basename ${TOY} .tar.xz) ${TOP}
 
 cd ${DEMOS}
 for f in ${KEEP}; do
@@ -56,6 +73,8 @@ for f in ${KEEP}; do
     exit 1
   fi
 done
+# a special toy has one subject: no labs
+rm -rf labs
 # all.py plays the demos of the list: kept, with its packages line
 for f in $(ls *.py */*.py | grep -v "^lib/"); do
   case " ${KEEP} all.py " in
@@ -78,57 +97,88 @@ awk -v keep="${KEEP}" '
   ($1 in kept) { if (!sep) { print ""; sep = 1 } print }' voice > voice.tmp
 mv -f voice.tmp voice
 # The demos of <name>_demo: the examples of the documentation of the project.
-mkdir -p ${AREA}
-cp -f ${SPEC_DEMO}/*.py ${AREA}
-cp -f ${HERE}/lib/toylib.py ${SPEC_DEMO}/lib/*.py lib
-grep -v "^#" ${SPEC_DEMO}/packages >> packages
-grep -v "^#" ${SPEC_DEMO}/voice >> voice
-chmod 755 ${AREA}
-chmod 644 ${AREA}/*.py lib/*.py
-chmod 644 packages voice
+if [ -n "${OWN}" ]; then
+  mkdir -p ${AREA}
+  cp -f ${SPEC_DEMO}/*.py ${AREA}
+  cp -f ${HERE}/lib/toylib.py ${SPEC_DEMO}/lib/*.py lib
+  # a directory of the demos besides lib and audio (ovs_demo/osken_book) is
+  # data they copy into a guest: it goes along whole
+  for d in ${SPEC_DEMO}/*/; do
+    case $(basename ${d}) in
+      lib|audio) ;;
+      *) cp -r ${d%/} ${AREA}
+         find ${AREA}/$(basename ${d}) -name __pycache__ -prune -exec rm -rf {} +
+         find ${AREA}/$(basename ${d}) -type d -exec chmod 755 {} +
+         find ${AREA}/$(basename ${d}) -type f -exec chmod 644 {} + ;;
+    esac
+  done
+  chmod 755 ${AREA}
+  chmod 644 ${AREA}/*.py
+fi
+awk '!/^#/' ${SPEC_DEMO}/packages >> packages
+awk '!/^#/' ${SPEC_DEMO}/voice >> voice
+chmod 644 lib/*.py packages voice
 if [ -d ${AUDIO} ]; then
   cd ${AUDIO}
   # the clips of the kept demos, of all.py, and the one of a failure
   for f in $(find . -name "*.ogg" | sed 's%^\./%%'); do
+    d=${f%.ogg}
     case " ${KEEP} all.py demo_failed.py " in
-      *" ${f%.ogg}.py "*) ;;
+      *" ${d%.act[0-9]*}.py "*) ;;
       *) rm -f "${f}" ;;
     esac
   done
   find . -mindepth 1 -type d -empty -delete
 fi
-if [ -d ${SPEC_DEMO}/audio ]; then
+if [ -n "${OWN}" ]; then
   mkdir -p ${AUDIO}/${AREA}
   cp -f ${SPEC_DEMO}/audio/*.ogg ${AUDIO}/${AREA}
 fi
 
-# The demos run on self_rootfs, the root of the toy, which gets the image.
+# The demos run on self_rootfs, the root of the toy, which gets the images:
+# a ROOTFS_CHOICES naming one of them, and each <X>_ROOTFS of them.
 cd ${DEMOS}
-for f in ${KEEP} ${AREA}/*.py; do
-  sed -i "s/^ROOTFS_CHOICES = (\"${IMAGE}\",)\$/ROOTFS_CHOICES = (\"self_rootfs\",)/" ${f}
-  if ! grep -q '^ROOTFS_CHOICES = ("self_rootfs",)$' ${f}; then
-    echo "${f}: no ROOTFS_CHOICES = (\"${IMAGE}\",) to turn into self_rootfs"
-    exit 1
-  fi
+for f in ${KEEP} $(for d in ${OWN}; do echo ${AREA}/${d}; done); do
+  python3 - ${f} ${IMAGE} << "EOF"
+import re, sys
+path, imgs = sys.argv[1], sys.argv[2:]
+s = open(path).read()
+m = re.search(r"^ROOTFS_CHOICES = \(([^)]*)\)\n", s, re.M)
+named = set(re.findall(r'"([^"]+)"', m.group(1))) if m else set()
+named |= set(re.findall(r'\bneed_image\("([^"]+)"\)', s))
+if not named & set(imgs):
+    sys.exit("%s: no ROOTFS_CHOICES nor need_image() naming %s to turn into "
+             "self_rootfs" % (path, " or ".join(imgs)))
+if m:
+    s = s[:m.start()] + 'ROOTFS_CHOICES = ("self_rootfs",)\n' + s[m.end():]
+for img in imgs:
+    s = s.replace('need_image("%s")' % img, 'need_image("self_rootfs")')
+    s = re.sub(r'^([A-Z_]*_ROOTFS) = "%s"$' % re.escape(img),
+               r'\1 = "self_rootfs"', s, flags=re.M)
+    # and the image named in the add cnt lines written out whole
+    s = re.sub(r'(\bcloonix\b[^\n]*\badd cnt\b[^\n]*?\s)%s(?=[\s"\']|$)'
+               % re.escape(img), r'\1self_rootfs', s, flags=re.M)
+left = re.findall(r'^[A-Z_]*_ROOTFS = "(?!self_rootfs")[^"]*"$', s, re.M)
+left += re.findall(r'need_image\("(?!self_rootfs")[^"]*"\)', s)
+if left:
+    sys.exit("%s: %s, an image not merged into this toy" % (path, ", ".join(left)))
+open(path, "w").write(s)
+EOF
 done
 
 ROOTFS="${TOP}/rootfs"
 in_root() { unshare -rm chroot ${CLOONFS} "$@"; }
 SIZE0=$(du -sk ${ROOTFS} | cut -f1)
 
-# No kvm: qemu, its firmware, the discs, the vnc console, xorriso, and the
+# No kvm: its program, the disc of its agent, the vnc console, and the
 # libraries nothing else loads.
-CAND=""
-for b in bin/cloonix-qemu-system bin/xorriso; do
-  if [ ! -e ${CLOONFS}/${b} ]; then
-    echo "${CLOONFS}/${b} missing"
-    exit 1
-  fi
-  CAND="${CAND} $(in_root /lib64/ld-linux-x86-64.so.2 --list /${b} | \
-                  awk '$2 == "=>" {print $3}')"
-done
-rm -rf ${CLOONFS}/bin/cloonix-qemu-system ${CLOONFS}/bin/xorriso \
-       ${CLOONFS}/bin/qemu ${CLOONFS}/bin/jscloonix/novnc \
+if [ ! -e ${CLOONFS}/bin/cloonix-kvm ]; then
+  echo "${CLOONFS}/bin/cloonix-kvm missing"
+  exit 1
+fi
+CAND=$(in_root /lib64/ld-linux-x86-64.so.2 --list /bin/cloonix-kvm | \
+       awk '$2 == "=>" {print $3}')
+rm -rf ${CLOONFS}/bin/cloonix-kvm ${CLOONFS}/bin/jscloonix/novnc \
        ${CLOONFS}/bin/jscloonix/cloonix-novnc.html \
        ${ROOTFS}/cloonix/insider_agents/*.iso
 CAND=$(echo ${CAND} | tr ' ' '\n' | sort -u)
@@ -154,30 +204,56 @@ SIZE1=$(du -sk ${ROOTFS} | cut -f1)
 # they run, the packages of ${AREA}/needs, the libraries of both; the toy
 # root keeps its own files, the image accounts are added.
 IMG="${WORK}/image"
-mkdir -p ${IMG}
-tar -C ${IMG} --no-same-owner --exclude=./dev -xzf ${IMAGE_TARGZ}
 NEEDS="${WORK}/needs"
-echo "${IMAGE}: the commands taken, and for what:"
 PYMODS="${WORK}/pymods"
-SPECIAL_NEEDS_PYMODS=${PYMODS} \
-python3 ${HERE}/lib/special_needs.py ${IMG} ${SPEC_DEMO}/needs \
-  $(cd ${DEMOS} && ls ${KEEP} ${AREA}/*.py lib/demolib.py lib/toylib.py \
-                      $(cd ${SPEC_DEMO} && ls lib/*.py)) > ${NEEDS}
-for f in passwd group shadow gshadow; do
-  if [ -e ${IMG}/etc/${f} ] && [ -e ${CLOONFS}/etc/${f} ]; then
-    awk -F: 'NR == FNR { have[$1] = 1; next } !($1 in have)' \
-        ${CLOONFS}/etc/${f} ${IMG}/etc/${f} >> ${CLOONFS}/etc/${f}
-  fi
-done
 ADDED="${WORK}/added"
-while read -r p; do
-  [ -e "${CLOONFS}/${p}" ] || [ -L "${CLOONFS}/${p}" ] || echo "${p}"
-done < ${NEEDS} > ${ADDED}
+: > ${PYMODS}
+: > ${ADDED}
+for img in ${IMAGE}; do
+  mkdir -p ${IMG}
+  tar -C ${IMG} --no-same-owner --exclude=./dev \
+      -xzf /var/lib/cloonix/bulk/${img}.tar.gz
+  NEEDS_OF=${SPEC_DEMO}/needs
+  # the KEEP demos and the libraries of demos/lib they import
+  SRC="${KEEP} lib/demolib.py
+       $(sed -n 's%^from \([a-z]*lib\) import.*%lib/\1.py%p' /dev/null ${KEEP})"
+  if [ -n "${OWN}" ]; then
+    SRC="${SRC} ${AREA}/*.py lib/toylib.py $(cd ${SPEC_DEMO} && ls lib/*.py)"
+  fi
+  SRC=$(echo ${SRC} | tr ' ' '\n' | sort -u)
+  # another image serves only the KEEP demos, the rest comes from the first
+  if [ ${img} != ${IMAGE_MAIN} ]; then
+    NEEDS_OF=${SPEC_DEMO}/needs.${img}
+    SRC="${KEEP}"
+  fi
+  echo "${img}: the commands taken, and for what:"
+  SPECIAL_NEEDS_PYMODS=${PYMODS}.${img} \
+  SPECIAL_NEEDS_OTHERS=$(echo ${IMAGE} | tr ' ' '\n' | grep -vx ${img} | tr '\n' ' ') \
+  python3 ${HERE}/lib/special_needs.py ${IMG} ${NEEDS_OF} $(ls ${SRC}) \
+    > ${NEEDS}
+  if [ -s ${PYMODS}.${img} ]; then
+    cat ${PYMODS}.${img} >> ${PYMODS}
+  fi
+  for f in passwd group shadow gshadow; do
+    if [ -e ${IMG}/etc/${f} ] && [ -e ${CLOONFS}/etc/${f} ]; then
+      awk -F: 'NR == FNR { have[$1] = 1; next } !($1 in have)' \
+          ${CLOONFS}/etc/${f} ${IMG}/etc/${f} >> ${CLOONFS}/etc/${f}
+    fi
+  done
+  while read -r p; do
+    [ -e "${CLOONFS}/${p}" ] || [ -L "${CLOONFS}/${p}" ] || echo "${p}"
+  done < ${NEEDS} >> ${ADDED}
+  # usr/bin, usr/lib... are links of the root of the toy, which a tar of 2026
+  # no longer goes through: the names without usr/, not where links point
+  tar -C ${IMG} --no-recursion -cf - -T ${NEEDS} \
+      --transform 's%^usr/\(bin\|sbin\|lib\|lib64\|share\)\(/\|$\)%\1\2%S' | \
+    tar -C ${CLOONFS} --keep-directory-symlink --skip-old-files \
+        --no-same-owner -xf -
+  ${HERE}/../build_tools/toolbox/licences.py ${CLOONFS} ${IMG}
+  rm -rf ${IMG}
+done
+sort -u -o ${PYMODS} ${PYMODS}
 NB_ADDED=$(wc -l < ${ADDED})
-tar -C ${IMG} --no-recursion -cf - -T ${NEEDS} | \
-  tar -C ${CLOONFS} --keep-directory-symlink --skip-old-files \
-      --no-same-owner -xf -
-rm -rf ${IMG}
 # Every added executable or shared object must load in the toy root (an
 # older kept library shows here); the elf's own directory is searched, as
 # ld.so --list ignores a library's RUNPATH.
@@ -195,7 +271,7 @@ BAD=$(cd ${CLOONFS} && while read -r p; do
 if [ -n "${BAD}" ]; then
   echo "${IMAGE} does not load in the root of the toy:"
   echo "${BAD}"
-  echo "build ${IMAGE}.tar.gz and the targz_store from the same mirror"
+  echo "build ${IMAGE} and trixie_base_rootfs.tar.gz from the same mirror"
   exit 1
 fi
 # @python: the standard library is cut to what the demo scripts import. Its
@@ -237,7 +313,8 @@ def _cloonix_toy_hook(t, v, tb, _prev=sys.excepthook):
 sys.excepthook = _cloonix_toy_hook
 EOF
   chmod 644 ${PYLIB}/sitecustomize.py
-  PYSTART=$(in_root /usr/bin/python3 -c "pass" 2>&1)
+  PYSTART=$(in_root /usr/bin/python3 -c "pass" 2>&1) || \
+    PYSTART="${PYSTART:-exit $?, nothing said}"
   if [ -n "${PYSTART}" ]; then
     echo "  TOY-PY KERR the python of the toy says at its start: ${PYSTART}"
     exit 1
@@ -255,8 +332,9 @@ for m in sys.argv[1:]:
         bad = 1
 sys.exit(bad)'
   if ! in_root /usr/bin/python3 -c "${PYCHECK}" $(cat ${PYMODS}); then
-    echo "  TOY-PY KERR the demo scripts do not import in the root of the toy"
-    echo "  add @python:<module> to ${SPEC_DEMO}/needs for each one above"
+    echo "  TOY-PY KERR the demo scripts or the python programs taken do not import"
+    echo "  in the root of the toy: what each one above lacks goes in ${SPEC_DEMO}/needs,"
+    echo "  @python:<module> or the package holding it"
     exit 1
   fi
   echo "  TOY-PY ok: $(wc -l < ${PYMODS}) modules import in the root of the toy:" \
@@ -268,7 +346,7 @@ SIZE2=$(du -sk ${ROOTFS} | cut -f1)
 pack_toy ${WORK} ${TOY_NAME}
 mv -f ${WORK}/${TOY_NAME}.tar.xz ${HOME}
 rm -rf ${WORK}
-echo "demos: ${KEEP} and ${AREA}/: $(cd ${SPEC_DEMO} && echo *.py), on self_rootfs"
+echo "demos: ${KEEP}${OWN:+ and ${AREA}/:} ${OWN}, on self_rootfs"
 echo "kvm: $((SIZE0 - SIZE1)) kB removed, libraries:${GONE}"
-echo "${IMAGE}: ${NB_ADDED} files, $((SIZE2 - SIZE1)) kB merged into rootfs/cloonix/cloonfs"
+echo "${IMAGE}: ${NB_ADDED} files and directories, $((SIZE2 - SIZE1)) kB merged into rootfs/cloonix/cloonfs"
 echo END SCRIPT ${HOME}/${TOY_NAME}.tar.xz DONE

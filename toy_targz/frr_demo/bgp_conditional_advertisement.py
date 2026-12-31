@@ -215,10 +215,10 @@ def main():
 the network is left up. Things to try:
 
   the condition and its status, on r2:
-    cloonix cli %s ssh r2 "vtysh -c 'show ip bgp neighbors 10.10.20.3'"
+cloonix cli %s ssh r2 "vtysh -c 'show ip bgp neighbors 10.10.20.3'"
 
   what r2 announces to r3:
-    cloonix cli %s ssh r2 "vtysh -c '%s'"
+cloonix cli %s ssh r2 "vtysh -c '%s'"
 """ % (NET, NET, ADV))
 
 main()

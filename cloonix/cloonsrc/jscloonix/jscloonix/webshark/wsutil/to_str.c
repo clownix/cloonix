@@ -116,18 +116,6 @@ word_to_hex_punct(char *out, uint16_t word, char punct)
 	return out;
 }
 
-char *
-word_to_hex_npad(char *out, uint16_t word)
-{
-	if (word >= 0x1000)
-		*out++ = low_nibble_of_octet_to_hex((uint8_t)(word >> 12));
-	if (word >= 0x0100)
-		*out++ = low_nibble_of_octet_to_hex((uint8_t)(word >> 8));
-	if (word >= 0x0010)
-		*out++ = low_nibble_of_octet_to_hex((uint8_t)(word >> 4));
-	*out++ = low_nibble_of_octet_to_hex((uint8_t)(word >> 0));
-	return out;
-}
 
 char *
 dword_to_hex(char *out, uint32_t dword)
@@ -154,14 +142,6 @@ qword_to_hex(char *out, uint64_t qword)
 	return out;
 }
 
-char *
-qword_to_hex_punct(char *out, uint64_t qword, char punct)
-{
-	out = dword_to_hex_punct(out, (uint32_t)(qword >> 32), punct);
-	*out++ = punct;
-	out = dword_to_hex_punct(out, (uint32_t)(qword & 0xffffffff), punct);
-	return out;
-}
 
 /*
  * This does *not* null-terminate the string.  It returns a pointer
@@ -422,31 +402,12 @@ uint_to_str_back_len(char *ptr, uint32_t value, int len)
 	return new_ptr;
 }
 
-char *
-uint64_to_str_back_len(char *ptr, uint64_t value, int len)
-{
-	char *new_ptr;
-
-	new_ptr = uint64_to_str_back(ptr, value);
-
-	/* subtract from len number of generated characters */
-	len -= (int)(ptr - new_ptr);
-
-	/* pad remaining with '0' */
-	while (len > 0)
-	{
-		*(--new_ptr) = '0';
-		len--;
-	}
-
-	return new_ptr;
-}
 
 char *
 int_to_str_back(char *ptr, int32_t value)
 {
 	if (value < 0) {
-		ptr = uint_to_str_back(ptr, -value);
+		ptr = uint_to_str_back(ptr, -(uint32_t)value);
 		*(--ptr) = '-';
 	} else
 		ptr = uint_to_str_back(ptr, value);
@@ -581,15 +542,6 @@ ip_addr_to_str_buf(const ws_in4_addr *_ad, char *buf, const int buf_len)
 	*b=0;
 }
 
-char *
-ip_addr_to_str(wmem_allocator_t *scope, const ws_in4_addr *ad)
-{
-	char *buf = wmem_alloc(scope, WS_INET_ADDRSTRLEN * sizeof(char));
-
-	ip_addr_to_str_buf(ad, buf, WS_INET_ADDRSTRLEN);
-
-	return buf;
-}
 
 void
 ip_num_to_str_buf(uint32_t ad, char *buf, const int buf_len)
@@ -598,25 +550,6 @@ ip_num_to_str_buf(uint32_t ad, char *buf, const int buf_len)
 	ip_addr_to_str_buf(&addr, buf, buf_len);
 }
 
-/* Host byte order */
-char *
-ip_num_to_str(wmem_allocator_t *scope, uint32_t ad)
-{
-	ws_in4_addr addr = g_htonl(ad);
-	return ip_addr_to_str(scope, &addr);
-}
-
-void
-ip_to_str_buf(const uint8_t *ad, char *buf, const int buf_len)
-{
-	ip_addr_to_str_buf((const ws_in4_addr *)ad, buf, buf_len);
-}
-
-char *
-ip_to_str(wmem_allocator_t *scope, const uint8_t *ad)
-{
-	return ip_addr_to_str(scope, (const ws_in4_addr *)ad);
-}
 
 void
 ip6_to_str_buf(const ws_in6_addr *addr, char *buf, size_t buf_size)
@@ -629,14 +562,6 @@ ip6_to_str_buf(const ws_in6_addr *addr, char *buf, size_t buf_size)
 	ws_inet_ntop6(addr, buf, (unsigned)buf_size);
 }
 
-char *ip6_to_str(wmem_allocator_t *scope, const ws_in6_addr *ad)
-{
-	char *buf = wmem_alloc(scope, WS_INET6_ADDRSTRLEN * sizeof(char));
-
-	ws_inet_ntop6(ad, buf, WS_INET6_ADDRSTRLEN);
-
-	return buf;
-}
 
 char *
 ipxnet_to_str_punct(wmem_allocator_t *allocator, const uint32_t ad, const char punct)
@@ -946,70 +871,3 @@ display_signed_time(char *buf, size_t buflen, const nstime_t *ns, int precision)
 	format_fractional_part_nsecs(buf, buflen, (uint32_t)nsecs, ".", precision);
 }
 
-void
-format_nstime_as_iso8601(char *buf, size_t buflen, const nstime_t *ns,
-    char *decimal_point, bool local, int precision)
-{
-	struct tm tm, *tmp;
-	char *ptr;
-	size_t remaining;
-	int num_bytes;
-
-	if (local)
-		tmp = ws_localtime_r(&ns->secs, &tm);
-	else
-		tmp = ws_gmtime_r(&ns->secs, &tm);
-	if (tmp == NULL) {
-		snprintf(buf, buflen, "Not representable");
-		return;
-	}
-	ptr = buf;
-	remaining = buflen;
-	num_bytes = snprintf(ptr, remaining,
-	    "%04d-%02d-%02d %02d:%02d:%02d",
-	    tmp->tm_year + 1900,
-	    tmp->tm_mon + 1,
-	    tmp->tm_mday,
-	    tmp->tm_hour,
-	    tmp->tm_min,
-	    tmp->tm_sec);
-	if (num_bytes < 0) {
-		/*
-		 * That got an error.
-		 * Not much else we can do.
-		 */
-		snprintf(buf, buflen, "snprintf() failed");
-		return;
-	}
-	if ((unsigned int)num_bytes >= remaining) {
-		/*
-		 * That filled up or would have overflowed the buffer.
-		 * Nothing more we can do.
-		 */
-		return;
-	}
-	ptr += num_bytes;
-	remaining -= num_bytes;
-
-	if (precision != 0) {
-		/*
-		 * Append the fractional part.
-		 * Get the nsecs as a 32-bit unsigned value, as it should
-		 * never be negative, so we treat it as unsigned.
-		 */
-		format_fractional_part_nsecs(ptr, remaining, (uint32_t)ns->nsecs, decimal_point, precision);
-	}
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

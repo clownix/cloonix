@@ -8,7 +8,7 @@ carries the air of each radio, dump commands replays it; an air is born not
 sniffed, cnf <air> sniff=on and off, dump commands replays it, dump json
 gives the radios on a captured air vwif_endp eths (14) as an eth, ethv (15)
 otherwise; each air has its
-capture fifo snf/<air>_0 while a radio is on it; the canvas, the /topo
+capture socket snf/<air>_0_pcap_sock while it is sniffed; the canvas, the /topo
 websocket, draws each wlan with etype wlan and a link to its air. The radios
 are given back
 after del. The module is the host's: loaded here with sudo when absent, the
@@ -37,17 +37,8 @@ def airs_of(name):
     raise Fail("%s is not in dump json" % name)
 
 
-def fifo(air):
-    return "/var/lib/cloonix/%s/snf/%s_0" % (NET, air)
-
-
-def wait_path(path, present, secs=15):
-    end = time.time() + secs
-    while time.time() < end:
-        if os.path.exists(path) == present:
-            return True
-        time.sleep(1)
-    return False
+def cap_sock(air):
+    return "/var/lib/cloonix/%s/snf/%s_0_pcap_sock" % (NET, air)
 
 
 def refused(r, words, what):
@@ -68,26 +59,6 @@ def air_endp(air):
                 if a == air:
                     out.add(e)
     return out
-
-
-def module_loaded():
-    if os.path.isdir("/sys/module/mac80211_hwsim"):
-        return True
-    if not sudo_ok():
-        print("      (mac80211_hwsim not loaded and no sudo: not checked)")
-        return False
-    # Not every kernel has the module (RHEL ships none): the wifi
-    # emulation is optional, so is this check.
-    r = sudo("modprobe", "mac80211_hwsim", "radios=0")
-    said = (r.stderr or "") + (r.stdout or "")
-    # "command not found" is a modprobe sudo could not find, not a
-    # kernel without the module: that one fails below, in full.
-    if (r.returncode != 0 and "not found" in said
-            and "command not found" not in said):
-        print("      (no mac80211_hwsim module in this kernel: not checked)")
-        return False
-    must(r, "modprobe")
-    return True
 
 
 def sub_cntwifi():
@@ -130,7 +101,7 @@ def sub_cntwifi():
             if time.time() > end:
                 raise Fail("the /topo of the canvas lacks the wlans on their "
                            "airs %s" % " ".join(edges))
-            time.sleep(1)
+            time.sleep(0.2)
         must(cli("plug", C, "eth0", ELAN),
              "eth0 of %s onto %s" % (C, ELAN))
         refused(cli("plug", D, "wlan0", ELAN), "a wlan goes on an air",
@@ -148,11 +119,6 @@ def sub_cntwifi():
                      "unplug %s wlan0 cntwifi" % C):
             if line not in listed:
                 raise Fail("dump commands lacks \"%s\":\n%s" % (line, listed))
-        if not TOY:
-            for air in ("cntwifi", AIR2):
-                if not wait_path(fifo(air), True):
-                    raise Fail("the air %s has a radio and no %s"
-                               % (air, fifo(air)))
         refused(cli("plug", C, "wlan1", AIR2), "has no wlan1",
                 "a radio the container does not have")
         # an air is born not sniffed, sniff=on and off, in dump commands
@@ -162,6 +128,9 @@ def sub_cntwifi():
         must(cli("cnf", AIR2, "sniff=on"), line)
         if line not in dump_list():
             raise Fail("dump commands lacks \"%s\"" % line)
+        if not TOY and not wait_path(cap_sock(AIR2), True):
+            raise Fail("the air %s is sniffed and no %s"
+                       % (AIR2, cap_sock(AIR2)))
         if air_endp(AIR2) != {"14"}:
             raise Fail("dump json: the radios on %s say %s after sniff=on, "
                        "not eths 14" % (AIR2, air_endp(AIR2)))
@@ -181,9 +150,9 @@ def sub_cntwifi():
         if radios() != before:
             raise Fail("%d radios on the host after the del, %d before"
                        % (radios(), before))
-        if not TOY and not wait_path(fifo(AIR2), False):
+        if not TOY and not wait_path(cap_sock(AIR2), False):
             raise Fail("no radio on %s and %s is still there"
-                       % (AIR2, fifo(AIR2)))
+                       % (AIR2, cap_sock(AIR2)))
     finally:
         clean(C, D)
 

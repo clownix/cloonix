@@ -39,9 +39,9 @@ THE PACKET TO CATCH
   answer coming back. Stop ospf in the middle, and the query still leaves
   dns1 with no answer ever returning, name and bind configuration
   unchanged. The routing underneath, on the same wire, ospf being IP
-  protocol 89, reached by exclusion:
+  protocol 89:
 
-    cloonix cli nemo sniff dns1 eth1 --dump ip and not udp and not tcp
+    cloonix cli nemo sniff dns1 eth1 --dump ip proto 89
 
   The hellos stopping is what the dns failure is made of.
 
@@ -63,26 +63,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, create_cnt, erase_net,
-    in_parallel, net_answers, parse_bytes_line, show, step, story, trace,
-    trace_ssh, wait_ready, unavailable,
-    needs_subuid)
+    ACK_FAST, CLOONIX, NET, capturable, cli, create_cnt, erase_net, failed,
+    guarded, in_parallel, needs_subuid, net_answers, parse_bytes_line, put,
+    ssh, step, story, trace, unavailable, wait_ready)
 
 ROOTFS_CHOICES = ("dns_trixie",)
 
 HISTORY = """\
-Until 1983 every host on the ARPANET fetched one HOSTS.TXT file from
-SRI. Paul Mockapetris designed the Domain Name System that year, RFC
-882 and 883, rewritten as RFC 1034 and 1035 in 1987: a tree of names,
-delegated zone by zone, and resolvers that ask, cache and forward. BIND,
-the Berkeley Internet Name Domain, was written at the University of
-California in 1984 by Douglas Terry, Mark Painter, David Riggle and
-Songnian Zhou, maintained by Paul Vixie from 1988, and rewritten as BIND
-9 in 2000 by the Internet Systems Consortium, which still publishes it.
+Until 1983 every host of the ARPANET fetched one file of names. Paul
+Mockapetris designed the DNS that year: a tree of names, cut in zones, and
+resolvers that ask and remember. BIND was written at the University of
+California in 1984, and again as BIND 9 in 2000.
 
-Today: every connection on the internet starts with a DNS query. BIND serves a
-large share of the authoritative zones and several root servers, and the zone
-file format it introduced is the one every other server reads.
+Today: every connection starts with a DNS query, and BIND serves a large share
+of the zones and several root servers.
 """
 
 PROBE_ETH = "eth=1"
@@ -120,51 +114,6 @@ RECORDS = [
     ("dnstop", TOP_LOOPBACK),
 ]
 
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
-
 # cloonix plumbing
 
 def choose_rootfs():
@@ -174,12 +123,11 @@ def choose_rootfs():
                  "  the client said: %s\n"
                  "  A demo takes the net name as its first argument and\n"
                  "  falls back to nemo, so this is what to check first:\n"
-                 "    ./dns.py <net>" % (NET, why or "nothing at all"))
+                 "./dns.py <net>" % (NET, why or "nothing at all"))
     said = ""
     for cand in ROOTFS_CHOICES:
         trace("probing the server with a throwaway cnt on %s", cand)
         r = cli("add", "cnt", "probe_rootfs", PROBE_ETH, cand, ack=240)
-        trace_ssh("probe returned %d", r.returncode)
         if r.returncode == 0:
             cli("del", "probe_rootfs", ack=ACK_FAST)
             return cand
@@ -188,12 +136,9 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "dns_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get dns_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_dns_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_dns_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing"))
 
 def tools_present(node, *tools):
@@ -204,12 +149,9 @@ def tools_present(node, *tools):
         if r.returncode:
             unavailable("%s has no %s: this is not the dns image.\n"
                      "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "dns_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
+                     "cloonix get dns_trixie\n"
                      "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_dns_trixie.sh"
+                     "cd vm_create/cnt_kvm_demo && ./cnt_dns_trixie.sh"
                      % (node, t))
 
 def address(node):
@@ -445,12 +387,12 @@ def named_start(node):
     if out.strip():
         raise RuntimeError("named.conf on %s is not valid:\n%s" % (node, out))
     ssh(node, "%s </dev/null >/var/log/named.out 2>&1 &" % NAMED)
-    # up is the udp port 53 bound, not the process seen: named loads its
-    # zones before it listens, and a query in between is refused
+    # up is port 53 bound on every address of the node: one bound may be the
+    # loopback alone, and a query to the others then gets a port unreachable
     for _ in range(40):
-        if ssh(node, "pgrep -x named >/dev/null && "
-                    "ss -lun | grep -q ':53 ' && echo up",
-               check=False).strip():
+        if ssh(node, "for a in $(ip -4 -o addr show up | awk '{print $4}' | "
+                     "cut -d/ -f1); do ss -Hlun | grep -qw $a:53 || exit 0; "
+                     "done; echo up", check=False).strip():
             trace("%s: named running", node)
             return
         time.sleep(0.5)
@@ -958,28 +900,28 @@ def main():
             story("      %-8s net.ipv4.ip_forward = %s" % (n, v))
 
     if not (cold["ok"] and warm["ok"] and ok_b and ok_c and ok_d):
-        sys.exit("\nsomething did not work,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+        failed("\nsomething did not work,"
+               " see the history"
+               "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
 
     story("""
 the network is left up. Things to try, in rough order of how much
 they teach:
 
   see the whole journey again, live and decoded, at any interface:
-    cloonix cli %s sniff dns1 eth1 --dump
+cloonix cli %s sniff dns1 eth1 --dump
 
   ask the top server directly, and watch it refuse to recurse for anything
   it is not authoritative for:
-    cloonix cli %s ssh %s "dig @%s www.example.com A"
+cloonix cli %s ssh %s "dig @%s www.example.com A"
 
   break the middle of the network and watch resolution fail, because it is
   one network and not two things that happen to work:
-    cloonix cli %s ssh %s "ip link set eth1 down"
-    cloonix cli %s ssh %s "dig +time=2 user2.%s A"
+cloonix cli %s ssh %s "ip link set eth1 down"
+cloonix cli %s ssh %s "dig +time=2 user2.%s A"
 
   then bring it back and watch ospf reconverge on its own:
-    cloonix cli %s ssh %s "ip link set eth1 up"
+cloonix cli %s ssh %s "ip link set eth1 up"
 """ % (NET, NET, U1, TOP_LOOPBACK, NET, D1, NET, U1, ZONE, NET, D1))
 
-main()
+guarded(main, ALL)

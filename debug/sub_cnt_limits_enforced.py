@@ -2,7 +2,8 @@
 """sub_cnt_limits_enforced - cnf cpu= and ram= are enforced, not only
 written: under cpu=25 a spin loop gets about a quarter of a core (read from
 cpu.stat over 4 s); under ram=100 a shell holding 200 MB in a variable is killed and the
-container still answers; 0 lifts both and the loop gets a whole core.
+container still answers, whose root, in its user namespace, cannot lift the
+caps; 0 lifts both and the loop gets a whole core.
 """
 from sublib import *
 
@@ -38,6 +39,14 @@ def sub_cnt_limits_enforced():
         if "rc=0" in out:
             raise Fail("ram=100 and a 200 MB tail was not killed: %s" % out)
         wait_answer(C, timeout=20)
+        if ssh(C, "cat /proc/self/uid_map").split()[1] != "0":
+            ssh(C, "cd /sys/fs/cgroup; echo max > memory.max; "
+                   "echo max > cpu.max", check=False)
+            held = ssh(C, "cd /sys/fs/cgroup; cat memory.max cpu.max").split()
+            if held != ["104857600", "25000", "100000"]:
+                raise Fail("the root of the container changed its own caps: "
+                           "memory.max cpu.max are now %s" % " ".join(held))
+            print("      its own root cannot lift them")
         must(cli("cnf", C, "cpu=0", "ram=0"), "cnf 0")
         share = cpu_share()
         print("      cpu=0: the loop got %.0f%% of a core" % (share * 100))

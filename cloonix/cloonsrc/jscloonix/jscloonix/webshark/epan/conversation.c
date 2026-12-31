@@ -53,27 +53,6 @@ enum {
     ENDP_NO_PORTS_IDX = ADDR2_IDX
 };
 
-/* Element offsets for the deinterlacer conversations */
-enum {
-    DEINTR_ADDR1_IDX,
-    DEINTR_ADDR2_IDX,
-    DEINTR_KEY1_IDX,
-    DEINTR_KEY2_IDX,
-    DEINTR_KEY3_IDX,
-    DEINTR_ENDP_IDX
-};
-
-/* Element offsets for the deinterlaced conversations */
-enum {
-    DEINTD_ADDR1_IDX,
-    DEINTD_ADDR2_IDX,
-    DEINTD_PORT1_IDX,
-    DEINTD_PORT2_IDX,
-    DEINTD_ENDP_EXACT_IDX,
-    DEINTD_EXACT_IDX_COUNT,
-    DEINTD_ADDRS_IDX_COUNT = DEINTD_PORT2_IDX,
-    DEINTD_ENDP_NO_PORTS_IDX = DEINTD_PORT1_IDX
-};
 
 /* Names for conversation_element_type values. */
 static const char *type_names[] = {
@@ -162,16 +141,6 @@ conversation_element_count(conversation_element_t *elements)
     return count;
 }
 
-static conversation_type
-conversation_get_key_type(conversation_element_t *elements)
-{
-    size_t count = 0;
-    while (elements[count].type != CE_CONVERSATION_TYPE) {
-        count++;
-        DISSECTOR_ASSERT(count < MAX_CONVERSATION_ELEMENTS);
-    }
-    return elements[count].conversation_type_val;
-}
 
 /* Create a string based on element types. */
 static char*
@@ -188,132 +157,6 @@ conversation_element_list_name(wmem_allocator_t *allocator, conversation_element
     return wmem_strbuf_finalize(conv_hash_group);
 }
 
-
-static bool
-is_no_addr2_key(conversation_element_t *key)
-{
-    if (key[ADDR1_IDX].type == CE_ADDRESS && key[PORT1_IDX].type == CE_PORT
-            && key[PORT2_NO_ADDR2_IDX].type == CE_PORT && key[ENDP_NO_ADDR2_IDX].type == CE_CONVERSATION_TYPE) {
-        return true;
-    }
-    return false;
-}
-
-static bool
-is_no_port2_key(conversation_element_t *key)
-{
-    if (key[ADDR1_IDX].type == CE_ADDRESS && key[PORT1_IDX].type == CE_PORT
-            && key[ADDR2_IDX].type == CE_ADDRESS && key[ENDP_NO_PORT2_IDX].type == CE_CONVERSATION_TYPE) {
-        return true;
-    }
-    return false;
-}
-
-static bool
-is_no_addr2_port2_key(conversation_element_t *key)
-{
-    if (key[ADDR1_IDX].type == CE_ADDRESS && key[PORT1_IDX].type == CE_PORT
-            && key[ENDP_NO_ADDR2_PORT2_IDX].type == CE_CONVERSATION_TYPE) {
-        return true;
-    }
-    return false;
-}
-
-/*
- * Creates a new conversation with known endpoints based on a conversation
- * created with the CONVERSATION_TEMPLATE option while keeping the
- * conversation created with the CONVERSATION_TEMPLATE option so it can still
- * match future connections.
- *
- * Passing a pointer to a conversation whose options mask does not include
- * CONVERSATION_TEMPLATE or where the conversation's protocol type (ptype)
- * indicates a non-connnection oriented protocol will return the conversation
- * without changes.
- *
- * addr2 and port2 are used in the function if their respective conversation
- * options bits are set (NO_ADDR2 and NO_PORT2).
- */
-static conversation_t *
-conversation_create_from_template(conversation_t *conversation, const address *addr2, const uint32_t port2)
-{
-    conversation_type ctype = conversation_get_key_type(conversation->key_ptr);
-    /*
-     * Add a new conversation and keep the conversation template only if the
-     * CONVERSATION_TEMPLATE bit is set for a connection oriented protocol.
-     */
-    if (conversation->options & CONVERSATION_TEMPLATE && ctype != CONVERSATION_UDP)
-    {
-        /*
-         * Set up a new options mask where the conversation template bit and the
-         * bits for absence of a second address and port pair have been removed.
-         */
-        conversation_t *new_conversation_from_template;
-        unsigned options = conversation->options & ~(CONVERSATION_TEMPLATE | NO_ADDR2 | NO_PORT2);
-
-        /*
-         * Are both the NO_ADDR2 and NO_PORT2 wildcards set in the options mask?
-         */
-        if (conversation->options & NO_ADDR2 && conversation->options & NO_PORT2
-                && is_no_addr2_port2_key(conversation->key_ptr))
-        {
-            /*
-             * The conversation template was created without knowledge of both
-             * the second address as well as the second port. Create a new
-             * conversation with new 2nd address and 2nd port.
-             */
-            new_conversation_from_template =
-                conversation_new(conversation->setup_frame,
-                        &conversation->key_ptr[ADDR1_IDX].addr_val, addr2,
-                        ctype, conversation->key_ptr[PORT1_IDX].port_val,
-                        port2, options);
-        }
-        else if (conversation->options & NO_PORT2 && is_no_port2_key(conversation->key_ptr))
-        {
-            /*
-             * The conversation template was created without knowledge of port 2
-             * only. Create a new conversation with new 2nd port.
-             */
-            new_conversation_from_template =
-                conversation_new(conversation->setup_frame,
-                        &conversation->key_ptr[ADDR1_IDX].addr_val, &conversation->key_ptr[ADDR2_IDX].addr_val,
-                        ctype, conversation->key_ptr[PORT1_IDX].port_val,
-                        port2, options);
-        }
-        else if (conversation->options & NO_ADDR2 && is_no_addr2_key(conversation->key_ptr))
-        {
-            /*
-             * The conversation template was created without knowledge of address
-             * 2. Create a new conversation with new 2nd address.
-             */
-            new_conversation_from_template =
-                conversation_new(conversation->setup_frame,
-                        &conversation->key_ptr[ADDR1_IDX].addr_val, addr2,
-                        ctype, conversation->key_ptr[PORT1_IDX].port_val,
-                        conversation->key_ptr[PORT2_NO_ADDR2_IDX].port_val, options);
-        }
-        else
-        {
-            /*
-             * The CONVERSATION_TEMPLATE bit was set, but no other bit that the
-             * CONVERSATION_TEMPLATE bit controls is active. Just return the old
-             * conversation.
-             */
-            return conversation;
-        }
-
-        /*
-         * Set the protocol dissector used for the template conversation as
-         * the handler of the new conversation as well.
-         */
-        new_conversation_from_template->dissector_tree = conversation->dissector_tree;
-
-        return new_conversation_from_template;
-    }
-    else
-    {
-        return conversation;
-    }
-}
 
 /*
  * Compute the hash value for two given element lists if the match
@@ -891,15 +734,6 @@ conversation_new_strat(packet_info *pinfo, const conversation_type ctype, const 
     conversation_t *conversation = NULL;
     bool is_ordinary_conv = true;
 
-    if(prefs.conversation_deinterlacing_key>0) {
-        conversation_t *underlying_conv = find_conversation_deinterlacer_pinfo(pinfo);
-        if(underlying_conv) {
-            is_ordinary_conv = false;
-            conversation = conversation_new_deinterlaced(pinfo->num, &pinfo->src, &pinfo->dst, ctype,
-                                        pinfo->srcport, pinfo->destport, underlying_conv->conv_index, options);
-        }
-    }
-
     if(is_ordinary_conv) {
         conversation = conversation_new(pinfo->num, &pinfo->src, &pinfo->dst, ctype, pinfo->srcport, pinfo->destport, options);
     }
@@ -927,140 +761,6 @@ conversation_new_by_id(const uint32_t setup_frame, const conversation_type ctype
     return conversation;
 }
 
-conversation_t *
-conversation_new_deinterlacer(const uint32_t setup_frame, const address *addr1, const address *addr2,
-        const conversation_type ctype, const uint32_t key1, const uint32_t key2, const uint32_t key3)
-{
-
-    conversation_t *conversation = wmem_new0(wmem_file_scope(), conversation_t);
-    conversation->conv_index = new_index;
-    conversation->setup_frame = conversation->last_frame = setup_frame;
-
-    conversation_element_t *new_key = wmem_alloc(wmem_file_scope(), sizeof(conversation_element_t) * (DEINTR_ENDP_IDX+1));
-
-    new_key[DEINTR_ADDR1_IDX].type = CE_ADDRESS;
-    if (addr1 != NULL) {
-        copy_address_wmem(wmem_file_scope(), &new_key[DEINTR_ADDR1_IDX].addr_val, addr1);
-    }
-    else {
-        clear_address(&new_key[DEINTR_ADDR1_IDX].addr_val);
-    }
-
-    new_key[DEINTR_ADDR2_IDX].type = CE_ADDRESS;
-    if (addr2 != NULL) {
-        copy_address_wmem(wmem_file_scope(), &new_key[DEINTR_ADDR2_IDX].addr_val, addr2);
-    }
-    else {
-        clear_address(&new_key[DEINTR_ADDR2_IDX].addr_val);
-    }
-
-    new_key[DEINTR_KEY1_IDX].type = CE_UINT;
-    new_key[DEINTR_KEY1_IDX].uint_val = key1;
-
-    new_key[DEINTR_KEY2_IDX].type = CE_UINT;
-    new_key[DEINTR_KEY2_IDX].uint_val = key2;
-
-    new_key[DEINTR_KEY3_IDX].type = CE_UINT;
-    new_key[DEINTR_KEY3_IDX].uint_val = key3;
-
-    new_key[DEINTR_ENDP_IDX].type = CE_CONVERSATION_TYPE;
-    new_key[DEINTR_ENDP_IDX].conversation_type_val = ctype;
-
-    conversation->key_ptr = new_key;
-
-    new_index++;
-
-    conversation_insert_into_hashtable(conversation_hashtable_deinterlacer, conversation);
-
-    return conversation;
-}
-
-conversation_t *
-conversation_new_deinterlaced(const uint32_t setup_frame, const address *addr1, const address *addr2,
-        const conversation_type ctype, const uint32_t port1, const uint32_t port2, const uint32_t anchor, const unsigned options)
-{
-
-    conversation_t *conversation = wmem_new0(wmem_file_scope(), conversation_t);
-    conversation->conv_index = new_index;
-    conversation->setup_frame = conversation->last_frame = setup_frame;
-
-    if (options & NO_PORTS) {
-        conversation_element_t *new_key = wmem_alloc(wmem_file_scope(), sizeof(conversation_element_t) * (DEINTD_ENDP_NO_PORTS_IDX+2));
-
-        new_key[DEINTD_ADDR1_IDX].type = CE_ADDRESS;
-        if (addr1 != NULL) {
-            copy_address_wmem(wmem_file_scope(), &new_key[DEINTD_ADDR1_IDX].addr_val, addr1);
-        }
-        else {
-          clear_address(&new_key[DEINTD_ADDR1_IDX].addr_val);
-        }
-
-        new_key[DEINTD_ADDR2_IDX].type = CE_ADDRESS;
-        if (addr2 != NULL) {
-            copy_address_wmem(wmem_file_scope(), &new_key[DEINTD_ADDR2_IDX].addr_val, addr2);
-        }
-        else {
-          clear_address(&new_key[DEINTD_ADDR2_IDX].addr_val);
-        }
-
-        new_key[DEINTD_ENDP_NO_PORTS_IDX].type = CE_UINT;
-        new_key[DEINTD_ENDP_NO_PORTS_IDX].uint_val = anchor;
-
-        new_key[DEINTD_ENDP_NO_PORTS_IDX+ 1].type = CE_CONVERSATION_TYPE;
-        new_key[DEINTD_ENDP_NO_PORTS_IDX+ 1].conversation_type_val = ctype;
-
-        // set the options and key pointer
-        conversation->options = options;
-        conversation->key_ptr = new_key;
-
-        new_index++;
-
-        conversation_insert_into_hashtable(conversation_hashtable_exact_addr_anc, conversation);
-
-        return conversation;
-    }
-    else {
-        conversation_element_t *new_key = wmem_alloc(wmem_file_scope(), sizeof(conversation_element_t) * (DEINTD_EXACT_IDX_COUNT+2));
-
-        new_key[DEINTD_ADDR1_IDX].type = CE_ADDRESS;
-        if (addr1 != NULL) {
-            copy_address_wmem(wmem_file_scope(), &new_key[DEINTD_ADDR1_IDX].addr_val, addr1);
-        }
-        else {
-          clear_address(&new_key[DEINTD_ADDR1_IDX].addr_val);
-        }
-
-        new_key[DEINTD_ADDR2_IDX].type = CE_ADDRESS;
-        if (addr2 != NULL) {
-            copy_address_wmem(wmem_file_scope(), &new_key[DEINTD_ADDR2_IDX].addr_val, addr2);
-        }
-        else {
-          clear_address(&new_key[DEINTD_ADDR2_IDX].addr_val);
-        }
-
-        new_key[DEINTD_PORT1_IDX].type = CE_PORT;
-        new_key[DEINTD_PORT1_IDX].port_val = port1;
-
-        new_key[DEINTD_PORT2_IDX].type = CE_PORT;
-        new_key[DEINTD_PORT2_IDX].port_val = port2;
-
-        new_key[DEINTD_ENDP_EXACT_IDX].type = CE_UINT;
-        new_key[DEINTD_ENDP_EXACT_IDX].uint_val = anchor;
-
-        new_key[DEINTD_ENDP_EXACT_IDX + 1].type = CE_CONVERSATION_TYPE;
-        new_key[DEINTD_ENDP_EXACT_IDX + 1].conversation_type_val = ctype;
-
-        // set the options and key pointer
-        conversation->options = options;
-        conversation->key_ptr = new_key;
-
-        new_index++;
-
-        conversation_insert_into_hashtable(conversation_hashtable_exact_addr_port_anc, conversation);
-
-        return conversation;
-    }
-}
 
 /*
  * Set the port 2 value in a key. Remove the original from table,
@@ -1069,8 +769,6 @@ conversation_new_deinterlaced(const uint32_t setup_frame, const address *addr1, 
 void
 conversation_set_port2(conversation_t *conv, const uint32_t port)
 {
-    DISSECTOR_ASSERT_HINT(!(conv->options & CONVERSATION_TEMPLATE),
-            "Use the conversation_create_from_template function when the CONVERSATION_TEMPLATE bit is set in the options mask");
 
     /*
      * If the port 2 value is not wildcarded, don't set it.
@@ -1110,8 +808,6 @@ void
 conversation_set_addr2(conversation_t *conv, const address *addr)
 {
     char* addr_str;
-    DISSECTOR_ASSERT_HINT(!(conv->options & CONVERSATION_TEMPLATE),
-            "Use the conversation_create_from_template function when the CONVERSATION_TEMPLATE bit is set in the options mask");
 
     addr_str = address_to_str(NULL, addr);
     wmem_free(NULL, addr_str);
@@ -1274,75 +970,6 @@ conversation_lookup_no_ports(const uint32_t frame_num, const address *addr1,
     return conversation_lookup_hashtable(conversation_hashtable_exact_addr, frame_num, key);
 }
 
-/*
- * Search a particular hash table for a conversation with the specified
- * {addr1, port1, addr2, port2, anchor} and set up before frame_num.
- */
-static conversation_t *
-conversation_lookup_exact_anc(const uint32_t frame_num, const address *addr1, const uint32_t port1,
-                          const address *addr2, const uint32_t port2, const conversation_type ctype,
-                          const uint32_t anchor)
-{
-    conversation_element_t key[DEINTD_EXACT_IDX_COUNT+1] = {
-        { CE_ADDRESS, .addr_val = *addr1 },
-        { CE_ADDRESS, .addr_val = *addr2 },
-        { CE_PORT, .port_val = port1 },
-        { CE_PORT, .port_val = port2 },
-        { CE_UINT, .uint_val = anchor },
-        { CE_CONVERSATION_TYPE, .conversation_type_val = ctype },
-    };
-    return conversation_lookup_hashtable(conversation_hashtable_exact_addr_port_anc, frame_num, key);
-}
-
-/*
- * Search a particular hash table for a conversation with the specified
- * {addr1, addr2, anchor} and set up before frame_num.
- */
-static conversation_t *
-conversation_lookup_no_ports_anc(const uint32_t frame_num, const address *addr1,
-                          const address *addr2, const conversation_type ctype, const uint32_t anchor)
-{
-    conversation_element_t key[DEINTD_ADDRS_IDX_COUNT+1] = {
-        { CE_ADDRESS, .addr_val = *addr1 },
-        { CE_ADDRESS, .addr_val = *addr2 },
-        { CE_UINT, .uint_val = anchor },
-        { CE_CONVERSATION_TYPE, .conversation_type_val = ctype },
-    };
-    return conversation_lookup_hashtable(conversation_hashtable_exact_addr_anc, frame_num, key);
-}
-
-static conversation_t *
-conversation_lookup_no_anc_anc(const uint32_t frame_num, const address *addr1,
-                          const address *addr2, const conversation_type ctype)
-{
-    conversation_element_t key[ADDRS_IDX_COUNT] = {
-        { CE_ADDRESS, .addr_val = *addr1 },
-        { CE_ADDRESS, .addr_val = *addr2 },
-        { CE_CONVERSATION_TYPE, .conversation_type_val = ctype },
-    };
-    return conversation_lookup_hashtable(conversation_hashtable_exact_addr_anc, frame_num, key);
-}
-
-/*
- * Search a particular hash table for a conversation with the specified
- * {addr1, addr2, key1, key2, key3} and set up before frame_num.
- * At this moment only the deinterlace table is likely to be called.
- */
-static conversation_t *
-conversation_lookup_deinterlacer(const uint32_t frame_num, const address *addr1,
-                          const address *addr2, const conversation_type ctype,
-                          const uint32_t key1, const uint32_t key2, const uint32_t key3)
-{
-    conversation_element_t key[DEINTR_ENDP_IDX+1] = {
-        { CE_ADDRESS, .addr_val = *addr1 },
-        { CE_ADDRESS, .addr_val = *addr2 },
-        { CE_UINT, .uint_val = key1 },
-        { CE_UINT, .uint_val = key2 },
-        { CE_UINT, .uint_val = key3 },
-        { CE_CONVERSATION_TYPE, .conversation_type_val = ctype },
-    };
-    return conversation_lookup_hashtable(conversation_hashtable_deinterlacer, frame_num, key);
-}
 
 /*
  * Given two address/port pairs for a packet, search for a conversation
@@ -1427,12 +1054,6 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
                 conversation = other_conv;
             }
         }
-        if ((conversation == NULL) && (addr_a->type == AT_FC)) {
-            /* In Fibre channel, OXID & RXID are never swapped as
-             * TCP/UDP ports are in TCP/IP.
-             */
-            conversation = conversation_lookup_exact(frame_num, addr_b, port_a, addr_a, port_b, ctype);
-        }
         if (conversation != NULL)
             goto end;
     }
@@ -1452,12 +1073,6 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
          * ("addr_b" doesn't take part in this lookup.)
          */
         conversation = conversation_lookup_no_addr2(frame_num, addr_a, port_a, port_b, ctype);
-        if ((conversation == NULL) && (addr_a->type == AT_FC)) {
-            /* In Fibre channel, OXID & RXID are never swapped as
-             * TCP/UDP ports are in TCP/IP.
-             */
-            conversation = conversation_lookup_no_addr2(frame_num, addr_b, port_a, port_b, ctype);
-        }
         if (conversation != NULL) {
             /*
              * If search address B isn't wildcarded, and this is for a
@@ -1472,15 +1087,7 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
              */
             if (!(conversation->options & NO_ADDR2) && ctype != CONVERSATION_UDP)
             {
-                if (!(conversation->options & CONVERSATION_TEMPLATE))
-                {
-                    conversation_set_addr2(conversation, addr_b);
-                }
-                else
-                {
-                    conversation =
-                        conversation_create_from_template(conversation, addr_b, 0);
-                }
+                conversation_set_addr2(conversation, addr_b);
             }
             goto end;
         }
@@ -1507,15 +1114,7 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
                  * conversation.
                  */
                 if (ctype != CONVERSATION_UDP) {
-                    if (!(conversation->options & CONVERSATION_TEMPLATE))
-                    {
-                        conversation_set_addr2(conversation, addr_a);
-                    }
-                    else
-                    {
-                        conversation =
-                            conversation_create_from_template(conversation, addr_a, 0);
-                    }
+                    conversation_set_addr2(conversation, addr_a);
                 }
                 goto end;
             }
@@ -1537,12 +1136,6 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
          * ("port_b" doesn't take part in this lookup.)
          */
         conversation = conversation_lookup_no_port2(frame_num, addr_a, port_a, addr_b, ctype);
-        if ((conversation == NULL) && (addr_a->type == AT_FC)) {
-            /* In Fibre channel, OXID & RXID are never swapped as
-             * TCP/UDP ports are in TCP/IP
-             */
-            conversation = conversation_lookup_no_port2(frame_num, addr_b, port_a, addr_a, ctype);
-        }
         if (conversation != NULL) {
             /*
              * If search port B isn't wildcarded, and this is for a connection-
@@ -1557,15 +1150,7 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
              */
             if (!(conversation->options & NO_PORT2) && ctype != CONVERSATION_UDP)
             {
-                if (!(conversation->options & CONVERSATION_TEMPLATE))
-                {
-                    conversation_set_port2(conversation, port_b);
-                }
-                else
-                {
-                    conversation =
-                        conversation_create_from_template(conversation, 0, port_b);
-                }
+                conversation_set_port2(conversation, port_b);
             }
             goto end;
         }
@@ -1593,15 +1178,7 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
                  */
                 if (ctype != CONVERSATION_UDP)
                 {
-                    if (!(conversation->options & CONVERSATION_TEMPLATE))
-                    {
-                        conversation_set_port2(conversation, port_a);
-                    }
-                    else
-                    {
-                        conversation =
-                            conversation_create_from_template(conversation, 0, port_a);
-                    }
+                    conversation_set_port2(conversation, port_a);
                 }
                 goto end;
             }
@@ -1633,18 +1210,10 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
          */
         if (ctype != CONVERSATION_UDP)
         {
-            if (!(conversation->options & CONVERSATION_TEMPLATE))
-            {
-                if (!(conversation->options & NO_ADDR2))
-                    conversation_set_addr2(conversation, addr_b);
-                if (!(conversation->options & NO_PORT2))
-                    conversation_set_port2(conversation, port_b);
-            }
-            else
-            {
-                conversation =
-                    conversation_create_from_template(conversation, addr_b, port_b);
-            }
+            if (!(conversation->options & NO_ADDR2))
+                conversation_set_addr2(conversation, addr_b);
+            if (!(conversation->options & NO_PORT2))
+                conversation_set_port2(conversation, port_b);
         }
         goto end;
     }
@@ -1665,11 +1234,7 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
          * first packet in the conversation).
          * (Neither "addr_a" nor "port_a" take part in this lookup.)
          */
-        if (addr_a->type == AT_FC) {
-            conversation = conversation_lookup_no_addr2_or_port2(frame_num, addr_b, port_a, ctype);
-        } else {
-            conversation = conversation_lookup_no_addr2_or_port2(frame_num, addr_b, port_b, ctype);
-        }
+        conversation = conversation_lookup_no_addr2_or_port2(frame_num, addr_b, port_b, ctype);
         if (conversation != NULL) {
             /*
              * If this is for a connection-oriented protocol, set the
@@ -1682,15 +1247,8 @@ find_conversation(const uint32_t frame_num, const address *addr_a, const address
              */
             if (ctype != CONVERSATION_UDP)
             {
-                if (!(conversation->options & CONVERSATION_TEMPLATE))
-                {
-                    conversation_set_addr2(conversation, addr_a);
-                    conversation_set_port2(conversation, port_a);
-                }
-                else
-                {
-                    conversation = conversation_create_from_template(conversation, addr_a, port_a);
-                }
+                conversation_set_addr2(conversation, addr_a);
+                conversation_set_port2(conversation, port_a);
             }
             goto end;
         }
@@ -1723,126 +1281,6 @@ end:
     return conversation;
 }
 
-conversation_t *
-find_conversation_deinterlaced(const uint32_t frame_num, const address *addr_a, const address *addr_b, const conversation_type ctype,
-        const uint32_t port_a, const uint32_t port_b, const uint32_t anchor, const unsigned options)
-{
-    conversation_t *conversation, *other_conv;
-
-    if (!(options & (NO_ADDR_B|NO_PORT_B|NO_PORT_X|NO_ANC))) {
-        conversation = conversation_lookup_exact_anc(frame_num, addr_a, port_a, addr_b, port_b, ctype, anchor);
-
-        other_conv = conversation_lookup_exact_anc(frame_num, addr_b, port_b, addr_a, port_a, ctype, anchor);
-        if (other_conv != NULL) {
-            if (conversation != NULL) {
-                if(other_conv->conv_index > conversation->conv_index) {
-                    conversation = other_conv;
-                }
-            }
-            else {
-                conversation = other_conv;
-            }
-        }
-
-    }
-    else { /* typically : IP protocols */
-        if (!(options & NO_ANC)) {
-            conversation = conversation_lookup_no_ports_anc(frame_num, addr_a, addr_b, ctype, anchor);
-            other_conv = conversation_lookup_no_ports_anc(frame_num, addr_b, addr_a, ctype, anchor);
-            if (other_conv != NULL) {
-                if (conversation != NULL) {
-                    if(other_conv->conv_index > conversation->conv_index) {
-                        conversation = other_conv;
-                    }
-                }
-                else {
-                    conversation = other_conv;
-                }
-            }
-        }
-        else { /* NO_ANC */
-            conversation = conversation_lookup_no_anc_anc(frame_num, addr_a, addr_b, ctype);
-            other_conv = conversation_lookup_no_anc_anc(frame_num, addr_b, addr_a, ctype);
-            if (other_conv != NULL) {
-                if (conversation != NULL) {
-                    if(other_conv->conv_index > conversation->conv_index) {
-                        conversation = other_conv;
-                    }
-                }
-                else {
-                    conversation = other_conv;
-                }
-            }
-        }
-    }
-
-    return conversation;
-}
-
-conversation_t *
-find_conversation_deinterlacer(const uint32_t frame_num, const address *addr_a, const address *addr_b,
-        const conversation_type ctype, const uint32_t key_a, const uint32_t key_b, const uint32_t key_c)
-{
-    conversation_t *conversation, *other_conv;
-
-    conversation = conversation_lookup_deinterlacer(frame_num, addr_a, addr_b, ctype, key_a, key_b, key_c);
-
-    other_conv = conversation_lookup_deinterlacer(frame_num, addr_b, addr_a, ctype, key_a, key_b, key_c);
-    if (other_conv != NULL) {
-        if (conversation != NULL) {
-            if(other_conv->conv_index > conversation->conv_index) {
-                conversation = other_conv;
-            }
-        }
-        else {
-            conversation = other_conv;
-        }
-    }
-
-    return conversation;
-}
-
-conversation_t *
-find_conversation_deinterlacer_pinfo(const packet_info *pinfo)
-{
-  conversation_t *conv=NULL;
-  unsigned dr_conv_type; /* deinterlacer conv type */
-  uint32_t dtlc_iface = 0;
-  uint32_t dtlc_vlan = 0;
-
-  /* evaluate the execution context: user pref, interface, VLAN */
-  if(prefs.conversation_deinterlacing_key>0) {
-    if(prefs.conversation_deinterlacing_key&CONV_DEINT_KEY_INTERFACE &&
-       pinfo->rec->presence_flags & WTAP_HAS_INTERFACE_ID) {
-
-      if(prefs.conversation_deinterlacing_key&CONV_DEINT_KEY_VLAN &&
-         pinfo->vlan_id>0) {
-
-        dr_conv_type = CONVERSATION_ETH_IV;
-        dtlc_vlan = pinfo->vlan_id;
-      }
-      else {
-        dr_conv_type = CONVERSATION_ETH_IN;
-      }
-      dtlc_iface = pinfo->rec->rec_header.packet_header.interface_id;
-    }
-    else {
-      if(prefs.conversation_deinterlacing_key&CONV_DEINT_KEY_VLAN &&
-         pinfo->vlan_id>0) {
-
-        dr_conv_type = CONVERSATION_ETH_NV;
-        dtlc_vlan = pinfo->vlan_id;
-      }
-      else {
-        dr_conv_type = CONVERSATION_ETH_NN;
-      }
-    }
-
-    conv = find_conversation_deinterlacer(pinfo->num, &pinfo->dl_src, &pinfo->dl_dst, dr_conv_type, dtlc_iface, dtlc_vlan , 0);
-  }
-
-  return conv;
-}
 
 conversation_t *
 find_conversation_by_id(const uint32_t frame, const conversation_type ctype, const uint32_t id)
@@ -1882,15 +1320,6 @@ conversation_get_proto_data(const conversation_t *conv, const int proto)
     return wmem_tree_lookup32(conv->data_list, proto);
 }
 
-void
-conversation_delete_proto_data(conversation_t *conv, const int proto)
-{
-    if (conv == NULL) {
-        REPORT_DISSECTOR_BUG("%s: Can't delete a NULL conversation.", proto_get_protocol_name(proto));
-    }
-    if (conv->data_list != NULL)
-        wmem_tree_remove32(conv->data_list, proto);
-}
 
 void
 conversation_set_dissector_from_frame_number(conversation_t *conversation,
@@ -1997,38 +1426,6 @@ try_conversation_dissector(const address *addr_a, const address *addr_b, const c
     return false;
 }
 
-bool
-try_conversation_dissector_by_id(const conversation_type ctype, const uint32_t id, tvbuff_t *tvb,
-        packet_info *pinfo, proto_tree *tree, void* data)
-{
-    conversation_t *conversation;
-
-    conversation = find_conversation_by_id(pinfo->num, ctype, id);
-
-    if (conversation != NULL) {
-        if (!conversation->dissector_tree) {
-            return false;
-        }
-
-        int ret;
-        dissector_handle_t handle = (dissector_handle_t)wmem_tree_lookup32_le(conversation->dissector_tree, pinfo->num);
-
-        if (handle == NULL) {
-            return false;
-        }
-
-        ret = call_dissector_only(handle, tvb, pinfo, tree, data);
-        if (!ret) {
-            /* this packet was rejected by the dissector
-             * so return false in case our caller wants
-             * to do some cleaning up.
-             */
-            return false;
-        }
-        return true;
-    }
-    return false;
-}
 
 /* identifies a conversation ("classic" or deinterlaced) */
 conversation_t *
@@ -2036,15 +1433,7 @@ find_conversation_strat(const packet_info *pinfo, const conversation_type ctype,
 {
   conversation_t *conv=NULL;
 
-  if(prefs.conversation_deinterlacing_key>0) {
-    conversation_t *underlying_conv = find_conversation_deinterlacer_pinfo(pinfo);
-    if(underlying_conv) {
-        conv = find_conversation_deinterlaced(pinfo->num, &pinfo->src, &pinfo->dst, ctype, pinfo->srcport, pinfo->destport, underlying_conv->conv_index, options);
-    }
-  }
-  else {
-      conv = find_conversation(pinfo->num, &pinfo->src, &pinfo->dst, ctype, pinfo->srcport, pinfo->destport, options);
-  }
+  conv = find_conversation(pinfo->num, &pinfo->src, &pinfo->dst, ctype, pinfo->srcport, pinfo->destport, options);
 
   return conv;
 }
@@ -2086,35 +1475,6 @@ find_conversation_pinfo(const packet_info *pinfo, const unsigned options)
     return conv;
 }
 
-/**  A helper function that calls find_conversation() using data from pinfo,
- *  as above, but somewhat simplified for being accessed from packet_list.
- *  The frame number and addresses are taken from pinfo.
- */
-conversation_t *
-find_conversation_pinfo_ro(const packet_info *pinfo, const unsigned options)
-{
-    conversation_t *conv = NULL;
-
-    /* Have we seen this conversation before? */
-    if (pinfo->use_conv_addr_port_endpoints) {
-        DISSECTOR_ASSERT(pinfo->conv_addr_port_endpoints);
-        if ((conv = find_conversation(pinfo->num, &pinfo->conv_addr_port_endpoints->addr1, &pinfo->conv_addr_port_endpoints->addr2,
-                        pinfo->conv_addr_port_endpoints->ctype, pinfo->conv_addr_port_endpoints->port1,
-                        pinfo->conv_addr_port_endpoints->port2, 0)) != NULL) {
-        }
-    } else if (pinfo->conv_elements) {
-        if ((conv = find_conversation_full(pinfo->num, pinfo->conv_elements)) != NULL) {
-        }
-    } else {
-        if ((conv = find_conversation_strat(pinfo, conversation_pt_to_conversation_type(pinfo->ptype), options)) != NULL) {
-        }
-        /* else: something is either not implemented or not handled,
-         * ICMP Type 3/11 are good examples. */
-    }
-
-
-    return conv;
-}
 
 /*  A helper function that calls find_conversation() and, if a conversation is
  *  not found, calls conversation_new().
@@ -2144,120 +1504,6 @@ find_or_create_conversation(packet_info *pinfo)
     }
 
     return conv;
-}
-
-conversation_t *
-find_or_create_conversation_by_id(packet_info *pinfo, const conversation_type ctype, const uint32_t id)
-{
-    conversation_t *conv=NULL;
-
-    /* Have we seen this conversation before? */
-    if ((conv = find_conversation_by_id(pinfo->num, ctype, id)) == NULL) {
-        /* No, this is a new conversation. */
-        conv = conversation_new_by_id(pinfo->num, ctype, id);
-    }
-
-    return conv;
-}
-
-void
-conversation_set_conv_addr_port_endpoints(struct _packet_info *pinfo, address* addr1, address* addr2,
-        conversation_type ctype, uint32_t port1, uint32_t port2)
-{
-    pinfo->conv_addr_port_endpoints = wmem_new0(pinfo->pool, struct conversation_addr_port_endpoints);
-
-    if (addr1 != NULL) {
-        copy_address_wmem(pinfo->pool, &pinfo->conv_addr_port_endpoints->addr1, addr1);
-    }
-    if (addr2 != NULL) {
-        copy_address_wmem(pinfo->pool, &pinfo->conv_addr_port_endpoints->addr2, addr2);
-    }
-
-    pinfo->conv_addr_port_endpoints->ctype = ctype;
-    pinfo->conv_addr_port_endpoints->port1 = port1;
-    pinfo->conv_addr_port_endpoints->port2 = port2;
-
-    pinfo->use_conv_addr_port_endpoints = true;
-}
-
-void
-conversation_set_elements_by_id(struct _packet_info *pinfo, conversation_type ctype, uint32_t id)
-{
-    pinfo->conv_elements = wmem_alloc0(pinfo->pool, sizeof(conversation_element_t) * 2);
-    pinfo->conv_elements[0].type = CE_UINT;
-    pinfo->conv_elements[0].uint_val = id;
-    pinfo->conv_elements[1].type = CE_CONVERSATION_TYPE;
-    pinfo->conv_elements[1].conversation_type_val = ctype;
-}
-
-uint32_t
-conversation_get_id_from_elements(struct _packet_info *pinfo, conversation_type ctype, const unsigned options)
-{
-    if (pinfo->conv_elements == NULL) {
-        return 0;
-    }
-
-    if (pinfo->conv_elements[0].type != CE_UINT || pinfo->conv_elements[1].type != CE_CONVERSATION_TYPE) {
-        return 0;
-    }
-
-    if ((pinfo->conv_elements[1].conversation_type_val != ctype) && ((options & USE_LAST_ENDPOINT) != USE_LAST_ENDPOINT)) {
-        return 0;
-    }
-
-    return pinfo->conv_elements[0].uint_val;
-}
-
-wmem_map_t *
-get_conversation_hashtables(void)
-{
-    return conversation_hashtable_element_list;
-}
-
-const address*
-conversation_key_addr1(const conversation_element_t *key)
-{
-    const address *addr = &null_address_;
-    if (key[ADDR1_IDX].type == CE_ADDRESS) {
-        addr = &key[ADDR1_IDX].addr_val;
-    }
-    return addr;
-}
-
-uint32_t
-conversation_key_port1(const conversation_element_t * key)
-{
-    uint32_t port = 0;
-    if (key[ADDR1_IDX].type == CE_ADDRESS && key[PORT1_IDX].type == CE_PORT) {
-        port = key[PORT1_IDX].port_val;
-    }
-    return port;
-}
-
-const address*
-conversation_key_addr2(const conversation_element_t * key)
-{
-    const address *addr = &null_address_;
-    if (key[ADDR1_IDX].type == CE_ADDRESS && key[PORT1_IDX].type == CE_PORT && key[ADDR2_IDX].type == CE_ADDRESS) {
-        addr = &key[ADDR2_IDX].addr_val;
-    }
-    return addr;
-}
-
-uint32_t
-conversation_key_port2(const conversation_element_t * key)
-{
-    uint32_t port = 0;
-    if (key[ADDR1_IDX].type == CE_ADDRESS && key[PORT1_IDX].type == CE_PORT) {
-        if (key[ADDR2_IDX].type == CE_ADDRESS && key[PORT2_IDX].type == CE_PORT) {
-            // Exact
-            port = key[PORT2_IDX].port_val;
-        } else if (key[PORT2_NO_ADDR2_IDX].type == CE_PORT) {
-            // No addr 2
-            port = key[PORT2_NO_ADDR2_IDX].port_val;
-        }
-    }
-    return port;
 }
 
 
@@ -2299,56 +1545,3 @@ conversation_type conversation_pt_to_conversation_type(port_type pt)
     DISSECTOR_ASSERT(false);
     return CONVERSATION_NONE;
 }
-
-
-endpoint_type conversation_pt_to_endpoint_type(port_type pt)
-{
-    switch (pt)
-    {
-        case PT_NONE:
-            return ENDPOINT_NONE;
-        case PT_SCTP:
-            return ENDPOINT_SCTP;
-        case PT_TCP:
-            return ENDPOINT_TCP;
-        case PT_UDP:
-            return ENDPOINT_UDP;
-        case PT_DCCP:
-            return ENDPOINT_DCCP;
-        case PT_IPX:
-            return ENDPOINT_IPX;
-        case PT_DDP:
-            return ENDPOINT_DDP;
-        case PT_IDP:
-            return ENDPOINT_IDP;
-        case PT_USB:
-            return ENDPOINT_USB;
-        case PT_I2C:
-            /* XXX - this doesn't have ports */
-            return ENDPOINT_I2C;
-        case PT_IBQP:
-            return ENDPOINT_IBQP;
-        case PT_BLUETOOTH:
-            return ENDPOINT_BLUETOOTH;
-        case PT_IWARP_MPA:
-            return ENDPOINT_IWARP_MPA;
-        case PT_MCTP:
-            return ENDPOINT_MCTP;
-    }
-
-    DISSECTOR_ASSERT(false);
-    return ENDPOINT_NONE;
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

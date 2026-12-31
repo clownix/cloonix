@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloonix &mdash; what you can learn</title>
-<meta name="description" content="Cloonix as a way to learn networking: one python demo per open source project, a running topology for each, and the one packet that carries the point.">
+<meta name="description" content="Where to start with cloonix, the course of its demos in fifteen packages, one IP over the cable, wifi, the satellite, LTE and 5G.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://clownix.net/learn.html">
+<meta property="og:title" content="Cloonix &mdash; what you can learn">
+<meta property="og:description" content="Where to start with cloonix, the course of its demos in fifteen packages, one IP over the cable, wifi, the satellite, LTE and 5G.">
+<meta property="og:image" content="https://clownix.net/img/reach.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/png" href="img/cloonix32.png">
 </head>
@@ -16,171 +22,180 @@
     <a href="index.html">Overview</a>
     <a href="learn.html" class="on">Learn</a>
     <a href="demos.html">Demos</a>
+    <a href="build-toy/toy.html">Toy demos</a>
     <a href="start.html">Get started</a>
     <a href="downloads.html">Downloads</a>
-    <a href="build_user/user.html">Documentation</a>
-    <a href="build_dev/dev.html">Developers</a>
-    <a href="https://github.com/clownix/cloonix">Source</a>
+    <a href="build-user/user.html">Documentation</a>
+    <a href="build-dev/dev.html">Developers</a>
   </nav>
 </header>
 
 <section class="wrap top">
+<p class="kicker acc-green">Learn</p>
 <h1>What you can learn</h1>
-<p class="lead">A topology costs a few lines of text and a few seconds. Nothing on
-your machine is touched. When you have broken it beyond repair you type
-<code>del all</code> and build it again.</p>
-
-<h2>Nothing here is a simulation</h2>
-<p>A <b>lan</b> is an Open vSwitch bridge. A <b>kvm</b> guest has its own kernel. A
-<b>cnt</b> guest is a real container with a real network stack. The routing daemons
-are the ones a carrier runs, and they do not know they are in a demo. When OSPF
-reconverges after you cut a cable, that is OSPF reconverging.</p>
-<p>The daemons, the kernels and the frames are those of real machines: a
-configuration works or fails in cloonix for the reason it does on them, the
-timing of the hardware aside (<i>What cloonix is not</i>, below).</p>
-
-<h2>The loop</h2>
-<p>Every demo leaves the network running when it ends, so the topology it built
-is there to be changed, broken and captured after the last line of the
-script.</p>
-
-<svg viewBox="0 0 840 190" class="fig" role="img" aria-label="run, look, break, capture, explain">
-  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b63c6"/></marker></defs>
-  <rect x="20" y="30" width="145" height="66" rx="6" class="fbox"/>
-  <text x="92" y="56" class="ft" text-anchor="middle">1. Run it</text>
-  <text x="92" y="78" class="fm" text-anchor="middle">cloonix cli nemo demo</text>
-  <rect x="185" y="30" width="145" height="66" rx="6" class="fbox"/>
-  <text x="257" y="56" class="ft" text-anchor="middle">2. Look</text>
-  <text x="257" y="78" class="fm" text-anchor="middle">dump drawing</text>
-  <rect x="350" y="30" width="145" height="66" rx="6" class="fbox"/>
-  <text x="422" y="56" class="ft" text-anchor="middle">3. Break it</text>
-  <text x="422" y="78" class="fm" text-anchor="middle">unplug, cnf A2B</text>
-  <rect x="515" y="30" width="145" height="66" rx="6" class="facc"/>
-  <text x="587" y="56" class="ft" text-anchor="middle">4. Capture</text>
-  <text x="587" y="78" class="fm" text-anchor="middle">cnf sniff=, sniff</text>
-  <rect x="680" y="30" width="140" height="66" rx="6" class="fbox"/>
-  <text x="750" y="56" class="ft" text-anchor="middle">5. Explain</text>
-  <text x="750" y="78" class="fs" text-anchor="middle">two wires, one packet</text>
-  <path class="farr" d="M167,63 L182,63"/>
-  <path class="farr" d="M332,63 L347,63"/>
-  <path class="farr" d="M497,63 L512,63"/>
-  <path class="farr" d="M662,63 L677,63"/>
-  <path class="farr" d="M800,100 L800,130 L40,130 L40,100"/>
-  <text x="420" y="152" class="fs" text-anchor="middle">change one line of the script and run it again</text>
-</svg>
-
-<p>The demos are chosen for failure modes where the symptom names a different
-layer than the cause. Stop OSPF in the dns demo and name resolution stops: the
-symptom is DNS, the cause is routing. Leave out the discard route in frrmix and
-every BGP session comes up, reports itself established, and carries nothing.</p>
-</section>
-
-<section class="band">
-<div class="wrap">
-<h2>The one habit: catch the packet</h2>
-<p>A counter inside a guest reports what that guest believes; a capture reports
-what crossed the wire. Cloonix puts a sniffer on any capturable interface and
-hands back only what matches a filter &mdash; and the filter is applied on the server, so what does not match never
-crosses the wire to you.</p>
-
-<svg viewBox="0 0 840 170" class="fig" role="img" aria-label="the capture chain">
-  <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b63c6"/></marker></defs>
-  <rect x="20" y="46" width="150" height="52" rx="6" class="fbox"/>
-  <text x="95" y="70" class="ft" text-anchor="middle">an interface</text>
-  <text x="95" y="88" class="fm" text-anchor="middle">eth=1, green</text>
-  <rect x="215" y="46" width="160" height="52" rx="6" class="fbox"/>
-  <text x="295" y="70" class="fm" text-anchor="middle">cloonix-ovs-snf</text>
-  <text x="295" y="88" class="fs" text-anchor="middle">one copy, many readers</text>
-  <rect x="420" y="46" width="130" height="52" rx="6" class="facc"/>
-  <text x="485" y="70" class="ft" text-anchor="middle">the filter</text>
-  <text x="485" y="88" class="fs" text-anchor="middle">applied here</text>
-  <rect x="595" y="20" width="225" height="46" rx="6" class="fbox"/>
-  <text x="707" y="40" class="ft" text-anchor="middle">webshark, in the browser</text>
-  <text x="707" y="57" class="fs" text-anchor="middle">wireshark dissectors, no Qt</text>
-  <rect x="595" y="78" width="225" height="46" rx="6" class="fbox"/>
-  <text x="707" y="98" class="fm" text-anchor="middle">cloonix cli &lt;net&gt; sniff ...</text>
-  <text x="707" y="115" class="fs" text-anchor="middle">--dump &#160;--bytes &#160;--line</text>
-  <path class="farr" style="marker-end:url(#ar2)" d="M172,72 L212,72"/>
-  <path class="farr" style="marker-end:url(#ar2)" d="M377,72 L417,72"/>
-  <path class="farr" style="marker-end:url(#ar2)" d="M552,66 L592,48"/>
-  <path class="farr" style="marker-end:url(#ar2)" d="M552,80 L592,96"/>
-  <text x="20" y="150" class="fm">cloonix cli nemo cnf gwA eth1 sniff=on&#160;&#160;&#160;&#160;then&#160;&#160;&#160;&#160;cloonix cli nemo sniff gwA eth1 --dump udp port 51820</text>
-</svg>
-
-<p>Two subscriptions with the same filter, one on each side of a tunnel or a
-translation, is the standard way here of showing that something was
-encrypted, dropped or rewritten. The grammar is a subset of tcpdump's, and its
-limits are part of what it shows: below IP it knows arp alone, so a demo
-about EAPOL or batman OGMs says so and captures unfiltered rather than inventing a
-filter that cannot exist.</p>
+<p class="lead">A topology costs a few lines of text and a few seconds. Nothing
+on your machine is touched. When it is broken beyond repair, <code>del all</code>,
+and build it again.</p>
+<div class="cols2">
+  <a class="icard acc-green" href="build-user/doc/vision.html"><span class="badge"><span class="ico i-learn"></span></span><b>New to networks</b>What cloonix emulates, then
+  the wire from zero, each notion with a figure and lines to type: frames, addresses, routes, ports,
+  names.<span class="go">What cloonix emulates</span></a>
+  <a class="icard acc-blue" href="build-user/doc/overview.html"><span class="badge"><span class="ico i-steps"></span></span><b>Networks known</b>Cloonix at a glance: the model,
+  the items, the canvas, the command line; then the toy and the first network.<span class="go">Cloonix at a glance</span></a>
 </div>
 </section>
 
 <section class="wrap">
-<h2>The demos</h2>
-<p>Subject areas, then one python file per demo:
-<code>demos/&lt;area&gt;/&lt;demo&gt;.py</code>. The docstring at the top of each
-one says what the software is and what the demo does with it, then the
-topology as ascii art, then the packet to catch; its first line is what the
-<b>Demo</b> panel of the canvas shows beside the name. The chapters of the
-<a href="build_user/user.html">user book</a> give every demo its history,
-its network and its commands, area by area.</p>
+<p class="kicker acc-purple">Four media</p>
+<h2>One IP over every medium</h2>
+<p class="sub">The course starts on cables, then puts the same IP on wifi, on a
+satellite, on LTE and on 5G. Below IP each medium has its own frames; above it, nothing changes.</p>
+<div class="figbox">
+<svg viewBox="0 0 900 400" class="fig vstack" role="img" aria-label="applications, transport and IP over ethernet, wifi, satellite, LTE and 5G" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+svg.vstack text{fill:#1a1a2e;font-size:12px}
+svg.vstack .m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+svg.vstack .s{font-size:10px;fill:#5a6472}
+svg.vstack .b{font-size:12px;font-weight:bold;fill:#0f3460}
+svg.vstack .big{font-size:15px;font-weight:bold;fill:#0f3460}
+svg.vstack .box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+svg.vstack .acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+svg.vstack .grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+svg.vstack .zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vstack .zoney{fill:#fffbef;stroke:#c8a24a;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vstack .zonegr{fill:#f4fbf6;stroke:#27ae60;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vstack .zonep{fill:#faf5fd;stroke:#8e44ad;stroke-width:1.5;stroke-dasharray:7 4}
+svg.vstack .lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+</style>
+<rect width="900" height="400" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">One IP over every medium</text>
+<rect class="box" x="160" y="60" width="640" height="38" rx="6"/>
+<text x="480" y="84" text-anchor="middle" class="b">applications: the web, mail, voice, video, names (DNS), files</text>
+<rect class="box" x="250" y="110" width="460" height="38" rx="6"/>
+<text x="480" y="134" text-anchor="middle" class="b">transport: TCP, UDP, QUIC</text>
+<rect class="acc" x="360" y="160" width="240" height="38" rx="6"/>
+<text x="480" y="184" text-anchor="middle" class="b">IP: IPv4, IPv6</text>
+<rect class="zone" x="140" y="250" width="170" height="44" rx="6"/>
+<text x="225" y="277" text-anchor="middle" class="b">Ethernet</text>
+<path class="lin" d="M480,198 C480,225 225,225 225,248"/>
+<rect class="grn" x="160" y="306" width="130" height="26" rx="4"/>
+<text x="225" y="323" text-anchor="middle" class="m">cloonix: lan</text>
+<rect class="zonegr" x="326" y="250" width="170" height="44" rx="6"/>
+<text x="411" y="277" text-anchor="middle" class="b">Wifi 802.11</text>
+<path class="lin" d="M480,198 C480,225 411,225 411,248"/>
+<rect class="grn" x="346" y="306" width="130" height="26" rx="4"/>
+<text x="411" y="323" text-anchor="middle" class="m">cloonix: air</text>
+<rect class="zoney" x="512" y="250" width="170" height="44" rx="6"/>
+<text x="597" y="277" text-anchor="middle" class="b">DVB-S2, DVB-RCS2</text>
+<path class="lin" d="M480,198 C480,225 597,225 597,248"/>
+<rect class="grn" x="532" y="306" width="130" height="26" rx="4"/>
+<text x="597" y="323" text-anchor="middle" class="m">cloonix: sat</text>
+<rect class="zonep" x="698" y="250" width="170" height="44" rx="6"/>
+<text x="783" y="277" text-anchor="middle" class="b">LTE, 5G NR</text>
+<path class="lin" d="M480,198 C480,225 783,225 783,248"/>
+<rect class="grn" x="718" y="306" width="130" height="26" rx="4"/>
+<text x="783" y="323" text-anchor="middle" class="m">cloonix: lte, nr</text>
+<text x="20" y="82" class="s">what the user sees</text>
+<text x="20" y="132" class="s">a conversation</text>
+<text x="20" y="176" class="s">the way across</text>
+<text x="20" y="189" class="s">the world</text>
+<text x="20" y="270" class="s">the medium</text>
+<text x="20" y="283" class="s">of one hop</text>
+<text x="450" y="356" text-anchor="middle" class="s">a router joins two media: the frame changes at every hop, the IP packet inside stays the same;</text>
+<text x="450" y="370" text-anchor="middle" class="s">this is why a network of cables, radios, satellites and cells is one internet</text>
+</svg>
+</div>
+</section>
 
-<h2>A course through it</h2>
-<p>Twelve packages, each a few demos on one subject, ordered so that a package
-uses only what the ones before it showed. On every step: run the demo, read the
-canvas and its Comments panel, catch the packet, break one thing and repair it.
-The chapter <a href="build_user/doc/learn.html">Learning with cloonix</a> of the user
-book gives each package its steps, its packet and its break.</p>
-<svg viewBox="0 0 900 330" class="fig cmap" role="img" aria-label="the twelve packages of the course, as steps">
+<section class="band">
+<div class="wrap">
+<p class="kicker acc-green">Real software</p>
+<h2>The programs are those of real networks</h2>
+<div class="cols4">
+  <div class="icard flat acc-blue"><span class="badge"><span class="ico i-lan"></span></span><b>lan</b>A bridge of the linux kernel.</div>
+  <div class="icard flat acc-red"><span class="badge"><span class="ico i-vm"></span></span><b>kvm</b>A guest with its own kernel.</div>
+  <div class="icard flat acc-green"><span class="badge"><span class="ico i-cnt"></span></span><b>cnt</b>A real container with a real network stack.</div>
+  <div class="icard flat acc-amber"><span class="badge"><span class="ico i-router"></span></span><b>The daemons</b>Those a carrier runs, unaware of the demo.</div>
+</div>
+<p class="sub" style="margin-top:22px">When OSPF reconverges after a cable is cut, that is OSPF
+reconverging: a configuration works or fails in cloonix for the reason it
+does on real machines, the timing of the hardware aside
+(<a href="#not">what cloonix is not</a>, below).</p>
+</div>
+</section>
+
+<section class="wrap">
+<p class="kicker acc-amber">The course</p>
+<h2>Fifteen packages, one step at a time</h2>
+<p class="sub">Run a demo, read the canvas, catch the packet, break one thing, mend it. Every demo leaves its
+network running for that. The chapter <a href="build-user/doc/learn.html">The course</a> gives each package what to look at,
+its packet and its break. <b>Demo</b>, then <b>Play</b>, on the canvas, lists the demos in this order; in a terminal, the name
+of one plays it, after the <code>export</code> line of <a href="start.html">Get started</a> with the toy:</p>
+<pre class="term"><code>cloonix cli nemo demo cloonix/cnt.py</code></pre>
+<div class="callout key">
+<p>A counter inside a machine tells what that machine believes; a capture tells what crossed the wire. Stop OSPF in the dns demo
+and the names stop: the symptom is DNS, the cause is a route.</p>
+</div>
+<div class="figbox">
+<svg viewBox="0 0 900 330" class="fig cmap" role="img" aria-label="the fifteen packages of the course, as steps" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
 <style>
 svg.cmap text{fill:#16202a;font-size:11px}
 svg.cmap .n{font-size:15px;font-weight:bold;fill:#0f3f86}
-svg.cmap .s{font-size:10px;fill:#51606e}
+svg.cmap .s{font-size:9.5px;fill:#51606e}
 svg.cmap .box{fill:#f6f8fa;stroke:#0f3f86;stroke-width:1.5}
 svg.cmap .acc{fill:#fdeef0;stroke:#d62d45;stroke-width:1.5}
-svg.cmap .gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
 svg.cmap .grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
 svg.cmap .yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
 svg.cmap .zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
 svg.cmap .loop{fill:none;stroke:#d62d45;stroke-width:1.5;stroke-dasharray:4 3}
 </style>
-<rect class="grn" x="20" y="275" width="69" height="40" rx="3"/>
-<text class="n" x="54" y="293" text-anchor="middle">0</text>
-<text class="s" x="54" y="307" text-anchor="middle">first net</text>
-<rect class="grn" x="92" y="255" width="69" height="60" rx="3"/>
-<text class="n" x="126" y="273" text-anchor="middle">1</text>
-<text class="s" x="126" y="287" text-anchor="middle">cloonix items</text>
-<rect class="grn" x="164" y="235" width="69" height="80" rx="3"/>
-<text class="n" x="198" y="253" text-anchor="middle">2</text>
-<text class="s" x="198" y="267" text-anchor="middle">one wire</text>
-<rect class="grn" x="236" y="215" width="69" height="100" rx="3"/>
-<text class="n" x="270" y="233" text-anchor="middle">3</text>
-<text class="s" x="270" y="247" text-anchor="middle">addresses</text>
-<rect class="box" x="308" y="195" width="69" height="120" rx="3"/>
-<text class="n" x="342" y="213" text-anchor="middle">4</text>
-<text class="s" x="342" y="227" text-anchor="middle">routing</text>
-<rect class="yel" x="380" y="175" width="69" height="140" rx="3"/>
-<text class="n" x="414" y="193" text-anchor="middle">5</text>
-<text class="s" x="414" y="207" text-anchor="middle">tunnels</text>
-<rect class="yel" x="452" y="155" width="69" height="160" rx="3"/>
-<text class="n" x="486" y="173" text-anchor="middle">6</text>
-<text class="s" x="486" y="187" text-anchor="middle">the edge</text>
-<rect class="acc" x="524" y="135" width="69" height="180" rx="3"/>
-<text class="n" x="558" y="153" text-anchor="middle">7</text>
-<text class="s" x="558" y="167" text-anchor="middle">services</text>
-<rect class="acc" x="596" y="115" width="69" height="200" rx="3"/>
-<text class="n" x="630" y="133" text-anchor="middle">8</text>
-<text class="s" x="630" y="147" text-anchor="middle">failover</text>
-<rect class="zone" x="668" y="95" width="69" height="220" rx="3"/>
-<text class="n" x="702" y="113" text-anchor="middle">9</text>
-<text class="s" x="702" y="127" text-anchor="middle">overlays</text>
-<rect class="zone" x="740" y="75" width="69" height="240" rx="3"/>
-<text class="n" x="774" y="93" text-anchor="middle">10</text>
-<text class="s" x="774" y="107" text-anchor="middle">wifi</text>
-<rect class="gry" x="812" y="55" width="69" height="260" rx="3"/>
-<text class="n" x="846" y="73" text-anchor="middle">11</text>
-<text class="s" x="846" y="87" text-anchor="middle">other guests</text>
+<rect class="grn" x="14" y="275" width="51" height="40" rx="3"/>
+<text class="n" x="39" y="293" text-anchor="middle">0</text>
+<text class="s" x="39" y="307" text-anchor="middle">first net</text>
+<rect class="grn" x="68" y="258" width="51" height="57" rx="3"/>
+<text class="n" x="93" y="276" text-anchor="middle">1</text>
+<text class="s" x="93" y="290" text-anchor="middle">cloonix</text>
+<text class="s" x="93" y="301" text-anchor="middle">items</text>
+<rect class="grn" x="122" y="241" width="51" height="74" rx="3"/>
+<text class="n" x="147" y="259" text-anchor="middle">2</text>
+<text class="s" x="147" y="273" text-anchor="middle">one wire</text>
+<rect class="grn" x="176" y="224" width="51" height="91" rx="3"/>
+<text class="n" x="201" y="242" text-anchor="middle">3</text>
+<text class="s" x="201" y="256" text-anchor="middle">addresses</text>
+<rect class="box" x="230" y="207" width="51" height="108" rx="3"/>
+<text class="n" x="255" y="225" text-anchor="middle">4</text>
+<text class="s" x="255" y="239" text-anchor="middle">routing</text>
+<rect class="yel" x="284" y="190" width="51" height="125" rx="3"/>
+<text class="n" x="309" y="208" text-anchor="middle">5</text>
+<text class="s" x="309" y="222" text-anchor="middle">tunnels</text>
+<rect class="yel" x="338" y="173" width="51" height="142" rx="3"/>
+<text class="n" x="363" y="191" text-anchor="middle">6</text>
+<text class="s" x="363" y="205" text-anchor="middle">the edge</text>
+<rect class="acc" x="392" y="156" width="51" height="159" rx="3"/>
+<text class="n" x="417" y="174" text-anchor="middle">7</text>
+<text class="s" x="417" y="188" text-anchor="middle">services</text>
+<rect class="acc" x="446" y="139" width="51" height="176" rx="3"/>
+<text class="n" x="471" y="157" text-anchor="middle">8</text>
+<text class="s" x="471" y="171" text-anchor="middle">failover</text>
+<rect class="zone" x="500" y="122" width="51" height="193" rx="3"/>
+<text class="n" x="525" y="140" text-anchor="middle">9</text>
+<text class="s" x="525" y="154" text-anchor="middle">overlays</text>
+<rect class="zone" x="554" y="105" width="51" height="210" rx="3"/>
+<text class="n" x="579" y="123" text-anchor="middle">10</text>
+<text class="s" x="579" y="137" text-anchor="middle">wifi</text>
+<rect class="zone" x="608" y="88" width="51" height="227" rx="3"/>
+<text class="n" x="633" y="106" text-anchor="middle">11</text>
+<text class="s" x="633" y="120" text-anchor="middle">satellites</text>
+<rect class="zone" x="662" y="71" width="51" height="244" rx="3"/>
+<text class="n" x="687" y="89" text-anchor="middle">12</text>
+<text class="s" x="687" y="103" text-anchor="middle">cellular</text>
+<rect class="zone" x="716" y="54" width="51" height="261" rx="3"/>
+<text class="n" x="741" y="72" text-anchor="middle">13</text>
+<text class="s" x="741" y="86" text-anchor="middle">5G</text>
+<rect class="zone" x="770" y="37" width="51" height="278" rx="3"/>
+<text class="n" x="795" y="55" text-anchor="middle">14</text>
+<text class="s" x="795" y="69" text-anchor="middle">ships,</text>
+<text class="s" x="795" y="80" text-anchor="middle">aircraft</text>
 <rect class="loop" x="20" y="12" width="330" height="84" rx="6"/>
 <text x="30" y="30" font-weight="bold">on every step</text>
 <text class="s" x="30" y="46" style="font-size:11px">1  run the demo</text>
@@ -188,37 +203,84 @@ svg.cmap .loop{fill:none;stroke:#d62d45;stroke-width:1.5;stroke-dasharray:4 3}
 <text class="s" x="30" y="72" style="font-size:11px">3  catch the packet with sniff</text>
 <text class="s" x="30" y="85" style="font-size:11px">4  break one thing, watch, repair</text>
 </svg>
-
+</div>
 <table class="course">
   <tr><th></th><th>package</th><th>demos</th><th>what it shows</th></tr>
   <tr><td><b>0</b></td><td>The first network</td><td><code>cloonix/cnt.py cloonix/kvm.py</code></td><td>add, plug, ssh, sniff, del all</td></tr>
-  <tr><td><b>1</b></td><td>The cloonix items</td><td><code>cloonix/a2b.py snf.py nat.py c2c.py nginx.py mount.py limit.py systemd.py cntwifi.py kvmwifi.py cntkvmwifi.py</code></td><td>a shaped wire, the capture, the way out, three nets joined, the way in, mounts and caps, an init, the radios</td></tr>
+  <tr><td><b>1</b></td><td>The cloonix items</td><td><code>cloonix/a2b.py sat.py lte.py nr.py snf.py cable.py tap.py nat.py c2c.py nginx.py mount.py limit.py systemd.py cntwifi.py kvmwifi.py cntkvmwifi.py bt.py bt_gatt.py</code></td><td>a cable with delay and loss, a satellite, a cell of 4G and of 5G, the capture, a cable cut, the way out and back in, three nets joined, mounts, caps, an init, wifi, Bluetooth</td></tr>
   <tr><td><b>2</b></td><td>One wire</td><td><code>switching/vlan.py stp.py</code></td><td>802.1Q tags, a loop and spanning tree</td></tr>
-  <tr><td><b>3</b></td><td>Addresses, names, time</td><td><code>address/dhcp.py ipv6.py dns.py unbound.py knot.py ntp.py</code></td><td>a relay, an address made from an advertisement, udp 53 and tcp 53, udp 123</td></tr>
-  <tr><td><b>4</b></td><td>Routing</td><td><code>routing/frrspider.py frrspider_bgp.py frrmix.py bird.py isis.py babel.py batman.py</code></td><td>OSPF, BGP, redistribution, a second daemon, IS-IS, rerouting, a layer 2 mesh in the kernel</td></tr>
-  <tr><td><b>5</b></td><td>Encryption and tunnels</td><td><code>security/tls.py wg.py openvpn.py tinc.py ipsec.py</code></td><td>https beside http, then what the middle wire shows before and after a tunnel</td></tr>
-  <tr><td><b>6</b></td><td>The edge</td><td><code>security/nftables.py suricata.py ebpf.py radius.py arp.py</code></td><td>filter, inspect, drop in the kernel, authenticate, and arp poisoning</td></tr>
-  <tr><td><b>7</b></td><td>Services</td><td><code>services/proxy.py squid.py smtp.py mqtt.py asterisk.py</code></td><td>proxies, mail, publish and subscribe, a phone call</td></tr>
+  <tr><td><b>3</b></td><td>Addresses, names, time</td><td><code>address/dhcp.py ipv6.py dns.py unbound.py knot.py ntp.py</code></td><td>an address through a relay, one made from an advertisement, names, a clock</td></tr>
+  <tr><td><b>4</b></td><td>Routing</td><td><code>routing/frrspider.py frrspider_bgp.py frrmix.py bird.py isis.py babel.py batman.py</code></td><td>OSPF, BGP, a second daemon, IS-IS, rerouting, a mesh in the kernel</td></tr>
+  <tr><td><b>5</b></td><td>Encryption and tunnels</td><td><code>security/tls.py wg.py openvpn.py tinc.py ipsec.py</code></td><td>https beside http, then the wire before and after a tunnel</td></tr>
+  <tr><td><b>6</b></td><td>The edge</td><td><code>security/nftables.py suricata.py ebpf.py radius.py arp.py</code></td><td>filter, inspect, drop in the kernel, authenticate; arp poisoning</td></tr>
+  <tr><td><b>7</b></td><td>Services</td><td><code>services/proxy.py squid.py smtp.py mqtt.py asterisk.py hls.py dash.py webrtc.py live.py</code></td><td>proxies, mail, publish and subscribe, a phone call, adaptive video, a video call behind two NATs, a live stream</td></tr>
   <tr><td><b>8</b></td><td>Staying up</td><td><code>availability/vrrp.py cluster.py</code></td><td>an address that moves, a service that fails over</td></tr>
-  <tr><td><b>9</b></td><td>Overlays and the real network</td><td><code>switching/vxlan.py ovn.py cloonix/phy.py realnet.py watching/perf.py</code></td><td>a layer 2 net over a routed core, Geneve, a real interface taken in, a cloonix inside a kvm, where the throughput goes</td></tr>
-  <tr><td><b>10</b></td><td>Wifi</td><td><code>wifi/cnt_*.py kvm_*.py cntkvm_*.py</code></td><td>an open air, WPA2, WPA3, a bridge, roaming, a mesh, a home box, a login per user, a listener</td></tr>
-  <tr><td><b>11</b></td><td>Other guests</td><td><code>freebsd.py windows.py cisco.py</code></td><td>a BSD with the agent, a windows desktop, a router on its console</td></tr>
+  <tr><td><b>9</b></td><td>Overlays and the real network</td><td><code>switching/vxlan.py ovn.py cloonix/phy.py realnet.py watching/perf.py</code></td><td>a lan over routers, one switch over two hosts, a real interface, where the throughput goes</td></tr>
+  <tr><td><b>10</b></td><td>Wifi</td><td><code>wifi/cnt_*.py kvm_*.py cntkvm_*.py</code></td><td>open, WPA2, WPA3, a station that walks away, a bridge, roaming, a mesh, cars, a copter, a login per user, a listener</td></tr>
+  <tr><td><b>11</b></td><td>Satellites</td><td><code>satellite/broadcast.py internet.py leo.py rain.py priorities.py scpc.py sensors.py regions.py</code></td><td>one transmission for every home, three orbits, a pass, a storm, the voice first, a carrier of one's own, sensors, two beams</td></tr>
+  <tr><td><b>12</b></td><td>Cellular</td><td><code>cellular/radio.py sectors.py handover.py idle.py backhaul.py bearer.py dualstack.py phone.py drone.py</code></td><td>the rate of a place, sectors, a handover, idle and paging, a core behind a satellite, a voice, IPv6, a phone that leaves its wifi, a copter</td></tr>
+  <tr><td><b>13</b></td><td>5G</td><td><code>5g/registration.py numerology.py slicing.py tdd.py beams.py mmwave.py xn.py inactive.py nsa.py</code></td><td>a hidden identity, the slot, slices, the two ways in turn, beams, millimetre waves, a handover, a third state, the 5G beside an LTE</td></tr>
+  <tr><td><b>14</b></td><td>Ships and aircraft</td><td><code>tracking/ais.py adsb.py</code></td><td>two ships heard at 40 km, two aircraft heard to the horizon</td></tr>
 </table>
+</section>
 
+<section class="wrap" id="repair">
+<p class="kicker acc-red">Then without a guide</p>
+<h2>A network with a fault inside</h2>
+<p class="sub">Twelve labs come broken. Each says what one sees, not why; you follow the packet, repair, and type the same line
+again: its tests say when it is done, and the next one comes, or a hint. In the directory of the toy, the line is
+<code>./bin/cloonix learn</code>.</p>
+<pre class="term"><code>cloonix learn
+...
+ok 2 - pc1  ping -c 1 -W 1 10.0.1.40   within 5
+not ok 3 - pc1  ping -c 1 -W 1 srv.lab     within 5
+# 2 of 3 hold</code></pre>
+<table class="course">
+  <tr><th></th><th>about</th><th>lab</th><th>what one sees</th></tr>
+  <tr><td></td><td>Names</td><td><code>fix_old_name</code></td><td>a server is reached by its address, not by its name</td></tr>
+  <tr><td></td><td>Masks</td><td><code>fix_half_lan</code></td><td>a server answers one machine of its lan, not the other</td></tr>
+  <tr><td></td><td>Gateways</td><td><code>fix_wrong_door</code></td><td>a machine reaches its office, and nothing beyond</td></tr>
+  <tr><td></td><td>ARP</td><td><code>fix_wrong_page</code></td><td>a server answers the ping, its page is refused</td></tr>
+  <tr><td></td><td>Static routes</td><td><code>fix_no_answer</code></td><td>a router reaches the server, the machine behind it does not</td></tr>
+  <tr><td></td><td>Routes, the ttl</td><td><code>fix_going_round</code></td><td>a ping comes back with <i>Time to live exceeded</i></td></tr>
+  <tr><td></td><td>The most precise route</td><td><code>fix_lost_half</code></td><td>half of a network is reached, the other half is not</td></tr>
+  <tr><td></td><td>Switches</td><td><code>fix_red_alone</code></td><td>the blue vlan crosses the trunk, the red does not</td></tr>
+  <tr><td></td><td>Firewall</td><td><code>fix_closed_port</code></td><td>a rule opens a port, which stays closed</td></tr>
+  <tr><td></td><td>Packet sizes</td><td><code>fix_big_page</code></td><td>the small page comes, the big one never</td></tr>
+  <tr><td></td><td>OSPF</td><td><code>fix_deaf_router</code></td><td>two routers on one cable are no neighbours</td></tr>
+  <tr><td></td><td>BGP</td><td><code>fix_idle_session</code></td><td>a session with the provider never comes up</td></tr>
+</table>
+<p class="cap">For a teacher: an exercise is one directory, or one <i>.tar.gz</i>, given to the class; the works that come back
+are checked by the exit status of one command. <a href="build-user/doc/exercises.html">Exercises: find the fault</a> tells how to make one.
+<a href="build-user/doc/labfile.html">Nineteen labs</a> that work, from two offices to an EVPN fabric, are there to start from.</p>
+</section>
+
+<section class="band" id="not">
+<div class="wrap">
+<p class="kicker acc-grey">The limits</p>
 <h2>What cloonix is not</h2>
-<p>It emulates a network, not hardware. Forwarding at line rate, ASIC behaviour,
-optics, anything where the timing of the silicon is the subject &mdash; those are
-outside it. An <code>a2b</code> shapes a cable enough to show what
-TCP does about a bad line; it is not a channel model. The wifi radios are
-<code>mac80211_hwsim</code>: the 802.11 state machine is real, association and
-EAPOL are real, the propagation is not.</p>
-
-<p><a class="btn" href="start.html">Get started</a>
-   <a class="btn ghost" href="build_user/user.html">Read the documentation</a></p>
+<p class="sub">It emulates a network, not hardware: no forwarding at line rate, no switching chip, no optics.</p>
+<div class="cols2">
+  <div class="card acc-red"><h3><span class="ico i-vm"></span>Linux only</h3><p>No windows, no freebsd, no cisco. The containers of SR Linux and cEOS have only been tried with a stand-in.</p></div>
+  <div class="card acc-blue"><h3><span class="ico i-lan"></span>A cable has no speed</h3><p>It goes as fast as the cpus of the computer
+  (<a href="build-user/doc/speed.html">the speed of a net</a>). An a2b gives it a rate, a delay, losses.</p></div>
+  <div class="card acc-green"><h3><span class="ico i-pin"></span>No radio wave is computed</h3><p>Wifi, satellite, LTE and 5G: the frames are real, byte for byte;
+  each is read or lost by its signal, from the distances and the noise.</p></div>
+  <div class="card acc-purple"><h3><span class="ico i-cell"></span>Some messages are ours</h3><p>The RRC, S1, X2, NGAP and Xn of the cells have an encoding of their own;
+  the layers below and the NAS are those of the standards.</p></div>
+</div>
+<p style="margin-top:22px"><a class="btn" href="start.html">Get started</a>
+   <a class="btn ghost" href="build-user/user.html">Read the documentation</a></p>
+</div>
 </section>
 
 <footer>
   <div class="wrap">
+    <div class="cols">
+      <div><b>Discover</b><a href="index.html">Overview</a><a href="learn.html">Learn</a><a href="demos.html">Demos</a><a href="build-toy/toy.html">Toy demos</a></div>
+      <div><b>Use</b><a href="start.html">Get started</a><a href="downloads.html">Downloads</a><a href="build-user/user.html">Documentation</a><a href="build-user/doc/glossary.html">The words</a><a href="build-user/doc/troubleshooting.html">When something goes wrong</a><a href="build-user/doc/troubleshooting.html#telling-about-a-problem">Report a problem</a></div>
+      <div><b>Inside</b><a href="build-dev/dev.html">Developers</a><a href="https://github.com/clownix/cloonix">Source on GitHub</a></div>
+    </div>
     <p>Cloonix is free software under the AGPLv3.
     <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a></p>
   </div>

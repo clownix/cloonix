@@ -13,9 +13,6 @@
 #include <wireshark.h>
 #include <time.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** Converts a broken down date representation, relative to UTC,
  * to a timestamp
@@ -32,22 +29,8 @@ time_t mktime_utc(struct tm *tm);
 
 bool tm_is_valid(struct tm *tm);
 
-uint64_t create_timestamp(void);
-
-
-void ws_tzset(void);
-
-
-struct timespec *ws_clock_get_realtime(struct timespec *ts);
-
 
 struct tm *ws_localtime_r(const time_t *timep, struct tm *result);
 
-
-struct tm *ws_gmtime_r(const time_t *timep, struct tm *result);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __TIME_UTIL_H__ */

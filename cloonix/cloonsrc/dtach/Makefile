@@ -5,7 +5,7 @@ VPATH=src
 INCLUDES= -I./src
 # Wno-unused-result: pty and client socket writes are best effort by design.
 WARNINGS=-Wall -Wextra -Wno-unused-result
-CFLAGS+= -O2 -mtune=generic -fno-stack-protector -g $(WARNINGS) $(INCLUDES)
+CFLAGS+= -O2 -g $(WARNINGS) $(INCLUDES)
 LIBS = -lutil
 
 all: $(shell mkdir -p ./obj) $(EXE)
@@ -18,7 +18,6 @@ $(OBJ_DIR)%.o: %.c src/dtach.h
 
 $(EXE): $(OBJS)
 	$(CC) $(LDFLAGS) $^ $(LIBS) -o $(EXE)
-	strip $(EXE)
 
 clean:
 	@-rm -vrf $(OBJ_DIR) $(EXE) src/*~

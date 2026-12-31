@@ -1,0 +1,17 @@
+Source: cloonix
+Section: net
+Priority: optional
+Maintainer: Vincent Perrier and Claude.ai <https://clownix.net>
+Build-Depends: debhelper-compat (= 13), pkgconf | pkg-config,
+ xorriso, libssl-dev, python3
+Standards-Version: 4.7.0
+Homepage: https://clownix.net
+Rules-Requires-Root: no
+
+Package: cloonix
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, python3
+Description: virtual networks of containers and machines on one Linux host
+ Cloonix builds networks of containers and kvm guests on one Linux host:
+ lans, nat, shaped cables, Wi-Fi, Bluetooth, satellites, LTE and 5G cells,
+ with a Python client, a canvas and a packet capture in the browser.

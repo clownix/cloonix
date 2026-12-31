@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 325" width="900" height="325" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.ax{stroke:#7a8695;stroke-width:1;fill:none}
+.gr{stroke:#e3e6ea;stroke-width:1;fill:none}
+</style>
+<rect width="900" height="325" fill="#ffffff"/>
+<text x="20" y="22" class="t">From logon to the first rbdc slots, delay=125: a message takes two hops, 250 ms</text>
+<line class="ax" x1="150" y1="60" x2="870" y2="60"/>
+<text x="20" y="64" class="m">terminal st1</text>
+<line class="ax" x1="150" y1="150" x2="870" y2="150"/>
+<text x="20" y="154" class="m">satellite</text>
+<line class="ax" x1="150" y1="240" x2="870" y2="240"/>
+<text x="20" y="244" class="m">gateway gw1</text>
+<line class="gr" x1="150" y1="44" x2="150" y2="250"/>
+<text x="150" y="266" text-anchor="middle" class="s">0 ms</text>
+<line class="gr" x1="253" y1="44" x2="253" y2="250"/>
+<text x="253" y="266" text-anchor="middle" class="s">200 ms</text>
+<line class="gr" x1="356" y1="44" x2="356" y2="250"/>
+<text x="356" y="266" text-anchor="middle" class="s">400 ms</text>
+<line class="gr" x1="459" y1="44" x2="459" y2="250"/>
+<text x="459" y="266" text-anchor="middle" class="s">600 ms</text>
+<line class="gr" x1="561" y1="44" x2="561" y2="250"/>
+<text x="561" y="266" text-anchor="middle" class="s">800 ms</text>
+<line class="gr" x1="664" y1="44" x2="664" y2="250"/>
+<text x="664" y="266" text-anchor="middle" class="s">1000 ms</text>
+<line class="gr" x1="767" y1="44" x2="767" y2="250"/>
+<text x="767" y="266" text-anchor="middle" class="s">1200 ms</text>
+<line class="gr" x1="870" y1="44" x2="870" y2="250"/>
+<text x="870" y="266" text-anchor="middle" class="s">1400 ms</text>
+<path d="M150,60 L279,240" stroke="#0f3460" stroke-width="2" fill="none" stroke-dasharray="7 4" marker-end="url(#a)"/>
+<path d="M279,240 L407,60" stroke="#e94560" stroke-width="2" fill="none" stroke-dasharray="7 4" marker-end="url(#ar)"/>
+<path d="M407,60 L536,240" stroke="#0f3460" stroke-width="2" fill="none" stroke-dasharray="7 4" marker-end="url(#a)"/>
+<path d="M423,60 L551,240" stroke="#27ae60" stroke-width="2" fill="none" stroke-dasharray="7 4" marker-end="url(#ag)"/>
+<path d="M536,240 L664,60" stroke="#e94560" stroke-width="2" fill="none" stroke-dasharray="7 4" marker-end="url(#ar)"/>
+<path d="M669,60 L798,240" stroke="#27ae60" stroke-width="2" fill="none" stroke-dasharray="7 4" marker-end="url(#ag)"/>
+<text x="154" y="52" class="s" style="fill:#0f3460">logon request</text>
+<text x="309" y="228" class="s" style="fill:#e94560">logon response, TTPs of cra</text>
+<text x="411" y="40" class="s" style="fill:#0f3460">SAC: c/n, rbdc</text>
+<text x="442" y="52" class="s" style="fill:#27ae60">bursts in cra slots</text>
+<text x="566" y="228" class="s" style="fill:#e94560">TTPs of cra and rbdc</text>
+<text x="673" y="52" class="s" style="fill:#27ae60">bursts in rbdc slots</text>
+<text x="20" y="296" class="s">The gateway sends a TTP every superframe (26.5 ms) to each terminal it gives slots; the terminal fills the slots of the TTP it has at its next superframe.</text>
+<text x="20" y="312" class="s">A SAC every sync= ms carries the c/n the terminal measures and its rbdc and vbdc requests: the modcod of its forward frames follows that c/n, its slots that request.</text>
+</svg>

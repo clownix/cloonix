@@ -15,8 +15,8 @@ Two security gateways on one lan, each a different program::
   ipsec.conf. Their interoperating is the subject: IPsec is a
   standard, and two independent stacks meet on it.
 
-  ACT 1  both come up and the tunnel is with no protection yet: a ping from
-         gwA to gwB is ordinary, readable ICMP on the wire.
+  ACT 1  both come up, nothing is protected yet: a ping from gwA to gwB is
+         ordinary, readable ICMP on the wire.
   ACT 2  the IKE negotiation completes and the ESP association is installed.
          The same ping now travels as ESP -- IP protocol 50 -- and the ICMP
          inside it is no longer visible in clear.
@@ -31,7 +31,7 @@ THE PACKET TO CATCH
   Encrypted traffic is ESP, IP protocol 50; cleartext ping is ICMP:
 
     cloonix cli nemo cnf gwA eth0 sniff=on
-    cloonix cli nemo sniff gwA eth0 --dump "ip and not tcp and not udp and not icmp"
+    cloonix cli nemo sniff gwA eth0 --dump ip proto 50
     cloonix cli nemo sniff gwA eth0 --dump icmp
 
 Important
@@ -50,20 +50,18 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, address, cable_all, check_net, count_on, erase_net, eth_spec, hold,
-    in_parallel, place, put, run, ssh, step, story, tools_present,
-    wait_answer, wait_exists, unavailable)
+    NET, address, cable_all, check_net, count_on, erase_net, eth_spec,
+    failed, guarded, hold, in_parallel, place, put, run, ssh, step, story,
+    tools_present, unavailable, wait_answer, wait_exists)
 
 HISTORY = """\
-IPsec is the IETF standard for encryption at the IP layer, RFC 4301 with the
-IKEv2 key exchange in RFC 7296. Two long-lived open stacks implement it on
-linux: strongSwan, led by Andreas Steffen, and Libreswan, led by Paul
-Wouters and shipped by Red Hat. They are separate code bases that must agree
-on the wire: pairing them tests the standard, not one code base.
+IPsec is the standard of the IETF to encrypt IP, with its key exchange IKEv2.
+On linux two projects do it: strongSwan, led by Andreas Steffen, and
+Libreswan, led by Paul Wouters. They share no code, so pairing them tests the
+standard.
 
-Today: IPsec carries most site-to-site VPNs between companies and cloud
-providers, the voice of 4G and 5G phones toward their operator (VoWiFi), and
-the IKEv2 client built into windows, macos, ios and android.
+Today: it joins companies to their sites and to the clouds, and carries the
+voice of 4G and 5G phones over wifi.
 """
 
 ROOTFS_CHOICES = ("strongswan_trixie",)
@@ -130,15 +128,14 @@ def make(node, rootfs):
     last = ""
     for _ in range(6):
         r = run("cloonix cli %s add cnt %s %s %s"
-                % (NET, node, eth_spec(node), rootfs))
+                % (NET, node, eth_spec(node), rootfs), check=False)
         last = (r.stdout + r.stderr).strip()
         if r.returncode == 0 and wait_exists(node):
             return
         time.sleep(2)
     unavailable("%s (%s) was not created. The server said: %s\n"
-             "  fetch it:  cd /var/lib/cloonix/bulk && wget "
-             "https://clownix.net/downloads/cnt_demo_bulk/%s.tar.gz\n"
-             "  or build:  cd vm_create/cnt_kvm_demo && ./cnt_%s.sh"
+             "  fetch it:\ncloonix get %s\n"
+             "  or build it:\ncd vm_create/cnt_kvm_demo && ./cnt_%s.sh"
              % (node, rootfs, last or "nothing", rootfs, rootfs))
 
 def charon_bin(node):
@@ -177,9 +174,18 @@ def strongswan_start():
 def libreswan_start():
     put(GWB, "/etc/ipsec.conf", IPSEC_CONF)
     put(GWB, "/etc/ipsec.secrets", IPSEC_SECRETS.replace("PSKVALUE", PSK))
-    ssh(GWB, "ipsec initnss >/dev/null 2>&1", check=False)
+    # /var is a tmpfs in a toy: the directories of the image are not there
+    ssh(GWB, "mkdir -p /var/lib/ipsec/nss /run/pluto")
+    nss = ssh(GWB, "ipsec initnss 2>&1", check=False)
     ssh(GWB, "ipsec pluto --config /etc/ipsec.conf", check=False)
-    time.sleep(4)
+    for _ in range(10):
+        if ssh(GWB, "test -S /run/pluto/pluto.ctl && echo up",
+               check=False).strip():
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("pluto never answered on %s:\n%s\n%s" % (
+            GWB, nss, ssh(GWB, "tail -n 20 /tmp/pluto.log", check=False)))
     ssh(GWB, "ipsec auto --add link", check=False)
 
 def up(timeout=50):
@@ -255,7 +261,7 @@ def main():
     strongswan_start()
     libreswan_start()
     if not up():
-        sys.exit("the two stacks did not establish an SA")
+        failed("the two stacks did not establish an SA")
     story("    strongSwan reports the association:")
     for line in ssh(GWA, "swanctl --list-sas", check=False).strip()\
             .split("\n")[:8]:
@@ -277,18 +283,18 @@ def main():
     story()
 
     if not (ok_clear_before and ok_esp and ok_hidden):
-        sys.exit("a check failed: clear_before=%s esp=%s hidden=%s"
-                 % (ok_clear_before, ok_esp, ok_hidden))
+        failed("a check failed: clear_before=%s esp=%s hidden=%s"
+               % (ok_clear_before, ok_esp, ok_hidden))
 
     story("""
 the network is left up. Things to try:
 
   the association from each side's point of view:
-    cloonix cli %s ssh gwA "swanctl --list-sas"
-    cloonix cli %s ssh gwB "ipsec status"
+cloonix cli %s ssh gwA "swanctl --list-sas"
+cloonix cli %s ssh gwB "ipsec status"
 
   see ESP on the wire while you ping:
-    cloonix cli %s sniff gwA eth0 --dump "ip and not tcp and not udp and not icmp"
+cloonix cli %s sniff gwA eth0 --dump "ip and not tcp and not udp and not icmp"
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

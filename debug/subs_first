@@ -1,0 +1,153 @@
+# subs_first - the sub tests of the latest work: top_testitall.sh and
+# top_testitalltoy.sh run them in phase 1.1, before the long phases, so a
+# failure there is known in minutes, and not again in phase 4. One name a
+# line, in the order they run; TESTITALL_SUBS_FIRST, a space list, replaces
+# this one. The tests of new work go at the top.
+# Item 195: the nets of one machine side by side, the wifi of a neighbour, the
+# wear of the same round.
+sub_neighbour.py
+sub_wifi_neighbour.py
+sub_close_names.py
+sub_wear.py
+# Item 194: what crosses: one who arrives while things change, the page and
+# the command line under a hurried user, a name given again.
+sub_newcomer.py
+sub_page_monkey.py
+sub_cli_monkey.py
+sub_lab_random.py
+sub_sniff_at_ok.py
+sub_c2c_mac_mangle.py
+sub_item_note.py
+sub_leg_wait.py
+# Item 193: the pages that join a capture, each row once.
+sub_webshark_saturation.py
+# Item 188: the text file to join to a ticket.
+sub_report.py
+# Item 187: programs killed while four clients play at random; the desktop
+# page of a kvm, in a browser with no kvm.
+sub_accidents.py
+sub_desktop.py
+# Item 186: the test points of the programs.
+sub_points.py
+# Item 185: what a user gives to a machine and takes away under it.
+sub_cnt_mistakes.py
+sub_kvm_disks.py
+sub_kvm_no_agent.py
+# Item 185: the host and the far side of a net: ipv6, a peer that goes, a
+# full disk.
+sub_nat_ipv6.py
+sub_c2c_peer.py
+sub_disk_full.py
+# Item 185: the client in a terminal, the mistakes of a first day.
+sub_terminal.py
+# Item 185: the canvas in a browser.
+sub_page.py
+# Item 181: the first minutes with a toy.
+sub_why.py
+sub_try.py
+sub_toy_first.py
+sub_learn.py
+sub_nat_tcp.py
+sub_web_consoles.py
+# Item 181: an address by dhcp, the exercises one after the other.
+sub_dhcp.py
+# Item 181: a daemon killed, a player against a model of the net.
+sub_daemon_lost.py
+sub_player.py
+# Item 179: where a ping stops, the first command, a container saved, the lines
+# typed in a terminal.
+sub_save_cnt.py
+sub_client_exits.py
+# Item 175: what a webshark can reach, the Save written by the gui server.
+sub_webshark_confined.py
+# Item 169: a lab as a file, apply, dump lab, the tests of the file; the labs
+# that come with cloonix.
+sub_apply.py
+# The images of docker as containers: the small ip, as, own, cloonix_start.
+sub_docker_image.py
+sub_small_ip.py
+# What a user meets: the filters of a capture, ssh and scp with odd names, a
+# value read back, one command twice, a net stopped under its clients.
+sub_lab.py
+sub_snf_filters.py
+sub_ssh_scp.py
+sub_read_back.py
+sub_net_stop.py
+# A topology over one frame, some 70 containers, or 26 with a long vmount=.
+sub_topo_large.py
+# Item 154: openvswitch is gone, cloonix-lan alone makes the lans, the taps and
+# the phys, by netlink, with no other program; a capture is one program, the
+# snf, an air or an item, which gives its records to its subscribers itself;
+# no fixed delay left on the way of an answer; the clocks of the sat, the lte
+# and the bt slow at rest.
+sub_quick_answers.py
+sub_net_rest.py
+sub_phy.py
+sub_capture_sock.py
+sub_sniff_modes.py
+sub_web_rec.py
+sub_lan_wire.py
+# Item 153: a capture reads the port itself and cuts the large segments.
+sub_snf_cut.py
+sub_ftopo_consistency.py
+sub_teardown_order.py
+sub_trace_events.py
+# Item 150: jumbo frames, the port of a machine follows its mtu; the c2c in
+# two threads, the offloads kept inside a container.
+sub_jumbo.py
+# Item 148: the nat of cloonix in place of passt, its tcp the one of the
+# kernel, its ports changed with no restart.
+sub_fail_publish_busy.py
+sub_nat_ipv6_dns.py
+# Item 146: the large segments of tcp through the a2b, the c2c and the nat;
+# every program compiled with -O2.
+sub_big_segments.py
+sub_a2b_replace.py
+sub_a2b_shaping.py
+sub_nat_neighbour.py
+# Item 142: the records given to the client in batches; the c2c in runs of
+# datagrams.
+sub_c2c_udp_garbage.py
+sub_c2c_replug.py
+# Items 130 to 132: Bluetooth, the air on its own, the bt through the
+# server answered on the state of its controllers, its capture in the
+# webshark, decrypted; the capture writer the sat, the lte and the air of
+# the wifi share with it.
+sub_bt_air.py
+sub_bt.py
+sub_webshark_bt.py
+sub_sat_selftest.py
+sub_webshark_sat.py
+sub_cntwifi.py
+# Item 133: the tables of refusals note every wrong one.
+sub_map.py
+sub_nr_keys.py
+sub_a2b_sat.py
+sub_lte_keys.py
+sub_lte_system.py
+# Item 127: the en-gnbs spawned, the NR uplink, the refusals of names.
+sub_lte_selftest.py
+sub_nr_selftest.py
+sub_webshark_lte.py
+sub_webshark_nr.py
+sub_nr_system.py
+sub_names.py
+sub_webshark_proto.py
+sub_sat_system.py
+sub_eth_move.py
+sub_kvm_console.py
+sub_web_cert.py
+sub_open_ports.py
+sub_guest_shell.py
+sub_web_play.py
+sub_cli_via_unix.py
+sub_cli_demo.py
+sub_web_ctl.py
+sub_web_refusals.py
+sub_kvm_images.py
+sub_plug_busy.py
+sub_commands_replay.py
+sub_web_settings.py
+sub_del_all_hold.py
+sub_sat_link.py
+sub_webshark_toys.py

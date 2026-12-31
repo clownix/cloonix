@@ -1,32 +1,46 @@
 #!/usr/bin/env python3
-"""sub_air_medium - the medium of the airs survives a netlink overflow.
-Two cnt radios of flow_trixie on one air, one ad hoc cell; iperf3 udp -b 0
-floods it until cloonix-suid-power-air reports frames the kernel dropped
-for it, not read in time. Then: no "medium socket closed" in the syslog,
-the ping of the cell still captured on the air. A medium lost leaves the radios to the kernel:
-the ping goes, the capture of the air sees none of it. The module is the
-host's: loaded here with sudo when absent, skipped without it.
+"""sub_air_medium - the bound of the medium of the airs, and its overflow.
+Two cnt radios of flow_trixie on one air, one ad hoc cell:
+
+  1. iperf3 udp -b 0 from one socket, 10 s: no frame dropped by the
+     medium. hwsim keeps each frame, charged to its socket, until the
+     medium gives its tx status: one socket has far less in flight than
+     the 4 MB of the medium (RADIO_MEDIUM_RCVBUF).
+  2. 8 sockets at once and the medium of the net stopped 3 s (sudo kill
+     -STOP): past 200 frames kept for a radio, hwsim frees the oldest and
+     their sockets send again, the kernel drops frames for the medium,
+     said by cloonix-suid-power-air, the stop said by the late loop
+     warning of its loop, its watcher thread late as much. Then: no
+     "medium socket closed" in the syslog, the ping of the cell still
+     captured on the air. A medium lost leaves the radios to the kernel:
+     the ping goes, the capture of the air sees none of it.
+
+The module is the host's: loaded here with sudo when absent, skipped
+without it; 2 needs sudo too.
 
     ./sub_air_medium.py [net] [peer]          defaults: nemo mito
 """
-import os
 import re
 import subprocess
+import threading
 import time
 from sublib import *
-from sub_airchurn import module_loaded
 from sub_kvmwifi import icmp_on_air
 
 A, B = "tiamW1", "tiamW2"
 AIR = "tiamair"
 ADDR = {A: "10.47.8.1", B: "10.47.8.2"}
-FLOW = os.environ.get("TESTBIGFLOWS_IMAGE", "flow_trixie")
-FLOODS, FLOOD_SECS = 5, 10
-# the drops said on the beat of the medium (6 s); on older builds the
-# ENOBUFS of the socket
-OVERFLOW = (r"suid-power-air.*(dropped, not read in time by the medium|"
-            r"ENOBUFS, the kernel dropped|EPOLLERR \(No buffer)")
+FLOW = FLOW_ROOTFS
+FLOOD_SECS, STREAMS, STOP_SECS = 10, 8, 3
+# the drops said on the beat of the medium, 6 s
+OVERFLOW = (r"suid-power-air\[\d+\]: KERR: %s .*dropped, not read in time "
+            r"by the medium" % NET)
 LOST = r"medium socket closed|process of the medium ended"
+# the stop seen by the loop of the medium, said at the end of its 10 s window
+STALL = (r"suid-power-air\[\d+\]: KERR: %s channel\.c:turn_account .*WARNING "
+         r"late loop" % NET)
+# its watcher thread stopped with it: the process stopped, not its loop
+STOPPED = STALL + r".*; its watcher thread woke \d+ ms late at worst"
 
 
 def syslog_find(mark, pattern):
@@ -52,7 +66,24 @@ def pings(src, dst, secs):
         if time.time() > end:
             raise Fail("%s does not ping %s over %s in %d s"
                        % (src, dst, AIR, secs))
-        time.sleep(2)
+        time.sleep(0.2)
+
+
+def flood(streams, secs):
+    return ssh(A, "timeout -s KILL %d iperf3 -c %s -p %d -t %d -P %d -u -b 0 "
+                  "-l 1400 2>&1 | tail -n 4" % (secs + 20, ADDR[B],
+                                               ti.IPERF_PORT, secs, streams),
+               check=False, timeout=secs + 60)
+
+
+def overflow_after(mark, secs):
+    """the drop line of the medium, waited a beat and more"""
+    end = time.time() + secs
+    found = syslog_find(mark, OVERFLOW)
+    while not found and time.time() < end:
+        time.sleep(0.2)
+        found = syslog_find(mark, OVERFLOW)
+    return found
 
 
 def host(cmd):
@@ -70,7 +101,7 @@ def evidence(mark):
     out.append("syslog of suid-power since the start (%d lines, last 30):"
                % len(kerr))
     out += ["  " + l[l.find("KERR"):] for l in kerr[-30:]]
-    pids = host("pgrep -f cloonix-suid-power-air").split()
+    pids = host("pgrep -f '[c]loonix-suid-power-air'").split()
     out.append("the medium process: %s" % (" ".join(pids) or "NONE"))
     for pid in pids:
         out.append("  " + host("ps -o pid,stat,pcpu,wchan:24,etime -p %s "
@@ -127,25 +158,52 @@ def sub_air_medium():
         except Fail as err:
             raise Fail("%s, before any flood\n%s" % (err, evidence(mark)))
         ti.iperf_server(B)
-        overflow = None
-        for i in range(FLOODS):
-            # the flood of testbigflows; killed if its end never comes, the
-            # verdict is the syslog, the ping and the capture after it
-            ssh(A, "timeout -s KILL %d iperf3 -c %s -p %d -t %d -u -b 0 -l "
-                   "1400 2>&1 | tail -n 4" % (FLOOD_SECS + 20, ADDR[B],
-                                             ti.IPERF_PORT, FLOOD_SECS),
-                check=False, timeout=FLOOD_SECS + 60)
-            end = time.time() + 10
-            overflow = syslog_find(mark, OVERFLOW)
-            while not overflow and time.time() < end:
-                time.sleep(1)
-                overflow = syslog_find(mark, OVERFLOW)
-            if overflow:
-                break
+        flood(1, FLOOD_SECS)
+        overflow = overflow_after(mark, 8)
+        if overflow:
+            raise Fail("one socket flooding for %d s overflowed the medium\n"
+                       "  %s" % (FLOOD_SECS, overflow))
+        print("      one socket flooding %d s: no frame dropped by the medium"
+              % FLOOD_SECS)
+        if not sudo_ok():
+            print("      (no sudo: the medium is not stopped, its overflow "
+                  "not checked)")
+            return
+        pids = host("pgrep -f '^cloonix-suid-power-air %s '" % NET).split()
+        if not pids:
+            raise Fail("no cloonix-suid-power-air of %s" % NET)
+        out = []
+        th = threading.Thread(target=lambda: out.append(
+            flood(STREAMS, FLOOD_SECS)), daemon=True)
+        th.start()
+        time.sleep(2)
+        must(sudo("kill", "-STOP", *pids), "kill -STOP the medium")
+        try:
+            time.sleep(STOP_SECS)
+        finally:
+            must(sudo("kill", "-CONT", *pids), "kill -CONT the medium")
+        th.join(FLOOD_SECS + 70)
+        overflow = overflow_after(mark, 10)
         if not overflow:
-            raise Fail("no netlink overflow of the medium in %d floods of "
-                       "%d s: the fix is not verified" % (FLOODS, FLOOD_SECS))
-        print("      overflow provoked at flood %d: %s" % (i + 1, overflow))
+            raise Fail("%d sockets flooding, the medium stopped %d s: no "
+                       "frame dropped for it\n%s"
+                       % (STREAMS, STOP_SECS, "".join(out)))
+        print("      %d sockets, the medium stopped %d s: %s"
+              % (STREAMS, STOP_SECS, overflow))
+        end = time.time() + 15
+        late = syslog_find(mark, STALL)
+        while not late and time.time() < end:
+            time.sleep(0.2)
+            late = syslog_find(mark, STALL)
+        if not late:
+            raise Fail("the medium stopped %d s: no late loop said by its "
+                       "loop" % STOP_SECS)
+        told = syslog_find(mark, STOPPED)
+        if not told:
+            raise Fail("the medium stopped %d s: its late loop does not say "
+                       "its watcher stopped too\n  %s" % (STOP_SECS, late))
+        print("      its loop said the stop: %s"
+              % told[told.find("; its watcher"):][:110])
         lost = syslog_find(mark, LOST)
         if lost:
             raise Fail("the medium of the airs was lost on the overflow\n  %s"

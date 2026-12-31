@@ -2,8 +2,10 @@
 """sub_sniff_modes - the three sniff outputs testitall does not read: --line
 gives one hex body per packet that decodes to caplen bytes and carries the
 pinged address, --dump gives the pcap header line and a hex dump per packet,
---count prints a rate line per second.
+--count prints a rate line per second, --pcap the bytes of a capture file.
 """
+import os
+import struct
 import subprocess
 import threading
 import time
@@ -41,6 +43,65 @@ class Raw:
         self.p.terminate()
         self.p.wait(5)
         return self.lines
+
+
+def t_pcap(where, link, some):
+    """--pcap of an interface into a file: its header, whole records, some()
+    of them holding what is looked for; what is said is on stderr"""
+    path = "/tmp/tisub_sniff_%d.pcap" % os.getpid()
+    show("cloonix cli %s sniff %s --pcap > %s" % (NET, " ".join(where), path))
+    with open(path, "wb") as out:
+        p = subprocess.Popen(CLOONIX + ["cli", NET, "sniff"] + where +
+                             ["--pcap"], stdout=out, stderr=subprocess.PIPE,
+                             text=True)
+        for line in p.stderr:
+            if line.startswith("# waiting"):
+                break
+        some()
+        time.sleep(1.5)
+        p.terminate()
+        p.wait(5)
+    data = open(path, "rb").read()
+    os.unlink(path)
+    if len(data) < 24 or struct.unpack("<I", data[:4])[0] != 0xa1b2c3d4 or \
+            struct.unpack("<I", data[20:24])[0] != link:
+        raise Fail("--pcap: not the header of a capture of link type %d: %s"
+                   % (link, data[:24].hex()))
+    recs, off = [], 24
+    while off < len(data):
+        _, _, cap, wire = struct.unpack_from("<4I", data, off)
+        if cap > wire or off + 16 + cap > len(data):
+            raise Fail("--pcap: a record of %d/%d bytes at %d of %d"
+                       % (cap, wire, off, len(data)))
+        recs.append(data[off + 16:off + 16 + cap])
+        off += 16 + cap
+    return recs
+
+
+def t_pcap_end():
+    """--pcap with no filter of a capture that is stopped: what it had is in
+    the file, it says that it ended. On a bundle its bytes come from the snf
+    itself, no more by the server."""
+    path = "/tmp/tisub_sniff_%d.pcap" % os.getpid()
+    with open(path, "wb") as out:
+        p = subprocess.Popen(CLOONIX + ["cli", NET, "sniff", B, "--pcap"],
+                             stdout=out, stderr=subprocess.PIPE, text=True)
+        first = p.stderr.readline()
+        if not first.startswith("# waiting"):
+            raise Fail("sniff %s --pcap, its eth0 sniffed: %r" % (B, first))
+        ping(A, "10.22.0.2", 3)
+        time.sleep(0.5)
+        must(cli("cnf", B, "eth0", "sniff=off"), "sniff=off")
+        said, rc = p.communicate(timeout=20)[1], p.returncode
+    data = open(path, "rb").read()
+    os.unlink(path)
+    want = "the cloonix server ended" if TOY else "the capture ended"
+    if rc != 1 or want not in said:
+        raise Fail("--pcap of a capture stopped: exit %s, %r, exit 1 and '%s' "
+                   "wanted" % (rc, said, want))
+    if data.count(bytes([10, 22, 0, 2])) < 6:
+        raise Fail("--pcap: 3 pings then sniff=off, %d bytes in the file"
+                   % len(data))
 
 
 def sub_sniff_modes():
@@ -89,6 +150,17 @@ def sub_sniff_modes():
             raise Fail("--count printed no rate line")
         if not any(int(l.split()[0]) > 0 for l in lines):
             raise Fail("--count never saw a packet: %s" % lines[:3])
+
+        recs = t_pcap([B, "eth0", "icmp"], 1, lambda: ping(A, "10.22.0.2", 3))
+        if len(recs) != 6 or not all(bytes([10, 22, 0, 2]) in x for x in recs):
+            raise Fail("--pcap: %d records of 3 pings, 6 wanted, 10.22.0.2 in "
+                       "each" % len(recs))
+        recs = t_pcap([B, "eth0"], 1, lambda: ping(A, "10.22.0.2", 3))
+        recs = [x for x in recs if x[12:14] == b"\x08\0" and x[23] == 1]
+        if len(recs) != 6:
+            raise Fail("--pcap with no filter: %d icmp of 3 pings, 6 wanted"
+                       % len(recs))
+        t_pcap_end()
         delete(A)
         delete(B)
     finally:
@@ -96,4 +168,4 @@ def sub_sniff_modes():
 
 
 if __name__ == "__main__":
-    run("sniff --line --dump --count", sub_sniff_modes)
+    run("sniff --line --dump --count --pcap", sub_sniff_modes)

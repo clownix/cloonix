@@ -13,9 +13,6 @@
 
 #include <epan/conversation.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 typedef struct _e_udphdr {
     uint16_t uh_sport;
@@ -45,23 +42,9 @@ struct udp_analysis {
     nstime_t    ts_first;
     nstime_t    ts_prev;
 };
-extern void
-add_udp_process_info(uint32_t frame_num, address *local_addr, address *remote_addr,
-                     uint16_t local_port, uint16_t remote_port,
-                     uint32_t uid, uint32_t pid,
-                     char *username, char *command);
 
-uint32_t get_udp_stream_count(void);
 void decode_udp_ports(tvbuff_t *, int, packet_info *, proto_tree *, int, int, int);
 struct udp_analysis * get_udp_conversation_data(conversation_t *, packet_info *);
-int udp_dissect_pdus(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
-                 unsigned fixed_len,
-                 bool (*heuristic_check)(packet_info *, tvbuff_t *, int, void*),
-                 unsigned (*get_pdu_len)(packet_info *, tvbuff_t *, int, void*),
-                 dissector_t dissect_pdu, void* dissector_data);
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif

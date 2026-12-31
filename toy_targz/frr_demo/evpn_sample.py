@@ -75,6 +75,7 @@ the large clouds to the enterprise.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("vxlan", "bridge")
 
 V1, V2, H1, H2 = "vtep1", "vtep2", "h1", "h2"
 ALL = (V1, V2, H1, H2)
@@ -139,7 +140,7 @@ def configure(node):
     frr_setup(node, ["bgpd"], frr_conf(node))
 
 def main():
-    opening("vxlan", "bridge")
+    opening(*HOST_MODULES)
     tools_present(V1, "bridge")
 
     step("act 1: iBGP comes up, VNI 110 gets its remote VTEP")
@@ -179,10 +180,10 @@ def main():
 the network is left up. Things to try:
 
   the forwarding database zebra wrote into the bridge:
-    cloonix cli %s ssh vtep1 "bridge fdb show dev vni110"
+cloonix cli %s ssh vtep1 "bridge fdb show dev vni110"
 
   the EVPN routes:
-    cloonix cli %s ssh vtep1 "vtysh -c 'show bgp l2vpn evpn'"
+cloonix cli %s ssh vtep1 "vtysh -c 'show bgp l2vpn evpn'"
 """ % (NET, NET))
 
 main()

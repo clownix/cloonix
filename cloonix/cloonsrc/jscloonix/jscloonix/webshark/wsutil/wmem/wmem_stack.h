@@ -18,9 +18,6 @@
 #include "wmem_core.h"
 #include "wmem_list.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @addtogroup wmem
  *  @{
@@ -48,26 +45,9 @@ wmem_stack_pop(wmem_stack_t *stack);
 
 #define wmem_stack_new(ALLOCATOR) wmem_list_new(ALLOCATOR)
 
-#define wmem_destroy_stack(STACK) wmem_destroy_list(STACK)
 
 /**   @}
  *  @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_STACK_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

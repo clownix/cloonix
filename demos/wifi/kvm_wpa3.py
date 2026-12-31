@@ -34,28 +34,17 @@ THE PACKET TO CATCH
 import os
 import sys
 
-# What every demo shares is in demos/lib/demolib.py, the wifi part in
-# demos/lib/wifilib.py.
+# What every demo shares is in demos/lib/demolib.py.
 sys.dont_write_bytecode = True
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, check_net, erase_net, hold, in_parallel, place, step,
-    story, tools_present, wait_answer)
+    NET, capture, erase_net, failed, guarded, hold, need_image, put, run,
+    step, story, wait_answer, wait_said)
 from wifilib import (
-    address, air, count_eapol, count_icmp, count_protected, count_sae,
-    create_radio_kvm, hostapd, wait_radios, ping, station,
-    wifi_state)
-
-KVM_ROOTFS = "trixie.qcow2"
-AP, STA = "ap", "sta"
-ALL = (AP, STA)
-WIRING = {AP: [(0, None, None)], STA: [(0, None, None)]}
-RADIOS = {AP: 1, STA: 1}
-LAYOUT = {AP: (-150, 0), "kvmwifi": (0, 0), STA: (150, 0)}
-ETHS = {}
+    count_eapol, count_icmp, count_protected, count_sae, frames_of, wifi_state)
 
 AP_CONF = """interface=wlan0
 driver=nl80211
@@ -79,52 +68,94 @@ network={
 }
 """
 
+
+def sta_joins():
+    put("sta", "/etc/wpa_wlan0.conf", STA_CONF)
+    run(f"""
+cloonix cli {NET} ssh sta "ip link set dev wlan0 up"
+cloonix cli {NET} ssh sta "wpa_supplicant -B -i wlan0 -D nl80211 -c /etc/wpa_wlan0.conf -f /tmp/wpa_wlan0.log"
+""")
+    # associated is not joined: CTRL-EVENT-CONNECTED, the keys in place
+    joined, log = wait_said(
+        f'cloonix cli {NET} ssh sta "cat /tmp/wpa_wlan0.log"',
+        "CTRL-EVENT-CONNECTED", 40)
+    if not joined:
+        sys.exit("sta did not join:\n" + log)
+
+
 def main():
-    check_net()
-    rootfs = KVM_ROOTFS
+    need_image("trixie.qcow2")
     story("WPA3, Wi-Fi Alliance 2018: SAE, the Dragonfly exchange of Dan")
     story("Harkins, makes a password guess cost one exchange with the AP.")
     story()
     step("erasing the net, then placing the items")
     erase_net()
-    place()
+    run(f"""
+cloonix cli {NET} cnf ap x=-150 y=0
+cloonix cli {NET} cnf kvmwifi x=0 y=0
+cloonix cli {NET} cnf sta x=150 y=0
+""")
+
     step("an access point and a station, one radio each")
-    in_parallel(lambda n: create_radio_kvm(n, rootfs), list(ALL), "add kvm")
-    for n in ALL:
-        wait_answer(n, 180)
-        wait_radios(n)
-    tools_present(AP, "iw", "hostapd")
-    tools_present(STA, "iw", "wpa_supplicant")
-    step("hostapd with SAE on ap")
-    hostapd(AP, AP_CONF)
-    step("the air captured while sta joins: SAE, then the 4-way handshake")
-    frames = air("kvmwifi", 3, lambda: station(STA, STA_CONF))
+    run(f"""
+cloonix cli {NET} add kvm ap ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+cloonix cli {NET} add kvm sta ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+""")
+    wait_answer("ap", 180)
+    wait_answer("sta", 180)
+    # the agent of a kvm makes its radios a few seconds after it answers
+    got, _ = wait_said(f'cloonix cli {NET} ssh ap "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("ap has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
+    got, _ = wait_said(f'cloonix cli {NET} ssh sta "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("sta has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
+
+    step("act 1: hostapd with SAE on ap")
+    put("ap", "/etc/hostapd.conf", AP_CONF)
+    run(f'cloonix cli {NET} ssh ap "hostapd /etc/hostapd.conf </dev/null >/tmp/hostapd.log 2>&1 &"')
+    up, log = wait_said(f'cloonix cli {NET} ssh ap "cat /tmp/hostapd.log"',
+                        "AP-ENABLED", 20)
+    if not up:
+        failed("hostapd of ap did not come up:\n" + log)
+
+    step("act 2: the air captured while sta joins: SAE, then the 4-way handshake")
+    run(f"cloonix cli {NET} cnf kvmwifi sniff=on")
+    lines, err = capture(f"cloonix cli {NET} sniff kvmwifi --line", 3,
+                         during=sta_joins)
+    frames = frames_of(lines, err, "kvmwifi")
     sae, eapol = count_sae(frames), count_eapol(frames)
     story()
     story("  %d SAE authentication frames, %d EAPOL frames" % (sae, eapol))
     hold()
     if sae < 4 or eapol < 4:
-        sys.exit("the join did not show SAE and the 4-way handshake")
-    address(AP, "wlan0", "192.168.8.1/24")
-    address(STA, "wlan0", "192.168.8.10/24")
-    step("the air captured while sta pings: nothing readable")
-    result = {}
-    frames = air("kvmwifi", 3,
-                 lambda: result.update(ping=ping(STA, "192.168.8.1")))
-    ok, _ = result["ping"]
+        failed("the join did not show SAE and the 4-way handshake")
+    run(f"""
+cloonix cli {NET} ssh ap "ip addr add 192.168.8.1/24 dev wlan0 && ip link set dev wlan0 up"
+cloonix cli {NET} ssh sta "ip addr add 192.168.8.10/24 dev wlan0 && ip link set dev wlan0 up"
+""")
+
+    step("act 3: the air captured while sta pings: nothing readable")
+    pinged = []
+    lines, err = capture(f"cloonix cli {NET} sniff kvmwifi --line", 3,
+                         during=lambda: pinged.append(run(
+                             f'cloonix cli {NET} ssh sta "ping -c 5 -W 2 192.168.8.1"',
+                             check=False)))
+    frames = frames_of(lines, err, "kvmwifi")
     story()
     story("  %d encrypted data frames, %d ICMP readable"
           % (count_protected(frames), count_icmp(frames)))
     hold()
-    if not ok:
-        wifi_state(ALL)
-        sys.exit("the ping failed, its output is above")
+    if " 0% packet loss" not in pinged[0].stdout:
+        wifi_state(["ap", "sta"])
+        failed("the ping failed:\n" + pinged[0].stdout)
     if count_icmp(frames) or count_protected(frames) < 8:
-        sys.exit("the ping was readable on the air, or not on it at all")
+        failed("the ping was readable on the air, or not on it at all")
     story("""
 The same ping as in kvm_open.py, and the air shows only its length: the
 payload is CCMP ciphertext, the key never crossed the air.""")
     story("the network is left up. Erase it, the server stays:")
-    story("    cloonix cli %s del all" % NET)
+    story(f"cloonix cli {NET} del all")
 
-main()
+
+guarded(main, ["ap", "sta"])

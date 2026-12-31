@@ -1,4 +1,4 @@
-# packages - the course of the demos, as the chapter "Learning with cloonix"
+# packages - the course of the demos, as the chapter "The course"
 # of the user book gives it: the Demo picker of the canvas shows this list.
 # A package line is "<number> <title>", a demo line "<area>/<demo>.py  <one line>".
 # debug/check_demos.py refuses a difference with learn.rst or with the tree.
@@ -10,20 +10,27 @@ cloonix/kvm.py               the same with two virtual machines
 
 1 The cloonix items
 cloonix/a2b.py               one wire, given loss, delay and a rate
+cloonix/sat.py               a base and two vehicles over a satellite, star then mesh
+cloonix/lte.py               a cell, two phones, a server: the attach, the pings, the capture
+cloonix/nr.py                a 5G cell, two phones, a server: registration, pings, capture
 cloonix/snf.py               four filters, four counts, one interface
+cloonix/cable.py             a cable cut under a ping and mended, dump reach before and after
+cloonix/tap.py               a container and the host on one lan, through a tap
 cloonix/nat.py               a guest reaching the internet through the host
 cloonix/c2c.py               three nets, two c2c cables, one ping across both
-cloonix/nginx.py             a kvm and a container serving the same page
+cloonix/nginx.py             a port of the host published into a container
 cloonix/mount.py             a host directory inside a guest
 cloonix/limit.py             a container capped in cpu and ram
 cloonix/systemd.py           a container booting systemd
 cloonix/cntwifi.py           two containers, one radio each, a ping over the air cntwifi
 cloonix/kvmwifi.py           two kvm, one radio each, a ping over the air kvmwifi
 cloonix/cntkvmwifi.py        a container and a kvm, one radio each, a ping over the air cntwifi
+cloonix/bt.py                two kvm on a Bluetooth air, one advertising, the other scanning
+cloonix/bt_gatt.py           GATT over Bluetooth: k2 reads and writes a value of k1
 
 2 One wire, and what rides it
 switching/vlan.py            one trunk, two 802.1Q tags, two networks
-switching/stp.py             three bridges in a loop, one port blocked
+switching/stp.py             two bridges in a loop, one port blocked
 
 3 Addresses, names, time
 address/dhcp.py              an address handed out across a relay
@@ -62,6 +69,10 @@ services/squid.py            a caching proxy: a hit, and a refused destination
 services/smtp.py             mail relayed from server to server
 services/mqtt.py             a publish and subscribe broker
 services/asterisk.py         a call set up, carried, released
+services/hls.py              adaptive video: the picture follows the rate of the line
+services/dash.py             DASH, its manifest; then a video started across a satellite
+services/webrtc.py           a video call between two NATs: ICE, STUN, then TURN
+services/live.py             a live stream of HLS: the delay of a viewer is the segment
 
 8 Staying up
 availability/vrrp.py         a gateway address moving to a standby
@@ -75,24 +86,63 @@ cloonix/realnet.py           a guest on the real network
 watching/perf.py             where the throughput goes
 
 10 Wifi
-wifi/cnt_wpa2.py             containers: an access point, two stations, WPA2, a station moved to another air
+wifi/cnt_wpa2.py             containers: an access point, two stations, WPA2, a second air
 wifi/cnt_open.py             containers: an open network, every frame readable on the air
+wifi/cnt_walk.py             containers: a station walking away, its signal and rate falling
 wifi/cnt_wpa3.py             containers: SAE, then only encrypted data on the air
 wifi/cnt_bridge.py           containers: an access point bridging the air to a cable
 wifi/cnt_roaming.py          containers: one SSID, two cells, a station moving between them
 wifi/cnt_mesh.py             containers: three radios in an 802.11s mesh, no access point
-wifi/kvm_wpa2.py             kvm: an access point, two stations, WPA2, a station moved to another air
+wifi/cnt_v2x.py              containers: two cars telling each other where they are, 802.11p
+wifi/cnt_denm.py             containers: a warning of a stopped car, carried by the cars between
+wifi/cnt_drone.py            containers: a copter of ArduPilot over wifi, back home by itself
+wifi/kvm_wpa2.py             kvm: an access point, two stations, WPA2, a second air
 wifi/kvm_open.py             kvm: an open network, every frame readable on the air
+wifi/kvm_walk.py             kvm: a station walking away, its signal and rate falling
 wifi/kvm_wpa3.py             kvm: SAE, then only encrypted data on the air
 wifi/kvm_bridge.py           kvm: an access point bridging the air to a cable
 wifi/kvm_roaming.py          kvm: one SSID, two cells, a station moving between them
 wifi/kvm_mesh.py             kvm: three radios in an 802.11s mesh, no access point
+wifi/kvm_v2x.py              kvm: two cars telling each other where they are, 802.11p
+wifi/kvm_denm.py             kvm: a warning of a stopped car, carried by the cars between
+wifi/kvm_drone.py            kvm: a copter of ArduPilot over wifi, back home by itself
 wifi/cntkvm_home.py          cnt and kvm: a home box, the addresses given over the air
 wifi/cntkvm_enterprise.py    cnt and kvm: WPA2-Enterprise, a login per user, RADIUS
 wifi/cntkvm_roaming.py       cnt and kvm: a station roaming from a cnt AP to a kvm AP
 wifi/cntkvm_monitor.py       cnt and kvm: a listener in monitor mode, open then WPA2
 
-11 Other guests
-freebsd.py                   a BSD guest carrying the cloonix agent
-windows.py                   a windows guest, virtio drivers from the added disc
-cisco.py                     a cisco router driven through its serial console
+11 Satellites
+satellite/broadcast.py       one programme sent once, every home of the beam receiving
+satellite/internet.py        a home on the internet: geostationary, medium and low orbits
+satellite/leo.py             the pass of a low orbit satellite, then the gap of the handover
+satellite/rain.py            a storm over one terminal, the modcod following the c/n
+satellite/priorities.py      a call beside a download over a sat: its DSCP, then its own modcod
+satellite/scpc.py            a news truck on a carrier of its own beside a home on dama
+satellite/sensors.py         pipeline sensors on Slotted Aloha, no slot reserved
+satellite/regions.py         two beams, joined on the ground or switched on board
+
+12 Cellular
+cellular/radio.py            one phone moved around its cell: its rsrp, sinr, cqi and rate
+cellular/sectors.py          one mast, three cells: the band used three times over
+cellular/handover.py         a car between two cells: a handover, a late one, none
+cellular/idle.py             a phone at rest: released, woken by itself, paged by the network
+cellular/backhaul.py         a village of two cells whose core is behind a satellite
+cellular/bearer.py           a voice flow beside a download: a bearer of its own, QCI 1
+cellular/dualstack.py        two phones of IPv4 and IPv6: a /64 each, no NAT
+cellular/phone.py            one phone, two radios: its wifi lost, the transfer goes on by the cell
+cellular/drone.py            a copter over the cells, then above the roofs: more signal, less SINR
+
+13 5G
+5g/registration.py           the IMSI of an lte read on the air, the SUPI of 5G hidden
+5g/numerology.py             a ping at 30 kHz, at 15 kHz, then on 40 MHz: the slot
+5g/slicing.py                two slices of one cell: eMBB and URLLC, a network each
+5g/tdd.py                    n78, one channel both ways in turn: the slots up buy upload
+5g/beams.py                  eight SSB beams: a phone at the edge, a car crossing them
+5g/mmwave.py                 n258 at 26 GHz: a wide channel, short slots, a wall
+5g/xn.py                     a car between two cells: the handover over Xn, then at 26 GHz
+5g/inactive.py               RRC_INACTIVE: a resume in place of a service request
+5g/nsa.py                    EN-DC: an en-gNB beside the eNB, the phone on both radios
+
+14 Ships and aircraft
+tracking/ais.py              two ships and a coast station of gpsd: AIS on VHF, to 40 km
+tracking/adsb.py             two aircraft heard by readsb: ADS-B on 1090 MHz, to the horizon

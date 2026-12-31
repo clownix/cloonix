@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a_red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d62d45"/></marker>
+<marker id="a_navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.hd{font-size:13px;font-weight:bold;fill:#ffffff}
+.b{font-size:13px;font-weight:bold;fill:#16202a}
+.t{font-size:12px;fill:#16202a}
+.s{font-size:11px;fill:#45525f}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+.w{font-size:12px;font-weight:bold;fill:#ffffff}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">A suite: phases of steps; a failed step is recorded, the run goes on</text>
+<rect x="20" y="42" width="88" height="54" rx="8" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.4"/>
+<circle cx="64" cy="58" r="10" fill="#1b63c6"/>
+<text x="64" y="63" class="w" text-anchor="middle">1</text>
+<text x="64" y="87" class="t" text-anchor="middle" style="font-size:10.5px">start</text>
+<rect x="117" y="42" width="88" height="54" rx="8" fill="#eef1f4" stroke="#56626f" stroke-width="1.4"/>
+<circle cx="161" cy="58" r="10" fill="#56626f"/>
+<text x="161" y="63" class="w" text-anchor="middle">2</text>
+<text x="161" y="87" class="t" text-anchor="middle" style="font-size:10.5px">docs, tree</text>
+<rect x="214" y="42" width="88" height="54" rx="8" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.4"/>
+<circle cx="258" cy="58" r="10" fill="#1b63c6"/>
+<text x="258" y="63" class="w" text-anchor="middle">3</text>
+<text x="258" y="87" class="t" text-anchor="middle" style="font-size:10.5px">items</text>
+<rect x="311" y="42" width="88" height="54" rx="8" fill="#e0f5f8" stroke="#0f8fa3" stroke-width="1.4"/>
+<circle cx="355" cy="58" r="10" fill="#0f8fa3"/>
+<text x="355" y="63" class="w" text-anchor="middle">4</text>
+<text x="355" y="87" class="t" text-anchor="middle" style="font-size:10.5px">sub tests</text>
+<rect x="408" y="42" width="88" height="54" rx="8" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<circle cx="452" cy="58" r="10" fill="#13915a"/>
+<text x="452" y="63" class="w" text-anchor="middle">5</text>
+<text x="452" y="87" class="t" text-anchor="middle" style="font-size:10.5px">demos</text>
+<rect x="505" y="42" width="88" height="54" rx="8" fill="#fdeaed" stroke="#d62d45" stroke-width="1.4"/>
+<circle cx="549" cy="58" r="10" fill="#d62d45"/>
+<text x="549" y="63" class="w" text-anchor="middle">6</text>
+<text x="549" y="87" class="t" text-anchor="middle" style="font-size:10.5px">failures</text>
+<rect x="602" y="42" width="88" height="54" rx="8" fill="#fdf3dd" stroke="#b9790a" stroke-width="1.4"/>
+<circle cx="646" cy="58" r="10" fill="#b9790a"/>
+<text x="646" y="63" class="w" text-anchor="middle">7</text>
+<text x="646" y="87" class="t" text-anchor="middle" style="font-size:10.5px">big flows</text>
+<rect x="699" y="42" width="88" height="54" rx="8" fill="#fdf3dd" stroke="#b9790a" stroke-width="1.4"/>
+<circle cx="743" cy="58" r="10" fill="#b9790a"/>
+<text x="743" y="63" class="w" text-anchor="middle">8</text>
+<text x="743" y="87" class="t" text-anchor="middle" style="font-size:10.5px">storm</text>
+<rect x="796" y="42" width="88" height="54" rx="8" fill="#f4eafa" stroke="#8a3fb0" stroke-width="1.4"/>
+<circle cx="840" cy="58" r="10" fill="#8a3fb0"/>
+<text x="840" y="63" class="w" text-anchor="middle">9</text>
+<text x="840" y="87" class="t" text-anchor="middle" style="font-size:10.5px">endurance</text>
+<text x="845" y="108" class="s" text-anchor="end">baked.sh: no endurance</text>
+<path d="M 330,92 L 40,140" stroke="#56626f" stroke-width="1.2" fill="none" stroke-dasharray="6 4"/>
+<path d="M 388,92 L 860,140" stroke="#56626f" stroke-width="1.2" fill="none" stroke-dasharray="6 4"/>
+<rect x="20" y="140" width="860" height="160" rx="12" fill="#f6f8fb" stroke="#56626f" stroke-width="1.2"/>
+<text x="36" y="162" class="b" style="fill:#0f3460">phase 4, step by step: each step in a subshell of its own</text>
+<rect x="40" y="178" width="200" height="40" rx="8" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(50,186) scale(0.9167)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></g>
+<text x="80" y="203" class="m" style="font-size:11px">step  sub_a.py</text>
+<path d="M240,198 L328,198" stroke="#0f3460" stroke-width="1.8" fill="none" marker-end="url(#a_navy)"/>
+<rect x="330" y="178" width="200" height="40" rx="8" fill="#fdeaed" stroke="#d62d45" stroke-width="1.4"/>
+<g transform="translate(340,186) scale(0.9167)" fill="none" stroke="#d62d45" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></g>
+<text x="370" y="203" class="m" style="font-size:11px">step  sub_b.py</text>
+<path d="M530,198 L618,198" stroke="#0f3460" stroke-width="1.8" fill="none" marker-end="url(#a_navy)"/>
+<rect x="620" y="178" width="200" height="40" rx="8" fill="#e4f5ec" stroke="#13915a" stroke-width="1.4"/>
+<g transform="translate(630,186) scale(0.9167)" fill="none" stroke="#13915a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></g>
+<text x="660" y="203" class="m" style="font-size:11px">step  sub_c.py</text>
+<rect x="330" y="232" width="300" height="58" rx="8" fill="#fdeaed" stroke="#d62d45" stroke-width="1.2"/>
+<text x="342" y="250" class="m" style="font-size:10px">STEP FAILED: 4 sub_b.py (exit 1)</text>
+<text x="342" y="264" class="m" style="font-size:10px">CLOONIX-FAIL in the syslog</text>
+<text x="342" y="278" class="m" style="font-size:10px">nemo and mito emptied, or started again</text>
+<path d="M 430,218 L 430,230" stroke="#d62d45" stroke-width="1.6" fill="none" marker-end="url(#a_red)"/>
+<rect x="20" y="316" width="420" height="70" rx="10" fill="#fff" stroke="#d62d45" stroke-width="1.6"/>
+<path d="M30,316 h400 a10,10 0 0 1 10,10 v16 h-420 v-16 a10,10 0 0 1 10,-10 z" fill="#d62d45"/>
+<g transform="translate(28,320.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></g>
+<text x="52" y="334.0" class="hd">the end of the suite</text>
+<text x="32" y="360" class="t" style="font-size:11.5px">the failed steps listed, FAILED five times, exit 1</text>
+<rect x="460" y="316" width="420" height="70" rx="10" fill="#fff" stroke="#13915a" stroke-width="1.6"/>
+<path d="M470,316 h400 a10,10 0 0 1 10,10 v16 h-420 v-16 a10,10 0 0 1 10,-10 z" fill="#13915a"/>
+<g transform="translate(468,320.0) scale(0.7500)" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></g>
+<text x="492" y="334.0" class="hd">or, none failed</text>
+<text x="472" y="360" class="t" style="font-size:11.5px">the OK line of the suite, exit 0</text>
+</svg>

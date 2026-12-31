@@ -189,10 +189,10 @@ def main():
 the network is left up. Things to try:
 
   the hosts and their xbits, dumped from the host table:
-    cloonix cli %s ssh sen "grep -i xbit /var/log/suricata/eve.json | tail"
+cloonix cli %s ssh sen "grep -i xbit /var/log/suricata/eve.json | tail"
 
   cl as libssh, the other bot rule:
-    cloonix cli %s ssh cl "python3 /tmp/client.py libssh_0.10"
+cloonix cli %s ssh cl "python3 /tmp/client.py libssh_0.10"
 """ % (NET, NET))
 
 main()

@@ -15,14 +15,11 @@
 
 #include <epan/to_str.h>
 #include <epan/packet.h>
-#include <epan/capture_dissectors.h>
 #include <epan/arptypes.h>
 #include "packet-arp.h"
 #include <epan/etypes.h>
-#include <epan/arcnet_pids.h>
 #include <epan/ax25_pids.h>
 #include <epan/osi-utils.h>
-#include <epan/prefs.h>
 #include <epan/expert.h>
 #include <epan/proto_data.h>
 #include <epan/tfs.h>
@@ -98,22 +95,8 @@ static dissector_handle_t arp_handle;
 
 static dissector_table_t arp_hw_table;
 
-static capture_dissector_handle_t arp_cap_handle;
 
 /* Used for determining if frequency of ARP requests constitute a storm */
-#define STORM    1
-#define NO_STORM 2
-
-/* Preference settings */
-static bool global_arp_detect_request_storm;
-static uint32_t global_arp_detect_request_storm_packets = 30;
-static uint32_t global_arp_detect_request_storm_period = 100;
-
-static bool global_arp_detect_duplicate_ip_addresses = true;
-static bool global_arp_register_network_address_binding = true;
-
-static uint32_t arp_request_count;
-static nstime_t time_at_start_of_count;
 
 
 /* Map of (IP address -> MAC address) to detect duplicate IP addresses
@@ -267,7 +250,6 @@ typedef struct duplicate_result_key {
 #ifndef DRARPERR_FAILURE
 #define DRARPERR_FAILURE     5
 #endif
-
 
 
 static const value_string op_vals[] = {
@@ -558,7 +540,6 @@ const value_string arp_hrd_vals[] = {
 #define ATM_AR_PRO       2
 #define ATM_AR_SHTL      4
 #define ATM_AR_SSTL      5
-#define ATM_AR_OP        6
 #define ATM_AR_SPLN      8
 #define ATM_AR_THTL      9
 #define ATM_AR_TSTL     10
@@ -674,8 +655,6 @@ duplicate_result_equal_func(const void *v, const void *v2)
 }
 
 
-
-
 /* Check to see if this mac & ip pair represent 2 devices trying to share
    the same IP address - report if found (+ return true and set out param) */
 static bool
@@ -777,73 +756,6 @@ check_for_duplicate_addresses(packet_info *pinfo, proto_tree *tree,
 
 
   return (result != NULL);
-}
-
-
-
-/* Take note that a request has been seen */
-static void
-request_seen(packet_info *pinfo)
-{
-  /* Don't count frame again after already recording first time around. */
-  if (p_get_proto_data(wmem_file_scope(), pinfo, proto_arp, 0) == 0)
-  {
-    arp_request_count++;
-  }
-}
-
-/* Has storm request rate been exceeded with this request? */
-static void
-check_for_storm_count(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree)
-{
-  bool report_storm = false;
-
-  if (p_get_proto_data(wmem_file_scope(), pinfo, proto_arp, 0) != 0)
-  {
-    /* Read any previous stored packet setting */
-    report_storm = (p_get_proto_data(wmem_file_scope(), pinfo, proto_arp, 0) == (void*)STORM);
-  }
-  else
-  {
-    /* Seeing packet for first time - check against preference settings */
-    int seconds_delta  = (int) (pinfo->abs_ts.secs - time_at_start_of_count.secs);
-    int nseconds_delta = pinfo->abs_ts.nsecs - time_at_start_of_count.nsecs;
-    int gap = (seconds_delta*1000) + (nseconds_delta / 1000000);
-
-    /* Reset if gap exceeds period or -ve gap (indicates we're rescanning from start) */
-    if ((gap > (int)global_arp_detect_request_storm_period) ||
-        (gap < 0))
-    {
-      /* Time period elapsed without threshold being exceeded */
-      arp_request_count = 1;
-      time_at_start_of_count = pinfo->abs_ts;
-      p_add_proto_data(wmem_file_scope(), pinfo, proto_arp, 0, (void*)NO_STORM);
-      return;
-    }
-    else
-      if (arp_request_count > global_arp_detect_request_storm_packets)
-      {
-        /* Storm detected, record and reset start time. */
-        report_storm = true;
-        p_add_proto_data(wmem_file_scope(), pinfo, proto_arp, 0, (void*)STORM);
-        time_at_start_of_count = pinfo->abs_ts;
-      }
-      else
-      {
-        /* Threshold not exceeded yet - no storm */
-        p_add_proto_data(wmem_file_scope(), pinfo, proto_arp, 0, (void*)NO_STORM);
-      }
-  }
-
-  if (report_storm)
-  {
-    /* Report storm and reset counter */
-    proto_tree_add_expert_format(tree, pinfo, &ei_seq_arp_storm, tvb, 0, 0,
-                           "ARP packet storm detected (%u packets in < %u ms)",
-                           global_arp_detect_request_storm_packets,
-                           global_arp_detect_request_storm_period);
-    arp_request_count = 0;
-  }
 }
 
 
@@ -1216,7 +1128,6 @@ dissect_atmarp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
 static int
 dissect_ax25arp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
 {
-#define ARP_AX25 204
 
   uint16_t     ar_hrd;
   uint16_t     ar_pro;
@@ -1252,9 +1163,7 @@ dissect_ax25arp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data 
   switch (ar_op) {
 
   case ARPOP_REQUEST:
-    if (global_arp_detect_request_storm)
-      request_seen(pinfo);
-      /* fall-through */
+    /* fall-through */
   case ARPOP_REPLY:
   default:
     col_set_str(pinfo->cinfo, COL_PROTOCOL, "ARP");
@@ -1373,19 +1282,9 @@ dissect_ax25arp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data 
     }
   }
 
-  if (global_arp_detect_request_storm)
-  {
-    check_for_storm_count(tvb, pinfo, arp_tree);
-  }
   return tvb_captured_length(tvb);
 }
 
-static bool
-capture_arp(const unsigned char *pd , int offset , int len , capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header )
-{
-  capture_dissector_increment_count(cpinfo, proto_arp);
-  return true;
-}
 
 static const uint8_t mac_allzero[6] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
@@ -1449,10 +1348,6 @@ dissect_arp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
   switch (ar_op) {
 
     case ARPOP_REQUEST:
-      if (global_arp_detect_request_storm)
-      {
-        request_seen(pinfo);
-      }
       /* FALLTHRU */
     case ARPOP_REPLY:
     default:
@@ -1521,15 +1416,9 @@ dissect_arp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
     mac = (const uint8_t*)tvb_memdup(pinfo->pool, tvb, sha_offset, 6);
     if ((mac[0] & 0x01) == 0 && memcmp(mac, mac_allzero, 6) != 0 && ip != 0)
     {
-      if (global_arp_register_network_address_binding)
-      {
-      }
-      if (global_arp_detect_duplicate_ip_addresses)
-      {
-        duplicate_detected =
-          check_for_duplicate_addresses(pinfo, tree, tvb, mac, ip,
-                                        &duplicate_ip);
-      }
+      duplicate_detected =
+        check_for_duplicate_addresses(pinfo, tree, tvb, mac, ip,
+                                      &duplicate_ip);
     }
 
     /* Add target address if target MAC address is neither a broadcast/
@@ -1545,11 +1434,8 @@ dissect_arp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
     if ((mac[0] & 0x01) == 0 && memcmp(mac, mac_allzero, 6) != 0 && ip != 0
         && ar_op != ARPOP_REQUEST)
     {
-      if (global_arp_register_network_address_binding)
-      {
-      }
       /* If Gratuitous, don't report duplicate for same IP address twice */
-      if (global_arp_detect_duplicate_ip_addresses && (duplicate_ip!=ip))
+      if ((duplicate_ip!=ip))
       {
         duplicate_detected =
           check_for_duplicate_addresses(pinfo, tree, tvb, mac, ip,
@@ -1792,11 +1678,6 @@ dissect_arp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
     }
   }
 
-  if (global_arp_detect_request_storm)
-  {
-    check_for_storm_count(tvb, pinfo, arp_tree);
-  }
-
   if (duplicate_detected)
   {
     /* Also indicate in info column */
@@ -2024,7 +1905,6 @@ proto_register_arp(void)
      { &ei_atmarp_src_atm_unknown_afi, { "arp.src.atm_afi.unknown", PI_PROTOCOL, PI_WARN, "Unknown AFI", EXPFILL }},
   };
 
-  module_t *arp_module;
   expert_module_t* expert_arp;
 
   proto_arp = proto_register_protocol("Address Resolution Protocol",
@@ -2044,41 +1924,12 @@ proto_register_arp(void)
 
   arp_hw_table = register_dissector_table("arp.hw.type", "ARP Hardware Type", proto_arp, FT_UINT16, BASE_DEC);
 
-  /* Preferences */
-  arp_module = prefs_register_protocol(proto_arp, NULL);
-
-  prefs_register_bool_preference(arp_module, "detect_request_storms",
-                                 "Detect ARP request storms",
-                                 "Attempt to detect excessive rate of ARP requests",
-                                 &global_arp_detect_request_storm);
-
-  prefs_register_uint_preference(arp_module, "detect_storm_number_of_packets",
-                                 "Number of requests to detect during period",
-                                 "Number of requests needed within period to indicate a storm",
-                                 10, &global_arp_detect_request_storm_packets);
-
-  prefs_register_uint_preference(arp_module, "detect_storm_period",
-                                 "Detection period (in ms)",
-                                 "Period in milliseconds during which a packet storm may be detected",
-                                 10, &global_arp_detect_request_storm_period);
-
-  prefs_register_bool_preference(arp_module, "detect_duplicate_ips",
-                                 "Detect duplicate IP address configuration",
-                                 "Attempt to detect duplicate use of IP addresses",
-                                 &global_arp_detect_duplicate_ip_addresses);
-
-  prefs_register_bool_preference(arp_module, "register_network_address_binding",
-                                 "Register network address mappings",
-                                 "Try to resolve physical addresses to host names from ARP requests/responses",
-                                 &global_arp_register_network_address_binding);
-
   /* TODO: define a minimum time between sightings that is worth reporting? */
 
   address_hash_table = wmem_map_new_autoreset(wmem_epan_scope(), wmem_file_scope(), address_hash_func, address_equal_func);
   duplicate_result_hash_table = wmem_map_new_autoreset(wmem_epan_scope(), wmem_file_scope(), duplicate_result_hash_func,
                                                  duplicate_result_equal_func);
 
-  arp_cap_handle = register_capture_dissector("arp", capture_arp, proto_arp);
 }
 
 void
@@ -2089,27 +1940,8 @@ proto_reg_handoff_arp(void)
 
   dissector_add_uint("ethertype", ETHERTYPE_ARP, arp_handle);
   dissector_add_uint("ethertype", ETHERTYPE_REVARP, arp_handle);
-  dissector_add_uint("arcnet.protocol_id", ARCNET_PROTO_ARP_1051, arp_handle);
-  dissector_add_uint("arcnet.protocol_id", ARCNET_PROTO_ARP_1201, arp_handle);
-  dissector_add_uint("arcnet.protocol_id", ARCNET_PROTO_RARP_1201, arp_handle);
-  dissector_add_uint("ax25.pid", AX25_P_ARP, arp_handle);
   dissector_add_uint("gre.proto", ETHERTYPE_ARP, arp_handle);
-  capture_dissector_add_uint("ethertype", ETHERTYPE_ARP, arp_cap_handle);
-  capture_dissector_add_uint("ax25.pid", AX25_P_ARP, arp_cap_handle);
 
   dissector_add_uint("arp.hw.type", ARPHRD_ATM2225, atmarp_handle);
   dissector_add_uint("arp.hw.type", ARPHRD_AX25, ax25arp_handle);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local Variables:
- * c-basic-offset: 2
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * ex: set shiftwidth=2 tabstop=8 expandtab:
- * :indentSize=2:tabSize=8:noTabs=true:
- */

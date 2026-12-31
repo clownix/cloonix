@@ -1,0 +1,47 @@
+name: evpn_fabric
+about: |
+    a data center of leaves and spines, one lan carried across it by EVPN and VXLAN
+
+       spine1    spine2         AS 65000
+        | \ \  /  / |
+      leaf1  leaf2  leaf3       AS 65101 65102 65103
+        |      |      |
+       pc1    pc2    pc3        192.168.1.0/24
+
+    The three machines are on one lan, their leaves are not: each cable of the
+    fabric is a network of its own. A leaf puts the frames of its machine in
+    udp, VXLAN, and learns by BGP, EVPN, behind which leaf each mac is.
+
+nodes:
+    spine1: {frr: bgpd}
+    spine2: {frr: bgpd}
+    leaf1:  {frr: bgpd, run: sh /etc/vxlan.sh 10.255.0.1}
+    leaf2:  {frr: bgpd, run: sh /etc/vxlan.sh 10.255.0.2}
+    leaf3:  {frr: bgpd, run: sh /etc/vxlan.sh 10.255.0.3}
+    pc1:    {run: ip link set eth0 mtu 1450}      # vxlan takes 50 bytes
+    pc2:    {run: ip link set eth0 mtu 1450}
+    pc3:    {run: ip link set eth0 mtu 1450}
+
+links:
+    s1l1: [spine1 10.1.1.1/30, leaf1 10.1.1.2/30]
+    s1l2: [spine1 10.1.2.1/30, leaf2 10.1.2.2/30]
+    s1l3: [spine1 10.1.3.1/30, leaf3 10.1.3.2/30]
+    s2l1: [spine2 10.2.1.1/30, leaf1 10.2.1.2/30]
+    s2l2: [spine2 10.2.2.1/30, leaf2 10.2.2.2/30]
+    s2l3: [spine2 10.2.3.1/30, leaf3 10.2.3.2/30]
+    rack1: [leaf1, pc1 192.168.1.1/24]
+    rack2: [leaf2, pc2 192.168.1.2/24]
+    rack3: [leaf3, pc3 192.168.1.3/24]
+
+tests:
+    - leaf1  ip route show 10.255.0.3 | grep -c nexthop      within 60   says 2
+    - leaf1  bridge fdb show dev vxlan100 | grep -c dst      within 60   says "^[2-9]"
+    - pc1    ping -c 1 -W 1 192.168.1.2                      within 30
+    - pc1    ping -c 1 -W 1 192.168.1.3                      within 30
+
+try:
+    "a ping of pc1 in its udp, on the way to spine1 or to spine2":
+        - sniff leaf1 eth0 --dump udp port 4789
+        - sniff leaf1 eth1 --dump udp port 4789
+    "where each mac is, said by BGP": ssh leaf1 vtysh -c "show bgp l2vpn evpn route type macip"
+    "a spine lost, the other carries all": outage pc1 192.168.1.2 cut leaf1 eth0

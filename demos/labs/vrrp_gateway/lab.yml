@@ -1,0 +1,41 @@
+name: vrrp_gateway
+about: |
+    two routers, one gateway: when the first is lost, the second is the gateway
+
+          gw1
+        /     \
+    pc          r -- srv
+        \     /
+          gw2
+
+    pc knows one gateway, 10.0.1.254, whose mac is 00:00:5e:00:01:01: both
+    are of gw1, the master, which says each second that it is alive, VRRP.
+    After three seconds without a word gw2 is the master, with the same
+    address and the same mac: pc has nothing to learn.
+
+nodes:
+    pc:
+    gw1: {frr: vrrpd ospfd, run: sh /etc/vrrp.sh}
+    gw2: {frr: vrrpd ospfd, run: sh /etc/vrrp.sh}
+    r:   {frr: ospfd}
+    srv:
+
+links:
+    office: [pc 10.0.1.10/24 gw 10.0.1.254, gw1 10.0.1.1/24, gw2 10.0.1.2/24]
+    up1:    [gw1 10.0.11.1/30, r 10.0.11.2/30]
+    up2:    [gw2 10.0.12.1/30, r 10.0.12.2/30]
+    dc:     [r 10.0.2.1/24, srv 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - gw1  vtysh -c "show vrrp"          within 30   says "Status \(v4\) +Master"
+    - gw2  vtysh -c "show vrrp"          within 30   says "Status \(v4\) +Backup"
+    - r    ip route get 10.0.1.10        within 30   says "via 10.0.11.1"
+    - pc   ping -c 1 -W 1 10.0.2.10      within 30
+    - pc   ip neigh show 10.0.1.254    within 10   says "00:00:5e:00:01:01"
+
+try:
+    "the first gateway says that it is alive": sniff pc eth0 --dump ip proto 112
+    "the cable of gw1 pulled out, what pc loses": outage pc 10.0.2.10 cut gw1 eth0
+    "pulled out for good, who is the master five seconds later":
+        - cnf gw1 eth0 link=down
+        - ssh gw2 "sleep 5; vtysh -c 'show vrrp'"

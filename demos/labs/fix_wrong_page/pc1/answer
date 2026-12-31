@@ -1,0 +1,7 @@
+pc2 has the address of srv, 10.0.1.20. Both answer the arp of pc1, pc2 first
+since it is nearer: the ping and the page are asked of pc2, which has no
+server. pc1 forgets the wrong mac after a minute, or at once by the last line.
+
+    pc2# ip addr del 10.0.1.20/24 dev eth0
+    pc2# ip addr add 10.0.1.21/24 dev eth0
+    pc1# ip neigh flush dev eth0

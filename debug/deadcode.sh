@@ -7,7 +7,20 @@ OUT=/tmp/cloonix_deadcode
 rm -rf ${OUT}
 mkdir -p ${OUT}
 
-GCC="gcc -ffunction-sections -fdata-sections -O0 -fno-inline"
+# after the flags of the Makefiles: their -O2 inlines, a function inlined
+# everywhere is not a dead one
+GCC=${OUT}/gcc_o0
+cat > ${GCC} << "EOF"
+#!/bin/bash
+exec gcc "$@" -ffunction-sections -fdata-sections -O0 -fno-inline
+EOF
+chmod 755 ${GCC}
+# the functions the headers of glob_include define: a weak or static copy
+# in every object, one kept
+HDR=$(cat ${CLOONSRC}/glob_include/glob_common.h \
+          ${CLOONSRC}/glob_include/kerr_gate.h \
+      | awk '/^[a-z]/{sig=$0} /^\{/{print sig}' | grep -oE '[a-z_0-9]+\(' \
+      | tr -d '(' | sort -u | paste -sd'|')
 GCLD="-Wl,--gc-sections -Wl,--print-gc-sections"
 INCS="-I${CLOONSRC}/glob_include -I${CLOONSRC}/lib_io_clownix/include \
       -I${CLOONSRC}/lib_rpc_clownix/include"
@@ -28,8 +41,8 @@ for i in lib_io_clownix lib_rpc_clownix; do
 done
 
 # the daemons a Makefile builds
-for i in uml_cloonix_switch suid_power doorways proxymous_passt cxp_cli \
-         insider_agents/cloonix_cxp_srv; do
+for i in uml_cloonix_switch suid_power doorways proxymous cxp_cli box kvm \
+         dtach; do
   n=$(basename ${i})
   ( cd ${CLOONSRC}/${i}
     make clean >/dev/null 2>&1 || true
@@ -40,7 +53,8 @@ done
 # the agent: dead only if dead in its kvm and in its cnt build
 ( cd ${CLOONSRC}/insider_agents/cloonix_agent
   for side in kvm cnt; do
-    [ ${side} = kvm ] && SIDE="main_kvm.c wifi.c" || SIDE="main_cnt.c wifi_none.c"
+    [ ${side} = kvm ] && SIDE="main_kvm.c wifi.c hwsim_nl.c radio_wifi.c bt.c" || \
+      SIDE="main_cnt.c wifi_none.c bt_none.c small_ip.c"
     make clean >/dev/null 2>&1 || true
     make CC="${GCC}" LDFLAGS="${GCLD}" SIDE="${SIDE}" 2>&1 | collect \
       > ${OUT}/agent_${side}.lst
@@ -48,7 +62,7 @@ done
   make clean >/dev/null 2>&1 || true
   comm -12 ${OUT}/agent_kvm.lst ${OUT}/agent_cnt.lst > ${OUT}/cloonix_agent.txt )
 
-# the gui server: one translation unit, its Makefile links with -rdynamic
+# the gui server: one translation unit
 ( cd ${CLOONSRC}/jscloonix/jscloonix
   ${GCC} -g -D_GNU_SOURCE -w ${INCS} cloonix_gui_server.c -o ${OUT}/gui \
     ${GCLD} -Wl,--start-group -L${CLOONSRC}/lib_rpc_clownix -lrpc_clownix \
@@ -56,12 +70,13 @@ done
     -lcrypto -lrt -lutil -lm -lpthread -Wl,--allow-multiple-definition 2>&1 \
     | collect > ${OUT}/jscloonix.txt )
 
-# the satellites: the sources their cmd hands to meson
-for i in ovs_drv ovs_snf ovs_a2b ovs_c2c ovs_nat_passt; do
-  srcs=$(sed -n "/^sources = files(/,/)/p" ${CLOONSRC}/${i}/cmd \
-         | grep -oE "'[^']+\.c'" | tr -d "'")
+# the helpers: the sources of their Makefile
+for i in lan snf a2b sat lte bt_air c2c nat; do
+  srcs=$(make -s -C ${CLOONSRC}/${i} sources)
   ( cd ${CLOONSRC}/${i}
-    ${GCC} -g -w -DALLOW_EXPERIMENTAL_API ${INCS} ${srcs} -o ${OUT}/${i} \
+    ${GCC} -g -w ${INCS} -iquote ../a2b/src \
+      ${srcs} \
+      -o ${OUT}/${i} \
       ${GCLD} -L${CLOONSRC}/lib_io_clownix -L${CLOONSRC}/lib_rpc_clownix \
       -lio_clownix -lrpc_clownix -lcrypto -lm -lrt -lpthread 2>&1 \
       | collect > ${OUT}/${i}.txt )
@@ -71,9 +86,9 @@ for i in lib_io_clownix lib_rpc_clownix; do
   ( cd ${CLOONSRC}/${i}; make clean >/dev/null 2>&1 || true )
 done
 
-# cxp_wire.c is in the cxp client and the cxp server: dead only in both
+# cxp_wire.c is in the cxp client and the agent: dead only in both
 W="obj/cxp_wire.o"
-grep " ${W}$" ${OUT}/cloonix_cxp_srv.txt > ${OUT}/cxp_wire_srv.lst || true
+grep " ${W}$" ${OUT}/cloonix_agent.txt > ${OUT}/cxp_wire_srv.lst || true
 grep -v " ${W}$" ${OUT}/cxp_cli.txt > ${OUT}/cxp_cli.lst || true
 grep " ${W}$" ${OUT}/cxp_cli.txt | comm -12 - ${OUT}/cxp_wire_srv.lst \
   >> ${OUT}/cxp_cli.lst || true
@@ -85,9 +100,8 @@ echo "a weak default of the library stands in for each):"
 echo
 for f in ${OUT}/*.txt; do
   n=$(basename ${f} .txt)
-  # cloonix_log: a weak copy in every object from glob_common.h, one kept
   own=$(grep -v '\.a(' ${f} | awk '{print $1}' | grep -v '^recv_' \
-        | grep -v '^pthexec_' | grep -v '^cloonix_log$' | sort -u \
+        | grep -v '^pthexec_' | grep -vxE "${HDR}" | sort -u \
         | tr '\n' ' ')
   [ -n "${own}" ] && echo "  ${n}: ${own}"
 done
@@ -97,7 +111,7 @@ NB=$(grep -l 'libio_clownix' ${OUT}/*.txt | wc -l)
 echo
 echo "lib_io_clownix, unused by all ${NB} binaries that link it:"
 echo
-cat ${OUT}/*.txt | grep 'libio_clownix' | grep -v '^cloonix_log ' \
+cat ${OUT}/*.txt | grep 'libio_clownix' | grep -vE "^(${HDR}) " \
   | sed -E 's/ .*\.a\(/ /;s/\.o\)//' | sort | uniq -c \
   | awk -v n=${NB} '$1==n{print "  "$3": "$2}' | sort
 
@@ -105,7 +119,7 @@ echo
 echo "lib_rpc_clownix, unused by all five daemons that decode the rpc:"
 echo
 cat ${OUT}/uml_cloonix_switch.txt ${OUT}/suid_power.txt ${OUT}/doorways.txt \
-    ${OUT}/proxymous_passt.txt ${OUT}/jscloonix.txt | grep 'librpc_clownix' \
+    ${OUT}/proxymous.txt ${OUT}/jscloonix.txt | grep 'librpc_clownix' \
   | sed -E 's/ .*\.a\(/ /;s/\.o\)//' | sort | uniq -c \
   | awk '$1==5{print "  "$3": "$2}' | sort
 

@@ -1,0 +1,5 @@
+The trunk of sw2, its eth0, takes the vlans 10 and 2, a 0 being forgotten: the
+frames of the vlan 20 come with their tag, and sw2 drops them at the door.
+
+    sw2# bridge vlan del vid 2 dev eth0
+    sw2# bridge vlan add vid 20 dev eth0

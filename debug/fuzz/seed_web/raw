@@ -1,0 +1,5 @@
+list?dir=demos&name=cnt.py HTTP/1.1
+Authorization: Basic bmVtbzpwdw==
+Origin: https://127.0.0.1:4444
+Host: 127.0.0.1:4444
+

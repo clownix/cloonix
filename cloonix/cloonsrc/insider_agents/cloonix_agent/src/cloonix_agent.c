@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -9,11 +9,10 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <signal.h>
+#include <sched.h>
 #include <sys/ioctl.h>
-#ifndef __FreeBSD__
 #include <asm/types.h>
 #include <linux/sockios.h>
-#endif
 #include <sys/time.h>
 #include <termios.h>
 #include <sys/types.h>
@@ -22,14 +21,12 @@
 
 #include "glob_common.h"
 #include "rx_pktbuf.h"
-#include "sock.h"
 #include "commun.h"
 #include "nonblock.h"
 #include "cxp_wire.h"
 
 static int  g_time_count;
 static int  g_fd_virtio;
-static int  g_rand_id;
 static int  g_virtio_ready;
 static int  g_virtio_full;
 static int  g_fd_kerr = -1;
@@ -50,6 +47,8 @@ static int get_biggest_fd(void)
     result = res;
   if (wifi_get_fd() > result)
     result = wifi_get_fd();
+  if (bt_get_fd() > result)
+    result = bt_get_fd();
   if (g_fd_kerr > result)
     result = g_fd_kerr;
   return result;
@@ -61,11 +60,34 @@ void send_to_virtio(int dido_llid, int vwifi_base, int vwifi_cid,
   char *payload;
   int headsize = sock_header_get_size();
   if (len > MAX_A2D_LEN - headsize)
-    KOUT("%d", len);
+    KOUT("ERROR message of %d bytes to the host, too long", len);
   sock_header_set_info(buf, dido_llid,
                        vwifi_base, vwifi_cid,
                        type, var, len, &payload);
   nonblock_send(g_fd_virtio, buf, len + headsize);
+}
+
+/* The numbers of txt, written as fmt says, %d, %o or %02x: what follows
+   them, NULL when it is not so. sscanf brings 130 KB of libc. */
+char *scan_numbers(char *txt, const char *fmt, unsigned int *out)
+{
+  char *end;
+  int base;
+  for (; *fmt; fmt++)
+    {
+    if (*fmt == '%')
+      {
+      fmt += strcspn(fmt, "dox");
+      base = (*fmt == 'd') ? 10 : ((*fmt == 'o') ? 8 : 16);
+      *out++ = strtoul(txt, &end, base);
+      if (end == txt)
+        return NULL;
+      txt = end;
+      }
+    else if (*fmt != *txt++)
+      return NULL;
+    }
+  return txt;
 }
 
 /* Past VIRTIO_TX_HIGH queued for the host the pipes are not read and the
@@ -73,10 +95,22 @@ void send_to_virtio(int dido_llid, int vwifi_base, int vwifi_cid,
 #define VIRTIO_TX_HIGH (8 * 1024 * 1024)
 #define VIRTIO_TX_LOW  (1 * 1024 * 1024)
 #define VIRTIO_STALL_SEC 10
+/* a virtio port gives a page a read; more is read in the same turn, up to
+   VIRTIO_RX_TURN. What the radios hold leaves past VIRTIO_HOLD */
+#define VIRTIO_PAGE 4096
+#define VIRTIO_RX_TURN (64 * 1024)
+#define VIRTIO_HOLD (24 * 1024)
 
 int virtio_tx_high(void)
 {
   return (nonblock_queued(g_fd_virtio) > VIRTIO_TX_HIGH);
+}
+
+/* the writes to the virtio port and their bytes, since the start */
+void virtio_tx_stats(unsigned long *writes, unsigned long *bytes)
+{
+  *writes = nonblock_writes(g_fd_virtio);
+  *bytes = nonblock_written(g_fd_virtio);
 }
 
 /* A KERR line to the host, for the syslog of the net; one the port cannot
@@ -203,11 +237,11 @@ static int process_fd_virtio(int fd, char **msgrx)
   *msgrx = rx;
   len = read(fd, rx, MAX_A2D_LEN-headsize-1);
   if (len == 0)
-    KOUT(" ");
+    KOUT("ERROR virtio port closed");
   if (len < 0)
     {
     if ((errno != EAGAIN) && (errno != EINTR))
-      KOUT("%d", errno);
+      KOUT("ERROR read of the virtio port: %s", strerror(errno));
     }
   return len;
 }
@@ -226,12 +260,17 @@ static void virtio_desync(void *ctx)
 static void events_from_virtio(int fd)
 {
   char *rx;
-  int len = process_fd_virtio(fd, &rx);
-  if (len > 0)
-    rx_pktbuf_feed(&g_rx_pktbuf, len, rx, NULL, virtio_frame, virtio_desync);
+  int len, total = 0;
+  do
+    {
+    len = process_fd_virtio(fd, &rx);
+    if (len > 0)
+      rx_pktbuf_feed(&g_rx_pktbuf, len, rx, NULL, virtio_frame, virtio_desync);
+    total += len;
+    } while ((len >= VIRTIO_PAGE) && (total < VIRTIO_RX_TURN));
 }
 
-static int prepare_fd_set(fd_set *infd, fd_set *outfd)
+static int prepare_fd_set(fd_set *infd, fd_set *outfd, int holds)
 {
   int result;
   FD_ZERO(infd);
@@ -242,10 +281,14 @@ static int prepare_fd_set(fd_set *infd, fd_set *outfd)
            (nonblock_queued(g_fd_virtio) < VIRTIO_TX_LOW))
     g_virtio_full = 0;
   FD_SET(g_fd_virtio, infd);
-  nonblock_prepare_fd_set(g_fd_virtio, outfd);
+  /* before the port: an xon it queues leaves in this turn */
   action_prepare_fd_set(infd, outfd, g_virtio_full);
+  if (!holds)
+    nonblock_prepare_fd_set(g_fd_virtio, outfd);
   if (wifi_get_fd() >= 0)
     FD_SET(wifi_get_fd(), infd);
+  if (bt_get_fd() >= 0)
+    FD_SET(bt_get_fd(), infd);
   if (g_fd_kerr >= 0)
     FD_SET(g_fd_kerr, infd);
   result = get_biggest_fd();
@@ -258,10 +301,17 @@ static void select_wait_and_switch(void)
   int fd_max, result;
   time_t cur_sec;
   static struct timeval timeout;
-  fd_max = prepare_fd_set(&infd, &outfd);
-  result = select(fd_max + 1, &infd, &outfd, NULL, &timeout);
+  struct timeval look = { 0, 0 };
+  int looks = wifi_looks();
+  int holds = (looks == 2) && (nonblock_queued(g_fd_virtio) < VIRTIO_HOLD);
+  if (!holds)
+    wifi_flush();
+  fd_max = prepare_fd_set(&infd, &outfd, holds);
+  result = select(fd_max + 1, &infd, &outfd, NULL, looks ? &look : &timeout);
   if ( result < 0 )
-    KOUT(" ");
+    KOUT("ERROR select: %s", strerror(errno));
+  else if ((result == 0) && looks)
+    sched_yield();
   else if (result == 0) 
     {
     timeout.tv_sec = 1;
@@ -274,6 +324,7 @@ static void select_wait_and_switch(void)
       events_from_virtio(g_fd_virtio);
     action_events(&infd);
     wifi_events(&infd);
+    bt_events(&infd);
     if ((g_fd_kerr >= 0) && FD_ISSET(g_fd_kerr, &infd))
       kerr_sock_rx();
     }
@@ -283,10 +334,13 @@ static void select_wait_and_switch(void)
     g_time_count = cur_sec;
     action_heartbeat(cur_sec);
     virtio_stall_check();
+    wifi_beat();
+    kerr_gate_flush();
     }
 }
 
-static void purge(void)
+/* what a port kept for the agent before this one: a socket keeps nothing */
+void agent_purge(int fd)
 {
   char *rx;
   int result;
@@ -297,15 +351,15 @@ static void purge(void)
     timeout.tv_sec = 0;
     timeout.tv_usec = 5000;
     FD_ZERO(&infd);
-    FD_SET(g_fd_virtio, &infd);
-    result = select(g_fd_virtio + 1, &infd, NULL, NULL, &timeout);
+    FD_SET(fd, &infd);
+    result = select(fd + 1, &infd, NULL, NULL, &timeout);
     if ( result < 0 )
-      KOUT(" ");
+      KOUT("ERROR select: %s", strerror(errno));
     else if (result == 0)
       break;
-    else if (FD_ISSET(g_fd_virtio, &infd))
+    else if (FD_ISSET(fd, &infd))
       {
-      process_fd_virtio(g_fd_virtio, &rx);
+      process_fd_virtio(fd, &rx);
       }
     }
 }
@@ -322,29 +376,23 @@ static void no_signal_pipe(void)
 /* Before the port: the process detached, the actions ready. */
 void agent_init(void)
 {
-  struct timeval last_tv;
-  gettimeofday(&last_tv, NULL);
-  srand((int) (last_tv.tv_usec & 0xFFFF));
-  g_rand_id = 0;
-  while (g_rand_id < 0x100)
-    g_rand_id = rand() & 0xF00;
   if (daemon(0,0))
     KOUT("ERROR daemon %s", strerror(errno));
-  umask(0000);
-  nonblock_init();
+  /* its sockets are for root */
+  umask(0022);
   action_init();
-  g_time_count = 0;
 }
 
 /* fd: the channel to the host, opened by main_kvm.c or main_cnt.c */
 void agent_run(int fd)
 {
   g_fd_virtio = fd;
-  purge();
   no_signal_pipe();
   nonblock_add_fd(g_fd_virtio);
   g_virtio_ready = 1;
   kerr_sock_open();
+  wifi_start();
+  bt_start();
   for (;;)
     select_wait_and_switch();
 }

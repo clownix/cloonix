@@ -16,7 +16,7 @@
 #include "proto.h"	/* XXX - only used for DISSECTOR_ASSERT, probably a new header file? */
 
 typedef struct {
-	GQueue		*tvbs;
+	GPtrArray	*tvbs;
 
 	/* Used for quick testing to see if this
 	 * is the tvbuff that a COMPOSITE is
@@ -38,7 +38,7 @@ composite_free(tvbuff_t *tvb)
 	struct tvb_composite *composite_tvb = (struct tvb_composite *) tvb;
 	tvb_comp_t *composite = &composite_tvb->composite;
 
-	g_queue_free(composite->tvbs);
+	g_ptr_array_unref(composite->tvbs);
 
 	g_free(composite->start_offsets);
 	g_free(composite->end_offsets);
@@ -65,12 +65,9 @@ composite_get_ptr(tvbuff_t *tvb, unsigned abs_offset, unsigned abs_length)
 	/* Maybe the range specified by offset/length
 	 * is contiguous inside one of the member tvbuffs */
 	composite = &composite_tvb->composite;
-	GList *item = (GList*)composite->tvbs->head;
-
-
-	for (i = 0; i < g_queue_get_length(composite->tvbs); i++, item=item->next) {
+	for (i = 0; i < composite->tvbs->len; i++) {
 		if (abs_offset <= composite->end_offsets[i]) {
-			member_tvb = (tvbuff_t *)item->data;
+			member_tvb = (tvbuff_t *)composite->tvbs->pdata[i];
 			break;
 		}
 	}
@@ -118,10 +115,9 @@ composite_memcpy(tvbuff_t *tvb, void* _target, unsigned abs_offset, unsigned abs
 	 * is contiguous inside one of the member tvbuffs */
 	composite   = &composite_tvb->composite;
 
-	GList *item = (GList*)composite->tvbs->head;
-	for (i = 0; i < g_queue_get_length(composite->tvbs); i++, item=item->next) {
+	for (i = 0; i < composite->tvbs->len; i++) {
 		if (abs_offset <= composite->end_offsets[i]) {
-			member_tvb = (tvbuff_t *)item->data;
+			member_tvb = (tvbuff_t *)composite->tvbs->pdata[i];
 			break;
 		}
 	}
@@ -195,7 +191,7 @@ tvb_new_composite(void)
 	struct tvb_composite *composite_tvb = (struct tvb_composite *) tvb;
 	tvb_comp_t *composite = &composite_tvb->composite;
 
-	composite->tvbs		 = g_queue_new();
+	composite->tvbs		 = g_ptr_array_new();
 	composite->start_offsets = NULL;
 	composite->end_offsets	 = NULL;
 
@@ -216,37 +212,15 @@ tvb_composite_append(tvbuff_t *tvb, tvbuff_t *member)
 	 */
 	if (member && member->length) {
 		composite       = &composite_tvb->composite;
-		g_queue_push_tail(composite->tvbs, member);
+		g_ptr_array_add(composite->tvbs, member);
 
 		/* Attach the composite TVB to the first TVB only. */
-		if (g_queue_get_length(composite->tvbs) == 1) {
-			tvb_add_to_chain((tvbuff_t *)g_queue_peek_head(composite->tvbs), tvb);
+		if (composite->tvbs->len == 1) {
+			tvb_add_to_chain((tvbuff_t *)composite->tvbs->pdata[0], tvb);
 		}
 	}
 }
 
-void
-tvb_composite_prepend(tvbuff_t *tvb, tvbuff_t *member)
-{
-	struct tvb_composite *composite_tvb = (struct tvb_composite *) tvb;
-	tvb_comp_t *composite;
-
-	DISSECTOR_ASSERT(tvb && !tvb->initialized);
-	DISSECTOR_ASSERT(tvb->ops == &tvb_composite_ops);
-
-	/* Don't allow zero-length TVBs: composite_memcpy() can't handle them
-	 * and anyway it makes no sense.
-	 */
-	if (member && member->length) {
-		composite       = &composite_tvb->composite;
-		g_queue_push_head(composite->tvbs, member);
-
-		/* Attach the composite TVB to the first TVB only. */
-		if (g_queue_get_length(composite->tvbs) == 1) {
-			tvb_add_to_chain((tvbuff_t *)g_queue_peek_head(composite->tvbs), tvb);
-		}
-	}
-}
 
 void
 tvb_composite_finalize(tvbuff_t *tvb)
@@ -266,7 +240,7 @@ tvb_composite_finalize(tvbuff_t *tvb)
 
 	composite   = &composite_tvb->composite;
 
-	num_members = g_queue_get_length(composite->tvbs);
+	num_members = composite->tvbs->len;
 
 	/* Dissectors should not create composite TVBs if they're not going to
 	 * put at least one TVB in them.
@@ -277,9 +251,8 @@ tvb_composite_finalize(tvbuff_t *tvb)
 	composite->start_offsets = g_new(unsigned, num_members);
 	composite->end_offsets = g_new(unsigned, num_members);
 
-	GList *item = (GList*)composite->tvbs->head;
-	for (i=0; i < num_members; i++, item=item->next) {
-		member_tvb = (tvbuff_t *)item->data;
+	for (i=0; i < num_members; i++) {
+		member_tvb = (tvbuff_t *)composite->tvbs->pdata[i];
 		composite->start_offsets[i] = tvb->length;
 		tvb->length += member_tvb->length;
 		tvb->reported_length += member_tvb->reported_length;
@@ -290,16 +263,3 @@ tvb_composite_finalize(tvbuff_t *tvb)
 	tvb->initialized = true;
 	tvb->ds_tvb = tvb;
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

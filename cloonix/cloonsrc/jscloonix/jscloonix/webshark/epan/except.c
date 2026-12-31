@@ -34,91 +34,6 @@
 #include <glib.h>
 #include "except.h"
 #define XCEPT_BUFFER_SIZE 1024
-#ifdef KAZLIB_POSIX_THREADS
-#include <pthread.h>
-
-static pthread_mutex_t init_mtx = PTHREAD_MUTEX_INITIALIZER;
-static int init_counter;
-static pthread_key_t top_key;
-static pthread_key_t uh_key;
-static pthread_key_t alloc_key;
-static pthread_key_t dealloc_key;
-static void unhandled_catcher(except_t *);
-
-#define get_top() ((struct except_stacknode *) pthread_getspecific(top_key))
-#define set_top(T) (pthread_setspecific(top_key, (T)), (void)((T) == (struct except_stacknode *) 0))
-#define set_catcher(C) (pthread_setspecific(uh_key, (void *) (C)), (void)((C) == (void (*)(except_t *)) 0))
-#define set_alloc(A) (pthread_setspecific(alloc_key, (void *) (A)), (void)((A) == (void *(*)(size_t)) 0))
-#define set_dealloc(D) (pthread_setspecific(dealloc_key, (void *) (D)), (void)((D) == (void (*)(void *)) 0))
-
-static void (*get_catcher(void))(except_t *)
-{
-    void (*catcher)(except_t *) = (void (*)(except_t *)) pthread_getspecific(uh_key);
-    return (catcher == 0) ? unhandled_catcher : catcher;
-}
-
-static void *(*get_alloc(void))(size_t)
-{
-    void *(*alloc)(size_t) = (void *(*)(size_t)) pthread_getspecific(alloc_key);
-    return (alloc == 0) ? malloc : alloc;
-}
-
-static void (*get_dealloc(void))(void *)
-{
-    void (*dealloc)(void *) = (void (*)(void *)) pthread_getspecific(dealloc_key);
-    return (dealloc == 0) ? free : dealloc;
-}
-
-int except_init(void)
-{
-    int retval = 1;
-
-    pthread_mutex_lock(&init_mtx);
-
-    assert (init_counter < INT_MAX);
-
-    if (init_counter++ == 0) {
-        int top_ok = (pthread_key_create(&top_key, 0) == 0);
-        int uh_ok = (pthread_key_create(&uh_key, 0) == 0);
-        int alloc_ok = (pthread_key_create(&alloc_key, 0) == 0);
-        int dealloc_ok = (pthread_key_create(&dealloc_key, 0) == 0);
-
-        if (!top_ok || !uh_ok || !alloc_ok || !dealloc_ok) {
-            retval = 0;
-            init_counter = 0;
-            if (top_ok)
-                pthread_key_delete(top_key);
-            if (uh_ok)
-                pthread_key_delete(uh_key);
-            if (alloc_ok)
-                pthread_key_delete(alloc_key);
-            if (dealloc_ok)
-                pthread_key_delete(dealloc_key);
-        }
-    }
-
-    pthread_mutex_unlock(&init_mtx);
-
-    return retval;
-}
-
-void except_deinit(void)
-{
-    pthread_mutex_lock(&init_mtx);
-
-    assert (init_counter > 0);
-
-    if (--init_counter == 0) {
-        pthread_key_delete(top_key);
-        pthread_key_delete(uh_key);
-        pthread_key_delete(alloc_key);
-        pthread_key_delete(dealloc_key);
-    }
-
-    pthread_mutex_unlock(&init_mtx);
-}
-
-#else /* not using POSIX thread support */
 
 /*
  * We make the catcher stack per-thread, because we must.
@@ -147,11 +62,8 @@ static struct except_stacknode *stack_top;
 #define get_top() (stack_top)
 #define set_top(T) (stack_top = (T))
 #define get_catcher() (uh_catcher_ptr)
-#define set_catcher(C) (uh_catcher_ptr = (C))
 #define get_alloc() (allocator)
-#define set_alloc(A) (allocator = (A))
 #define get_dealloc() (deallocator)
-#define set_dealloc(D) (deallocator = (D))
 
 int except_init(void)
 {
@@ -159,14 +71,6 @@ int except_init(void)
     init_counter++;
     return 1;
 }
-
-void except_deinit(void)
-{
-    assert (init_counter > 0);
-    init_counter--;
-}
-
-#endif
 
 
 static int match(const volatile except_id_t *thrown, const except_id_t *caught)
@@ -308,59 +212,12 @@ struct except_stacknode *except_pop(void)
     except_throwd(group, code, buf, buf);
 }
 
- void except_throwf(long group, long code, const char *fmt, ...)
-{
-    va_list vl;
-
-    va_start (vl, fmt);
-    except_vthrowf(group, code, fmt, vl);
-    va_end (vl);
-}
-
-void (*except_unhandled_catcher(void (*new_catcher)(except_t *)))(except_t *)
-{
-    void (*old_catcher)(except_t *) = get_catcher();
-    set_catcher(new_catcher);
-    return old_catcher;
-}
 
 #undef except_code
 #undef except_group
 #undef except_message
 #undef except_data
 
-unsigned long except_code(except_t *ex)
-{
-    return ex->except_id.except_code;
-}
-
-unsigned long except_group(except_t *ex)
-{
-    return ex->except_id.except_group;
-}
-
-const char *except_message(except_t *ex)
-{
-    return ex->except_message;
-}
-
-void *except_data(except_t *ex)
-{
-    return ex->except_dyndata;
-}
-
-void *except_take_data(except_t *ex)
-{
-    void *data = ex->except_dyndata;
-    ex->except_dyndata = 0;
-    return data;
-}
-
-void except_set_allocator(void *(*alloc)(size_t), void (*dealloc)(void *))
-{
-    set_alloc(alloc);
-    set_dealloc(dealloc);
-}
 
 void *except_alloc(size_t size)
 {
@@ -375,90 +232,3 @@ void except_free(void *ptr)
 {
     get_dealloc()(ptr);
 }
-
-#ifdef KAZLIB_TEST_MAIN
-
-
-static void cleanup(void *arg)
-{
-    printf("cleanup(\"%s\") called\n", (char *) arg);
-}
-
-static void bottom_level(void)
-{
-    char buf[256];
-    printf("throw exception? "); fflush(stdout);
-    fgets(buf, sizeof buf, stdin);
-
-    if (buf[0] >= 0 && (buf[0] == 'Y' || buf[0] == 'y'))
-        except_throw(1, 1, "nasty exception");
-}
-
-static void top_level(void)
-{
-    except_cleanup_push(cleanup, "argument");
-    bottom_level();
-    except_cleanup_pop(0);
-}
-
-int main(int argc, char **argv)
-{
-    static const except_id_t catch[] = { { 1, 1 }, { 1, 2 } };
-    except_t *ex;
-    char *msg;
-
-    /*
-     * Nested exception ``try blocks''
-     */
-
-    /* outer */
-    except_try_push(catch, 2, &ex);
-    if (!ex) {
-        /* inner */
-        except_try_push(catch, 2, &ex);
-        if (!ex) {
-            top_level();
-        } else {
-            /* inner catch */
-            msg = except_message(ex);
-            if (msg == NULL) {
-                printf("caught exception (inner): s=%lu, c=%lu\n",
-                       except_group(ex), except_code(ex));
-            } else {
-                printf("caught exception (inner): \"%s\", s=%lu, c=%lu\n",
-                       msg, except_group(ex), except_code(ex));
-            }
-            except_rethrow(ex);
-        }
-        except_try_pop();
-    } else {
-        /* outer catch */
-        msg = except_message(ex);
-        if (msg == NULL) {
-            printf("caught exception (outer): s=%lu, c=%lu\n",
-                   except_group(ex), except_code(ex));
-        } else {
-            printf("caught exception (outer): \"%s\", s=%lu, c=%lu\n",
-                   except_message(ex), except_group(ex), except_code(ex));
-        }
-    }
-    except_try_pop();
-    except_throw(99, 99, "exception in main");
-    return 0;
-}
-
-
-#endif /* KAZLIB_TEST_MAIN */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

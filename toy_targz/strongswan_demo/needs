@@ -1,0 +1,11 @@
+# needs - what the demos of strongswan_demo take from strongswan_trixie besides
+# the commands they run, read by lib/special_needs.py: packages taken whole
+# (dpkg names, globs), and "!word" for a word of a configuration that is
+# not a command. The plugins the demos load are named by their files in
+# lib/swanlib.py.
+# security/ipsec.py runs charon-systemd on the configuration of the image,
+# strongswan.conf, strongswan.d and swanctl.conf: those packages whole.
+libstrongswan
+strongswan-libcharon
+strongswan-swanctl
+charon-systemd

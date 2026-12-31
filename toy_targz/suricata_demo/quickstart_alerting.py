@@ -126,10 +126,10 @@ def main():
 the network is left up. Things to try:
 
   the alerts as they come:
-    cloonix cli %s ssh sen "tail -f /var/log/suricata/fast.log"
+cloonix cli %s ssh sen "tail -f /var/log/suricata/fast.log"
 
   the curl again:
-    cloonix cli %s ssh cl "%s"
+cloonix cli %s ssh cl "%s"
 """ % (NET, NET, CURL))
 
 main()

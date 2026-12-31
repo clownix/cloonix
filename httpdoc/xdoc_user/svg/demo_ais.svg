@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 280" width="900" height="280" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.w:not([font-size]){paint-order:stroke;stroke:#6666cc;stroke-width:3px;stroke-linejoin:round}
+.w.b{stroke:none}
+</style>
+<rect width="900" height="280" fill="#ffffff"/>
+<circle cx="70" cy="60" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="70" y="64" text-anchor="middle" class="w">tug</text>
+<circle cx="220" cy="60" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="220" y="64" text-anchor="middle" class="w">coast</text>
+<circle cx="220" cy="210" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="220" y="214" text-anchor="middle" class="w">ferry</text>
+</svg>

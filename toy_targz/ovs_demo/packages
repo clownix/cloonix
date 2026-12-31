@@ -1,0 +1,16 @@
+# packages - the ovs_demo part of the Demo picker of the ovs toy, appended
+# to demos/packages by create_ovs_toy_targz.sh. Same format: "<number>
+# <title>", then "<area>/<demo>.py  <one line>". The line is the title of
+# the tutorial of the Open vSwitch documentation or of the chapter of the
+# Ryu book the demo plays.
+
+11 Open vSwitch tutorials and the Ryu book
+ovs_demo/advanced_features.py    Open vSwitch Advanced Features
+ovs_demo/conntrack.py            OVS Conntrack Tutorial
+ovs_demo/switching_hub.py        Ryu book: Switching Hub
+ovs_demo/traffic_monitor.py      Ryu book: Traffic Monitor
+ovs_demo/link_aggregation.py     Ryu book: Link Aggregation (modprobe bonding)
+ovs_demo/spanning_tree.py        Ryu book: Spanning Tree
+ovs_demo/firewall.py             Ryu book: Firewall
+ovs_demo/router.py               Ryu book: Router
+ovs_demo/qos.py                  Ryu book: QoS (modprobe sch_htb)

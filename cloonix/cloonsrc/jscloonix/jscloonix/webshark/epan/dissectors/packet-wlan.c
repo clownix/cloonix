@@ -45,7 +45,7 @@ static int hf_rsn_version, hf_rsn_gcs, hf_rsn_pcs, hf_rsn_akms, hf_rsn_cap;
 static int hf_ht_primary, hf_vendor_oui, hf_vendor_type, hf_tag_data;
 
 static int hf_ccmp_pn, hf_wep_data;
-static int hf_llc_dsap, hf_llc_ssap, hf_llc_ctrl, hf_llc_oui, hf_llc_etype;
+static int hf_llc_dsap, hf_llc_ssap, hf_llc_ctrl, hf_llc_oui, hf_llc_etype, hf_llc_trailer;
 
 static int hf_eapol_version, hf_eapol_type, hf_eapol_len, hf_eapol_desc;
 static int hf_eapol_keyinfo, hf_eapol_keylen, hf_eapol_replay;
@@ -382,7 +382,7 @@ static void add_llc(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
   ed.etype = etype;
   ed.payload_offset = off + 8;
   ed.fh_tree = wlan_tree;
-  ed.trailer_id = -1;
+  ed.trailer_id = hf_llc_trailer;
   ed.fcs_len = 0;
   call_dissector_with_data(ethertype_handle, tvb, pinfo, tree, &ed);
 }
@@ -1027,6 +1027,8 @@ void proto_register_wlan(void)
       NULL, 0x0, NULL, HFILL }},
     { &hf_llc_etype, { "Type", "llc.type", FT_UINT16, BASE_HEX, NULL, 0x0,
       NULL, HFILL }},
+    { &hf_llc_trailer, { "Trailer", "llc.trailer", FT_BYTES, BASE_NONE, NULL, 0x0,
+      NULL, HFILL }},
   };
   static hf_register_info hf_eapol[] = {
     { &hf_eapol_version, { "Version", "eapol.version", FT_UINT8, BASE_DEC,
@@ -1078,6 +1080,5 @@ void proto_reg_handoff_wlan(void)
   data_handle = find_dissector("data");
   dissector_add_uint("wtap_encap", WTAP_ENCAP_IEEE_802_11_RADIOTAP,
                      radiotap_handle);
-  dissector_add_uint("wtap_encap", WTAP_ENCAP_IEEE_802_11, wlan_handle);
   dissector_add_uint("ethertype", ETHERTYPE_EAPOL, eapol_handle);
 }

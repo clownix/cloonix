@@ -50,18 +50,19 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, place, put,
-    reached, run, ssh, step, story, tools_present, unavailable)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, place, put, reached, run, ssh, step, story, tools_present,
+    unavailable)
 
 HISTORY = """\
-OpenVPN was written by James Yonan and first released in 2001. It runs
-entirely in user space on top of a tun device and uses OpenSSL for its
-cryptography; on the wire it is one UDP flow, which crosses NAT and
-firewalls as any other. For two decades it was the default do-it-yourself
-VPN before WireGuard; the wg demo in this area is the modern comparison.
+James Yonan released OpenVPN in 2001. It runs as a program, on a tun device,
+with the ciphers of OpenSSL; on the wire it is one UDP flow, which crosses
+NATs and firewalls as any other. It was the usual VPN one sets up oneself
+until WireGuard.
 """
 
 ROOTFS_CHOICES = ("openvpn_trixie",)
+HOST_MODULES = ("tun",)
 
 OVS, OVC = "ovs", "ovc"
 ALL = (OVS, OVC)
@@ -82,7 +83,7 @@ def ensure_tun(node):
         unavailable("%s has no /dev/net/tun.\n"
                  "  the container is given this node whenever the host has it.\n"
                  "  On the host, once per boot, load the module as yourself:\n"
-                 "    sudo modprobe tun\n"
+                 "sudo modprobe tun\n"
                  "  then start this demo again as your normal user." % node)
 
 def start_server():
@@ -96,7 +97,7 @@ def tunnel_ready(timeout=40):
     end = time.time() + timeout
     while time.time() < end:
         r = run('cloonix cli %s ssh %s "ping -c1 -W1 10.8.0.2"'
-                % (NET, OVS), quiet=True)
+                % (NET, OVS), quiet=True, check=False)
         if r.returncode == 0:
             return True
         time.sleep(2)
@@ -139,7 +140,7 @@ def main():
     start_server()
     start_client()
     if not tunnel_ready():
-        sys.exit("the tunnel never came up: ovs could not reach 10.8.0.2")
+        failed("the tunnel never came up: ovs could not reach 10.8.0.2")
     story("    tun0 on ovs:")
     for line in ssh(OVS, "ip -br addr show tun0", check=False).strip()\
             .split("\n"):
@@ -175,18 +176,18 @@ def main():
     story()
 
     if not (ok_ping and ok_udp and ok_hidden):
-        sys.exit("a check failed: ping=%s udp=%s hidden=%s"
-                 % (ok_ping, ok_udp, ok_hidden))
+        failed("a check failed: ping=%s udp=%s hidden=%s"
+               % (ok_ping, ok_udp, ok_hidden))
 
     story("""
 the network is left up. Things to try:
 
   the tunnel interface and a ping over it:
-    cloonix cli %s ssh ovs "ip addr show tun0"
-    cloonix cli %s ssh ovs "ping -c3 10.8.0.2"
+cloonix cli %s ssh ovs "ip addr show tun0"
+cloonix cli %s ssh ovs "ping -c3 10.8.0.2"
 
   see the UDP flow on the underlay:
-    cloonix cli %s sniff ovs eth0 --dump udp port 1194
+cloonix cli %s sniff ovs eth0 --dump udp port 1194
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

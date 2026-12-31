@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
+.arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#ag)}
+.thin{stroke:#0f3460;stroke-width:1;fill:none}
+</style>
+<rect width="900" height="360" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">A TCP connection, from the first packet to the last</text>
+<rect class="box" x="130" y="44" width="140" height="28" rx="6"/>
+<text x="200" y="62" text-anchor="middle" class="b">client</text>
+<path class="thin" d="M200,72 L200,336"/>
+<rect class="box" x="530" y="44" width="140" height="28" rx="6"/>
+<text x="600" y="62" text-anchor="middle" class="b">server :80</text>
+<path class="thin" d="M600,72 L600,336"/>
+<path class="arr" d="M204,96 L596,96"/>
+<text x="400" y="91" text-anchor="middle" class="ms">SYN</text>
+<path class="arr" d="M596,124 L204,124"/>
+<text x="400" y="119" text-anchor="middle" class="ms">SYN, ACK</text>
+<path class="arr" d="M204,152 L596,152"/>
+<text x="400" y="147" text-anchor="middle" class="ms">ACK</text>
+<path class="arrg" d="M204,180 L596,180"/>
+<text x="400" y="175" text-anchor="middle" class="ms">GET /index.html</text>
+<path class="arrg" d="M596,208 L204,208"/>
+<text x="400" y="203" text-anchor="middle" class="ms">200 OK, the page</text>
+<path class="arr" d="M204,236 L596,236"/>
+<text x="400" y="231" text-anchor="middle" class="ms">ACK</text>
+<path class="arrr" d="M204,264 L596,264"/>
+<text x="400" y="259" text-anchor="middle" class="ms">FIN</text>
+<path class="arrr" d="M596,292 L204,292"/>
+<text x="400" y="287" text-anchor="middle" class="ms">FIN, ACK</text>
+<path class="arrr" d="M204,320 L596,320"/>
+<text x="400" y="315" text-anchor="middle" class="ms">ACK</text>
+<rect class="box" x="680" y="84" width="200" height="72" rx="6"/>
+<text x="690" y="102" class="s">the three-way handshake:</text>
+<text x="690" y="116" class="s">both sides agree on their</text>
+<text x="690" y="130" class="s">sequence numbers</text>
+<rect class="grn" x="680" y="168" width="200" height="52" rx="6"/>
+<text x="690" y="186" class="s">the data, each segment</text>
+<text x="690" y="200" class="s">acknowledged</text>
+<rect class="acc" x="680" y="232" width="200" height="70" rx="6"/>
+<text x="690" y="250" class="s">the close, one FIN per</text>
+<text x="690" y="264" class="s">direction</text>
+<text x="40" y="350" class="s">sniff ... --dump tcp port 80 on either side shows these lines, one per packet</text>
+</svg>

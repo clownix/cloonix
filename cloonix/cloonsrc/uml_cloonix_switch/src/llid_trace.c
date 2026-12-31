@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -9,19 +9,14 @@
 #include "cfg_store.h"
 #include "event_subscriber.h"
 #include "llid_trace.h"
-#include "eventfull.h"
-#include "slowperiodic.h"
-#include "file_read_write.h"
-#include "qmp.h"
 #include "hop_event.h"
 #include "suid_power.h"
 #include "gui_server_mngt.h"
-#include "ovs_snf.h"
-#include "ovs_c2c.h"
-#include "ovs_a2b.h"
-#include "ovs_nat_main.h"
+#include "snf.h"
+#include "c2c.h"
+#include "helper.h"
 #include "proxymous.h"
-#include "ovs.h"
+#include "lan_drv.h"
 typedef struct t_event_to_llid
 {
   int llid;
@@ -29,29 +24,12 @@ typedef struct t_event_to_llid
   struct t_event_to_llid *prev;
   struct t_event_to_llid *next;
 } t_event_to_llid;
-typedef struct t_vm_to_llid
-{
-  int llid;
-  struct t_vm_to_llid *prev;
-  struct t_vm_to_llid *next;
-} t_vm_to_llid;
 typedef struct t_llid_trace_data
 {
-  char name[MAX_PATH_LEN];
-  int vm_id;
-  int guest_fd; 
-  int type;
-  int num;
-  int son_connected; 
-  int count_beat;
   int sub_event_tab[sub_evt_max];
-  struct t_llid_trace_data *prev;
-  struct t_llid_trace_data *next;
 } t_llid_trace_data;
-static t_llid_trace_data *head_llid_trace_data;
-static int32_t trace_fd_qty[type_llid_max];
+static int g_nb_llid;
 static t_llid_trace_data *llid_trace_data[CLOWNIX_MAX_CHANNELS];
-static t_vm_to_llid *vm_to_llid[MAX_VM];
 static t_event_to_llid *event_to_llid[sub_evt_max];
 
 static void insert_llid_in_event_chain(int event, int llid, int tid,
@@ -62,67 +40,41 @@ static void insert_llid_in_event_chain(int event, int llid, int tid,
   memset(cur, 0, sizeof(t_event_to_llid));
   cur->llid = llid;
   cur->tid = tid;
-  cur->next = event_to_llid[event];
-  if (event_to_llid[event])
-    event_to_llid[event]->prev = cur;
-  event_to_llid[event] = cur;
+  CHAIN_IN(event_to_llid[event], cur);
   llid_data->sub_event_tab[event] = 1;
-}
-
-static void extract_llid_from_event_chain(int event, int llid, 
-                                          t_llid_trace_data *llid_data)
-{
-  t_event_to_llid *cur;
-  cur = event_to_llid[event];
-  while(cur)
-    {
-    if (cur->llid == llid)
-      break;
-    cur = cur->next;
-    }
-  if (!cur)
-    KOUT("%d %d", event, llid);
-  if (cur->prev)
-    cur->prev->next = cur->next;
-  if (cur->next)
-    cur->next->prev = cur->prev;
-  if (cur == event_to_llid[event])
-    {
-    if (cur->next)
-      event_to_llid[event] = cur->next;
-    else
-      {
-      event_to_llid[event] = NULL;
-      llid_data->sub_event_tab[event] = 0; 
-      }
-    }
-  clownix_free(cur, __FUNCTION__);
 }
 
 static t_event_to_llid *get_event_to_llid(int llid, int event)
 {
   t_event_to_llid *cur = event_to_llid[event];
-  while(cur)
-    {
-    if (cur->llid == llid)
-      break;
-     cur = cur->next;
-     }
+  while (cur && (cur->llid != llid))
+    cur = cur->next;
   return cur;
+}
+
+static void extract_llid_from_event_chain(int event, int llid,
+                                          t_llid_trace_data *llid_data)
+{
+  t_event_to_llid *cur = get_event_to_llid(llid, event);
+  if (!cur)
+    KOUT("ERROR event %d: llid %d not in its chain", event, llid);
+  CHAIN_OUT(event_to_llid[event], cur);
+  llid_data->sub_event_tab[event] = 0;
+  clownix_free(cur, __FUNCTION__);
 }
 
 void llid_set_event2llid(int llid, int event, int tid)
 {
   t_llid_trace_data *cur;
   if ((event<=sub_evt_min) || (event>=sub_evt_max))
-    KOUT("%d %d", event, llid);
+    KOUT("ERROR event %d for llid %d out of range", event, llid);
   if ((llid <1) || (llid >= CLOWNIX_MAX_CHANNELS))
-    KOUT("%d", llid);
+    KOUT("ERROR event llid %d out of range", llid);
   if (!get_event_to_llid(llid, event))
     {
     cur = llid_trace_data[llid];
     if (!cur)
-      KOUT("%d", llid);
+      KOUT("ERROR event for llid %d: llid not traced", llid);
     insert_llid_in_event_chain(event, llid, tid, cur);
     }
 }
@@ -144,7 +96,7 @@ static t_event_to_llid *get_evt2llid(t_event_to_llid *head, int prev_llid)
         cur = cur->next;
         }
       if (!cur)
-        KOUT("%d",  prev_llid);
+        KOUT("ERROR event chain: llid %d not in it", prev_llid);
       if (cur->next)
         result = cur->next;
       }
@@ -160,14 +112,14 @@ int llid_get_event2llid(int event, int prev_llid, int *llid, int *tid)
   *llid = 0;
   *tid = 0;
   if ((event<=sub_evt_min) || (event>=sub_evt_max))
-    KOUT("%d", event);
+    KOUT("ERROR event %d out of range", event);
   if ((prev_llid <0) || (prev_llid >= CLOWNIX_MAX_CHANNELS))
-    KOUT("%d", prev_llid);
+    KOUT("ERROR event llid %d out of range", prev_llid);
   if (prev_llid)
     {
     llid_data = llid_trace_data[prev_llid];
     if (!llid_data)
-      KOUT("%d", prev_llid);
+      KOUT("ERROR event for llid %d: llid not traced", prev_llid);
     }
   cur = event_to_llid[event];
   cur = get_evt2llid(cur, prev_llid);
@@ -184,93 +136,34 @@ void llid_unset_event2llid(int llid, int event)
 {
   t_llid_trace_data *cur;
   if ((event<=sub_evt_min) || (event>=sub_evt_max))
-    KOUT("%d %d", event, llid);
+    KOUT("ERROR event %d unset for llid %d: out of range", event, llid);
   if ((llid <1) || (llid >= CLOWNIX_MAX_CHANNELS))
-    KOUT("%d", llid);
+    KOUT("ERROR event unset: llid %d out of range", llid);
   cur = llid_trace_data[llid];
   if (!cur)
-    KOUT("%d", llid);
-  extract_llid_from_event_chain(event, llid, cur);
+    KOUT("ERROR event unset for llid %d: llid not traced", llid);
+  if (!cur->sub_event_tab[event])
+    KERR("WARNING llid %d ends its event %d, never asked for", llid, event);
+  else
+    extract_llid_from_event_chain(event, llid, cur);
 }
 
-static void insert_llid_in_vm_id_chain(int vm_id, int llid)
+int llid_trace_nb(void)
 {
-  t_vm_to_llid *cur;
-  cur = (t_vm_to_llid *) clownix_malloc(sizeof(t_vm_to_llid), 24);
-  memset(cur, 0, sizeof(t_vm_to_llid));
-  cur->llid = llid;
-  cur->next = vm_to_llid[vm_id];
-  if (vm_to_llid[vm_id])
-    vm_to_llid[vm_id]->prev = cur;
-  vm_to_llid[vm_id] = cur;
+  return g_nb_llid;
 }
 
-static void extract_llid_from_vm_id_chain(int vm_id, int llid)
+void llid_trace_alloc(int llid)
 {
-  t_vm_to_llid *cur;
-  if ((vm_id <1) || (vm_id >= MAX_VM))
-    KOUT("%d", vm_id);
-  cur = vm_to_llid[vm_id];
-  while(cur)
-    {
-    if (cur->llid == llid)
-      break;
-    cur = cur->next;          
-    }
-  if (!cur)
-    KOUT("%d %d", vm_id, llid);
-  if (cur->prev)
-    cur->prev->next = cur->next;
-  if (cur->next)
-    cur->next->prev = cur->prev;
-  if (cur == vm_to_llid[vm_id])    
-    vm_to_llid[vm_id] = cur->next;
-  clownix_free(cur, __FUNCTION__);
-}
-
-int32_t cfg_get_trace_fd_qty(int type)
-{
-  return trace_fd_qty[type];
-}
-
-static void trace_fd_insert(int type)
-{
-  trace_fd_qty[type_llid_trace_all] += 1;
-  trace_fd_qty[type] += 1;
-}
-
-static void trace_fd_extract(int type)
-{
-  trace_fd_qty[type_llid_trace_all] -= 1;
-  trace_fd_qty[type] -= 1;
-  if (trace_fd_qty[type] < 0)
-    KOUT(" ");
-  if (trace_fd_qty[type_llid_trace_all] < 0)
-    KOUT(" ");
-}
-
-void llid_trace_alloc(int llid, char *name, int vm_id, int guest_fd, int type)
-{
+  t_llid_trace_data *cur;
   if ((llid <1) || (llid >= CLOWNIX_MAX_CHANNELS))
-    KOUT("%d", llid);
-  if(llid_trace_data[llid])
-    KOUT("%d %d %d", llid, guest_fd, type);
-  llid_trace_data[llid] = 
-  (t_llid_trace_data *) clownix_malloc(sizeof(t_llid_trace_data), 23);
-  memset(llid_trace_data[llid], 0, sizeof(t_llid_trace_data));
-  strcpy(llid_trace_data[llid]->name, name);
-  llid_trace_data[llid]->type = type;
-  llid_trace_data[llid]->vm_id = vm_id;
-  llid_trace_data[llid]->guest_fd = guest_fd;
-  trace_fd_insert(type);
-  if (vm_id)
-    insert_llid_in_vm_id_chain(vm_id, llid);
-
-  if (head_llid_trace_data)  
-    head_llid_trace_data->prev = llid_trace_data[llid];
-  llid_trace_data[llid]->next = head_llid_trace_data;
-  head_llid_trace_data = llid_trace_data[llid]; 
-
+    KOUT("ERROR llid %d traced: out of range", llid);
+  if (llid_trace_data[llid])
+    KOUT("ERROR llid %d traced twice", llid);
+  cur = (t_llid_trace_data *) clownix_malloc(sizeof(t_llid_trace_data), 23);
+  memset(cur, 0, sizeof(t_llid_trace_data));
+  llid_trace_data[llid] = cur;
+  g_nb_llid += 1;
 }
 
 void llid_trace_free(int llid, int from_clone, const char* fct)
@@ -279,44 +172,32 @@ void llid_trace_free(int llid, int from_clone, const char* fct)
   t_llid_trace_data *cur;
 
   if ((llid <1) || (llid >= CLOWNIX_MAX_CHANNELS))
-    KOUT("%s %d", fct, llid);
+    KOUT("ERROR llid %d freed by %s: out of range", llid, fct);
 
-  ovs_llid_closed(llid, from_clone);
+  lan_drv_llid_closed(llid, from_clone);
   proxymous_llid_closed(llid, from_clone);
-  ovs_c2c_llid_closed(llid, from_clone);
-  ovs_nat_main_llid_closed(llid, from_clone);
-  ovs_a2b_llid_closed(llid, from_clone);
+  c2c_llid_closed(llid, from_clone);
+  helper_llid_closed(llid, from_clone);
 
   suid_power_llid_closed(llid, from_clone);
   gui_server_llid_closed(llid, from_clone);
-  ovs_snf_llid_closed(llid, from_clone);
+  snf_llid_closed(llid, from_clone);
 
   cur = llid_trace_data[llid];
-  if ((!from_clone) && (!cur))
-    KERR("WARNING UNKNOWN LLID TRACE FREE %d %s", llid, fct);
   if (cur)
     {
-    trace_fd_extract(cur->type);
-    if (cur->vm_id)
-      extract_llid_from_vm_id_chain(cur->vm_id, llid);
+    g_nb_llid -= 1;
     for (i=sub_evt_min; i<sub_evt_max; i++)
       if (cur->sub_event_tab[i])
         llid_unset_event2llid(llid, i);
     if (msg_exist_channel(llid))
       msg_delete_channel(llid);  
 
-    if (llid_trace_data[llid]->prev)
-      llid_trace_data[llid]->prev->next = llid_trace_data[llid]->next;
-    if (llid_trace_data[llid]->next)
-      llid_trace_data[llid]->next->prev = llid_trace_data[llid]->prev;
-    if (head_llid_trace_data == llid_trace_data[llid])  
-      head_llid_trace_data = llid_trace_data[llid]->next;
-
     llid_trace_data[llid] = NULL;
     clownix_free(cur, __FUNCTION__);
     }
-  else
-    KERR("WARNING LLID NOT KNOWN %d %s", llid, fct);
+  else if (!from_clone)
+    KERR("WARNING llid %d freed by %s: not traced", llid, fct);
 
   if (!from_clone)
     {
@@ -326,7 +207,7 @@ void llid_trace_free(int llid, int from_clone, const char* fct)
         {
         cur = llid_trace_data[i];
         if (!cur)
-          KERR("WARNING LLID NOT KNOWN %d", i);
+          KERR("WARNING llid %d open but not traced", i);
         }
       }
     }
@@ -343,16 +224,6 @@ int llid_trace_exists(int llid)
   return result;
 }
 
-void llid_count_beat(void)
-{
-  t_llid_trace_data *cur = head_llid_trace_data;
-  while(cur)
-    {
-    cur->count_beat += 1;
-    cur = cur->next;
-    }
-}
-
 void llid_free_all_llid(void)
 {
   int i;
@@ -365,25 +236,11 @@ void llid_free_all_llid(void)
     }
 }
 
-void llid_trace_vm_delete(int vm_id)
-{
-  t_vm_to_llid *cur, *next; 
-  if ((vm_id <1) || (vm_id >= MAX_VM))
-    KOUT("%d", vm_id);
-  cur = vm_to_llid[vm_id];
-  while(cur)
-    {
-    next = cur->next;
-    llid_trace_free(cur->llid, 0, __FUNCTION__);
-    cur = next;
-    } 
-}
-
 void llid_trace_free_if_exists(int llid)
 {
   t_llid_trace_data *cur;
   if ((llid <1) || (llid >= CLOWNIX_MAX_CHANNELS))
-    KOUT("%d", llid);
+    KOUT("ERROR llid %d freed: out of range", llid);
   cur = llid_trace_data[llid];
   if (cur)
     llid_trace_free(llid, 1, __FUNCTION__);
@@ -391,11 +248,7 @@ void llid_trace_free_if_exists(int llid)
 
 void llid_trace_init(void)
 {
-  int i;
-  for (i=0; i<type_llid_max; i++)
-    trace_fd_qty[i] = 0;
   memset(llid_trace_data,0,CLOWNIX_MAX_CHANNELS*sizeof(t_llid_trace_data *));
-  memset(vm_to_llid, 0, MAX_VM*sizeof(t_vm_to_llid *));
   memset(event_to_llid, 0, sub_evt_max*sizeof(t_event_to_llid *));
 }
 

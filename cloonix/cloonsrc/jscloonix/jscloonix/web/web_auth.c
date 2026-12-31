@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Who may drive the canvas: user = net name, password = cloonix_passwd, */
 /* the pair of cloonix.cfg. Http basic, because the browser attaches it by */
 /* itself to the websocket upgrades. The web port is https, so the base64 */
@@ -7,10 +7,14 @@
 static char g_auth_user[MAX_NAME_LEN];      /* the net name */
 static char g_auth_pass[MSG_DIGEST_LEN];    /* its cloonix_passwd */
 
+/* the first header line of that key: one in the path of the request, or at
+   the end of another key, is not one */
 static int hdr_value(const char *hdr, const char *key, char *out, int outsz)
 {
     const char *p = strcasestr(hdr, key);
     int i = 0;
+    while (p && ((p == hdr) || (p[-1] != '\n')))
+        p = strcasestr(p + 1, key);
     if (!p)
         return 0;
     p += strlen(key);
@@ -41,7 +45,8 @@ static int b64_dec(const char *in, char *out, int outsz)
 {
     static const char tbl[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    int val = 0, bits = 0, len = 0;
+    unsigned int val = 0;
+    int bits = 0, len = 0;
     const char *p;
     for (p = in; *p && (*p != '=') && (*p != '\r') && (*p != '\n'); p++) {
         const char *q = strchr(tbl, *p);
@@ -49,7 +54,7 @@ static int b64_dec(const char *in, char *out, int outsz)
             continue;
         if (!q || !*p)
             return -1;
-        val = (val << 6) | (int)(q - tbl);
+        val = (val << 6) | (unsigned int)(q - tbl);
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
@@ -70,8 +75,10 @@ static int const_time_eq(const char *a, const char *b)
     return diff == 0;
 }
 
+/* 1, 0 or -1 when only the password is wrong */
 static int auth_ok(const char *hdr)
 {
+    static int waiting;
     char value[512], plain[512], *colon;
 
     if (!g_auth_pass[0]) {
@@ -103,20 +110,23 @@ static int auth_ok(const char *hdr)
         return 0;
     }
     if (!const_time_eq(colon + 1, g_auth_pass)) {
-        KERR("ERROR auth: wrong password");
-        sleep(1);
-        return 0;
+        /* a flood of them holds no more threads than that */
+        if (__atomic_add_fetch(&waiting, 1, __ATOMIC_RELAXED) <= 128)
+            sleep(1);
+        __atomic_sub_fetch(&waiting, 1, __ATOMIC_RELAXED);
+        return -1;
     }
     return 1;
 }
 
-static void auth_refuse(int fd)
+/* proxymous, which has the address of the client, warns at WEB_WRONG_PASS */
+static void auth_refuse(int fd, const char *status)
 {
     char rsp[512];
     int len = snprintf(rsp, sizeof(rsp),
-        "HTTP/1.1 401 Unauthorized\r\n"
+        "%s\r\n"
         "WWW-Authenticate: Basic realm=\"cloonix %s\", charset=\"UTF-8\"\r\n"
         "Content-Length: 0\r\n"
-        "Connection: close\r\n\r\n", g_auth_user);
+        "Connection: close\r\n\r\n", status, g_auth_user);
     (void)write(fd, rsp, len);
 }

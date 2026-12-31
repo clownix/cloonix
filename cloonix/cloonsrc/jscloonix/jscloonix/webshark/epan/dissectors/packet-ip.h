@@ -86,7 +86,6 @@ struct ws_rthdr {
     proto_item *ti_segleft;
 };
 
-typedef ws_ip6 ipv6_tap_info_t;
 
 /* Packet info for shared state between IPv6 header and extensions.
  *
@@ -117,20 +116,6 @@ ipv6_pinfo_t *p_ipv6_pinfo_add_len(packet_info *pinfo, int exthdr_len);
 
 void ipv6_dissect_next(unsigned nxt, tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, ws_ip6 *iph);
 
-static inline int
-ws_ip_protocol(void *iph)
-{
-    ws_ip4 *ip4;
-    ws_ip6 *ip6;
-
-    if (iph != NULL) {
-        if ((ip4 = WS_IP4_PTR(iph)) != NULL)
-            return ip4->ip_proto;
-        if ((ip6 = WS_IP6_PTR(iph)) != NULL)
-            return ip6->ip6_nxt;
-    }
-    return -1;
-}
 
 struct ip_analysis {
 

@@ -39,7 +39,6 @@ bytes_fvalue_free(fvalue_t *fv)
 	}
 }
 
-
 static void
 bytes_fvalue_set(fvalue_t *fv, GBytes *value)
 {
@@ -61,11 +60,6 @@ oid_to_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtype , int fi
 	return oid_encoded2string(scope, g_bytes_get_data(fv->value.bytes, NULL), (unsigned)g_bytes_get_size(fv->value.bytes));
 }
 
-static char *
-rel_oid_to_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtype , int field_display )
-{
-	return rel_oid_encoded2string(scope,  g_bytes_get_data(fv->value.bytes, NULL), (unsigned)g_bytes_get_size(fv->value.bytes));
-}
 
 static char *
 system_id_to_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtype , int field_display )
@@ -275,39 +269,6 @@ bytes_from_sinteger64(fvalue_t *fv, const char *s, int64_t num, char **err_msg)
 	return bytes_from_uinteger64(fv, s, (uint64_t)num, err_msg);
 }
 
-static bool
-vines_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value, char **err_msg)
-{
-	/*
-	 * Don't request an error message if bytes_from_literal fails;
-	 * if it does, we'll report an error specific to this address
-	 * type.
-	 */
-	if (bytes_from_literal(fv, s, true, NULL)) {
-		if (g_bytes_get_size(fv->value.bytes) > FT_VINES_ADDR_LEN) {
-			if (err_msg != NULL) {
-				*err_msg = ws_strdup_printf("\"%s\" contains too many bytes to be a valid Vines address.",
-				    s);
-			}
-			return false;
-		}
-		else if (g_bytes_get_size(fv->value.bytes) < FT_VINES_ADDR_LEN && !allow_partial_value) {
-			if (err_msg != NULL) {
-				*err_msg = ws_strdup_printf("\"%s\" contains too few bytes to be a valid Vines address.",
-				    s);
-			}
-			return false;
-		}
-
-		return true;
-	}
-
-	/* XXX - need better validation of Vines address */
-
-	if (err_msg != NULL)
-		*err_msg = ws_strdup_printf("\"%s\" is not a valid Vines address.", s);
-	return false;
-}
 
 static bool
 ether_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value, char **err_msg)
@@ -349,19 +310,6 @@ oid_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value , char **
 	GByteArray	*bytes;
 	bool	res;
 
-
-#if 0
-	/*
-	 * Don't log a message if this fails; we'll try looking it
-	 * up as an OID if it does, and if that fails,
-	 * we'll log a message.
-	 */
-	/* do not try it as '.' is handled as valid separator for hexbytes :( */
-	if (bytes_from_literal(fv, s, true, NULL)) {
-		return true;
-	}
-#endif
-
 	bytes = g_byte_array_new();
 	res = oid_str_to_bytes(s, bytes);
 	if (!res) {
@@ -378,27 +326,6 @@ oid_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value , char **
 	return true;
 }
 
-static bool
-rel_oid_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value , char **err_msg)
-{
-	GByteArray	*bytes;
-	bool	res;
-
-	bytes = g_byte_array_new();
-	res = rel_oid_str_to_bytes(s, bytes, false);
-	if (!res) {
-		if (err_msg != NULL)
-			*err_msg = ws_strdup_printf("\"%s\" is not a valid RELATIVE-OID.", s);
-		g_byte_array_free(bytes, true);
-		return false;
-	}
-
-	/* Free up the old value, if we have one */
-	bytes_fvalue_free(fv);
-	fv->value.bytes = g_byte_array_free_to_bytes(bytes);
-
-	return true;
-}
 
 static bool
 system_id_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value , char **err_msg)
@@ -427,32 +354,6 @@ system_id_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value , c
 	return false;
 }
 
-static bool
-fcwwn_from_literal(fvalue_t *fv, const char *s, bool allow_partial_value , char **err_msg)
-{
-	/*
-	 * Don't request an error message if bytes_from_literal fails;
-	 * if it does, we'll report an error specific to this address
-	 * type.
-	 */
-	if (bytes_from_literal(fv, s, true, NULL)) {
-		if (g_bytes_get_size(fv->value.bytes) > FT_FCWWN_LEN) {
-			if (err_msg != NULL) {
-				*err_msg = ws_strdup_printf("\"%s\" contains too many bytes to be a valid FCWWN.",
-				    s);
-			}
-			return false;
-		}
-
-		return true;
-	}
-
-	/* XXX - need better validation of FCWWN address */
-
-	if (err_msg != NULL)
-		*err_msg = ws_strdup_printf("\"%s\" is not a valid FCWWN.", s);
-	return false;
-}
 
 static unsigned
 len(fvalue_t *fv)
@@ -598,84 +499,6 @@ ftype_register_bytes(void)
 		NULL,				/* modulo */
 	};
 
-	static const ftype_t uint_bytes_type = {
-		FT_UINT_BYTES,		/* ftype */
-		0,				/* wire_size */
-		bytes_fvalue_new,		/* new_value */
-		bytes_fvalue_copy,		/* copy_value */
-		bytes_fvalue_free,		/* free_value */
-		bytes_from_literal,		/* val_from_literal */
-		NULL,				/* val_from_string */
-		NULL,				/* val_from_charconst */
-		NULL,				/* val_from_uinteger64 */
-		NULL,				/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		bytes_to_repr,			/* val_to_string_repr */
-
-		NULL,				/* val_to_uinteger64 */
-		NULL,				/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_bytes = bytes_fvalue_set },	/* union set_value */
-		{ .get_value_bytes = bytes_fvalue_get },	/* union get_value */
-
-		cmp_order,
-		cmp_contains,
-		NULL,				/* cmp_matches */
-
-		bytes_hash,			/* hash */
-		bytes_is_zero,			/* is_zero */
-		NULL,				/* is_negative */
-		len,
-		(FvalueSlice)slice,
-		bytes_bitwise_and,		/* bitwise_and */
-		NULL,				/* unary_minus */
-		NULL,				/* add */
-		NULL,				/* subtract */
-		NULL,				/* multiply */
-		NULL,				/* divide */
-		NULL,				/* modulo */
-	};
-
-	static const ftype_t vines_type = {
-		FT_VINES,			/* ftype */
-		FT_VINES_ADDR_LEN,		/* wire_size */
-		bytes_fvalue_new,		/* new_value */
-		bytes_fvalue_copy,		/* copy_value */
-		bytes_fvalue_free,		/* free_value */
-		vines_from_literal,		/* val_from_literal */
-		NULL,				/* val_from_string */
-		NULL,				/* val_from_charconst */
-		NULL,				/* val_from_uinteger64 */
-		NULL,				/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		bytes_to_repr,			/* val_to_string_repr */
-
-		NULL,				/* val_to_uinteger64 */
-		NULL,				/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_bytes = bytes_fvalue_set },	/* union set_value */
-		{ .get_value_bytes = bytes_fvalue_get },	/* union get_value */
-
-		cmp_order,
-		cmp_contains,
-		cmp_matches,
-
-		bytes_hash,			/* hash */
-		bytes_is_zero,			/* is_zero */
-		NULL,				/* is_negative */
-		len,
-		(FvalueSlice)slice,
-		bytes_bitwise_and,		/* bitwise_and */
-		NULL,				/* unary_minus */
-		NULL,				/* add */
-		NULL,				/* subtract */
-		NULL,				/* multiply */
-		NULL,				/* divide */
-		NULL,				/* modulo */
-	};
-
 	static const ftype_t ether_type = {
 		FT_ETHER,			/* ftype */
 		FT_ETHER_LEN,			/* wire_size */
@@ -754,45 +577,6 @@ ftype_register_bytes(void)
 		NULL,				/* modulo */
 	};
 
-	static const ftype_t rel_oid_type = {
-		FT_REL_OID,			/* ftype */
-		0,			/* wire_size */
-		bytes_fvalue_new,		/* new_value */
-		bytes_fvalue_copy,		/* copy_value */
-		bytes_fvalue_free,		/* free_value */
-		rel_oid_from_literal,		/* val_from_literal */
-		NULL,				/* val_from_string */
-		NULL,				/* val_from_charconst */
-		NULL,				/* val_from_uinteger64 */
-		NULL,				/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		rel_oid_to_repr,		/* val_to_string_repr */
-
-		NULL,				/* val_to_uinteger64 */
-		NULL,				/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_bytes = bytes_fvalue_set },	/* union set_value */
-		{ .get_value_bytes = bytes_fvalue_get },	/* union get_value */
-
-		cmp_order,
-		cmp_contains,
-		NULL,				/* cmp_matches */
-
-		bytes_hash,			/* hash */
-		bytes_is_zero,			/* is_zero */
-		NULL,				/* is_negative */
-		len,
-		(FvalueSlice)slice,
-		bytes_bitwise_and,		/* bitwise_and */
-		NULL,				/* unary_minus */
-		NULL,				/* add */
-		NULL,				/* subtract */
-		NULL,				/* multiply */
-		NULL,				/* divide */
-		NULL,				/* modulo */
-	};
-
 	static const ftype_t system_id_type = {
 		FT_SYSTEM_ID,			/* ftype */
 		0,			/* wire_size */
@@ -832,116 +616,9 @@ ftype_register_bytes(void)
 		NULL,				/* modulo */
 	};
 
-	static const ftype_t fcwwn_type = {
-		FT_FCWWN,			/* ftype */
-		FT_FCWWN_LEN,			/* wire_size */
-		bytes_fvalue_new,		/* new_value */
-		bytes_fvalue_copy,		/* copy_value */
-		bytes_fvalue_free,		/* free_value */
-		fcwwn_from_literal,		/* val_from_literal */
-		NULL,				/* val_from_string */
-		NULL,				/* val_from_charconst */
-		NULL,				/* val_from_uinteger64 */
-		NULL,				/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		bytes_to_repr,			/* val_to_string_repr */
-
-		NULL,				/* val_to_uinteger64 */
-		NULL,				/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_bytes = bytes_fvalue_set },	/* union set_value */
-		{ .get_value_bytes = bytes_fvalue_get },	/* union get_value */
-
-		cmp_order,
-		cmp_contains,
-		cmp_matches,
-
-		bytes_hash,			/* hash */
-		bytes_is_zero,			/* is_zero */
-		NULL,				/* is_negative */
-		len,
-		(FvalueSlice)slice,
-		bytes_bitwise_and,		/* bitwise_and */
-		NULL,				/* unary_minus */
-		NULL,				/* add */
-		NULL,				/* subtract */
-		NULL,				/* multiply */
-		NULL,				/* divide */
-		NULL,				/* modulo */
-	};
-
 	ftype_register(FT_BYTES, &bytes_type);
-	ftype_register(FT_UINT_BYTES, &uint_bytes_type);
-	ftype_register(FT_VINES, &vines_type);
 	ftype_register(FT_ETHER, &ether_type);
 	ftype_register(FT_OID, &oid_type);
-	ftype_register(FT_REL_OID, &rel_oid_type);
 	ftype_register(FT_SYSTEM_ID, &system_id_type);
-	ftype_register(FT_FCWWN, &fcwwn_type);
 }
 
-void
-ftype_register_pseudofields_bytes(int proto)
-{
-	static int hf_ft_bytes;
-	static int hf_ft_uint_bytes;
-	static int hf_ft_vines;
-	static int hf_ft_ether;
-	static int hf_ft_oid;
-	static int hf_ft_rel_oid;
-	static int hf_ft_system_id;
-
-	static hf_register_info hf_ftypes[] = {
-		{ &hf_ft_bytes,
-		    { "FT_BYTES", "_ws.ftypes.bytes",
-			FT_BYTES, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint_bytes,
-		    { "FT_UINT_BYTES", "_ws.ftypes.uint_bytes",
-			FT_UINT_BYTES, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_vines,
-		    { "FT_VINES", "_ws.ftypes.vines",
-			FT_VINES, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_ether,
-		    { "FT_ETHER", "_ws.ftypes.ether",
-			FT_ETHER, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_oid,
-		    { "FT_OID", "_ws.ftypes.oid",
-			FT_OID, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_rel_oid,
-		    { "FT_REL_OID", "_ws.ftypes.rel_oid",
-			FT_REL_OID, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_system_id,
-		    { "FT_SYSTEM_ID", "_ws.ftypes.system_id",
-			FT_SYSTEM_ID, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-	};
-
-	proto_register_field_array(proto, hf_ftypes, array_length(hf_ftypes));
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

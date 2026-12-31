@@ -17,8 +17,8 @@ Three machines on one lan::
 
   ACT 1  Squid and the origin start. cl fetches a page through the proxy and
          gets it -- a cache MISS, fetched from web.
-  ACT 2  cl fetches the same page again. Squid serves it from cache, a HIT,
-         without troubling the origin.
+  ACT 2  cl fetches the same page again. Squid asks the origin whether it
+         has changed, 304, and serves the copy it holds.
   ACT 3  cl asks the proxy for a forbidden destination. Squid refuses it with
          a 403 before it ever leaves the proxy.
 
@@ -47,15 +47,13 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold, place,
-    put, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, place, put, ssh, step, story, tools_present)
 
 HISTORY = """\
-Squid descends from the Harvest project's cache of the early 1990s and has
-been developed as Squid since 1996, long coordinated by Duane Wessels and
-Henrik Nordstrom. For years it was how an office got one shared, cached path
-to the web, and how it filtered what that path would carry. It is a forward
-proxy, a reverse proxy and a cache in one.
+Squid comes from the cache of the Harvest project, of the early 1990s, and has
+had its name since 1996. For years it was how an office got one path to the
+web, shared, cached and filtered.
 """
 
 ROOTFS_CHOICES = ("squid_trixie",)
@@ -135,8 +133,9 @@ CARD = r"""
    cl --- lan1 --- px --- web  10.0.0.80
                  proxy 3128
 
-  cl reaches the web only through px. Squid caches what it fetches (second
-  request is a HIT) and refuses a forbidden destination with a 403.
+  cl reaches the web only through px. Squid caches what it fetches (the
+  second time it serves its copy) and refuses a forbidden destination with
+  a 403.
 """
 
 def main():
@@ -174,7 +173,8 @@ def main():
     if got is not None:
         story("    %d packet(s) client-to-proxy on 3128 for the repeat"
               % got["count"])
-    ok_hit = "HIT" in tag.upper()
+    # REFRESH_UNMODIFIED: www said that the page has not changed
+    ok_hit = "HIT" in tag.upper() or "UNMODIFIED" in tag.upper()
     story("    served from cache: %s" % ("yes" if ok_hit else "not marked"))
     story()
 
@@ -189,18 +189,18 @@ def main():
     story()
 
     if not (ok_first and ok_denied):
-        sys.exit("a check failed: first=%s hit=%s denied=%s"
-                 % (ok_first, ok_hit, ok_denied))
+        failed("a check failed: first=%s hit=%s denied=%s"
+               % (ok_first, ok_hit, ok_denied))
 
     story("""
 the network is left up. Things to try:
 
   fetch through the proxy and watch the cache column:
-    cloonix cli %s ssh cl "curl -s -x http://10.0.0.2:3128 http://10.0.0.80/"
-    cloonix cli %s ssh px "tail /var/log/squid/access.log"
+cloonix cli %s ssh cl "curl -s -x http://10.0.0.2:3128 http://10.0.0.80/"
+cloonix cli %s ssh px "tail /var/log/squid/access.log"
 
   try the forbidden destination by hand:
-    cloonix cli %s ssh cl "curl -x http://10.0.0.2:3128 http://www.blocked.test/"
+cloonix cli %s ssh cl "curl -x http://10.0.0.2:3128 http://www.blocked.test/"
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

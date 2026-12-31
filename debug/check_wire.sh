@@ -3,7 +3,7 @@
 set -e
 HERE=$(cd $(dirname $0) && pwd)
 WIRE=${HERE}/../cloonix/cloonsrc/glob_include/glob_wire.h
-PYCLI=${HERE}/../cloonix/cloonix
+PYCLI=${HERE}/../cloonix/cloonix_client.py
 TMP=$(mktemp -d)
 trap "rm -rf ${TMP}" EXIT
 
@@ -43,7 +43,7 @@ if differ ${TMP}/from_py ${TMP}/from_c ${TMP}/diff; then
 else
   echo "############################################################"
   echo "WIRE CONSTANTS DISAGREE"
-  echo "  -  what cloonix/cloonix (python) sends"
+  echo "  -  what cloonix_client.py sends"
   echo "  +  what glob_wire.h says"
   echo "############################################################"
   cat ${TMP}/diff
@@ -54,7 +54,7 @@ CVER=$(grep -oE '^#define CLOONIX_WIRE_VERSION +[0-9]+' ${WIRE} | grep -oE '[0-9
 PVER=$(grep -oE '^CLOONIX_WIRE_VERSION *= *[0-9]+' ${PYCLI} | grep -oE '[0-9]+$')
 if [ "${CVER}" != "${PVER}" ]; then
   echo "############################################################"
-  echo "WIRE VERSION DISAGREES: glob_wire.h says ${CVER}, cloonix/cloonix says ${PVER}"
+  echo "WIRE VERSION DISAGREES: glob_wire.h says ${CVER}, cloonix/cloonix_client.py says ${PVER}"
   echo "############################################################"
   echo "Bump CLOONIX_WIRE_VERSION in the python client with the header."
   exit 1
@@ -121,3 +121,20 @@ else
   echo "it in words instead."
   exit 1
 fi
+
+# The recipes of the packages are of the version of the tree.
+NUM=$(sed -n 's/^CLOONIX_VERSION=//p' ${CFG})
+PK=${HERE}/../build_tools/packages
+OLD=""
+for i in "debian/changelog:^cloonix (${NUM})" "cloonix.spec:^Version: *${NUM}$" \
+         "arch/PKGBUILD:^pkgver=${NUM}$" "alpine/APKBUILD:^pkgver=${NUM}$" \
+         "cloonix.1:\"cloonix ${NUM}\""; do
+  [ -d ${PK} ] || break
+  grep -q "${i#*:}" "${PK}/${i%%:*}" || OLD="${OLD} ${i%%:*}"
+done
+if [ -n "${OLD}" ]; then
+  echo "############################################################"
+  echo "A RECIPE OF build_tools/packages IS NOT OF VERSION ${NUM}:${OLD}"
+  exit 1
+fi
+echo "the recipes of the packages are of version ${NUM}"

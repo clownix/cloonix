@@ -15,9 +15,6 @@
 #include "proto.h"
 #include "packet_info.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /* Dissection of a single byte array. Holds tvbuff info as
  * well as proto_tree info. As long as the epan_dissect_t for a byte
@@ -32,21 +29,5 @@ struct epan_dissect {
 	packet_info	pi;
 };
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* EPAN_DISSECT_H */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

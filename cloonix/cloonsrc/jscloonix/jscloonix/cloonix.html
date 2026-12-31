@@ -1,21 +1,150 @@
 <!DOCTYPE html>
-<!-- Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cloonix Network Topology</title>
   <style>
+    /* the colours are those of LOOKS, cr-topo-core.js; a tab of its own takes this */
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; background: #1a1a2e; color: #e0e0e0;
-                 font-family: monospace; overflow: hidden; }
-    #header { display: flex; align-items: center; gap: 12px;
-              padding: 8px 16px; background: #16213e; border-bottom: 1px solid #0f3460; }
-    #header h1 { font-size: 1rem; color: #e94560; letter-spacing: 2px; }
-    #status  { font-size: 0.75rem; color: #888; margin-left: auto; }
-    #canvas-wrap { width: 100%; height: calc(100% - 40px); position: relative; }
-    canvas { width: 100%; height: 100%; display: block; position: relative; z-index: 400; }
-    .ssh-panel-term .xterm { height: 100%; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ground);
+                 color: var(--ink); font: 13px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif; }
+    body { display: flex; flex-direction: column; }
+    #header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+              padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    #header h1 { font-size: 17px; font-weight: 700; letter-spacing: -.3px; }
+    #header h1 span { color: var(--accent); }
+    #status { color: var(--soft); margin: 0 auto 0 8px; }
+    #status::before { content: ""; display: inline-block; width: 8px; height: 8px;
+                      border-radius: 50%; margin-right: 6px; background: var(--ok); }
+    #status.bad { color: var(--bad); }
+    #status.bad::before { background: var(--bad); }
+    #canvas-wrap { width: 100%; flex: 1; min-height: 0; position: relative;
+                   background: radial-gradient(var(--grid) 1.2px, transparent 1.3px) 0 0 / 28px 28px; }
+    #topo-canvas { width: 100%; height: 100%; display: block; position: relative; z-index: 400;
+                   touch-action: none; user-select: none; }
+    .btn { padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+           font: inherit; color: var(--ink); background: var(--raised); }
+    .btn:hover { border-color: var(--accent); }
+    #topo-canvas:focus, .veil:focus { outline: none; }
+    .btn:disabled { opacity: .5; cursor: default; }
+    .btn.main { background: var(--accent); border-color: var(--accent); color: var(--ground); font-weight: 600; }
+    .btn.go { background: var(--okfill); }
+    .btn.bad { background: var(--badfill); }
+    .field { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink);
+             background: var(--well); font: 13px ui-monospace,'SF Mono','Fira Code',monospace; }
+    .menu, .dialog, .panel, .window { background: var(--panel); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px var(--shade); }
+    .menu { position: fixed; z-index: 10001; min-width: 210px; max-width: 100vw; padding: 5px 0;
+            max-height: calc(100vh - 12px); overflow-y: auto; user-select: none; }
+    .menu-item, .menu-head { display: flex; justify-content: space-between; gap: 22px;
+                             padding: 5px 14px; white-space: nowrap; }
+    .menu-item { cursor: pointer; }
+    .menu-item:hover, .menu-item:focus, .pick:hover { background: var(--raised); outline: none; }
+    .menu-item span, .menu-head span { color: var(--soft); font-weight: 400;
+                                       overflow: hidden; text-overflow: ellipsis; }
+    .menu-head { font-weight: 600; border-bottom: 1px solid var(--line); margin-bottom: 4px;
+                 padding-bottom: 7px; }
+    .menu-head + .menu-sep { display: none; }
+    .menu-sep { height: 1px; background: var(--line); margin: 4px 0; }
+    .veil { position: fixed; inset: 0; z-index: 10000; background: var(--shade);
+            display: flex; align-items: center; justify-content: center; }
+    .dialog { min-width: min(380px,94vw); max-width: max(80vw,min(380px,94vw)); max-height: 94vh;
+              overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .dialog h3 { font-size: 15px; overflow-wrap: anywhere; }
+    .dialog pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace,'SF Mono','Fira Code',monospace; color: var(--soft); }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row.end { justify-content: flex-end; }
+    .panel { position: absolute; z-index: 100; background: var(--well); display: flex;
+             flex-direction: column; overflow: hidden; max-width: calc(100% - 10px); }
+    .window { position: fixed; top: 60px; right: 16px; z-index: 9999; font-size: 12px;
+              max-height: calc(100vh - 70px); overflow: auto; }
+    .window .bar { position: sticky; top: 0; z-index: 1; }
+    .window pre, .window canvas { display: block; margin: 0 12px 12px; max-width: calc(100% - 24px); background: var(--well);
+                                  border: 1px solid var(--line); border-radius: 6px; }
+    .window pre { padding: 8px; max-height: 24vh; overflow: auto; white-space: pre-wrap;
+                  font: 11px/1.4 ui-monospace,'SF Mono','Fira Code',monospace; }
+    .foot { display: flex; gap: 8px; align-items: center; padding: 10px 12px;
+            border-top: 1px solid var(--line); }
+    .bar { display: flex; align-items: center; padding: 5px 10px; flex-shrink: 0; cursor: move;
+           user-select: none; background: var(--raised); border-bottom: 1px solid var(--line);
+           border-radius: 7px 7px 0 0; font-size: 12px; }
+    .bar b { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .slider { margin-bottom: 11px; }
+    input[type=range] { width: 100%; min-width: 0; margin: 4px 0 2px; accent-color: var(--accent); }
+    .slider small, .ways small { display: block; color: var(--soft); font-size: 11px; line-height: 1.3; }
+    .ways { display: grid; grid-template-columns: 78px 1fr 62px 1fr 62px; gap: 0 10px;
+            align-items: center; padding: 10px 12px; }
+    .ways .two { grid-column: span 2; color: var(--accent); min-width: 0; }
+    .ways small { grid-column: 2 / -1; margin-bottom: 9px; }
+    .ways span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; flex-shrink: 0;
+             border-bottom: 1px solid var(--line); }
+    .tools span { margin-left: auto; color: var(--soft); }
+    .list { max-height: 64vh; min-height: 40px; overflow: auto; background: var(--well);
+            border: 1px solid var(--line); border-radius: 6px; }
+    .list > div, .list > div > div { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+    .list > .group { padding: 0; }
+    .list .title { position: sticky; top: 0; font-weight: 600; color: var(--accent); background: var(--raised); }
+    .list .pick { display: flex; gap: 14px; cursor: pointer; }
+    .pick code { flex: 0 0 190px; }
+    .cross { cursor: pointer; padding: 0 4px; color: var(--soft); }
+    .cross:hover { color: var(--ink); }
+    .tip { position: fixed; z-index: 9000; padding: 5px 10px; border-radius: 6px; max-width: 340px;
+           background: var(--ink); color: var(--ground); pointer-events: none; }
+    #overlay { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column;
+               align-items: center; justify-content: center; text-align: center; gap: 18px;
+               padding: 20px; background: var(--ground); user-select: none; line-height: 1.6; }
+    #ovl-t { font-size: 34px; font-weight: 700; color: var(--bad); }
+    #ovl-d { font-size: 16px; color: var(--soft); }
+    .panel .xterm { height: 100%; padding: 4px 8px; }
     .ssh-panel-term .xterm-viewport { overflow-y: auto; }
+    #welcome { position: absolute; left: 0; right: 0; top: calc(50% + 72px); z-index: 401; display: flex;
+               flex-wrap: wrap; justify-content: center; gap: 10px; pointer-events: none; }
+    #welcome .btn { padding: 8px 18px; font-size: 15px; pointer-events: auto; }
+    #said { position: absolute; left: 12px; bottom: 12px; z-index: 950; display: flex; gap: 8px;
+            align-items: center; max-width: calc(100% - 24px); }
+    #said code { padding: 6px 12px; border-radius: 6px; cursor: pointer; overflow: hidden;
+                 text-overflow: ellipsis; white-space: nowrap; background: var(--ink); color: var(--ground); }
+    code, .lines { font: 12px/1.5 ui-monospace,'SF Mono','Fira Code',monospace; }
+    .lines { margin: 10px 10px 0; padding: 6px 0; height: 46vh; overflow: auto; background: var(--well);
+             border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; }
+    .lines div { padding: 1px 10px; cursor: copy; }
+    .lines div:hover { background: var(--raised); }
+    .lines .off { color: var(--soft); text-decoration: line-through; }
+    #walk { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 940;
+            width: min(620px, calc(100% - 16px)); padding: 12px 14px; background: var(--panel);
+            border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px var(--shade); }
+    #walk p { margin: 6px 0 0; }
+    #walk code { display: block; margin-top: 6px; padding: 3px 8px; cursor: copy; overflow-wrap: anywhere;
+                 color: var(--accent); background: var(--well); border-radius: 4px; }
+    #walk summary { cursor: pointer; color: var(--soft); margin-top: 8px; }
+    #walk .lines { margin: 6px 0 0; height: auto; max-height: 26vh; white-space: pre; }
+    #reach { width: auto; max-width: 100vw; min-width: min(400px,100vw); }
+    #reach > div:not(.bar) { padding: 10px 12px; }
+    #reach > .row { width: 0; min-width: 100%; }
+    #reach table { border-spacing: 3px; user-select: none; }
+    #reach th { font-weight: 500; text-align: right; padding-right: 5px; white-space: nowrap; }
+    #reach th.up { writing-mode: vertical-rl; transform: rotate(180deg); padding: 5px 0 0;
+                   text-align: left; }
+    #reach td { width: 24px; height: 24px; border-radius: 5px; text-align: center; cursor: pointer;
+                font-size: 14px; background: var(--raised); }
+    #reach .small { font-size: 11px; line-height: 1; }
+    #reach .small td { width: 14px; height: 14px; font-size: 0; border-radius: 3px; }
+    #reach td.ok { background: var(--okfill); color: var(--ok); }
+    #reach td.bad { background: var(--badfill); color: var(--bad); }
+    #reach td.warn { color: var(--warn); }
+    #reach td.self { background: none; cursor: default; }
+    #reach td.new { outline: 2px solid var(--act); }
+    @media (max-width: 700px) {
+      #header { padding: 5px; gap: 5px; }
+      #header .btn { padding: 5px 8px; }
+      .menu-item { padding: 9px 14px; }
+      .list .pick { flex-direction: column; gap: 2px; }
+      .pick code { flex: none; }
+      .window { right: 0; top: 90px; }
+    }
   </style>
   <link rel="stylesheet" href="/xterm/xterm.css"/>
   <script src="/xterm/xterm.js"></script>
@@ -23,22 +152,35 @@
 </head>
 <body>
   <div id="header">
-    <h1>CLOONIX</h1>
+    <h1><span>cloo</span>nix</h1>
     <span id="status">connecting…</span>
   </div>
   <div id="canvas-wrap">
-    <canvas id="topo-canvas"></canvas>
+    <canvas id="topo-canvas" tabindex="0" aria-label="the drawing of the net"></canvas>
   </div>
   <script src="cr-topo-core.js"></script>
   <script src="cr-topo-draw.js"></script>
+  <script src="cr-tidy.js"></script>
+  <script src="cr-term.js"></script>
   <script src="cr-topo-panels.js"></script>
   <script src="cr-topo-menu.js"></script>
+  <script src="cr-wire.js"></script>
   <script src="cr-notes.js"></script>
-  <script src="cr-traffic.js"></script>
+  <script src="cr-settings.js"></script>
   <script src="cr-play.js"></script>
+  <script src="cr-lab.js"></script>
+  <script src="cr-reach.js"></script>
+  <script src="cr-map.js"></script>
+  <script src="cr-traffic.js"></script>
+  <script src="cr-address.js"></script>
+  <script src="cr-picture.js"></script>
   <script src="cr-pcaprec.js"></script>
   <script src="cr-tune.js"></script>
+  <script src="cr-teach.js"></script>
   <script src="cr-rma.js"></script>
   <script src="cr-a2b.js"></script>
+  <script src="cr-sat.js"></script>
+  <script src="cr-lte.js"></script>
+  <script src="cr-walk.js"></script>
 </body>
 </html>

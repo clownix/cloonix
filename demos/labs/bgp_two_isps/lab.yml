@@ -1,0 +1,40 @@
+name: bgp_two_isps
+about: |
+    a site with two providers, BGP prefers the first and falls back on the second
+
+              isp1 65010
+            /            \
+      home 65001        far 65100 -- web
+    pc --/   \            /
+              isp2 65020
+
+    home sends by isp1, by its local-preference, and is reached by isp1, the
+    way by isp2 being made longer. It lends its lines to nobody: only its own
+    prefix is announced. A provider lost, the other is taken in seconds.
+
+nodes:
+    pc:
+    home: {frr: bgpd}      # AS 65001, its own prefix 198.51.100.0/24
+    isp1: {frr: bgpd}      # AS 65010, the one home prefers
+    isp2: {frr: bgpd}      # AS 65020
+    far:  {frr: bgpd}      # AS 65100, the site of web
+    web:
+
+links:
+    site:  [pc 198.51.100.10/24 gw 198.51.100.1, home 198.51.100.1/24]
+    up1:   [home 10.0.1.2/30, isp1 10.0.1.1/30]
+    up2:   [home 10.0.2.2/30, isp2 10.0.2.1/30]
+    core1: [isp1 10.0.3.1/30, far 10.0.3.2/30]
+    core2: [isp2 10.0.4.1/30, far 10.0.4.2/30]
+    dc:    [far 203.0.113.1/24, web 203.0.113.10/24 gw 203.0.113.1]
+
+tests:
+    - pc    ping -c 1 -W 1 203.0.113.10   within 60
+    - home  ip route get 203.0.113.10     within 30   says "via 10.0.1.1"
+    - home  vtysh -c "show ip bgp 203.0.113.0/24"     within 30   says "2 available"
+
+try:
+    "what a provider and the site say": sniff home eth1 --dump tcp port 179
+    "the first provider lost, the second is taken":
+        - cnf home eth1 link=down
+        - ssh home vtysh -c "show ip bgp"

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+.arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ak)}
+</style>
+<rect width="900" height="300" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">The Ethernet frame and the mac address</text>
+<rect x="70" y="60" width="150" height="34" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="1.2"/>
+<text x="145" y="81" text-anchor="middle" class="ms">destination mac</text>
+<rect x="220" y="60" width="150" height="34" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="1.2"/>
+<text x="295" y="81" text-anchor="middle" class="ms">source mac</text>
+<rect x="370" y="60" width="70" height="34" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="1.2"/>
+<text x="405" y="81" text-anchor="middle" class="ms">type</text>
+<rect x="440" y="60" width="330" height="34" rx="0" fill="#fdeef1" stroke="#0f3460" stroke-width="1.2"/>
+<text x="605" y="81" text-anchor="middle" class="ms">the packet: IP, ARP, ...</text>
+<rect x="770" y="60" width="60" height="34" rx="0" fill="#f2f3f5" stroke="#0f3460" stroke-width="1.2"/>
+<text x="800" y="81" text-anchor="middle" class="ms">FCS</text>
+<text x="145" y="110" text-anchor="middle" class="s">6 bytes</text>
+<text x="295" y="110" text-anchor="middle" class="s">6 bytes</text>
+<text x="405" y="110" text-anchor="middle" class="s">2 bytes</text>
+<text x="605" y="110" text-anchor="middle" class="s">46 to 1500 bytes</text>
+<text x="800" y="110" text-anchor="middle" class="s">4 bytes</text>
+<text x="370" y="150" class="ms">0x0800 IPv4</text>
+<text x="370" y="164" class="ms">0x86dd IPv6</text>
+<text x="370" y="178" class="ms">0x0806 ARP</text>
+<path class="arg" d="M405,118 L405,136"/>
+<text x="720" y="150" text-anchor="middle" class="s">a checksum: a damaged frame</text>
+<text x="720" y="163" text-anchor="middle" class="s">is thrown away</text>
+<path class="arg" d="M800,118 L770,138"/>
+<rect class="zone" x="70" y="190" width="760" height="92" rx="10"/>
+<text x="90" y="210" class="s">a mac address: 48 bits written as 6 bytes, burnt in the card or chosen by software</text>
+<rect x="120" y="222" width="150" height="30" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<text x="195" y="241" text-anchor="middle" class="ms">00:1b:21</text>
+<rect x="270" y="222" width="150" height="30" rx="0" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<text x="345" y="241" text-anchor="middle" class="ms">:3a:4f:5c</text>
+<text x="195" y="270" text-anchor="middle" class="s">the maker</text>
+<text x="345" y="270" text-anchor="middle" class="s">the card</text>
+<rect x="520" y="222" width="220" height="30" rx="0" fill="#fdeef1" stroke="#0f3460" stroke-width="1.2"/>
+<text x="630" y="241" text-anchor="middle" class="ms">ff:ff:ff:ff:ff:ff</text>
+<text x="630" y="270" text-anchor="middle" class="s">broadcast: every station of the lan</text>
+</svg>

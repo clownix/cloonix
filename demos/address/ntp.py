@@ -45,18 +45,15 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, place, put,
-    ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, place, put, ssh, step, story, tools_present)
 
 HISTORY = """\
-chrony was started by Richard Curnow in 1997 and is now maintained mainly by
-Miroslav Lichvar at Red Hat. It implements NTP, the Network Time Protocol
-whose design goes back to David Mills in the 1980s, and was written to keep
-good time on machines that are not always connected and whose clocks drift.
+David Mills designed NTP in the 1980s. Richard Curnow started chrony in 1997
+for machines that are not always connected and whose clock drifts; Miroslav
+Lichvar maintains it at Red Hat.
 
-Today: chrony is the default time daemon of Red Hat, Fedora, SUSE and Ubuntu
-server; a virtual machine that pauses and resumes, or a laptop that sleeps,
-is the case it was written for.
+Today: chrony is the time daemon of Red Hat, Fedora, SUSE and Ubuntu server.
 """
 
 ROOTFS_CHOICES = ("ntp_trixie",)
@@ -150,7 +147,7 @@ def main():
     step("act 2: the client synchronises to the server")
     story()
     if not synced():
-        sys.exit("ntpc never synchronised to ntps")
+        failed("ntpc never synchronised to ntps")
     story("    ntpc tracking:")
     for line in ssh(NTPC, "chronyc -n tracking", check=False).strip()\
             .split("\n"):
@@ -166,22 +163,23 @@ def main():
     if got is not None:
         story("    %d NTP packet(s) crossed ntps eth0 during a burst"
               % got["count"])
-    story("    Each is one small request or reply on UDP 123 -- the whole")
-    story("    protocol is that round trip, timed very carefully.")
-    story()
 
     if not ok_sync:
-        sys.exit("a check failed: sync=%s" % ok_sync)
+        failed("a check failed: sync=%s" % ok_sync)
+    else:
+        story("    Each is one small request or reply on UDP 123 -- the whole")
+        story("    protocol is that round trip, timed very carefully.")
+        story()
 
     story("""
 the network is left up. Things to try:
 
   the client's view of its server and its own clock:
-    cloonix cli %s ssh ntpc "chronyc -n sources -v"
-    cloonix cli %s ssh ntpc "chronyc tracking"
+cloonix cli %s ssh ntpc "chronyc -n sources -v"
+cloonix cli %s ssh ntpc "chronyc tracking"
 
   watch the time packets:
-    cloonix cli %s sniff ntps eth0 --dump udp port 123
+cloonix cli %s sniff ntps eth0 --dump udp port 123
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

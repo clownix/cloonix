@@ -12,9 +12,6 @@
 #include <inttypes.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 #define SOME_FUNCTIONS_ARE_DEFINES
 
@@ -29,8 +26,6 @@ void ws_buffer_init(Buffer* buffer, size_t space);
 void ws_buffer_free(Buffer* buffer);
 void ws_buffer_assure_space(Buffer* buffer, size_t space);
 void ws_buffer_append(Buffer* buffer, uint8_t *from, size_t bytes);
-void ws_buffer_remove_start(Buffer* buffer, size_t bytes);
-void ws_buffer_cleanup(void);
 
 #ifdef SOME_FUNCTIONS_ARE_DEFINES
 # define ws_buffer_clean(buffer) ws_buffer_remove_start((buffer), ws_buffer_length(buffer))
@@ -48,8 +43,5 @@ void ws_buffer_cleanup(void);
  void ws_buffer_append_buffer(Buffer* buffer, Buffer* src_buffer);
 #endif
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif

@@ -9,8 +9,6 @@
 #endif
 #endif
 
-/* Current terminal settings, restored after a suspend. */
-static struct termios cur_term;
 /* 1 if the window size changed */
 static int win_changed;
 
@@ -60,51 +58,35 @@ connect_socket(char *name)
 	return s;
 }
 
+/* a signal handler: write, tcsetattr and _exit only, no stdio */
 static void
 die(int sig)
 {
+	char det[] = EOS "\r\n[detached]\r\n\033[?25h";
+	char dying[] = EOS "\r\n[got signal 00 - dying]\r\n\033[?25h";
+	char *d = strstr(dying, "00");
+
+	tcsetattr(0, TCSADRAIN, &orig_term);
+	d[0] = '0' + (sig / 10) % 10;
+	d[1] = '0' + sig % 10;
 	if (sig == SIGHUP || sig == SIGINT)
-		printf(EOS "\r\n[detached]\r\n");
+		write(1, det, sizeof(det) - 1);
 	else
-		printf(EOS "\r\n[got signal %d - dying]\r\n", sig);
-	exit(1);
+		write(1, dying, sizeof(dying) - 1);
+	_exit(1);
 }
 
 static void
-win_change()
+win_change(int sig)
 {
-	signal(SIGWINCH, win_change);
+	signal(sig, win_change);
 	win_changed = 1;
 }
 
 static void
 process_kbd(int s, struct packet *pkt)
 {
-	if (!no_suspend && (pkt->u.buf[0] == cur_term.c_cc[VSUSP]))
-	{
-		pkt->type = MSG_DETACH;
-		write(s, pkt, sizeof(struct packet));
-
-		tcsetattr(0, TCSADRAIN, &orig_term);
-		printf(EOS "\r\n");
-		kill(getpid(), SIGTSTP);
-		tcsetattr(0, TCSADRAIN, &cur_term);
-
-		pkt->type = MSG_ATTACH;
-		write(s, pkt, sizeof(struct packet));
-
-		pkt->type = MSG_REDRAW;
-		pkt->len = REDRAW_CTRL_L;
-		ioctl(0, TIOCGWINSZ, &pkt->u.ws);
-		write(s, pkt, sizeof(struct packet));
-		return;
-	}
-	else if (pkt->u.buf[0] == detach_char)
-	{
-		printf(EOS "\r\n[detached]\r\n");
-		exit(0);
-	}
-	else if (pkt->u.buf[0] == '\f')
+	if (pkt->u.buf[0] == '\f')
 		win_changed = 1;
 
 	write(s, pkt, sizeof(struct packet));
@@ -113,6 +95,7 @@ process_kbd(int s, struct packet *pkt)
 int
 attach_main(void)
 {
+	struct termios cur_term;
 	struct packet pkt;
 	unsigned char buf[BUFSIZE];
 	fd_set readfds;
@@ -179,8 +162,8 @@ attach_main(void)
 	pkt.type = MSG_ATTACH;
 	write(s, &pkt, sizeof(struct packet));
 
-	pkt.type = MSG_REDRAW;
-	pkt.len = REDRAW_CTRL_L;
+	/* The size only: a ^L would reach a guest serial line as a character. */
+	pkt.type = MSG_WINCH;
 	ioctl(0, TIOCGWINSZ, &pkt.u.ws);
 	write(s, &pkt, sizeof(struct packet));
 

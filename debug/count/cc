@@ -1,0 +1,3 @@
+#!/bin/sh
+# the makefiles that say cc
+exec "$(dirname "$0")/gcc" "$@"

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 276" width="900" height="276" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.gb{font-size:11px;font-weight:bold;fill:#27ae60}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.pur{fill:#f5eefa;stroke:#8e44ad;stroke-width:1.5}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
+.wavep{stroke:#8e44ad;stroke-width:1.8;fill:none}
+</style>
+<rect width="900" height="276" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">The default bearer of a UE: the radio, then a tunnel to the PGW</text>
+<circle cx="50" cy="130" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="50" y="134" text-anchor="middle" class="w">pc1</text>
+<text x="50" y="164" text-anchor="middle" class="ms">172.16.0.2</text>
+<path class="cab" d="M68,130 L112,130"/>
+<circle cx="126" cy="130" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="126" y="110" text-anchor="middle" class="ms">lan_ue1</text>
+<path class="cab" d="M140,130 L166,130"/>
+<circle cx="175" cy="130" r="9" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="175" y="133" text-anchor="middle" class="w" font-size="8">U1</text>
+<rect class="wbox" x="205" y="112" width="20" height="36" rx="4"/>
+<rect x="208" y="117" width="14" height="24" fill="#dce8f7" stroke="none"/>
+<circle cx="215" cy="144.5" r="1.8" fill="#ffffff" stroke="#0f3460" stroke-width="0.8"/>
+<text x="215" y="162" text-anchor="middle" class="s">the modem</text>
+<path class="wavep" d="M232,124 Q275,104 318,124" stroke-dasharray="5 3"/>
+<text x="262" y="86" text-anchor="middle" class="s">the data radio</text>
+<text x="262" y="98" text-anchor="middle" class="s">bearer</text>
+<text x="275" y="154" text-anchor="middle" class="s">PDCP RLC MAC</text>
+<path d="M324,160 L338,98 L352,160" fill="none" stroke="#0f3460" stroke-width="1.8"/>
+<path d="M327.36,145.12 L348.64,145.12" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M330.72,130.24 L345.28,130.24" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path d="M334.08,115.36 L341.92,115.36" fill="none" stroke="#0f3460" stroke-width="1"/>
+<path class="wavep" d="M346.192,98.2642 A10,10 0 0 1 346.192,109.736"/>
+<path class="wavep" d="M329.808,109.736 A10,10 0 0 1 329.808,98.2642"/>
+<path class="wavep" d="M351.926,94.2492 A17,17 0 0 1 351.926,113.751"/>
+<path class="wavep" d="M324.074,113.751 A17,17 0 0 1 324.074,94.2492"/>
+<path class="wavep" d="M357.66,90.2342 A24,24 0 0 1 357.66,117.766"/>
+<path class="wavep" d="M318.34,117.766 A24,24 0 0 1 318.34,90.2342"/>
+<text x="338" y="176" text-anchor="middle" class="s">eNodeB</text>
+<rect x="365" y="115" width="280" height="30" rx="15" fill="#eef8f1" stroke="#27ae60" stroke-width="2"/>
+<text x="505" y="134" text-anchor="middle" class="gb">GTP-U, a TEID each way, over UDP</text>
+<path class="lin" d="M482,145 L482,160"/>
+<path class="lin" d="M590,145 L590,160"/>
+<rect class="pur" x="452" y="160" width="60" height="26" rx="4"/>
+<text x="482" y="177" text-anchor="middle" class="b">SGW</text>
+<rect class="pur" x="560" y="160" width="60" height="26" rx="4"/>
+<text x="590" y="177" text-anchor="middle" class="b">PGW</text>
+<text x="505" y="204" text-anchor="middle" class="s">the TEID of the cell changes at a handover,</text>
+<text x="505" y="218" text-anchor="middle" class="s">the address of the UE stays</text>
+<rect class="yel" x="650" y="115" width="44" height="30" rx="4"/>
+<text x="672" y="134" text-anchor="middle" class="b">nat</text>
+<circle cx="706" cy="130" r="9" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="706" y="133" text-anchor="middle" class="w" font-size="8">P1</text>
+<path class="cab" d="M715,130 L750,130"/>
+<circle cx="764" cy="130" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="764" y="110" text-anchor="middle" class="ms">lan_pdn</text>
+<path class="cab" d="M778,130 L822,130"/>
+<circle cx="840" cy="130" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="840" y="134" text-anchor="middle" class="w">srv</text>
+<text x="840" y="164" text-anchor="middle" class="ms">172.17.0.2</text>
+<text x="130" y="222" text-anchor="middle" class="ms">src 172.16.0.2 dst 172.17.0.2</text>
+<text x="130" y="236" text-anchor="middle" class="s">on the lan of the UE and inside the tunnel</text>
+<text x="770" y="222" text-anchor="middle" class="ms">src 172.17.0.1 dst 172.17.0.2</text>
+<text x="770" y="236" text-anchor="middle" class="s">on the lan of the PDN, nat=on</text>
+<text x="450" y="262" text-anchor="middle" class="s">the PGW gives the UE an address of the pool of its PDN; nat=off and a route make the pool reachable</text>
+</svg>

@@ -3,7 +3,8 @@
 is cabled: what comes in from the peer wears that source mac on this side
 (the arp sender and the frame), the ping still works both ways because the
 c2c puts the real mac back on the way out; a malformed mac and a name that
-is not a c2c are refused.
+is not a c2c are refused. One given on each side goes with the c2c: the next
+one of that name has none, here and on its peer.
 """
 from sublib import *
 
@@ -27,17 +28,7 @@ def sub_c2c_mac_mangle():
         add_cnt(P, "s", net=PEER)
         must(cli("plug", C, "eth0", L), "plug")
         must(cli("plug", P, "eth0", LP, net=PEER), "plug peer")
-        must(cli("add", "c2c", C2C, PEER), "add c2c")
-        end = time.time() + 60
-        while time.time() < end:
-            if (in_topo(C2C) and in_topo(C2C, PEER)
-                    and ti.c2c_peered(C2C, NET)):
-                break
-            time.sleep(1)
-        else:
-            raise Fail("the c2c is not peered in 60s\n" + ti.c2c_evidence(C2C))
-        must(cli("plug", C2C, L), "plug c2c")
-        must(cli("plug", C2C, LP, net=PEER), "plug c2c peer")
+        ti.add_c2c(C2C, L, LP)
         wait_answer(C)
         wait_answer(P, PEER)
         address(C, 0, "10.5.5.1/24")
@@ -46,7 +37,7 @@ def sub_c2c_mac_mangle():
         while not ping(C, "10.5.5.2", 1, check=False):
             if time.time() > end:
                 raise Fail("nothing crosses the c2c\n" + ti.c2c_evidence(C2C))
-            time.sleep(1)
+            time.sleep(0.2)
         real = ssh(P, "cat /sys/class/net/eth0/address", net=PEER).strip()
         mine = ssh(C, "cat /sys/class/net/eth0/address").strip()
         r = cli("cnf", C2C, "mac_mangle=zz:00:00:00:00:00")
@@ -89,6 +80,17 @@ def sub_c2c_mac_mangle():
                        % (C, neigh, MAC, real))
         print("      %d frames from the peer, every one with %s; %s"
               % (len(got), MAC, neigh))
+        must(cli("cnf", C2C, "mac_mangle=" + MAC, net=PEER), "cnf peer")
+        delete(C2C)
+        wait_topo(C2C, False, net=PEER)
+        must(cli("add", "c2c", C2C, PEER), "add c2c again")
+        wait_topo(C2C, True, net=PEER)
+        for net in (NET, PEER):
+            said = must(cli("dump", "commands", net=net), "dump commands")
+            if "mac_mangle" in said:
+                raise Fail("the new %s has the mac_mangle of the one deleted "
+                           "on %s:\n%s" % (C2C, net, said))
+        print("      made again: no mac_mangle on either side")
         delete(C2C)
         wait_topo(C2C, False, net=PEER)
     finally:

@@ -1,0 +1,37 @@
+net __IDENT__
+root __ROOTFS__
+shared
+host __IDENT__
+quiet
+cwd /root
+uid 0 __USER_UID__ 1
+gid 0 __USER_GID__ 1
+mount tmpfs /tmp nodev mode=2777
+bind __HOST_BULK__ /root/bulk_host
+bind __KERR_DIR__ /cloonix/kerr
+mount tmpfs /dev nosuid,strictatime mode=755
+mount tmpfs /dev/net nosuid,strictatime mode=755
+mount tmpfs /run nosuid,noexec,nodev -
+mount tmpfs /run/netns - mode=2777 rshared
+mount devpts /dev/pts nosuid,noexec newinstance,ptmxmode=0666,mode=0620
+mount tmpfs /dev/shm nosuid,noexec,nodev mode=1777
+bind __PROXYSHARE_OUT__ __PROXYSHARE_IN_____IDENT__
+mount sysfs /sys nosuid,noexec,nodev -
+mount cgroup2 /sys/fs/cgroup nosuid,noexec,nodev -
+mount proc /proc - -
+bind /lib/modules /cloonix/cloonfs/lib/modules ro
+mask /proc/kcore
+ro /proc/sys/abi
+ro /proc/sys/crypto
+ro /proc/sys/debug
+ro /proc/sys/dev
+ro /proc/sys/fs
+ro /proc/sys/kernel
+ro /proc/sys/user
+ro /proc/sys/vm
+env PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/bin
+env TERM=xterm
+env HOME=/root
+env USER=root
+arg /cloonix/cloonix-init-__USER__-__IDENT__
+arg __IDENT__

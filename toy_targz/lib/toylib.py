@@ -13,12 +13,13 @@ import sys
 import time
 import __main__ as DEMO
 from demolib import (
-    build, check_net, choose_rootfs, erase_net, need_host_modules, place, ssh,
-    step, story, tools_present, unavailable)
+    build, check_net, choose_rootfs, erase_net, modules_warning,
+    need_host_modules, place, ssh, step, story, tools_present, unavailable)
 
 def opening(*modules):
-    """History, image, empty canvas, the machines built and addressed, and
-    the kernel modules the demo needs checked before anything else."""
+    """History, image, empty canvas, the machines built and addressed, the
+    commands of TOOL, one or several, and the kernel modules the demo needs
+    checked before anything else."""
     story(DEMO.HISTORY)
     step("checking the server")
     check_net()
@@ -30,8 +31,15 @@ def opening(*modules):
     story("  image: %s" % rootfs)
     step("creating and cabling the %d machines" % len(DEMO.ALL))
     build(rootfs)
-    tools_present(DEMO.ALL[0], DEMO.TOOL)
+    tools_present(DEMO.ALL[0], *DEMO.TOOL.split())
     need_host_modules(DEMO.ALL[0], modules)
+
+def need_module(node, test, module):
+    """Unavailable when test fails in node: module, of the kernel of the
+    host, is neither loaded nor built in. A built-in one has no /sys/module,
+    the test sees it; HOST_MODULES of the demo names it for demo_test.py."""
+    if "yes" not in ssh(node, "%s && echo yes" % test, check=False):
+        unavailable(modules_warning([module]))
 
 def put_any(node, path, text):
     """A file of any content: through base64, so quotes, % and | travel

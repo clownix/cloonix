@@ -60,26 +60,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, create_cnt, erase_net,
-    in_parallel, net_answers, parse_bytes_line, show, step, story, trace,
-    trace_ssh, wait_ready, unavailable,
-    needs_subuid)
+    ACK_FAST, CLOONIX, NET, capturable, cli, create_cnt, erase_net, failed,
+    guarded, in_parallel, needs_subuid, net_answers, parse_bytes_line, put,
+    ssh, step, story, tools_present, trace, unavailable, wait_ready)
 
 ROOTFS_CHOICES = ("smtp_trixie",)
 
 HISTORY = """\
-Jon Postel wrote SMTP as RFC 821 in August 1982: a text dialogue, HELO,
-MAIL FROM, RCPT TO, DATA, that still runs unchanged, the current text
-being RFC 5321 by John Klensin in 2008. The MX record that tells a
-sender which host takes mail for a domain was added to the DNS by Craig
-Partridge in RFC 974 in 1986. Postfix was written by Wietse Venema at
-the IBM T.J. Watson Research Center and released in December 1998 as a
-replacement for Eric Allman's sendmail of 1983, built as a set of
-small processes that trust each other as little as possible.
+Jon Postel wrote SMTP in August 1982: a dialogue in text, HELO, MAIL FROM,
+RCPT TO, DATA, that still runs unchanged. The MX record, which says which host
+takes the mail of a domain, came in 1986. Wietse Venema released Postfix at
+IBM in December 1998.
 
-Today: every mail still crosses the internet as the SMTP dialogue of 1982, now
-wrapped in TLS and checked by SPF, DKIM and DMARC; Postfix is the default mail
-server of most linux distributions and relays a large share of it.
+Today: every mail crosses the internet by this dialogue, wrapped in TLS and
+checked by SPF, DKIM and DMARC.
 """
 
 UA, UB, MA, MB, DNS = "userA", "userB", "mailA", "mailB", "dns"
@@ -116,51 +110,6 @@ RECORDS = [
 
 SENDER, RCPT = "alice@a.lab", "bob@b.lab"
 
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
-
 def choose_rootfs():
     up, why = net_answers()
     if not up:
@@ -181,29 +130,10 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "smtp_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get smtp_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_smtp_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_smtp_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing"))
-
-def tools_present(node, *tools):
-    for t in tools:
-        r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node,
-                            "command -v %s >/dev/null 2>&1" % t],
-                           capture_output=True, stdin=subprocess.DEVNULL)
-        if r.returncode:
-            unavailable("%s has no %s: this is not the smtp image.\n"
-                     "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "smtp_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
-                     "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_smtp_trixie.sh"
-                     % (node, t))
 
 def address(node):
     for num, lan, addr in WIRING[node]:
@@ -282,12 +212,12 @@ def dns_start():
         raise RuntimeError("named.conf is not valid:\n%s" % out)
     ssh(DNS, "named -u root -c /etc/bind/named.conf "
              "</dev/null >/var/log/named.out 2>&1 &")
-    # up is the udp port 53 bound, not the process seen: named loads its
-    # zones before it listens, and a query in between is refused
+    # up is the zone answered on the lan address: a port 53 bound may be the
+    # loopback alone, and a query to 10.0.0.3 then gets a port unreachable
     for _ in range(40):
-        if ssh(DNS, "pgrep -x named >/dev/null && "
-                    "ss -lun | grep -q ':53 ' && echo up",
-               check=False).strip():
+        if ("dns.%s." % ZONE) in ssh(DNS, "dig +short +time=1 +tries=1 SOA "
+                                          "%s @%s" % (ZONE, DNS_IP),
+                                     check=False):
             trace("the name server is up, holding MX records for %s",
                   " and ".join(DOMAINS))
             return
@@ -366,8 +296,6 @@ def postfix_start(node):
     if lvl:
         ssh(node, "postconf -e compatibility_level=%s >/dev/null 2>&1; true"
                   % lvl, check=False)
-        trace_ssh("%s: compatibility_level set to %s, its own default",
-                  node, lvl)
     if not ssh(node, "test -f /etc/aliases.db && echo yes",
                check=False).strip():
         raise RuntimeError("newaliases did not build /etc/aliases.db on %s, "
@@ -810,16 +738,16 @@ def main():
     story()
 
     if not delivered:
-        sys.exit("\nthe message did not arrive,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+        failed("\nthe message did not arrive,"
+               " see the history"
+               "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
 
     story("""
 the network is left up. Things to try:
 
   say it yourself. smtp is the one protocol you can speak with your
   fingers, and doing it once shows more than ten explanations:
-    cloonix cli %s ssh userA "nc 10.1.0.1 25"
+cloonix cli %s ssh userA "nc 10.1.0.1 25"
       EHLO me
       MAIL FROM:<alice@a.lab>
       RCPT TO:<bob@b.lab>
@@ -830,17 +758,17 @@ the network is left up. Things to try:
 
   break the routing and watch mail queue rather than fail. Delete the MX
   record and mailA has nowhere to send:
-    cloonix cli %s ssh dns "sed -i /MX/d /var/cache/bind/lab.zone; rndc reload"
-    cloonix cli %s ssh mailA "mailq"
+cloonix cli %s ssh dns "sed -i /MX/d /var/cache/bind/lab.zone; rndc reload"
+cloonix cli %s ssh mailA "mailq"
 
   watch a delivery live, decoded, at the point where two servers meet:
-    cloonix cli %s sniff mailA eth1 --dump
+cloonix cli %s sniff mailA eth1 --dump
 
   and read what postfix thought it was doing at every step. Not
   /var/log/mail.log: there is no syslog daemon here handling the mail
   facility, so postfix was told to write its own log instead:
-    cloonix cli %s ssh mailA "cat /var/log/postfix.log"
-    cloonix cli %s ssh mailB "cat /var/log/postfix.log"
+cloonix cli %s ssh mailA "cat /var/log/postfix.log"
+cloonix cli %s ssh mailB "cat /var/log/postfix.log"
 """ % (NET, NET, NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

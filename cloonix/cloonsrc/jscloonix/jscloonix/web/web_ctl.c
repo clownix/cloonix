@@ -1,4 +1,4 @@
-/* web_ctl.c — ctl satellite (start/list/stop), signal handling and static
+/* web_ctl.c — the children of /ctl (start/list/stop), signal handling and static
  * file serving. Part of the GUI server TU; see web_common.h. */
 
 #include "web_common.h"
@@ -12,14 +12,6 @@ static struct {
 static int g_nprocs = 0;
 static pthread_mutex_t g_procs_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-#define MAX_VNC 32
-static struct {
-    char vm[128];       /* VM name */
-    char sock[512];     /* VNC Unix socket path */
-} g_vnc[MAX_VNC];
-static int g_nvnc = 0;
-static pthread_mutex_t g_vnc_mutex = PTHREAD_MUTEX_INITIALIZER;
-
 static void kill_all_children(void)
 {
     rec_stop_all_unlocked();
@@ -29,10 +21,6 @@ static void kill_all_children(void)
         kill(g_procs[i].pid, SIGTERM);
     g_nprocs = 0;
     pthread_mutex_unlock(&g_procs_mutex);
-
-    pthread_mutex_lock(&g_vnc_mutex);
-    g_nvnc = 0;
-    pthread_mutex_unlock(&g_vnc_mutex);
 }
 
 static void sighandler(int sig)
@@ -60,14 +48,45 @@ static void url_decode(char *s)
     *w = '\0';
 }
 
+/* In a child of this multithreaded process: its descriptors closed but
+   keep (-1: none), with async-signal-safe calls only. */
+static void child_close_fds(int keep)
+{
+    struct rlimit rl;
+    int i, top = 1024;
+    if ((getrlimit(RLIMIT_NOFILE, &rl) == 0) && (rl.rlim_cur < 65536))
+        top = (int) rl.rlim_cur;
+    for (i = 3; i < top; i++)
+        if (i != keep)
+            close(i);
+}
+
+/* A watchdog kills the child when this process dies. It is the child of a
+   child gone at once: init reaps it, no zombie is left here. */
 static void spawn_child_watchdog(pid_t child_pid)
 {
     pid_t guiserver_pid = getpid();   /* worker threads share the process pid */
-    pid_t wpid = fork();
-    if (wpid != 0)
-        return;                       /* parent returns; child is the watchdog */
+    pid_t mid = fork();
+    if (mid < 0) {
+        KERR("WARNING no watchdog for pid %d: fork: %s", child_pid,
+             strerror(errno));
+        return;
+    }
+    if (mid > 0) {
+        int st = 0;
+        while ((waitpid(mid, &st, 0) < 0) && (errno == EINTR))
+            ;
+        if (WIFEXITED(st) && WEXITSTATUS(st))
+            KERR("WARNING no watchdog for pid %d: its second fork failed",
+                 child_pid);
+        return;
+    }
+    /* the exit status says a failed fork: no KERR in a child of threads */
+    mid = fork();
+    if (mid != 0)
+        _exit(mid < 0);
     setsid();
-    { int i; for (i = 3; i < 1024; i++) close(i); }
+    child_close_fds(-1);
     while (1) {
         if (kill(guiserver_pid, 0) < 0 && errno == ESRCH) {
             kill(-child_pid, SIGTERM);
@@ -82,33 +101,55 @@ static void spawn_child_watchdog(pid_t child_pid)
     }
 }
 
-/* A webshark stopped is gone and reaped before the answer, and before a new
-   one binds the socket path the dying one unlinks. */
-static void webshark_stop(pid_t pid)
+/* A child stopped is gone and reaped on return: sig, then SIGKILL after
+   2 s. A webshark also before a new one binds the path it unlinks. */
+static void child_stop(pid_t pid, int sig, const char *what)
 {
     int i;
-    kill(pid, SIGTERM);
+    kill(pid, sig);
     for (i = 0; i < 100; i++) {
         if (waitpid(pid, NULL, WNOHANG) == pid ||
             (kill(pid, 0) < 0 && errno == ESRCH))
             return;
         usleep(20 * 1000);
     }
-    KERR("WARNING webshark %d still there 2 s after SIGTERM, killed", pid);
+    KERR("WARNING %s %d still there 2 s after signal %d, killed", what, pid,
+         sig);
     kill(pid, SIGKILL);
     waitpid(pid, NULL, 0);
 }
 
+/* g_procs_mutex held: the websharks ended by themselves, reaped. */
 static void prune_dead_procs(void)
 {
+    int st;
     for (int i = 0; i < g_nprocs; ) {
-        (void) waitpid(g_procs[i].pid, NULL, WNOHANG);
-        if (kill(g_procs[i].pid, 0) < 0 && errno == ESRCH)
+        pid_t pid = g_procs[i].pid;
+        if (waitpid(pid, &st, WNOHANG) == pid) {
+            KERR("WARNING webshark %d of %s ended by itself, %s %d", pid,
+                 g_procs[i].sock, WIFSIGNALED(st) ? "signal" : "exit",
+                 WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st));
             g_procs[i] = g_procs[--g_nprocs];
+        }
+        else if (kill(pid, 0) < 0 && errno == ESRCH) {
+            KERR("WARNING webshark %d of %s gone", pid, g_procs[i].sock);
+            g_procs[i] = g_procs[--g_nprocs];
+        }
         else
             i++;
     }
 }
+
+static void webshark_refused(int fd, const char *sock)
+{
+    KERR("WARNING ctl_start: %d websharks run, the most: %s refused",
+         MAX_PROCS, sock);
+    http_fail(fd, 503, NULL, "too many websharks");
+}
+
+/* The starts and the stops one at a time: two starts leave one webshark, a
+   stop ends the start it comes after. */
+static pthread_mutex_t g_start_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static void ctl_start(int fd, const char *query)
 {
@@ -140,7 +181,7 @@ static void ctl_start(int fd, const char *query)
 
     /* One webshark per interface, and a start is a fresh one */
     pid_t old[MAX_PROCS];
-    int nold = 0;
+    int nold = 0, full;
     pthread_mutex_lock(&g_procs_mutex);
     prune_dead_procs();
     for (int i = 0; i < g_nprocs; ) {
@@ -153,9 +194,14 @@ static void ctl_start(int fd, const char *query)
         else
             i++;
     }
+    full = (g_nprocs >= MAX_PROCS);
     pthread_mutex_unlock(&g_procs_mutex);
     for (int i = 0; i < nold; i++)
-        webshark_stop(old[i]);
+        child_stop(old[i], SIGTERM, "webshark");
+    if (full) {
+        webshark_refused(fd, sock);
+        return;
+    }
 
     char sock_path[640];
     snprintf(sock_path, sizeof(sock_path), "%s/%s", g_snf_dir, sock);
@@ -171,20 +217,19 @@ static void ctl_start(int fd, const char *query)
         efd[1] = -1;
     }
 
+    unlink(sock_path);              /* left by one killed */
+    webshark_libs();
     pid_t pid = fork();
     if (pid < 0) {
         if (efd[0] >= 0) { close(efd[0]); close(efd[1]); }
-        KERR("ERROR ctl_start: fork failed errno=%d", errno);
+        KERR("ERROR ctl_start: fork failed: %s", strerror(errno));
         http_fail(fd, 500, "ctl_start", "fork failed"); return;
     }
     if (pid == 0) {
         int err, lfd;
         char logfile[700];
         setsid();
-        for (int i = 3; i < 1024; i++) {
-            if (i != efd[1])
-                close(i);
-        }
+        child_close_fds(efd[1]);
         snprintf(logfile, sizeof(logfile), "%s/webshark_%s.log", g_snf_dir, sock);
         lfd = open(logfile, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (lfd >= 0) {
@@ -193,6 +238,10 @@ static void ctl_start(int fd, const char *query)
             if (lfd > 2)
                 close(lfd);
         }
+        setenv("CLOONIX_NET", g_net_name, 1);
+        err = -webshark_confine();
+        if (err && (efd[1] >= 0))
+            (void)write(efd[1], &err, sizeof(err));
         execl(g_webshark_bin, g_webshark_bin, "-f", sock_path, snf_path, NULL);
         err = errno;
         if (efd[1] >= 0)
@@ -204,62 +253,83 @@ static void ctl_start(int fd, const char *query)
         int err = 0, n;
         close(efd[1]);
         n = (int) read(efd[0], &err, sizeof(err));
+        if ((n == (int) sizeof(err)) && (err < 0)) {
+            KERR("ERROR webshark of %s is not confined: %s", sock,
+                 strerror(-err));
+            n = (int) read(efd[0], &err, sizeof(err));
+        }
         close(efd[0]);
         if (n == (int) sizeof(err)) {
-            KERR("ERROR ctl_start: cannot exec %s errno=%d (%s)",
-                 g_webshark_bin, err, strerror(err));
+            KERR("ERROR ctl_start: cannot exec %s: %s", g_webshark_bin,
+                 strerror(err));
             waitpid(pid, NULL, 0);
             http_fail(fd, 500, "ctl_start", "exec failed");
             return;
         }
     }
 
-    {
+    /* its socket made, it is started */
+    for (int i = 0; access(sock_path, F_OK); i++) {
         int status = 0;
-        usleep(300 * 1000);
         if (waitpid(pid, &status, WNOHANG) == pid) {
-            if (WIFEXITED(status))
-                KERR("ERROR ctl_start: webshark exited %d straight away",
-                     WEXITSTATUS(status));
-            else if (WIFSIGNALED(status))
-                KERR("ERROR ctl_start: webshark died on signal %d",
-                     WTERMSIG(status));
+            KERR("ERROR ctl_start: webshark of %s ended at its start, %s %d",
+                 sock, WIFSIGNALED(status) ? "signal" : "exit",
+                 WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
             http_fail(fd, 500, "ctl_start", "webshark died at once");
             return;
         }
+        if (i == 1000) {
+            child_stop(pid, SIGKILL, "webshark");
+            http_fail(fd, 500, "ctl_start", "webshark made no socket in 10 s");
+            return;
+        }
+        usleep(10000);
     }
 
+    /* two starts at once may both have seen a free place */
     pthread_mutex_lock(&g_procs_mutex);
-    if (g_nprocs < MAX_PROCS) {
+    full = (g_nprocs >= MAX_PROCS);
+    for (int i = 0; i < g_nprocs; i++)
+        if (!strcmp(g_procs[i].sock, sock))
+            KERR("WARNING ctl_start: two websharks of %s, pids %d and %d", sock,
+                 g_procs[i].pid, pid);
+    if (!full) {
         snprintf(g_procs[g_nprocs].sock, sizeof(g_procs[0].sock), "%s", sock);
         snprintf(g_procs[g_nprocs].snf, sizeof(g_procs[0].snf), "%s", snf);
         g_procs[g_nprocs].pid = pid;
         g_nprocs++;
     }
     pthread_mutex_unlock(&g_procs_mutex);
+    if (full) {
+        child_stop(pid, SIGTERM, "webshark");
+        webshark_refused(fd, sock);
+        return;
+    }
 
     spawn_child_watchdog(pid);
 
     http_ok(fd, "started");
 }
 
-int snf_webshark_in_use(const char *name, int num)
+/* The webshark of name num stopped, if one runs: 1 when there was one. */
+int snf_webshark_stop(const char *name, int num)
 {
     char want[160];
-    int i, found = 0;
+    pid_t pid = 0;
+    int i;
     snprintf(want, sizeof(want), "sock_%s_%d", name, num);
     pthread_mutex_lock(&g_procs_mutex);
-    for (i = 0; i < g_nprocs; ) {
-        if (kill(g_procs[i].pid, 0) < 0 && errno == ESRCH)
-            g_procs[i] = g_procs[--g_nprocs];   /* prune dead */
-        else
-            i++;
-    }
     for (i = 0; i < g_nprocs; i++) {
-        if (!strcmp(g_procs[i].sock, want)) { found = 1; break; }
+        if (!strcmp(g_procs[i].sock, want)) {
+            pid = g_procs[i].pid;
+            g_procs[i] = g_procs[--g_nprocs];
+            break;
+        }
     }
     pthread_mutex_unlock(&g_procs_mutex);
-    return found;
+    if (pid)
+        child_stop(pid, SIGTERM, "webshark");
+    return (pid != 0);
 }
 
 static void ctl_stop(int fd, const char *query)
@@ -273,12 +343,13 @@ static void ctl_stop(int fd, const char *query)
     }
 
     pthread_mutex_lock(&g_procs_mutex);
+    prune_dead_procs();
     for (int i = 0; i < g_nprocs; i++) {
         if (strcmp(g_procs[i].sock, sock) == 0) {
             pid_t pid = g_procs[i].pid;
             g_procs[i] = g_procs[--g_nprocs];
             pthread_mutex_unlock(&g_procs_mutex);
-            webshark_stop(pid);
+            child_stop(pid, SIGTERM, "webshark");
             http_ok(fd, "stopped"); return;
         }
     }
@@ -303,85 +374,93 @@ static const char *mime(const char *path)
     return "application/octet-stream";
 }
 
-static void serve_file(int fd, const char *rel_path)
+/* the header then the file: a client gone, or a read failed, said with
+   the bytes it concerns; 1 when it went whole */
+static int send_file(int fd, int f, const char *full, off_t size,
+                     const char *type, const char *more)
 {
-    if (strstr(rel_path, "..")) {
-        http_fail(fd, 403, "static file", "path contains ..");
-        return;
+    char buf[BUF_SIZE];
+    ssize_t n;
+    long long sent = 0;
+    if (http_head(fd, 200, type, size, more)) {
+        KERR("WARNING http: %s not sent, the client gone before its "
+             "header: %s", full, strerror(errno));
+        return 0;
     }
+    while ((n = read(f, buf, sizeof(buf))) > 0) {
+        if (util_write_all(fd, buf, (int)n)) {
+            KERR("WARNING http: %s cut, the client gone in its bytes %lld "
+                 "to %lld of %lld: %s", full, sent, sent + n,
+                 (long long)size, strerror(errno));
+            return 0;
+        }
+        sent += n;
+    }
+    if (n < 0)
+        KERR("WARNING http: %s cut after %lld of its %lld bytes, a read "
+             "failed: %s", full, sent, (long long)size, strerror(errno));
+    return (sent == size);
+}
 
-    const char *file = rel_path;
-    if (strcmp(file, "/") == 0)
-        file = "/cloonix.html";
-
+/* A file of the canvas, kept by the browser, which asks each time whether it
+   changed: its tag is of its install. keep: the connection goes on, 1 when it
+   can. */
+static int serve_file(int fd, const char *rel_path, const char *hdr, int keep)
+{
+    char full[1024], more[512], tag[64], had[128];
+    const char *file = strcmp(rel_path, "/") ? rel_path : "/cloonix.html";
+    struct stat st;
+    int f, ok;
+    if (strstr(file, "..")) {
+        http_fail(fd, 403, "static file", "path contains ..");
+        return 0;
+    }
     if (strcmp(file, "/favicon.ico") == 0) {
         const char *rsp = "HTTP/1.1 204 No Content\r\n"
                           "Connection: close\r\n\r\n";
         (void) write(fd, rsp, strlen(rsp));
-        return;
+        return 0;
     }
-
-    char full[1024];
     snprintf(full, sizeof(full), "%s%s", g_www_dir, file);
-
-    int f = open(full, O_RDONLY);
-    if (f < 0) {
-        KERR("WARNING http 404 static file: cannot open %s errno=%d (%s)",
-             full, errno, strerror(errno));
+    f = open(full, O_RDONLY | O_CLOEXEC);
+    if ((f < 0) || fstat(f, &st) || !S_ISREG(st.st_mode)) {
+        KERR("WARNING http 404 static file: cannot open %s: %s",
+             full, (f < 0) ? strerror(errno) : "not a file");
+        if (f >= 0)
+            close(f);
         http_fail(fd, 404, NULL, "no such file");
-        return;
+        return 0;
     }
-
-    struct stat st;
-    fstat(f, &st);
-    off_t size = st.st_size;
-
-    char hdr[512];
-    int hlen = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Type: %s\r\n"
-        "Content-Length: %lld\r\n"
-        "Cache-Control: no-store\r\n"
-        "Connection: close\r\n"
-        "\r\n",
-        mime(file), (long long)size);
-    if (util_write_all(fd, hdr, hlen)) {
-        KERR("WARNING http: %s cut while sending the header", full);
-        close(f);
-        return;
-    }
-
-    char buf[BUF_SIZE];
-    ssize_t n;
-    while ((n = read(f, buf, sizeof(buf))) > 0) {
-        if (util_write_all(fd, buf, (int)n)) {
-            KERR("WARNING http: %s cut after %lld of %lld bytes",
-                 full, (long long)lseek(f, 0, SEEK_CUR), (long long)size);
-            break;
-        }
-    }
+    snprintf(tag, sizeof(tag), "\"%llx-%llx-%llx\"",
+             (unsigned long long) st.st_ino, (unsigned long long) st.st_size,
+             st.st_ctim.tv_sec * 1000000000ULL + st.st_ctim.tv_nsec);
+    /* the canvas runs its files only, no script a text would bring; the
+       pages of a console and of a desktop have theirs inside */
+    snprintf(more, sizeof(more), "Cache-Control: private, no-cache\r\n"
+             "ETag: %s\r\nConnection: %s\r\n%s", tag,
+             keep ? "keep-alive" : "close",
+             strcmp(file, "/cloonix.html") ? "" :
+             "Content-Security-Policy: script-src 'self'; object-src 'none';"
+             " base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+             "\r\n");
+    if (hdr_value(hdr, "If-None-Match:", had, sizeof(had)) && strstr(had, tag))
+        ok = !http_head(fd, 304, mime(file), st.st_size, more);
+    else
+        ok = send_file(fd, f, full, st.st_size, mime(file), more);
     close(f);
+    return keep && ok;
 }
 
-static void user_demo_dir_init(void)
+static void share_dir_check(void)
 {
     struct stat st;
-
-    snprintf(g_share_dir, sizeof(g_share_dir), "%s", CLOONIX_SHARE_DIR);
-    snprintf(g_user_demo_dir, sizeof(g_user_demo_dir),
-             "%s/demos", CLOONIX_SHARE_DIR);
-
     /* Not created here: the directory is the installer's. */
     if (stat(CLOONIX_SHARE_DIR, &st) != 0 || !S_ISDIR(st.st_mode))
         KERR("WARNING %s is missing, the demo panel will be empty. "
              "It is created by install_cloonfs.", CLOONIX_SHARE_DIR);
-    else if (access(g_user_demo_dir, W_OK) != 0)
-        KERR("WARNING %s is not writable, demos cannot be saved.",
-             g_user_demo_dir);
 }
 
-/* Validate a demo filename: a single path component, no traversal, no slash,
-   non-empty, not starting with a dot. */
+/* a name safe as a path component and inside json */
 static int web_name_ok(const char *s)
 {
     int i;
@@ -390,41 +469,31 @@ static int web_name_ok(const char *s)
     if (strstr(s, ".."))
         return 0;
     for (i = 0; s[i]; i++) {
-        if ((s[i] == '/') || (s[i] == '\\'))
+        if ((s[i] == '/') || (s[i] == '\\') || (s[i] == '"') ||
+            ((unsigned char) s[i] < 0x20))
             return 0;
     }
     return 1;
 }
 
-static int demo_name_ok(const char *name)
-{
-    if (!name || !name[0] || name[0] == '.')
-        return 0;
-    if (strchr(name, '/') || strstr(name, ".."))
-        return 0;
-    if (strlen(name) >= 256)
-        return 0;
-    return 1;
-}
-
+/* a directory under the share directory, out its full path: no .., no
+   part starting with a dot, nothing a path or json would take otherwise */
 static int safe_subdir(const char *sub, char *out, int outsz)
 {
+    const char *p;
     if (!sub) sub = "";
-    while (*sub == '/') sub++;                 /* no leading slashes */
-    if (strstr(sub, ".."))                     /* no traversal */
+    while (*sub == '/') sub++;
+    if (strstr(sub, "..") || (strlen(sub) >= 512))
         return 0;
-    const char *p = sub;
-    while (*p) {
-        if (*p == '.' && (p == sub || p[-1] == '/'))
+    for (p = sub; *p; p++) {
+        if ((*p == '.' && (p == sub || p[-1] == '/')) || (*p == '\\') ||
+            (*p == '"') || ((unsigned char) *p < 0x20))
             return 0;
-        p++;
     }
-    if (strlen(sub) >= 512)
-        return 0;
     if (sub[0])
-        snprintf(out, outsz, "%s/%s", g_share_dir, sub);
+        snprintf(out, outsz, "%s/%s", CLOONIX_SHARE_DIR, sub);
     else
-        snprintf(out, outsz, "%s", g_share_dir);
+        snprintf(out, outsz, "%s", CLOONIX_SHARE_DIR);
     return 1;
 }
 
@@ -441,24 +510,40 @@ static void files_list(int fd, const char *query)
 
     char dirs[256][256];  int nd = 0;
     char files[256][256]; int nf = 0;
+    int over = 0, odd = 0;
     DIR *d = opendir(base);
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d)) && (nd < 256 || nf < 256)) {
-            if (e->d_name[0] == '.')
-                continue;
-            char full[1280];
-            snprintf(full, sizeof(full), "%s/%s", base, e->d_name);
-            struct stat st;
-            if (stat(full, &st) != 0)
-                continue;
-            if (S_ISDIR(st.st_mode) && nd < 256)
-                snprintf(dirs[nd++], sizeof(dirs[0]), "%s", e->d_name);
-            else if (S_ISREG(st.st_mode) && nf < 256)
-                snprintf(files[nf++], sizeof(files[0]), "%s", e->d_name);
-        }
-        closedir(d);
+    if (!d) {
+        KERR("WARNING files/list %s: %s", base, strerror(errno));
+        http_fail(fd, 404, NULL, "no such directory"); return;
     }
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.')
+            continue;
+        if (!web_name_ok(e->d_name) || (strlen(e->d_name) >= 256)) {
+            odd++;
+            continue;
+        }
+        char full[1280];
+        snprintf(full, sizeof(full), "%s/%s", base, e->d_name);
+        struct stat st;
+        if (stat(full, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (nd < 256) snprintf(dirs[nd++], sizeof(dirs[0]), "%s", e->d_name);
+            else over++;
+        } else if (S_ISREG(st.st_mode)) {
+            if (nf < 256) snprintf(files[nf++], sizeof(files[0]), "%s", e->d_name);
+            else over++;
+        }
+    }
+    closedir(d);
+    if (over)
+        KERR("WARNING files/list %s: %d names past the 256 directories and "
+             "256 files listed, not shown", base, over);
+    if (odd)
+        KERR("WARNING files/list %s: %d names a path or json would not take, "
+             "not shown", base, odd);
     for (int i = 1; i < nd; i++) {
         char t[256]; memcpy(t, dirs[i], sizeof(t)); int j = i - 1;
         while (j >= 0 && strcmp(dirs[j], t) > 0) { memcpy(dirs[j+1], dirs[j], sizeof(dirs[0])); j--; }
@@ -480,12 +565,7 @@ static void files_list(int fd, const char *query)
         bl += snprintf(body + bl, sizeof(body) - bl, "%s\"%s\"", i ? "," : "", files[i]);
     bl += snprintf(body + bl, sizeof(body) - bl, "]}");
 
-    char hdr[256];
-    int hl = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
-        "Content-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", bl);
-    (void)write(fd, hdr, hl);
-    (void)write(fd, body, bl);
+    http_send(fd, 200, "application/json", body);
 }
 
 static void files_get(int fd, const char *query)
@@ -496,65 +576,38 @@ static void files_get(int fd, const char *query)
     p = strstr(query, "dir=");
     if (p) { sscanf(p + 4, "%511[^&]", sub); url_decode(sub); }
     char base[1024];
-    if (!demo_name_ok(name) || !safe_subdir(sub, base, sizeof(base))) {
+    if (!web_name_ok(name) || !safe_subdir(sub, base, sizeof(base))) {
         http_fail(fd, 400, "files/get", "bad demo name or directory"); return;
     }
     char full[1300];
     snprintf(full, sizeof(full), "%s/%s", base, name);
+    struct stat st;
     int f = open(full, O_RDONLY);
-    if (f < 0) {
-        KERR("WARNING files/get: no such demo %s", full);
-        http_fail(fd, 404, "files/get", "no such demo"); return;
+    if ((f < 0) || fstat(f, &st) || !S_ISREG(st.st_mode)) {
+        KERR("WARNING files/get %s: %s", full,
+             (f < 0) ? strerror(errno) : "not a file");
+        if (f >= 0)
+            close(f);
+        http_fail(fd, 404, NULL, "no such file"); return;
     }
-    struct stat st; fstat(f, &st);
-    char hdr[256];
-    int hl = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
-        "Content-Length: %lld\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        (long long)st.st_size);
-    if (util_write_all(fd, hdr, hl)) {
-        close(f);
-        return;
-    }
-    char buf[BUF_SIZE];
-    ssize_t rn;
-    while ((rn = read(f, buf, sizeof(buf))) > 0) {
-        if (util_write_all(fd, buf, (int)rn)) {
-            KERR("WARNING http: %s cut while sending", full);
-            break;
-        }
-    }
+    (void) send_file(fd, f, full, st.st_size, "text/plain", HDR_LAST);
     close(f);
 }
 
 static void ctl_topo(int fd)
 {
     int len = 0;
-    char *json = topo_web_get_snapshot_json(&len);
-    char head[256];
-    int hlen;
+    char *json;
 
+    pthread_mutex_lock(&g_canvas_mtx);
+    json = topo_web_get_snapshot_json(&len);
+    pthread_mutex_unlock(&g_canvas_mtx);
     if ((!json) || (len <= 0)) {
-        const char *body = "topology not known yet\n";
-        char ko[256];
-        int kl = snprintf(ko, sizeof(ko),
-                          "HTTP/1.1 503 Service Unavailable\r\n"
-                          "Content-Type: text/plain\r\n"
-                          "Content-Length: %d\r\n"
-                          "Connection: close\r\n\r\n%s",
-                          (int) strlen(body), body);
-        (void) write(fd, ko, kl);
         if (json)
             clownix_free(json, __FUNCTION__);
+        http_fail(fd, 503, "ctl/topo", "topology not known yet");
         return;
     }
-    hlen = snprintf(head, sizeof(head),
-                    "HTTP/1.1 200 OK\r\n"
-                    "Content-Type: application/json\r\n"
-                    "Cache-Control: no-store\r\n"
-                    "Content-Length: %d\r\n"
-                    "Connection: close\r\n\r\n", len);
-    (void) write(fd, head, hlen);
-    (void) write(fd, json, len);
+    http_send(fd, 200, "application/json", json);
     clownix_free(json, __FUNCTION__);
 }

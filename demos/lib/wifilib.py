@@ -5,8 +5,8 @@ it, and plug puts wlan<i> on an air. The cnt radios start on the air
 cntwifi, the kvm radios on kvmwifi. An air is captured by its name:
 "cloonix cli <net> sniff <air>" gives radiotap
 802.11 frames. Names in capitals read through DEMO (WIRING, RADIOS,
-ROOTFS_CHOICES, ALL) are the constants of the demo being run. Standard
-library only.
+ROOTFS_CHOICES, ALL, ADDR) are the constants of the demo being run.
+Standard library only.
 """
 import os
 import subprocess
@@ -15,19 +15,18 @@ import threading
 import time
 import __main__ as DEMO
 
-from demolib import (CLOONIX, NET, cli, put, show, ssh, story, trace,
-                     unavailable)
+from demolib import (CLOONIX, NET, cli, failed, modules_warning, put, show,
+                     ssh, story, trace, unavailable)
 
 
 def hwsim_on_host():
-    """The radios are phys of mac80211_hwsim, a module cloonix never loads."""
+    """The radios are phys of mac80211_hwsim, a module cloonix never loads:
+    checked before any radio is made, HOST_MODULES naming it."""
     local = os.path.isdir("/var/lib/cloonix/" + NET)
     if local and os.path.isdir("/sys/module") and \
        not os.path.isdir("/sys/module/mac80211_hwsim"):
-        unavailable("the kernel module mac80211_hwsim is not loaded, and the\n"
-                 "  radios of wlan= are its phys. cloonix never loads a\n"
-                 "  module; load it, then run this demo again:\n"
-                 "    sudo modprobe mac80211_hwsim radios=0")
+        unavailable(modules_warning([m for m in DEMO.HOST_MODULES
+                                     if m.startswith("mac80211_hwsim")]))
 
 
 def create_radio_cnt(node, rootfs):
@@ -37,7 +36,7 @@ def create_radio_cnt(node, rootfs):
     last = ""
     for attempt in range(15):
         r = cli("add", "cnt", node, eth, rootfs,
-                "wlan=%d" % DEMO.RADIOS[node])
+                "wlan=%d" % DEMO.RADIOS[node], check=False)
         if r.returncode == 0:
             if attempt:
                 trace("%s created on attempt %d", node, attempt + 1)
@@ -46,37 +45,6 @@ def create_radio_cnt(node, rootfs):
         time.sleep(2)
     raise RuntimeError("%s was never created. The server said: %s"
                        % (node, last or "nothing at all"))
-
-
-def create_radio_kvm(node, rootfs):
-    """One kvm with its eths and its radios, if any; eth0 answers ssh
-    before the radios exist."""
-    eth = "eth=%d" % len(DEMO.WIRING[node])
-    args = ["add", "kvm", node, "ram=1000", "cpu=2", eth, rootfs]
-    if DEMO.RADIOS.get(node):
-        args.append("wlan=%d" % DEMO.RADIOS[node])
-    r = cli(*args)
-    if r.returncode:
-        raise RuntimeError("%s: %s\n  fetch %s into /var/lib/cloonix/bulk "
-                           "from clownix.net/downloads/kvm_bulk, or build "
-                           "it: cd vm_create/cnt_kvm && ./kvm_trixie.sh"
-                           % (node, (r.stdout + r.stderr).strip(), rootfs))
-
-
-def wait_radios(node, secs=60):
-    """The agent of a kvm makes its radios a few seconds after it answers."""
-    last = DEMO.RADIOS.get(node, 0) - 1
-    if last < 0:
-        return
-    end = time.time() + secs
-    while time.time() < end:
-        if "radio" in ssh(node, "test -d /sys/class/net/wlan%d && echo radio"
-                          % last, check=False):
-            return
-        time.sleep(2)
-    sys.exit("%s has no wlan%d after %d s: its agent did not make the "
-             "radios, the reason is in the syslog of the host (kvmwifi)"
-             % (node, last, secs))
 
 
 def hostapd(node, conf, name="hostapd"):
@@ -106,14 +74,6 @@ def wait_link(node, connected, secs, iface="wlan0"):
             return True
         time.sleep(2)
     return False
-
-
-def bssid(node, iface="wlan0"):
-    """The access point a station is joined to, or None."""
-    for line in link(node, iface).splitlines():
-        if line.startswith("Connected to"):
-            return line.split()[2]
-    return None
 
 
 def joins(node, iface="wlan0"):
@@ -147,18 +107,26 @@ def station(node, conf, iface="wlan0", secs=40):
             node, "tail -n 20 /tmp/wpa_%s.log" % iface, check=False)))
 
 
-def wifi_state(nodes, iface="wlan0"):
-    """On a failure: what each radio, hostapd and wpa_supplicant say, into
-    the log of the demo, kept short so that the tail of the log a test
-    shows holds every node."""
+def wifi_state(nodes, iface="wlan0", air_name=None):
+    """On a failure: the links of the air as its medium sees them, what
+    each radio, hostapd and wpa_supplicant say, and for a kvm what its agent
+    counts (/run/cloonix_wifi: its peers, its unicasts lost, the frames
+    hwsim refused), into the log of the demo, kept short so that the tail
+    of the log a test shows holds every node."""
+    if air_name:
+        r = cli("cnf", air_name, "show", check=False)
+        for line in (r.stdout or r.stderr).splitlines():
+            story("  " + line)
     for n in nodes:
         story("  --- %s ---" % n)
         for cmd in ("iw dev %s link | head -n 3" % iface,
                     "iw dev %s station dump | grep -E 'Station|inactive|"
-                    "tx failed|authorized|associated:'" % iface,
+                    "packets|tx retries|tx failed|authorized|associated:'"
+                    % iface,
                     "ip -br addr show dev %s; ip neigh show dev %s"
                     % (iface, iface),
-                    "tail -n 6 /tmp/hostapd.log /tmp/wpa_%s.log" % iface):
+                    "tail -n 6 /tmp/hostapd.log /tmp/wpa_%s.log" % iface,
+                    "cat /run/cloonix_wifi"):
             for line in ssh(n, "(%s) 2>&1" % cmd, check=False).splitlines():
                 if "No such file" not in line and "impossible d" not in line:
                     story("    " + line.strip())
@@ -167,6 +135,30 @@ def wifi_state(nodes, iface="wlan0"):
 def address(node, iface, addr):
     ssh(node, "ip addr add %s dev %s" % (addr, iface))
     ssh(node, "ip link set dev %s up" % iface)
+
+
+def adhoc(node, iface="wlan0"):
+    """iface in the ad hoc cell demoadhoc of channel 1, ADDR/24 on it."""
+    ssh(node, "iw dev %s set type ibss" % iface)
+    ssh(node, "ip link set dev %s up" % iface)
+    ssh(node, "iw dev %s ibss join demoadhoc 2412" % iface)
+    ssh(node, "ip addr add %s/24 dev %s" % (DEMO.ADDR[node], iface))
+
+
+def cell(node, iface="wlan0"):
+    """The ad hoc cell joined, empty before: iw prints Joined IBSS <bssid>."""
+    out = link(node, iface).split()
+    return out[out.index("IBSS") + 1] if "IBSS" in out else ""
+
+
+def wait_cell(node, want="", secs=30):
+    end = time.time() + secs
+    while time.time() < end:
+        got = cell(node)
+        if got and (not want or got == want):
+            return got
+        time.sleep(2)
+    return cell(node)
 
 
 def ping(node, target, count=5):
@@ -178,6 +170,20 @@ def ping(node, target, count=5):
         for ln in (out.strip() or "no output from the ssh").splitlines():
             story("  | " + ln)
     return ok, out
+
+
+def ping_until(node, target, nodes, air_name=None, secs=60):
+    """Every echo answered within secs, or the state of nodes and air_name
+    told and the failure of the last ping noted, the demo going on."""
+    ok, out = False, ""
+    end = time.time() + secs
+    while time.time() < end and not ok:
+        ok, out = ping(node, target)
+        if not ok:
+            time.sleep(3)
+    if not ok:
+        wifi_state(nodes, air_name=air_name)
+        failed("%s does not ping %s over the air:\n%s" % (node, target, out))
 
 
 def air(name, secs, during=None):
@@ -206,6 +212,12 @@ def air(name, secs, during=None):
         p.kill()
         err = ""
     reader.join(2)
+    return frames_of(lines, err, name)
+
+
+def frames_of(lines, err, name):
+    """The 802.11 frames of the lines of a sniff --line of an air, radiotap
+    cut off; the demo stopped if the air was not captured."""
     if not any(ln.startswith("hdr ") for ln in lines):
         sys.exit("the air %s is not captured: %s"
                  % (name, err.strip() or "no answer"))
@@ -217,7 +229,6 @@ def air(name, secs, during=None):
             rt = b[2] | (b[3] << 8) if len(b) > 4 else len(b)
             frames.append(b[rt:])
     return frames
-
 
 def kind(frame):
     """(type, subtype) of an 802.11 frame: 0 management, 2 data."""

@@ -52,27 +52,22 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold,
-    need_host_modules, place, reached, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, need_host_modules, place, reached, ssh, step, story,
+    tools_present)
 
 HISTORY = """\
-VXLAN was written by VMware, Cisco, Arista and others and published as RFC
-7348 in 2014, with Mallik Mahalingam and Dinesh Dutt among its authors. A
-data centre had run out of the 4094 VLAN tags of 802.1Q long before it ran
-out of tenants, and moving a virtual machine meant its layer 2 network had
-to follow it across routers. VXLAN answers both: a 24-bit identifier, sixteen
-million networks, and the frames wrapped in UDP so any routed IP fabric
-carries them unchanged. The linux side was written by Stephen Hemminger and
-David Stevens.
+VXLAN was written by VMware, Cisco, Arista and others, and published as RFC
+7348 in 2014. Data centres had more tenants than the 4094 vlans, and a virtual
+machine that moved needed its lan to follow it across routers. VXLAN counts
+sixteen million networks, and wraps their frames in UDP.
 
-Today: VXLAN is the overlay of nearly every large data centre and of the
-public clouds, usually with EVPN, a BGP family, distributing the addresses in
-place of the flood-and-learn this demo shows. It is the transport OVN builds
-on, the subject of switching/ovn.py.
+Today: it is the overlay of nearly every large data centre and of the public
+clouds, most often with BGP EVPN to tell where each address is.
 """
 
 ROOTFS_CHOICES = ("frr_trixie",)
-HOST_MODULES = ("vxlan",)
+HOST_MODULES = ("vxlan", "bridge")
 
 H1, V1, V2, H2 = "h1", "vtep1", "vtep2", "h2"
 CORE = "core"
@@ -204,21 +199,21 @@ def main():
     hold()
 
     if not (ok_core and no_l2 and ok_overlay):
-        sys.exit("a check failed: core=%s isolated_before=%s overlay=%s"
-                 % (ok_core, no_l2, ok_overlay))
+        failed("a check failed: core=%s isolated_before=%s overlay=%s"
+               % (ok_core, no_l2, ok_overlay))
 
     story("""
 the network is left up. Things to try:
 
   the overlay traffic on the core, inner frame and all:
-    cloonix cli %s sniff vtep1 eth1 --dump udp port 4789
+cloonix cli %s sniff vtep1 eth1 --dump udp port 4789
 
   the forwarding database vxlan learnt, mac to remote VTEP:
-    cloonix cli %s ssh vtep1 "bridge fdb show dev vxlan100"
+cloonix cli %s ssh vtep1 "bridge fdb show dev vxlan100"
 
   take the overlay down and watch the two sites part again:
-    cloonix cli %s ssh vtep1 "ip link set vxlan100 down"
-    cloonix cli %s ssh h1 "ping -c 2 10.0.0.2"
+cloonix cli %s ssh vtep1 "ip link set vxlan100 down"
+cloonix cli %s ssh h1 "ping -c 2 10.0.0.2"
 """ % (NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

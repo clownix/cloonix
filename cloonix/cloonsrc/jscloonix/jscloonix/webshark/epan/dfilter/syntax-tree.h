@@ -19,9 +19,6 @@
 /** @file
  */
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 #define ASSERT_STTYPE_NOT_REACHED(st) \
 	ws_error("Invalid syntax node type '%s'.", sttype_name(st))
@@ -129,8 +126,6 @@ void sttype_register_opers(void);
 void
 sttype_init(void);
 
-void
-sttype_cleanup(void);
 
 void
 sttype_register(sttype_t *type);
@@ -204,10 +199,6 @@ df_loc_t
 stnode_location(stnode_t *node);
 
 
-void
-stnode_set_location(stnode_t *node, df_loc_t loc);
-
-
 bool
 stnode_get_flags(stnode_t *node, uint16_t flags);
 
@@ -226,8 +217,6 @@ stnode_tostr(stnode_t *node, bool pretty);
 
 #define stnode_todebug(node) stnode_tostr(node, false)
 
-#define log_node(node) (void)0
-#define log_test(node) (void)0
 #define LOG_NODE(node) (void)0
 
 char *
@@ -236,8 +225,5 @@ dump_syntax_tree_str(stnode_t *root);
 
 #define ws_assert_magic(obj, mnum) (void)0
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* SYNTAX_TREE_H */

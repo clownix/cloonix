@@ -3,35 +3,60 @@
 
 #include "web_common.h"
 
+/* A paste longer than the room of the pty waits here, the browser not read
+   meanwhile, the output of the pty still is: each would wait for the other.
+   A long message comes in several frames, the next ones with the opcode 0.
+   A page that tells what its terminal has shown, {"ack":<bytes>}, is never
+   SHELL_AHEAD late: a Ctrl-C stops what one sees, and nothing is lost. */
+#define SHELL_AHEAD 1000000
 static void ws_pty_bridge(int browser_fd, int pty_master)
 {
-    char buf[BUF_SIZE]; fd_set rd;
-    int maxfd=(browser_fd>pty_master?browser_fd:pty_master)+1;
+    char buf[BUF_SIZE];
+    uint8_t *payload=NULL;uint64_t plen=0,done=0;
+    int tells=0;long ahead=0;
+    struct pollfd p[2]={{browser_fd,POLLIN,0},{pty_master,POLLIN,0}};
+    if(fcntl(pty_master,F_SETFL,O_NONBLOCK))
+        KERR("WARNING pty: not made non blocking: %s",strerror(errno));
     while(1){
-        FD_ZERO(&rd);FD_SET(browser_fd,&rd);FD_SET(pty_master,&rd);
-        int rc=select(maxfd,&rd,NULL,NULL,NULL);
-        if(rc<0){if(errno==EINTR)continue;break;}if(rc==0)break;
-        if(FD_ISSET(browser_fd,&rd)){
-            uint8_t *payload=NULL;uint64_t plen=0;
+        p[0].events=payload?0:POLLIN;
+        /* its acks are not read while a paste waits */
+        p[1].events=payload?(POLLIN|POLLOUT):
+                    (tells&&(ahead>SHELL_AHEAD))?0:POLLIN;
+        if(poll(p,2,-1)<0){
+            if(errno==EINTR)continue;
+            break;}
+        if(payload&&(p[1].revents&POLLOUT)){
+            ssize_t n=write(pty_master,payload+done,plen-done);
+            if(n>0)done+=n;
+            else if((n<0)&&(errno!=EAGAIN)&&(errno!=EINTR))break;
+            if(done==plen){free(payload);payload=NULL;done=0;}}
+        else if(p[0].revents){
+            if(payload)break;                  /* gone with a paste waiting */
             int op=ws_read_frame(browser_fd,&payload,&plen);
-            if(op<0){free(payload);break;}
-            if(op==8){free(payload);break;}
-            if((op==1||op==2)&&payload&&plen){
-                int cols=0,rows=0;
-                if(op==1&&sscanf((char*)payload,"{\"cols\":%d,\"rows\":%d}",&cols,&rows)==2&&cols>0){
+            if((op<0)||(op==8))break;
+            if((op<=2)&&payload){
+                int cols=0,rows=0,ack=0;
+                /* a text frame of json is an ack or a resize, any spacing */
+                if((op==1)&&(payload[0]=='{')&&
+                   (!json_get_int((char*)payload,"ack",&ack))&&(ack>0)){
+                    tells=1;ahead=(ahead>ack)?ahead-ack:0;}
+                else if((op==1)&&(payload[0]=='{')&&
+                   (!json_get_int((char*)payload,"cols",&cols))&&
+                   (!json_get_int((char*)payload,"rows",&rows))&&
+                   (cols>0)&&(rows>0)){
                     struct winsize ws2={0};ws2.ws_col=(unsigned short)cols;ws2.ws_row=(unsigned short)rows;
                     ioctl(pty_master,TIOCSWINSZ,&ws2);}
-                else (void)write(pty_master,payload,plen);}
-            if(op==9&&payload&&plen){uint8_t pong[2+125]={0x8A,0};
-                pong[1]=(uint8_t)(plen<125?plen:125);memcpy(pong+2,payload,pong[1]);
-                (void)write(browser_fd,pong,2+pong[1]);}
-            free(payload);}
-        if(FD_ISSET(pty_master,&rd)){
-            ssize_t n=read(pty_master,buf,sizeof(buf));if(n<=0)break;
-            ws_write(browser_fd,buf,n);}}
+                else op=-1;}                   /* kept, for the pty */
+            if(op==9)ws_pong(browser_fd,payload,plen);
+            if(op>=0){free(payload);payload=NULL;}}
+        if(p[1].revents&(POLLIN|POLLHUP|POLLERR)){
+            ssize_t n=read(pty_master,buf,sizeof(buf));
+            if((n==0)||((n<0)&&(errno!=EAGAIN)&&(errno!=EINTR)))break;
+            if(n>0){ahead+=n;ws_write(browser_fd,buf,n);}}}
+    free(payload);
 }
 
-static int ask_crun_console(const char *net, const char *vm,
+static int ask_box_console(const char *net, const char *vm,
                             char *sock, int sock_len)
 {
     char path[512], req[512], resp[512], name[128];
@@ -41,17 +66,17 @@ static int ask_crun_console(const char *net, const char *vm,
     fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0)
       {
-      KERR("ERROR console socket errno=%d", errno);
+      KERR("ERROR console socket: %s", strerror(errno));
       return -1;
       }
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
     snprintf(addr.sun_path, sizeof(addr.sun_path)-1, "%s", path);
     if (connect(fd, (struct sockaddr *) &addr, sizeof(addr)))
-      KERR("ERROR cannot reach suid-power on %s errno=%d", path, errno);
+      KERR("ERROR cannot reach suid-power on %s: %s", path, strerror(errno));
     else
       {
-      len = snprintf(req, sizeof(req), "console_crun name=%s", vm);
+      len = snprintf(req, sizeof(req), "console_box name=%s", vm);
       if (write(fd, req, len + 1) != len + 1)
         KERR("ERROR console request for %s", vm);
       else
@@ -60,7 +85,7 @@ static int ask_crun_console(const char *net, const char *vm,
         len = read(fd, resp, sizeof(resp) - 1);
         if (len <= 0)
           KERR("ERROR no console response for %s", vm);
-        else if (sscanf(resp, "console_crun_ok name=%127s sock=%299s",
+        else if (sscanf(resp, "console_box_ok name=%127s sock=%299s",
                         name, sock) != 2)
           KERR("ERROR console refused for %s: %s", vm, resp);
         else if (strcmp(name, vm))
@@ -74,6 +99,18 @@ static int ask_crun_console(const char *net, const char *vm,
     return result;
 }
 
+/* A console refused once its websocket is open: the reason in the
+   terminal, then a close frame. */
+static void sh_refuse(int fd, const char *why)
+{
+    char msg[300];
+    uint8_t bye[2] = {0x88, 0};
+    int len = snprintf(msg, sizeof(msg), "\r\n\x1b[31mcloonix: %s\x1b[0m\r\n",
+                       why);
+    (void) ws_write(fd, msg, len);
+    (void) write(fd, bye, 2);
+}
+
 static void proxy_to_sh(int browser_fd,
                         const char *method, const char *path,
                         const char *proto, const char *full_hdr,
@@ -84,35 +121,36 @@ static void proxy_to_sh(int browser_fd,
     char net[128]={0},kind[32]={0},vm[128]={0};
     if(!s1) snprintf(net,sizeof(net),"%s",after);
     else{
-        size_t n=s1-after;if(n>=sizeof(net))goto sh_err;memcpy(net,after,n);s1++;
+        size_t n=s1-after;
+        if(n>=sizeof(net)){KERR("WARNING pty: refused a console path with a net name of %zu chars, %zu at most",n,sizeof(net)-1);goto sh_err;}
+        memcpy(net,after,n);s1++;
         const char *s2=strchr(s1,'/');
         if(!s2){if(strcmp(s1,"ws"))snprintf(kind,sizeof(kind),"%s",s1);}
         else{
-            size_t k=s2-s1;if(k>=sizeof(kind))goto sh_err;memcpy(kind,s1,k);s2++;
+            size_t k=s2-s1;
+            if(k>=sizeof(kind)){KERR("WARNING pty: refused a console path with a kind of %zu chars, %zu at most",k,sizeof(kind)-1);goto sh_err;}
+            memcpy(kind,s1,k);s2++;
             const char *s3=strchr(s2,'/');
             if(!s3){if(strcmp(s2,"ws"))snprintf(vm,sizeof(vm),"%s",s2);}
             else{size_t m=s3-s2;if(m<sizeof(vm))memcpy(vm,s2,m);}}}
 
-    int is_ws=(strcasestr(full_hdr,"Upgrade: websocket")!=NULL);
-    if(!is_ws){
-        char file[1024];snprintf(file,sizeof(file),"%s/cloonix-ssh.html",g_www_dir);
-        int f=open(file,O_RDONLY);
-        if(f<0){
-            KERR("ERROR pty: cannot open %s errno=%d", file, errno);
-            http_fail(browser_fd, 404, "ssh page", "no cloonix-ssh.html");
-            return;}
-        struct stat st;fstat(f,&st);char hdr[256];
-        int hlen=snprintf(hdr,sizeof(hdr),
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
-            "Content-Length: %lld\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",(long long)st.st_size);
-        (void)write(browser_fd,hdr,hlen);char rbuf[BUF_SIZE];ssize_t rn;
-        while((rn=read(f,rbuf,sizeof(rbuf)))>0)(void)write(browser_fd,rbuf,rn);
-        close(f);return;}
+    if(!is_upgrade(full_hdr)){
+        (void) serve_file(browser_fd,"/cloonix-ssh.html",full_hdr,0);
+        return;}
 
     if(ws_handshake(browser_fd,full_hdr))
       {
       KERR("ERROR pty: websocket handshake failed");
       goto sh_err;
+      }
+
+    /* The consoles of this net only: another net has its own password. */
+    if (strcmp(net, g_net_name))
+      {
+      KERR("WARNING pty: refused a console of the net %s: this port serves "
+           "its own net only", net[0]?net:"(none)");
+      sh_refuse(browser_fd, "this port serves the consoles of its own net only");
+      return;
       }
 
     /* ip, port and password from the linked cloonix.cfg parser. */
@@ -122,7 +160,7 @@ static void proxy_to_sh(int browser_fd,
     if (cnf)
       snprintf(cfg_pass, sizeof(cfg_pass), "%s", cnf->passwd);
     {char psx[512];
-     snprintf(psx,sizeof(psx),"/tmp/cloonix_proxymous_%s/proxy_pmain.sock",net);
+     snprintf(psx,sizeof(psx),"%s_%s/proxy_pmain.sock",PROXYSHARE_IN,net);
      if (access(psx,F_OK)==0)
        snprintf(ipport_sh,sizeof(ipport_sh),"%s",psx);
      else if (cnf)
@@ -134,30 +172,33 @@ static void proxy_to_sh(int browser_fd,
      else
        snprintf(ipport_sh,sizeof(ipport_sh),"127.0.0.1:45211");}
 
-    char crun_sock[512];
+    char box_sock[512];
     const char *ssh_bin = pthexec_cxp_cli();
     const char *dtach_bin = pthexec_dtach_bin();
 
     /* Refuse anything that is not one of the three consoles, HERE, before the
        fork. */
-    if (((strcmp(kind,"ssh")) && (strcmp(kind,"shk")) && (strcmp(kind,"crun")))
-        || (!vm[0]))
+    if (((strcmp(kind,"ssh")) && (strcmp(kind,"shk")) && (strcmp(kind,"box")))
+        || (!name_is_sane(vm)))
       {
-      KERR("ERROR pty: refused console kind=[%s] vm=[%s] on net %s: a console "
-           "is ssh, shk or crun, and needs a guest name",
-           kind[0]?kind:"(none)", vm[0]?vm:"(none)", net);
-      goto sh_err;
+      KERR("ERROR pty: refused console kind=[%s] vm=[%s]: a console is ssh, "
+           "shk or box, and needs a guest name",
+           kind[0]?kind:"(none)", vm[0]?vm:"(none)");
+      sh_refuse(browser_fd, "a console is ssh, shk or box, and needs a guest name");
+      return;
       }
 
     /* Before the fork: this process is multithreaded and the child may only
        call async-signal-safe functions before exec. */
-    memset(crun_sock, 0, sizeof(crun_sock));
-    if (!strcmp(kind,"crun"))
+    memset(box_sock, 0, sizeof(box_sock));
+    if (!strcmp(kind,"box"))
       {
-      if (ask_crun_console(net, vm, crun_sock, sizeof(crun_sock)))
+      if (ask_box_console(net, vm, box_sock, sizeof(box_sock)))
         {
-        KERR("ERROR pty: no console for container %s on net %s", vm, net);
-        goto sh_err;
+        KERR("ERROR pty: no console for container %s", vm);
+        sh_refuse(browser_fd, "no console: not a running container of "
+                  "this net");
+        return;
         }
       }
 
@@ -165,8 +206,10 @@ static void proxy_to_sh(int browser_fd,
     snprintf(passenv,sizeof(passenv),"CLOONIX_PASSWD=%s",cfg_pass);
     int pty_master=-1;
     pid_t child=forkpty(&pty_master,NULL,NULL,NULL);
-    if(child<0){KERR("WARNING shell: forkpty: %s",strerror(errno));goto sh_err;}
+    if(child<0){KERR("WARNING shell: forkpty: %s",strerror(errno));
+        sh_refuse(browser_fd, "no pseudo-terminal left on the host");return;}
     if(child==0){
+        child_close_fds(-1);
         /* The password travels in the environment, not on argv where ps would
            show it to every user of the machine. */
         char *env[]={"TERM=xterm-256color","LANG=C","LC_ALL=C",passenv,NULL};
@@ -175,17 +218,15 @@ static void proxy_to_sh(int browser_fd,
         else if(!strcmp(kind,"shk")&&vm[0]){
             char dsock[600];
             snprintf(dsock,sizeof(dsock),"/var/lib/cloonix/%s/dtach/%s",net,vm);
-            /* E not -e "" */
-            execve(dtach_bin,(char*[]){(char*)dtach_bin,"-a",dsock,"-E","-z",NULL},env);}
-        else if(!strcmp(kind,"crun")&&vm[0]){
-            execve(dtach_bin,(char*[]){(char*)dtach_bin,"-a",crun_sock,"-E","-z",NULL},env);}
+            execve(dtach_bin,(char*[]){(char*)dtach_bin,"-a",dsock,NULL},env);}
+        else if(!strcmp(kind,"box")&&vm[0]){
+            execve(dtach_bin,(char*[]){(char*)dtach_bin,"-a",box_sock,NULL},env);}
         _exit(1);}
 
     spawn_child_watchdog(child);
     ws_pty_bridge(browser_fd,pty_master);
-    kill(child,SIGHUP);close(pty_master);waitpid(child,NULL,WNOHANG);
+    close(pty_master);child_stop(child,SIGHUP,"console");
     return;
-sh_err:{const char *e="HTTP/1.1 500 Internal Server Error\r\nContent-Length:0\r\nConnection: close\r\n\r\n";
-     (void)write(browser_fd,e,strlen(e));}
+sh_err:http_fail(browser_fd,500,NULL,"");
 }
 

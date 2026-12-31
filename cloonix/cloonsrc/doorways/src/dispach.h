@@ -1,23 +1,13 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
-typedef struct t_transfert
-{
-  int type;
-  int dido_llid;
-  int inside_llid;
-  int beat_count;
-  int paused_in;     /* reads from the server stopped, the client is behind */
-  int paused_out;    /* reads from the client stopped, the server is behind */
-  struct t_transfert *prev;
-  struct t_transfert *next;
-} t_transfert;
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+#include "relay_stat.h"
+/* what went to the switch and into the guests, and came back */
+enum { way_cli_in = 0, way_cli_out, way_leg_in, way_leg_out, way_nb };
+extern t_relay_way g_ways[way_nb];
 
 void dispach_door_llid(int listen_llid, int llid);
-void dispach_door_end(int llid);
+void dispach_door_closed(int llid);
 char *get_switch_path(void);
 void doorways_rx_bufraw(int llid, int tid,
                         int len_bufraw, char *doors_bufraw,
                         int type, int val, int len, char *buf);
-int  dispach_send_to_traf_client(int llid, int val, int len, char *buf);
-void in_err_gene(int inside_llid, int err, int from);
-void dispach_init(void);
-
+void dispach_beat(void);

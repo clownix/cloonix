@@ -26,32 +26,11 @@ typedef struct _e_guid_t {
     uint8_t data4[8];
 } e_guid_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 void guids_init(void);
 
-void guids_add_guid(const e_guid_t *guid, const char *name);
-
-void guids_delete_guid(const e_guid_t *guid);
-
-const char *guids_get_guid_name(const e_guid_t *guid, wmem_allocator_t *scope);
-
-const char* guids_resolve_guid_to_str(const e_guid_t *guid, wmem_allocator_t *scope);
-
-#define guids_add_uuid(uuid, name) guids_add_guid((const e_guid_t *) (uuid), (name))
-
-#define guids_get_uuid_name(uuid, scope) guids_get_guid_name((e_guid_t *) (uuid), scope)
-
-#define guids_resolve_uuid_to_str(uuid) guids_resolve_guid_to_str((e_guid_t *) (uuid))
-
-int guid_cmp(const e_guid_t *g1, const e_guid_t *g2);
 
 unsigned guid_hash(const e_guid_t *guid);
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __GUID_UTILS_H__ */

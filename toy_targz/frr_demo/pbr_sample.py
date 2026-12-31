@@ -119,6 +119,12 @@ def main():
     ok_inst = until(lambda: has(R, "show pbr map BLUE",
                                 ["Installed: yes Reason: Valid"]), 60)
     proof("r, the pbr-map:", vtysh(R, "show pbr map BLUE"))
+    if not ok_inst:
+        proof("r, the group and its nexthops as pbrd and zebra see them:",
+              vtysh(R, "show pbr nexthop-groups") +
+              vtysh(R, "show ip nht") +
+              vtysh(R, "show interface brief") +
+              ssh(R, "ip -br addr", check=False))
     proof("r, the ip rule pbrd installed:", ssh(R, "ip rule show",
                                                 check=False))
     no_route = "9.9.9" not in ssh(R, "ip route show", check=False)
@@ -154,10 +160,10 @@ def main():
 the network is left up. Things to try:
 
   the nexthop-group and the table pbrd made:
-    cloonix cli %s ssh r "vtysh -c 'show pbr nexthop-groups'"
+cloonix cli %s ssh r "vtysh -c 'show pbr nexthop-groups'"
 
   the policy table in the kernel:
-    cloonix cli %s ssh r "ip route show table all | grep 9.9.9"
+cloonix cli %s ssh r "ip route show table all | grep 9.9.9"
 """ % (NET, NET))
 
 main()

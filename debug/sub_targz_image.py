@@ -8,8 +8,8 @@ here, on an image packed from a running container of CNT_ROOTFS:
 
   1. the tar.gz alone: the add is ok, the guest answers, the topology names
      <image>_targz, the top of the tree is writable by its owner, so a plain
-     rm -rf removes it, the modes inside are those of the image, no .tmp and
-     no .log are left; the mount the container is built on is read only, a
+     rm -rf removes it, the modes inside are those of the image, no .tmp is
+     left; the mount the container is built on is read only, a
      write through it is answered EROFS
   2. a second add is served without a new extraction
   3. --persistent is refused on the tar.gz and on the _targz name
@@ -19,10 +19,17 @@ here, on an image packed from a running container of CNT_ROOTFS:
   6. a tree without the extraction mark (an earlier extraction) is erased
      and extracted again, its modes right; a stale .tmp of a killed
      extraction is erased and the add succeeds
-  7. two adds at once on a fresh tar.gz: one extraction, both ok
-  8. a corrupt tar.gz: refused, the reason names the log, the log exists,
-     nothing is left as a directory
-  9. neither the directory nor the tar.gz: the refusal names both forms
+  7. a tar.gz replaced after its extraction (rebuilt or fetched again, its
+     mtime moved): the tree is extracted again, a file left at the top of
+     the old tree is gone
+  8. two adds at once on a fresh tar.gz: one extraction, both ok
+  9. a del, then a del all, while the tar.gz is extracted for an add: the
+     add refused as deleted, the del ok, no container once it is extracted
+  10. a file that is no tar.gz, and one cut short: refused, the reason said,
+     nothing is left
+  11. neither the directory nor the tar.gz: the refusal names both forms
+  12. an image that the site has, the site a directory of this test: the add
+     fetches it and is ok; one that it has not is refused
 
 A tree extracted by another user is used through the same idmap as any
 directory of bulk; it needs a second account and is not run here.
@@ -31,6 +38,7 @@ import errno
 import os
 import shutil
 import stat
+import tempfile
 import threading
 import time
 from sublib import *
@@ -43,7 +51,9 @@ TGZ = os.path.join(BULK, IMG + ".tar.gz")
 DIR = os.path.join(BULK, IMG)
 EXT = os.path.join(BULK, IMG + "_targz")
 TMP = os.path.join(BULK, ".%s_targz.%d.tmp" % (IMG, os.getuid()))
-LOG = "%s.%d.log" % (EXT, os.getuid())
+# the extraction mark of the server (targz.c), and the one before it
+MARK = ".cloonix_targz_5"
+OLD_MARK = ".cloonix_targz_4"
 
 
 def rm_tree(path):
@@ -58,13 +68,15 @@ def rm_all_forms():
     rm_tree(DIR)
     rm_tree(EXT)
     rm_tree(TMP)
-    for p in (TGZ, LOG, os.path.join(BULK, "." + IMG + "_targz.lock"),
+    for p in (TGZ, os.path.join(BULK, "." + IMG + "_targz.lock"),
               os.path.join(BULK, BAD + ".tar.gz"),
-              os.path.join(BULK, "%s_targz.%d.log" % (BAD, os.getuid())),
+              os.path.join(BULK, IMG + "_trixie.tar.gz"),
+              os.path.join(BULK, "." + IMG + "_trixie_targz.lock"),
               os.path.join(BULK, "." + BAD + "_targz.lock")):
         if os.path.lexists(p):
             os.unlink(p)
     rm_tree(os.path.join(BULK, BAD + "_targz"))
+    rm_tree(os.path.join(BULK, IMG + "_trixie_targz"))
 
 
 def pack_image():
@@ -80,6 +92,8 @@ def pack_image():
         w = modes_wrong(base)
         if w:
             raise Fail("the image packed, before any packing: %s" % w)
+    # an image may come without it, the extraction is to keep it
+    ssh(C, "[ ! -f /usr/bin/passwd ] || chmod u+s /usr/bin/passwd")
     # tar answers 1 for a file that changed while read, the syslog here.
     ssh(C, "tar czf /tmp/img.tar.gz --one-file-system "
            "--exclude=./tmp/img.tar.gz --exclude=./cloonixmnt "
@@ -148,7 +162,7 @@ def lower_refuses_writes(name):
         print("      (toy: the mount is inside the toy, not probed from here)")
         return
     lower = "/var/lib/cloonix/%s/cnt/%s/lower" % (NET, name)
-    if not os.path.isfile(os.path.join(lower, ".cloonix_targz_4")):
+    if not os.path.isfile(os.path.join(lower, MARK)):
         raise Fail("%s: the image is not mounted there" % lower)
     probe = os.path.join(lower, "write_probe")
     try:
@@ -179,8 +193,6 @@ def act_first_add():
     lower_refuses_writes(A)
     if os.path.exists(TMP):
         raise Fail("%s left behind" % TMP)
-    if os.path.exists(LOG):
-        raise Fail("%s left behind after a good extraction" % LOG)
 
 
 def act_second_add():
@@ -257,11 +269,11 @@ def act_stale_tree():
     and redoes one without the mark. Made here by chmoding var/tmp of the
     tree and the top to 555, as the old extractions left them, and putting
     the old mark in place of the current one."""
-    marker = os.path.join(EXT, ".cloonix_targz_4")
+    marker = os.path.join(EXT, MARK)
     if not os.path.isfile(marker):
         raise Fail("%s: no extraction mark in the tree" % marker)
     os.unlink(marker)
-    open(os.path.join(EXT, ".cloonix_targz_3"), "w").close()
+    open(os.path.join(EXT, OLD_MARK), "w").close()
     os.chmod(os.path.join(EXT, "var/tmp"), 0o555)
     os.chmod(EXT, 0o555)
     t0 = time.time()
@@ -273,6 +285,28 @@ def act_stale_tree():
     w = modes_wrong(EXT)
     if w:
         raise Fail("after the re-extraction: %s" % w)
+    delete(A)
+
+
+def act_replaced_targz():
+    """A tar.gz replaced after its extraction: the mark names the tar.gz the
+    tree came from, size and mtime, and a tree of another one is redone.
+    Replaced here by moving the mtime, as any rebuild or download does; a
+    file put at the top of the old tree must be gone after the add."""
+    left = os.path.join(EXT, "tisub_left_by_the_old_tree")
+    open(left, "w").close()
+    st = os.stat(TGZ)
+    os.utime(TGZ, (st.st_atime, st.st_mtime + 60))
+    t0 = time.time()
+    must(cli("add", "cnt", A, "eth=1", IMG, ack=240),
+         "add cnt over a replaced tar.gz")
+    wait_answer(A, timeout=240)
+    print("      add after the tar.gz was replaced: %.1fs" % (time.time() - t0))
+    if os.path.exists(left):
+        raise Fail("the tree of the replaced tar.gz was kept: %s is still "
+                   "there" % left)
+    if not os.path.isfile(os.path.join(EXT, MARK)):
+        raise Fail("the tree extracted again has no mark")
     delete(A)
 
 
@@ -308,31 +342,95 @@ def act_two_at_once():
     delete(B)
 
 
+def act_deleted():
+    client, = client_modules("client")
+    ip, port, passwd = client.resolve(NET, client.load_config()[0])
+    for names, last in (((A,), ("del", A)), ((A, B), ("del", "all"))):
+        rm_tree(EXT)
+        door = client.Doorways(ip, port, passwd)
+        said = {}
+        try:
+            for words in [("add", "cnt", n, "eth=1", IMG) for n in names] + \
+                         [last]:
+                show("cloonix cli %s %s &" % (NET, " ".join(words)))
+                door.send_json(dict(client.to_json(list(words)),
+                                    tid=len(said) + 1))
+                said[len(said) + 1] = None
+            while None in said.values():
+                got = door.recv_json()
+                if got is None:
+                    raise Fail("no answer to %s: %s" % (last, said))
+                if "status" in got["fctident"]:
+                    said[got["tid"]] = (got["fctident"], got.get("info"))
+        finally:
+            door.close()
+        kept = [v[0] for v in said.values()]
+        if kept != ["status_ko"] * len(names) + ["status_ok"]:
+            raise Fail("%s behind the add of %s: %s" % (last, names, said))
+        end = time.time() + 240
+        while not os.path.isdir(EXT):
+            if time.time() > end:
+                raise Fail("%s not extracted in 240 s" % EXT)
+            time.sleep(0.2)
+        time.sleep(2)
+        for n in names:
+            wait_topo(n, False)
+
+
 def act_corrupt():
     bad = os.path.join(BULK, BAD + ".tar.gz")
-    open(bad, "wb").write(b"this is not a gzip stream\n" * 1000)
-    said = refused("corrupt tar.gz", "add", "cnt", C, "eth=1", BAD)
-    log = os.path.join(BULK, "%s_targz.%d.log" % (BAD, os.getuid()))
-    # the server names the log as it sees bulk, which in a toy is not the
-    # host's path: the file name is what both agree on
-    if os.path.basename(log) not in said:
-        raise Fail("the reason does not name %s: %r" % (log, said))
-    if not os.path.isfile(log):
-        raise Fail("%s was not written" % log)
-    if os.path.exists(os.path.join(BULK, BAD + "_targz")):
-        raise Fail("%s_targz exists after a failed extraction" % BAD)
+    with open(TGZ, "rb") as fd:
+        cut = fd.read(5000000)
+    for data, word in ((b"this is not a gzip stream\n" * 1000,
+                        "neither a tar.gz nor a tar"),
+                       (cut, "ends too early")):
+        with open(bad, "wb") as fd:
+            fd.write(data)
+        said = refused("corrupt tar.gz", "add", "cnt", C, "eth=1", BAD)
+        if word not in said:
+            raise Fail("the reason is not said, %s: %r" % (word, said))
+        left = [f for f in os.listdir(BULK) if f.startswith("." + BAD)
+                and not f.endswith(".lock")]
+        if left or os.path.exists(os.path.join(BULK, BAD + "_targz")):
+            raise Fail("left after a failed extraction: %s_targz %s"
+                       % (BAD, left))
     wait_topo(C, False)
 
 
 def act_neither():
     said = refused("no image at all", "add", "cnt", C, "eth=1",
                    "tisub_no_such_image")
-    if "tisub_no_such_image.tar.gz" not in said:
-        raise Fail("the refusal does not name the tar.gz form: %r" % said)
+    if "tisub_no_such_image is not in" not in said:
+        raise Fail("the refusal does not say where it is looked for: %r"
+                   % said)
     wait_topo(C, False)
 
 
+def act_fetched():
+    """add of <IMG>_trixie, named as the images of the site are."""
+    with tempfile.TemporaryDirectory() as site:
+        os.mkdir(site + "/cnt_demo_bulk")
+        shutil.copy(TGZ, site + "/cnt_demo_bulk/%s_trixie.tar.gz" % IMG)
+        os.environ["CLOONIX_DOWNLOADS"] = "file://" + site
+        try:
+            r = cli("add", "cnt", C, "eth=1", IMG + "_trixie", ack=240)
+            must(r, "add of an image that the site has")
+            if "cloonix get %s_trixie" % IMG not in r.stdout:
+                raise Fail("the get is not shown: %r" % r.stdout)
+            wait_answer(C)
+            said = refused("an image that no site has", "add", "cnt", A,
+                           "eth=1", IMG + "x_trixie")
+            if "%sx_trixie is not in" % IMG not in said:
+                raise Fail("the refusal does not name it: %r" % said)
+        finally:
+            del os.environ["CLOONIX_DOWNLOADS"]
+    delete(C)
+
+
 def sub_targz_image():
+    if CNT_ROOTFS == "self_rootfs":
+        raise Skip("the image packed is the root of a container, on "
+                   "self_rootfs the whole toy")
     clean(*NAMES)
     rm_all_forms()
     try:
@@ -343,10 +441,13 @@ def sub_targz_image():
         act_dump_images()
         act_directory_first()
         act_stale_tree()
+        act_replaced_targz()
         act_stale_tmp()
         act_two_at_once()
+        act_deleted()
         act_corrupt()
         act_neither()
+        act_fetched()
     finally:
         clean(*NAMES)
         rm_all_forms()

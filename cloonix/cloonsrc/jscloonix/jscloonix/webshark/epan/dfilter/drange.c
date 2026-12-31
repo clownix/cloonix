@@ -311,11 +311,6 @@ drange_node_free_list(GSList* list)
     g_slist_free_full(list, g_free);
 }
 
-/* drange accessors */
-bool drange_has_total_length(drange_t * dr) { return dr->has_total_length; }
-int drange_get_total_length(drange_t * dr)     { return dr->total_length; }
-int drange_get_min_start_offset(drange_t * dr) { return dr->min_start_offset; }
-int drange_get_max_start_offset(drange_t * dr) { return dr->max_start_offset; }
 
 static void
 update_drange_with_node(drange_t *dr, drange_node *drnode)
@@ -334,15 +329,6 @@ update_drange_with_node(drange_t *dr, drange_node *drnode)
     }
 }
 
-/* drange mutators */
-void
-drange_prepend_drange_node(drange_t * dr, drange_node* drnode)
-{
-    if(drnode != NULL){
-        dr->range_list = g_slist_prepend(dr->range_list,drnode);
-        update_drange_with_node(dr, drnode);
-    }
-}
 
 void
 drange_append_drange_node(drange_t * dr, drange_node* drnode)
@@ -391,16 +377,3 @@ drange_tostr(const drange_t *dr)
 
     return g_string_free(repr, FALSE);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

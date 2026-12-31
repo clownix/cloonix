@@ -1,5 +1,5 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
-/* The exec pipe wire, read by the linux and windows cxp servers alike. */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* The exec pipe wire. */
 /* Wire format, both directions: */
 /* 4 bytes big endian length (opcode + payload), 1 opcode byte, payload */
 /* client -> guest                      guest -> client */
@@ -51,6 +51,8 @@
 /* The linux cxp server gives its KERR lines to the agent, which sends them
    to the host: one datagram a line. */
 #define UNIX_KERR_SOCK "/cloonixmnt/tmp/unix_cloonix_kerr_sock"
+
+int write_all(int fd, const void *buf, int len);
 
 /* Payloads are flat objects of a few keys: strstr parsing is enough. */
 void cxp_json_str(const char *body, const char *key, char *out, int outsz);

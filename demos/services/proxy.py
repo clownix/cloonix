@@ -68,27 +68,19 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, create_cnt, erase_net,
-    in_parallel, net_answers, parse_bytes_line, show, step, story, trace,
-    trace_ssh, wait_ready, unavailable,
-    needs_subuid)
+    ACK_FAST, CLOONIX, NET, capturable, cli, create_cnt, erase_net, failed,
+    guarded, in_parallel, needs_subuid, net_answers, parse_bytes_line, put,
+    ssh, step, story, tools_present, trace, unavailable, wait_ready)
 
 ROOTFS_CHOICES = ("proxy_trixie",)
 
 HISTORY = """\
-A reverse proxy ends the client's connection and opens its own, an idea
-as old as HTTP/1.1, RFC 2068 of 1997 by Roy Fielding and the others of
-the HTTP working group, whose Via and Host headers exist for it. HAProxy
-was started by Willy Tarreau in 2000 as a few hundred lines to spread
-load between servers and has been the event-driven proxy of most large
-sites since. nginx, the web server behind it, was written by Igor Sysoev
-from 2002 at Rambler, in Moscow, and published in October 2004.
-X-Forwarded-For was invented by the Squid developers in the 1990s and
-standardised late, as the Forwarded header of RFC 7239 in 2014.
+A reverse proxy ends the connection of the client and opens its own. Willy
+Tarreau started HAProxy in 2000 to spread load between servers; Igor Sysoev
+wrote nginx from 2002 at Rambler, in Moscow.
 
-Today: nearly every public web site is reached through a reverse proxy;
-HAProxy fronts GitHub, Reddit and Stack Overflow, and the health check shown
-here is what takes a dead server out of rotation without an operator.
+Today: nearly every public site is reached through one; its health check takes
+a dead server out with no operator.
 """
 
 CLI, LB, W1, W2 = "client", "haproxy", "web1", "web2"
@@ -107,51 +99,6 @@ GATEWAY = {W1: "10.2.0.1", W2: "10.2.0.1"}
 FRONT = "10.1.0.1"                       # what the client asks
 BACK = {W1: "10.2.0.11", W2: "10.2.0.12"}
 HEALTH_MS = 1000                         # how often a backend is checked
-
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
 
 def choose_rootfs():
     up, why = net_answers()
@@ -173,29 +120,10 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "proxy_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get proxy_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_proxy_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_proxy_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing"))
-
-def tools_present(node, *tools):
-    for t in tools:
-        r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node,
-                            "command -v %s >/dev/null 2>&1" % t],
-                           capture_output=True, stdin=subprocess.DEVNULL)
-        if r.returncode:
-            unavailable("%s has no %s: this is not the proxy image.\n"
-                     "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "proxy_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
-                     "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_proxy_trixie.sh"
-                     % (node, t))
 
 def address(node):
     for num, lan, addr in WIRING[node]:
@@ -722,35 +650,36 @@ def main():
             story("      haproxy adds the header to what it FORWARDS, and"
                   " nobody forwarded those.")
         story()
-    story("    from= is the same on every line: as far as tcp is concerned")
-    story("    every request came from the proxy, because it did. xff= is")
-    story("    the header haproxy added, and it is the only place the real")
-    story("    client survives. Turn option forwardfor off and a backend")
-    story("    log tells nothing about users.")
-    story()
 
     if not (ok_balanced and ok_failover):
-        sys.exit("\nsomething did not work,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+        failed("\nsomething did not work,"
+               " see the history"
+               "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+    else:
+        story("    from= is the same on every line: as far as tcp is concerned")
+        story("    every request came from the proxy, because it did. xff= is")
+        story("    the header haproxy added, and it is the only place the real")
+        story("    client survives. Turn option forwardfor off and a backend")
+        story("    log tells nothing about users.")
+        story()
 
     story("""
 the network is left up. Things to try:
 
   watch the two connections live, one on each lan, at the same time:
-    cloonix cli %s sniff client eth0 --dump
-    cloonix cli %s sniff haproxy eth1 --dump
+cloonix cli %s sniff client eth0 --dump
+cloonix cli %s sniff haproxy eth1 --dump
 
   stop BOTH backends and see what a proxy with nothing behind it says. It
   is a 503, and it comes from haproxy itself -- the client gets an answer
   from a machine that never had the page:
-    cloonix cli %s ssh web1 "nginx -s stop"
-    cloonix cli %s ssh web2 "nginx -s stop"
-    cloonix cli %s ssh client "curl -i http://%s/"
+cloonix cli %s ssh web1 "nginx -s stop"
+cloonix cli %s ssh web2 "nginx -s stop"
+cloonix cli %s ssh client "curl -i http://%s/"
 
   turn the forwarded header off and watch the backend logs lose the client:
-    cloonix cli %s ssh haproxy "sed -i /forwardfor/d /etc/haproxy/haproxy.cfg"
-    cloonix cli %s ssh haproxy "pkill haproxy; haproxy -D -f /etc/haproxy/haproxy.cfg"
+cloonix cli %s ssh haproxy "sed -i /forwardfor/d /etc/haproxy/haproxy.cfg"
+cloonix cli %s ssh haproxy "pkill haproxy; haproxy -D -f /etc/haproxy/haproxy.cfg"
 """ % (NET, NET, NET, NET, NET, FRONT, NET, NET))
 
-main()
+guarded(main, ALL)

@@ -38,13 +38,17 @@ def sub_fail_bad_images():
         refused("text qcow2", "add", "kvm", K, "ram=1024", "cpu=1", "eth=1",
                 QT)
         refused("file as rootfs", "add", "cnt", K, "eth=1", RF)
-        refused("missing added_disk", "add", "kvm", K, "ram=1024", "cpu=1",
-                "eth=1", "added_disk=tisub_no_such.img", KVM_ROOTFS)
-        # a name as long as the rpc carries: the refusal must fit its buffer
-        for opt in ("added_disk", "added_cdrom", "install_cdrom"):
-            refused("%s of 290 characters" % opt, "add", "kvm", K, "ram=1024",
-                    "cpu=1", "eth=1", "%s=%s.img" % (opt, "x" * 286),
-                    KVM_ROOTFS, says="not found")
+        if not no_kvm("the refusals beside a kvm image that exists"):
+            refused("missing added_disk", "add", "kvm", K, "ram=1024",
+                    "cpu=1", "eth=1", "added_disk=tisub_no_such.img",
+                    KVM_ROOTFS)
+            # a name as long as the rpc carries: the refusal must fit its
+            # buffer
+            for opt in ("added_disk", "added_cdrom"):
+                refused("%s of 290 characters" % opt, "add", "kvm", K,
+                        "ram=1024", "cpu=1", "eth=1",
+                        "%s=%s.img" % (opt, "x" * 286), KVM_ROOTFS,
+                        says="not found")
         # the same on the rootfs itself, the buffer the refusal is built in
         refused("kvm image of 289 characters", "add", "kvm", K, "ram=1024",
                 "cpu=1", "eth=1", "%s.qcow2" % ("x" * 283), says="at most")

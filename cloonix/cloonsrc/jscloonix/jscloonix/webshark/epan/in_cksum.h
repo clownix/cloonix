@@ -16,16 +16,16 @@ typedef struct {
 } vec_t;
 
 #define SET_CKSUM_VEC_PTR(vecelem, data, length) \
-	G_STMT_START { \
+	do { \
 		vecelem.ptr = (data); \
 		vecelem.len = (length); \
-	} G_STMT_END
+	} while (0)
 
 #define SET_CKSUM_VEC_TVB(vecelem, tvb, offset, length) \
-	G_STMT_START { \
+	do { \
 		vecelem.len = (length); \
 		vecelem.ptr = tvb_get_ptr((tvb), (offset), vecelem.len); \
-	} G_STMT_END
+	} while (0)
 
 uint16_t ip_checksum(const uint8_t *ptr, int len);
 uint16_t ip_checksum_tvb(tvbuff_t *tvb, int offset, int len);

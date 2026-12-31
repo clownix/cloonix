@@ -9,73 +9,8 @@ CNTREPO="http://10.117.0.1/alpine"
 ARCH="x86_64"
 MINIROOT_URL="${REPO}/releases/${ARCH}/alpine-minirootfs-latest-${ARCH}.tar.gz"
 # Disk geometry.
-DISK_SIZE_G=32
-P1_START=2048          # sectors
-P1_SECTORS=2048        # 1 MiB BIOS boot partition (ef02)
-P2_START=4096          # sectors
-SECTOR=512
-CORE_MAX=$((P1_SECTORS * SECTOR))
-# sbin is not on a normal user's PATH on Debian hosts.
-CHROOT=/usr/sbin/chroot
-[ -x ${CHROOT} ] || CHROOT=/sbin/chroot
-SGDISK=/usr/sbin/sgdisk
-[ -x ${SGDISK} ] || SGDISK=$(command -v sgdisk 2>/dev/null)
-MKFS=/usr/sbin/mkfs.ext4
-[ -x ${MKFS} ] || MKFS=$(command -v mkfs.ext4 2>/dev/null)
-CPATH="PATH=/usr/sbin:/usr/bin:/sbin:/bin"
-if [ -z "${CLOONIX_IN_USERNS}" ]; then
-  for t in wget unshare openssl qemu-img truncate dd od flock tar; do
-    command -v $t >/dev/null 2>&1 || { echo "ERROR: $t required"; exit 1; }
-  done
-  for t in "${CHROOT}" "${SGDISK}" "${MKFS}"; do
-    [ -n "$t" ] && [ -x "$t" ] || { echo "ERROR: missing $t"; exit 1; }
-  done
-  ${MKFS} -V 2>&1 | grep -qE 'mke2fs 1\.(4[3-9]|[5-9][0-9])' || \
-    echo "WARNING: mkfs.ext4 may be too old for -d (need e2fsprogs >= 1.43)"
-  wget -q --spider "${MINIROOT_URL}" || \
-    { echo "ERROR: ${MINIROOT_URL} not reachable"
-      echo "       run get_alpine.sh to mirror the minirootfs tarball,"
-      echo "       then check_www_links.sh to publish it"
-      exit 1; }
-  rm -f ${DISK} 2>/dev/null || true
-  if [ -e ${ROOTDIR} ]; then
-    if [ "${KEEP_TREE}" = "1" ]; then
-      echo "KEEP_TREE=1: reusing the existing tree in ${ROOTDIR}"
-    else
-      echo "removing previous tree ${ROOTDIR}"
-      # Built with --map-auto: apk chowns files to system accounts that land
-      # as high subuids the login user cannot unlink.
-      unshare --map-root-user --user --map-auto -- rm -rf ${ROOTDIR} 2>/dev/null || \
-        rm -rf ${ROOTDIR} 2>/dev/null || true
-      [ -e ${ROOTDIR} ] && { echo "ERROR: could not remove ${ROOTDIR}"; exit 1; }
-    fi
-  fi
-  if [ -e ${QCOW2} ]; then
-    echo "note: ${QCOW2} exists and will be replaced when the build succeeds"
-  fi
-  wget -q --spider ${REPO}/main/${ARCH}/ || \
-    { echo "${REPO}/main/${ARCH} not reachable"; exit 1; }
-  mkdir -p $(dirname ${ROOTDIR}) 2>/dev/null || true
-  # These builders must NOT run concurrently.
-  LOCKFILE=/var/lib/cloonix/bulk
-  mkdir -p ${LOCKFILE} 2>/dev/null; exec 9<${LOCKFILE}
-  if ! flock -n 9; then
-    echo "ERROR: another cloonix image build is already running."
-    echo "       These builders cannot run concurrently - wait for it to"
-    echo "       finish (the lock is held on ${LOCKFILE})."
-    exit 1
-  fi
-  export CLOONIX_IN_USERNS=1
-  exec unshare --map-root-user --user --map-auto --mount -- "$0" "$@"
-fi
-# uid 0 inside a private user+mount namespace from here on.
-set -e
-WK="${ROOTDIR}"
-for d in tmp/disk.img tmp/grubdir dev proc sys; do
-  umount -l ${WK}/${d} 2>/dev/null || true
-done
-rm -f ${WK}/tmp/disk.img 2>/dev/null || true
-rmdir ${WK}/tmp/grubdir 2>/dev/null || true
+. "$(dirname "$0")/disk_common.sh"
+disk_begin "${REPO}/main/${ARCH}/ ${MINIROOT_URL}" tar
 # STEP 1: unpack the minirootfs.
 if [ "${KEEP_TREE}" = "1" ] && { [ -x ${WK}/sbin/apk ] || [ -x ${WK}/usr/bin/apk ]; }; then
 echo "KEEP_TREE=1: skipping STEP 1 (tree already built)"
@@ -177,7 +112,12 @@ KERN+=" rootfstype=ext4"
 mkdir -p ${WK}/boot/grub
 # root= is a UUID again.
 cat > ${WK}/boot/grub/grub.cfg << EOF
-set timeout=1
+insmod keystatus
+if keystatus --shift; then
+  set timeout=-1
+else
+  set timeout=0
+fi
 set default=0
 insmod part_gpt
 insmod ext2
@@ -230,8 +170,9 @@ for i in mount-ro killprocs savecache; do
   ${CHROOT} ${WK} sh -c "${CPATH}; rc-update add ${i} shutdown" || \
     echo "WARNING: rc-update add ${i} shutdown failed"
 done
-# "networking" is deliberately NOT in this list.
-for i in hwclock modules sysctl hostname bootmisc syslog; do
+# "networking" is deliberately NOT in this list; "loopback" is: without it
+# lo stays down, and 127.0.0.1 is unreachable in the guest.
+for i in hwclock modules sysctl hostname bootmisc syslog loopback; do
   ${CHROOT} ${WK} sh -c "${CPATH}; rc-update add ${i} boot" || \
     echo "WARNING: rc-update add ${i} boot failed"
 done
@@ -282,63 +223,4 @@ for d in dev proc sys; do umount -l ${WK}/${d} 2>/dev/null || true; done
 rm -rf ${WK:?}/dev/* ${WK}/proc/* ${WK}/sys/* 2>/dev/null || true
 mkdir -p ${WK}/dev ${WK}/proc ${WK}/sys ${WK}/tmp
 rm -rf ${WK}/var/cache/apk/* 2>/dev/null || true
-rm -f ${DISK}
-truncate --size ${DISK_SIZE_G}G ${DISK}
-${SGDISK} --clear \
-  --new 1:${P1_START}:+1M --typecode=1:ef02 --change-name=1:'BIOS' \
-  --new 2:${P2_START}:-0  --typecode=2:8300 --change-name=2:'Linux' ${DISK}
-FS_SECTORS=$(( DISK_SIZE_G * 1024 * 1024 * 1024 / SECTOR - P2_START - 2048 ))
-FS_BLOCKS=$(( FS_SECTORS * SECTOR / 4096 ))
-${MKFS} -F -L cloonix -U ${FSUUID} -b 4096 \
-        -O ^orphan_file,^metadata_csum_seed \
-        -E offset=$(( P2_START * SECTOR )) \
-        -d ${WK} ${DISK} ${FS_BLOCKS}
-for d in dev proc sys; do
-  mountpoint -q ${WK}/${d} || mount --rbind /${d} ${WK}/${d}
-done
-mkdir -p ${WK}/tmp/grubdir
-mount -t tmpfs /tmp ${WK}/tmp/grubdir
-cp -f ${GDIR}/*.img ${WK}/tmp/grubdir/
-cp -f ${GDIR}/*.mod ${WK}/tmp/grubdir/ 2>/dev/null || true
-: > ${WK}/tmp/disk.img
-mount --bind ${DISK} ${WK}/tmp/disk.img
-set +e
-${CHROOT} ${WK} sh -c "${CPATH} ${BIOS_SETUP} \
-    --directory=/tmp/grubdir \
-    --device-map=/dev/null \
-    --skip-fs-probe \
-    /tmp/disk.img"
-RC=$?
-set -e
-umount ${WK}/tmp/disk.img 2>/dev/null || true
-rm -f ${WK}/tmp/disk.img
-umount ${WK}/tmp/grubdir 2>/dev/null || true
-rmdir ${WK}/tmp/grubdir 2>/dev/null || true
-for d in dev proc sys; do umount -l ${WK}/${d} 2>/dev/null || true; done
-[ ${RC} -eq 0 ] || { echo "ERROR: grub-bios-setup failed (rc=${RC})"; exit 1; }
-# Sanity: the MBR must carry the 0x55AA signature and the ef02 partition must
-# not be empty.
-SIG=$(dd if=${DISK} bs=1 skip=510 count=2 status=none | od -An -tx1 | tr -d ' \n')
-[ "${SIG}" = "55aa" ] || \
-  { echo "ERROR: boot signature missing (got ${SIG})"; exit 1; }
-EMB=$(dd if=${DISK} bs=${SECTOR} skip=${P1_START} count=1 status=none | \
-      od -An -tx1 | tr -d ' \n' | tr -d '0')
-[ -n "${EMB}" ] || \
-  { echo "ERROR: BIOS boot partition is empty, embedding did not happen"; exit 1; }
-echo "grub-bios-setup: MBR signature ok, core embedded at sector ${P1_START}"
-if [ -e ${QCOW2} ]; then mv -f ${QCOW2} ${QCOW2}.prev; fi
-qemu-img convert -O qcow2 -S 4k ${DISK} ${QCOW2}
-rm -f ${DISK}
-[ -e ${QCOW2}.prev ] && echo "previous image kept as ${QCOW2}.prev" || true
-echo "----------------------------------------------------------------"
-echo "qcow2 ready: ${QCOW2}"
-echo "rootfs UUID: ${FSUUID}"
-echo "kernel     : ${version}"
-echo "initramfs  : ${INITRD}"
-echo "core.img   : ${CORE_SIZE} bytes"
-if [ "${KEEP_TREE}" = "1" ]; then
-  echo "build tree kept in ${ROOTDIR} (KEEP_TREE=1)"
-else
-  rm -rf ${ROOTDIR}
-fi
-echo "----------------------------------------------------------------"
+disk_end

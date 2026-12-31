@@ -1,0 +1,19 @@
+# In a workflow of GitHub:  - uses: clownix/cloonix@master
+#                             with: {lab: my_lab}
+name: cloonix lab
+description: A network described by a lab.yml, made, tested and erased, with no root and no docker
+branding: {icon: share-2, color: green}
+inputs:
+  lab:
+    description: the directory of the lab.yml, or a lab that comes with cloonix
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: sh
+      # ubuntu closes the containers of a user
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+    - shell: sh
+      run: sh "${GITHUB_ACTION_PATH}/httpdoc/xdoc_user/ci/net_test.sh" "${LAB}"
+      env:
+        LAB: ${{ inputs.lab }}

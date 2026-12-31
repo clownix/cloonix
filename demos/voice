@@ -1,85 +1,452 @@
 # voice - what the Demo panel says when a demo starts, one line per demo,
 # in the order of demos/packages. A line is "<area>/<demo>.py  <phrase>".
-# The phrase is spoken as written: a word the voice reads wrong is spelled
-# for the ear (O S P F, system D). After a change: debug/demo_voice.py
+# "<area>/<demo>.py  act <n>  <phrase>" is said as the act n of the demo
+# starts: what it shows, what to watch. The phrase is spoken as written: a
+# word the voice reads wrong is spelled for the ear (O S P F, system D).
+# After a change: debug/demo_voice.py
 
 cloonix/cnt.py               Two containers on one lan, and a ping between them.
 cloonix/kvm.py               Two virtual machines on one lan, and a ping between them.
 
 cloonix/a2b.py               Wire with loss, delay and a rate limit done with the a 2 b.
+cloonix/a2b.py               act 1  A clean cable first. One packet is timed leaving one wire and arriving on the other: the method, before any finding.
+cloonix/a2b.py               act 2  One hundred milliseconds of delay each way. The round trip grows, and its two halves are measured apart, on the same packets.
+cloonix/a2b.py               act 3  One percent loss. Five hundred numbered packets go in, and the demo names those that never came out.
+cloonix/a2b.py               act 4  A rate cap, and traffic sent faster than it allows. The excess enters the cable and never leaves it.
+cloonix/sat.py               A satellite system in one item, the sat: a base and two vehicles.
+cloonix/sat.py               act 1  A vehicle pings the base. The satellite is crossed twice each way: half a second.
+cloonix/sat.py               act 2  In a star, two vehicles speak through the base: four crossings each way, one second.
+cloonix/sat.py               act 3  In a mesh, the satellite sends the burst of one vehicle straight to the other: a quarter of a second each way.
+cloonix/sat.py               act 4  A fade on the downlink of a vehicle. The gateway lowers its mod cod, and the pings go on.
+cloonix/lte.py               A cellular network in one item, the L T E: a cell, two phones and a server.
+cloonix/lte.py               act 1  The two phones switch on and attach to the network in a tenth of a second, each given its address.
+cloonix/lte.py               act 2  A phone pings the server: up the radio, through the core, down the radio, twenty milliseconds. Between the two phones, twice that.
+cloonix/lte.py               act 3  The translation of addresses turned off. The server reaches a phone at the address the network gave it.
+cloonix/lte.py               act 4  The air captured: every transport block, preamble and core message, a few hundred records a second.
+cloonix/nr.py                A 5G network in one item, the N R: a cell, two phones and a server.
+cloonix/nr.py                act 1  The two phones switch on, register with their identity hidden, and open their sessions, in a tenth of a second.
+cloonix/nr.py                act 2  A phone pings the server: up the radio, through the U P F, down the radio, about twenty milliseconds. Between the two phones, nearly twice that.
+cloonix/nr.py                act 3  The translation of addresses turned off. The server reaches a phone at the address its data network gave it.
+cloonix/nr.py                act 4  The air captured: every transport block, preamble and core message, a few hundred records a second.
 cloonix/snf.py               An interface can be spied upon.
+cloonix/snf.py               act 1  No filter. Three useful packets a second, lost among two thousand packets of noise.
+cloonix/snf.py               act 2  The noise refused by a filter. The filter runs in the switch: what it rejects is never sent to the capture at all.
+cloonix/snf.py               act 3  Only port 53. The beacons, now few enough to be read.
+cloonix/snf.py               act 4  Only ICMP. The pings, each with its sequence number.
+cloonix/cable.py             A cable cut under a ping, then mended. Dump reach shows which paths it broke.
+cloonix/tap.py               The host on a lan: a container, a tap, and the host answering through it.
+cloonix/tap.py               act 1  A ping to all the stations of the lan. The container answers itself, and the host answers through the tap.
+cloonix/tap.py               act 2  The container pings the host at its link-local address. The capture of the tap shows the neighbour solicitation, then the echoes.
+cloonix/tap.py               act 3  The tap deleted. Its interface leaves the host with it, and the pings get no answer.
 cloonix/nat.py               A guest reaches the host's internet through the nat item.
+cloonix/nat.py               act 1  The nat gives the guest its address, from a DHCP server that is not on the canvas: the nat itself.
+cloonix/nat.py               act 2  The way out: a name resolved through the host, a page fetched, and a ping to the internet.
+cloonix/nat.py               act 3  The other way round: a server on the loopback of the host, reached from inside the guest. This is how a local mirror serves a container.
+cloonix/nat.py               act 4  A second guest behind the first. The first one routes for it, then masquerades, and the nat serves both.
+cloonix/nat.py               act 5  A published port, as docker does it. Knocked from the host: refused, then answered once published, then refused again once removed.
 cloonix/c2c.py               Cloonix nets can be linked with c 2 c cables, one ping across three nets.
+cloonix/c2c.py               act 2  The c 2 c cables. Each one joins a lan of a cloonix server to a lan of another server, as one wire.
+cloonix/c2c.py               act 4  The ping crosses both c 2 c cables. Its time to live drops by one: it was routed once, in the middle net.
 cloonix/nginx.py             The host serves a page through a port going into a container.
+cloonix/nginx.py             act 3  The page asked from the host, with nothing published. The nat lets the guest out, never the host in: nothing answers.
+cloonix/nginx.py             act 4  The port published. The same request from the host now reaches nginx in the container.
+cloonix/nginx.py             act 5  The port moved, then removed, while nginx runs untouched: the publishing is done by cloonix alone.
 cloonix/mount.py             A directory of the host can be mounted inside a guest.
+cloonix/mount.py             act 1  Two options at creation: a host directory mounted inside the guest, and variables given to its first process.
+cloonix/mount.py             act 2  One image, two different variables: one image, two roles.
+cloonix/mount.py             act 3  One container writes, the other reads, the host lists: the three see the same directory.
+cloonix/mount.py             act 4  The host changes a configuration file of the guest, without touching its image.
+cloonix/mount.py             act 5  The containers deleted. The mounted directory survives on the host, the rest of what they wrote is gone.
 cloonix/limit.py             A container can have processor and memory limits capped.
+cloonix/limit.py             act 2  A cap put on a running container: a quarter of one core, and one hundred megabytes. Cloonix answers ok only once the kernel applies it.
+cloonix/limit.py             act 3  A busy loop in each. The capped container gets a quarter of a core, the other one a whole core.
+cloonix/limit.py             act 4  Three hundred megabytes asked for by each. The capped container is killed at one hundred, the other one gets them all.
+cloonix/limit.py             act 5  The cap lifted, and the kernel files say so.
 cloonix/systemd.py           A container can boot with system D as first process.
+cloonix/systemd.py           act 2  All three ping: on the network, an init changes nothing.
+cloonix/systemd.py           act 3  The difference, seen from inside: system D as process one with many processes, against a small init and a handful.
+cloonix/systemd.py           act 4  The cost on the host: each system D holds kernel watch instances, counted against one limit shared by all the containers.
 cloonix/cntwifi.py           Wifi between containers. Two containers with a radio each, and a ping over the air.
 cloonix/kvmwifi.py           Wifi between virtual machines. Two virtual machines with a radio each, and a ping over the air.
 cloonix/cntkvmwifi.py        Wifi between a container and a virtual machine. One radio each, and a ping over the air.
+cloonix/bt.py                Bluetooth between virtual machines. One advertises its name, the other scans and hears it, then nothing once far away.
+cloonix/bt_gatt.py           GATT over Bluetooth. One virtual machine serves a characteristic, the other connects, reads it, writes it and reads it back.
 
 switching/vlan.py            V lan. One trunk, two tags, two separate networks on one cable.
+switching/vlan.py            act 1  Two networks on one wire. Each frame carries a tag, ten or twenty, and only the interfaces of the same tag see each other.
+switching/vlan.py            act 2  Same subnet, different tag, and still no answer: the tag makes the network, not the address.
+switching/vlan.py            act 3  The tag read in the raw frame. A capture filter written for untagged frames misses these.
+switching/vlan.py            act 4  A router on a stick: one interface, both tags. The same ping arrives tagged ten and leaves tagged twenty.
 switching/stp.py             Spanning tree. Three bridges in a loop, and one port blocked.
+switching/stp.py             act 1  One wire between the two bridges: it works.
+switching/stp.py             act 2  A second wire makes a loop. With no spanning tree, one broadcast circles round and multiplies.
+switching/stp.py             act 3  Spanning tree on. A root bridge is elected, and one port is blocked to cut the loop.
+switching/stp.py             act 4  The working wire cut under a ping. The blocked port takes over, and the seconds of silence are counted.
 
 address/dhcp.py              DHCP. An address handed out across a relay.
+address/dhcp.py              act 1  A client with no address shouts on its own lan. The relay passes the request to the server, and writes in it which lan it came from.
+address/dhcp.py              act 2  The second client, the same server: the lan written by the relay picks the other pool of addresses.
+address/dhcp.py              act 3  Another client program, the same exchange: the protocol does not depend on who speaks it.
+address/dhcp.py              act 4  The lease file of the server: what it has handed out.
 address/ipv6.py              I P v 6. An address that nobody configured.
+address/ipv6.py              act 1  No router advertisement yet. Each host has only a link local address, made from its own mac, and no route out.
+address/ipv6.py              act 2  The router advertises its prefixes. Each host builds a global address by itself, and takes the router as its gateway. Nobody typed an address.
+address/ipv6.py              act 3  One host pings the address the other made for itself, through the router.
 address/dns.py               DNS. A name resolved, once routing is up.
+address/dns.py               act 1  A cold cache. The user asks its resolver, the resolver asks the top server, which answers with authority: the whole path, caught on the wire.
+address/dns.py               act 2  The same question again. The resolver answers from its cache, and the top server is not asked at all.
+address/dns.py               act 4  A name is enough: the user pings the far side by its name, across the O S P F routes.
 address/unbound.py           Unbound. A caching resolver.
+address/unbound.py           act 1  Name, then address, then connection: the client asks for a name, and reaches the machine at the address it got.
+address/unbound.py           act 2  The same question again, answered from the cache of Unbound.
+address/unbound.py           act 3  A name the server does not hold. With no recursion configured, Unbound refuses rather than invent an answer.
 address/knot.py              Knot DNS. An authoritative server, and a zone transfer.
+address/knot.py              act 1  The primary server answers for its zone, with authority.
+address/knot.py              act 2  The secondary is notified, and copies the whole zone from the primary. It now gives the same answers, though nobody gave it the zone.
+address/knot.py              act 3  The transfer caught on the wire: a zone transfer runs over TCP, where a lookup uses UDP.
 address/ntp.py               A client setting its clock from a N T P time server.
+address/ntp.py               act 1  The client finds the time server, and after a few polls selects it as its reference.
+address/ntp.py               act 2  The client is synchronised, and reports the small offset between the two clocks.
+address/ntp.py               act 3  On the wire, NTP is one request and one reply, on UDP port one two three.
 
 routing/frrspider.py         Sixty routers learn their routes through O S P F protocol by F R R routing open source.
+routing/frrspider.py         act 1  Each router gets one configuration file, every link in area zero. O S P F then floods the state of every link, and each router computes its route to every lan.
 routing/frrspider_bgp.py     Sixty routers learn their routes through B G P protocol by F R R routing open source.
+routing/frrspider_bgp.py     act 1  Each router is an autonomous system of its own, peering with its neighbours. B G P passes the routes from neighbour to neighbour, as between the providers of the internet.
 routing/frrmix.py            O S P F inside each site, B G P between the sites with F R R routing open source.
+routing/frrmix.py            act 1  Inside each system, O S P F carries only the links and the loopbacks. B G P runs between loopbacks, so a session survives a cut cable, and it carries the routes of the other systems.
 routing/bird.py              O S P F with routing daemon based on bird open source.
+routing/bird.py              act 1  The routers are addressed, but run no routing daemon: the far end cannot be reached.
+routing/bird.py              act 2  BIRD starts O S P F. The routers become neighbours, share the state of their links, and every router learns every lan. Now the ping crosses.
+routing/bird.py              act 3  The middle link is cut. O S P F floods the change. With no second path the far side is lost, and it comes back by itself once the link returns.
 routing/isis.py              I S I S. The link state protocol of the operators.
+routing/isis.py              act 1  I S I S runs directly on the links, not over I P. Every router computes its routes, and the traffic takes the cheaper, direct side.
+routing/isis.py              act 2  The direct side is cut. The routers flood the new state, compute again, and the traffic goes around, through the third router.
+routing/isis.py              act 3  The side is restored, and the direct path is taken again.
 routing/babel.py             Babel. A distance vector protocol that finds a new route.
+routing/babel.py             act 1  Babel converges. Of the two paths across the diamond, it picks one.
+routing/babel.py             act 2  The chosen path is cut. Babel moves the route to the other arm by itself, after a short gap.
+routing/babel.py             act 3  The link is restored, and the far side stays reachable.
 routing/batman.py            Batman. Four mesh nodes in a chain, seen as one interface.
+routing/batman.py            act 1  The two end nodes share no cable, yet reach each other. Batman forwards ethernet frames hop by hop, below I P.
+routing/batman.py            act 2  The table of each node: who it reaches, and through which neighbour.
+routing/batman.py            act 3  The middle node taken out. A chain has no spare path, so the two ends lose each other.
 
 security/tls.py              One page over http, then over https for TLS demo.
+security/tls.py              act 1  The page over plain HTTP. Its text is read directly in the bytes on the lan.
+security/tls.py              act 2  The same page over HTTPS. The client trusts the certificate of the server, and the text is no longer in the bytes.
+security/tls.py              act 3  The client now trusts another certificate, and refuses the server. Encryption with an unknown party protects nothing.
 security/wg.py               WireGuard. A tunnel where a peer is a key and a list of addresses.
+security/wg.py               act 1  No tunnel yet. The whole request is readable on every wire, the untrusted middle included.
+security/wg.py               act 2  WireGuard comes up. Its handshake is two messages, the last readable thing about this traffic.
+security/wg.py               act 3  The same request again. The two sites see the same packets as before, the middle sees only encrypted UDP.
+security/wg.py               act 4  What the two ends know and the middle does not: the key and the allowed addresses of each peer.
 security/openvpn.py          OpenVPN. A point to point tunnel with a shared key.
+security/openvpn.py          act 1  One shared key, copied to both ends. Each end gets a tunnel interface with a private address.
+security/openvpn.py          act 2  A ping through the tunnel. On the real wire it travels as one UDP flow, on port eleven ninety four, and no readable ICMP is left.
 security/tinc.py             Tinc. A mesh VPN whose nodes exchange keys.
+security/tinc.py             act 1  Each node makes its keys, and the nodes exchange their host files, the public key inside. The tunnel comes up.
+security/tinc.py             act 2  A ping over the V P N. On the real wire, only the UDP flow of tinc, on port 655.
 security/ipsec.py            IPsec. StrongSwan on one end, Libreswan on the other.
+security/ipsec.py            act 1  No protection yet: the ping between the two gateways is readable on the wire.
+security/ipsec.py            act 2  StrongSwan and Libreswan, two independent programs, negotiate I K E version two. They meet on the standard.
+security/ipsec.py            act 3  The same ping now travels as E S P, I P protocol fifty. The ICMP inside is no longer visible.
 
 security/nftables.py         Nftables. A stateful firewall that filters, masquerades and forwards.
+security/nftables.py         act 1  A stateful firewall. Replies to known connections pass, new ones from outside do not, and a counter on each rule says which one matched.
+security/nftables.py         act 2  Masquerade. The same connection seen on both sides of the firewall: inside with the address of the client, outside with the address of the firewall.
+security/nftables.py         act 3  A port forward back in. The connection tracking entry is what lets the replies find their way.
+security/nftables.py         act 4  That entry deleted in the middle of a connection, and the connection dies. Stateful means there is state, and this is where it lives.
 security/suricata.py         Suricata. A sensor that names the traffic it sees.
+security/suricata.py         act 2  A ping, and the first rule fires: the sensor names the traffic it saw.
+security/suricata.py         act 3  A web request with a suspicious path. The second rule matches on the content of the packet, not just its protocol.
 security/ebpf.py             e B P F. A program in the kernel that drops packets.
+security/ebpf.py             act 1  No program loaded: the ping is answered.
+security/ebpf.py             act 2  A small program, compiled from C, attached to the network card with X D P. The pings still arrive, and are dropped before the kernel stack sees them.
+security/ebpf.py             act 3  The program detached, and the pings are answered again: the drop was its doing.
 security/radius.py           Radius. The right password accepted, the wrong one rejected.
+security/radius.py           act 2  The client asks for alice with her right password, as a switch or an access point would. The server answers access accept.
+security/radius.py           act 3  The wrong password. The same protocol, the opposite verdict: access reject.
 security/arp.py              ARP poisoning. A machine put in the middle.
+security/arp.py              act 1  The victim learns the real mac address of its gateway.
+security/arp.py              act 2  The attacker sends one forged answer, and the victim believes it. Its traffic for the gateway now goes through the attacker: a machine in the middle.
+security/arp.py              act 3  A static entry pins the gateway to its real mac. The same forgery no longer moves it.
 
 services/proxy.py            A proxy. One request, two connections, and a health check.
+services/proxy.py            act 1  One request, caught on both lans: the client talks to the proxy, and the proxy opens its own connection to a server.
+services/proxy.py            act 2  Ten requests, shared in turn between the two servers.
+services/proxy.py            act 3  One server stopped. The health check notices within seconds, and every request goes to the other one; the client sees nothing.
+services/proxy.py            act 4  What each server logged. Without the forwarded header, every request would seem to come from the proxy.
 services/squid.py            Squid. A caching proxy, a hit, and a refused destination.
+services/squid.py            act 1  A page through the proxy, the first time: a miss, fetched from the origin server.
+services/squid.py            act 2  The same page again: a hit, served from the cache without asking the origin.
+services/squid.py            act 3  A forbidden destination. Squid refuses it, and the request never leaves the proxy.
 services/smtp.py             Mail. A message relayed from server to server.
+services/smtp.py             act 1  One message, from a person to a mailbox. The sending server asks DNS where the other domain receives its mail, then hands the message over in plain words, readable on the wire.
+services/smtp.py             act 4  The message, found in the mailbox where it landed.
 services/mqtt.py             MQTT. A broker for publish and subscribe.
+services/mqtt.py             act 1  The two displays connect to the broker and say which topics they want. None of them knows who else is there.
+services/mqtt.py             act 2  The sensor publishes once. One message reaches the broker, two leave it, one per subscriber.
+services/mqtt.py             act 3  A second topic: only the display that asked for the whole branch receives it.
+services/mqtt.py             act 4  A retained message. A display arriving later is told the last value at once.
 services/asterisk.py         Asterisk. A phone call set up, carried, and released.
+services/asterisk.py         act 1  The first call: asterisk answers by itself and plays a tone. The packet counters prove the audio flows both ways, not only the call set up.
+services/asterisk.py         act 2  The second call: asterisk finds the extension and connects the first phone to the second. Two calls, joined by one bridge.
+services/asterisk.py         act 3  A call watched on the wire: the invite arriving, then the bye sent by asterisk when it hangs up.
+services/hls.py              Adaptive video over H T T P: the picture follows the rate of the line.
+services/hls.py              act 1  A line of ten megabits: the player starts on the first rendition, measures its downloads, and climbs to seven hundred twenty p.
+services/hls.py              act 2  Two megabits: the player falls to four hundred eighty p, once the six seconds it holds are shown.
+services/hls.py              act 3  Six hundred forty kilobits: only two hundred forty p fits.
+services/hls.py              act 4  Ten megabits again: the player climbs back to seven hundred twenty p.
+services/dash.py             DASH and its manifest; then a video started across a satellite.
+services/dash.py             act 1  The manifest lists three representations of the same segments. On the ground, the first picture comes at once.
+services/dash.py             act 2  Across a geostationary satellite, each step of the start is a round trip of half a second, and the first picture comes seconds late.
+services/webrtc.py           A video call between two homes behind their boxes: I C E, STUN, then TURN.
+services/webrtc.py           act 1  The boxes keep the port of a machine: the checks of both sides open the way, and the video goes straight from box to box.
+services/webrtc.py           act 2  Symmetric boxes, a port for each flow: the address STUN gave leads nowhere, and no frame passes.
+services/webrtc.py           act 3  With TURN, each side gets an address on the relay, and the video goes through the server.
+services/live.py             A live stream of H L S, and how late its viewer is behind the camera.
+services/live.py             act 1  Segments of six seconds. Each is listed once closed: the viewer is six seconds behind at best.
+services/live.py             act 2  Segments of one second: the viewer one second behind, for six times more requests.
+services/live.py             act 3  The playlist is a window: it slides, and the first segments are gone from the server.
 
 availability/vrrp.py         VRRP. A gateway address moving to a standby router.
+availability/vrrp.py         act 1  Both routers run keepalived. The higher priority one is master, and holds the two shared gateway addresses. Its advertisements are on the wire every second.
+availability/vrrp.py         act 2  The cables of the master cut under a running ping. The backup misses three advertisements, takes the addresses, and tells the lan with a gratuitous ARP. The ping counts the outage.
+availability/vrrp.py         act 3  The cables of the first router mended. With the higher priority, it takes the addresses back.
 availability/cluster.py      A cluster. Corosync membership, and Pacemaker moving a service.
+availability/cluster.py      act 1  Corosync agrees on who is alive, Pacemaker decides where things run. It starts the floating service address on one node.
+availability/cluster.py      act 2  That node is put in standby, as if it had failed. Pacemaker moves the address to the other node.
+availability/cluster.py      act 3  The address answered all the way through: the service survived the loss of its node.
 
 switching/vxlan.py           V X lan. One lan carried over a routed core.
+switching/vxlan.py           act 1  The core is routed, and knows nothing of the subnet of the sites: the two hosts cannot reach each other.
+switching/vxlan.py           act 2  A V X lan interface on each edge. The two sites now share one layer two network, across the routed core.
+switching/vxlan.py           act 3  A broadcast from one site, carried across the core as a single unicast UDP datagram between the two edges.
 switching/ovn.py             O V N. One logical switch over two hosts.
+switching/ovn.py             act 1  O V N comes up: one controller, two hypervisors, and a Geneve tunnel between them.
+switching/ovn.py             act 2  One logical switch, defined once in a database, with a port on each hypervisor. The two ports ping through the tunnel.
+switching/ovn.py             act 3  The underlay of one hypervisor is cut. The overlay has no other path, and the logical switch is split.
 cloonix/phy.py               A real interface. Taken in by mac V lan, then absorbed.
+cloonix/phy.py               act 1  Each method is played inside a virtual machine running its own cloonix, so the cables of this host are not touched.
+cloonix/phy.py               act 3  Mac V lan: the interface stays in the machine, and cloonix gets a second one beside it, with a mac of its own.
+cloonix/phy.py               act 4  Absorb: cloonix takes the whole interface, and it disappears from the machine.
+cloonix/phy.py               act 5  The pings: the containers reach each other across the real wire, and the machine reaches its own mac V lan.
 cloonix/realnet.py           The real network. A guest placed on the real network.
+cloonix/realnet.py           act 1  The real network is played by a lan of the outer net, so the recipe runs without touching the cables of this host.
+cloonix/realnet.py           act 3  Inside the first virtual machine, its cable goes into a kernel bridge, and a cloonix server starts there.
+cloonix/realnet.py           act 4  The recipe: a container of the inner net, through a tap in that bridge, becomes one more station of the segment, and pings the other machine.
+cloonix/realnet.py           act 5  The ping seen from outside, on the wire of the other machine.
 watching/perf.py             Performance. Where the throughput goes.
+watching/perf.py             act 1  The path untouched: the full throughput, and the hops between the two ends.
+watching/perf.py             act 2  One hundred milliseconds of delay and nothing lost, yet the throughput collapses. TCP waits for its acknowledgements: the bandwidth delay product.
+watching/perf.py             act 3  A tiny loss alone, then loss with delay. Together they lower the throughput far more than each one alone.
+watching/perf.py             act 4  A rate limit and two flows at once. The sniffer counts what really crossed, against what the senders claim.
 
 wifi/cnt_wpa2.py             W P A 2 between containers. An access point, two stations, and a station moved to another air.
+wifi/cnt_wpa2.py             act 2  Host A P D turns the radio of one container into an access point.
+wifi/cnt_wpa2.py             act 3  The two others scan, and hear it: the air is shared.
+wifi/cnt_wpa2.py             act 4  They join with W P A 2, get their addresses, and ping.
+wifi/cnt_wpa2.py             act 6  One station put on a second air, where the access point cannot be heard, then back. An air is plugged like a lan.
 wifi/cnt_open.py             An open wifi between containers. Every frame can be read on the air.
+wifi/cnt_open.py             act 1  The access point is host A P D, the station W P A supplicant. No password, no encryption.
+wifi/cnt_open.py             act 2  The air captured during a ping. On an open network, every frame can be read by anyone on the channel.
+wifi/cnt_walk.py             A station walking away from its access point. The signal falls with the distance, the rate with the signal.
+wifi/cnt_walk.py             act 1  Both placed on the map of the net, five metres apart. The station joins.
+wifi/cnt_walk.py             act 2  The station placed farther and farther. Watch the signal in decibel milliwatts, and the rate that gets through.
+wifi/cnt_walk.py             act 3  The station rides away at eighteen kilometres an hour, until no frame reaches the access point.
+wifi/cnt_walk.py             act 4  Back at five metres, it joins its access point again.
 wifi/cnt_wpa3.py             W P A 3 between containers. The S A E exchange, then only encrypted frames on the air.
+wifi/cnt_wpa3.py             act 2  The station joins. First S A E, where each password guess costs a live exchange, then the four way handshake of W P A 2.
+wifi/cnt_wpa3.py             act 3  A ping on the air: the frames are there, their content is not readable.
 wifi/cnt_bridge.py           A container access point bridging the air to a cable, one subnet for both.
+wifi/cnt_bridge.py           act 1  The access point puts its radio and its cable in one bridge, as a home box does: one subnet for both.
+wifi/cnt_bridge.py           act 2  The station pings the server on the cable. The frames cross the air as wifi, then the cable as ethernet.
 wifi/cnt_roaming.py          One network, two cells, containers. A station moves, and keeps its address.
+wifi/cnt_roaming.py          act 1  Two access points, the same network name and key, each in a cell of its own. The station starts in the first cell.
+wifi/cnt_roaming.py          act 2  The station is moved to the second cell. It loses the first access point, finds the second, and keeps its address.
 wifi/cnt_mesh.py             A wifi mesh of containers. Three radios relaying for each other, no access point.
+wifi/cnt_mesh.py             act 1  Each radio becomes a point of the same mesh. With no access point, they find each other, form peer links, and relay frames for one another.
+wifi/cnt_v2x.py              Two cars telling each other where they are, over the wifi of the cars, eight O two eleven P.
+wifi/cnt_v2x.py              act 1  Both cars parked fifty metres apart. Each sends a cooperative awareness message twice a second, and each hears the other.
+wifi/cnt_v2x.py              act 2  Car one drives away at ninety kilometres an hour. Its messages carry its speed and its heading, then stop reaching car two beyond about two hundred and fifty metres.
+wifi/cnt_v2x.py              act 3  Car one turns back. Its messages reach car two again, with nothing to join first.
+wifi/cnt_denm.py             A warning of a stopped car, carried to the cars behind by the cars between.
+wifi/cnt_denm.py             act 1  Car one is stopped and repeats a warning every second. Car three, four hundred metres away, never hears car one, yet gets its warning through car two.
+wifi/cnt_denm.py             act 2  Car two drives away. No car carries the warning any more, and car three no longer hears it.
+wifi/cnt_denm.py             act 3  Car three drives toward the stopped car, and hears its warning straight from it at about two hundred and fifty metres.
+wifi/cnt_drone.py            A drone of ArduPilot flown over wifi by its ground station, the map following it.
+wifi/cnt_drone.py            act 1  The copter checks its sensors and waits for a good position. Then the ground station arms it, and it takes off to fifteen metres.
+wifi/cnt_drone.py            act 2  Sent four hundred metres east. The wifi fades out, the copter hears no ground station for five seconds, and comes back home by itself.
+wifi/cnt_drone.py            act 3  Back in reach, the station joins again. The copter lands where it took off, and disarms.
 wifi/kvm_wpa2.py             W P A 2 between virtual machines. An access point, two stations, and a station moved to another air.
+wifi/kvm_wpa2.py             act 2  Host A P D turns the radio of one virtual machine into an access point.
+wifi/kvm_wpa2.py             act 3  The two others scan, and hear it: the air is shared.
+wifi/kvm_wpa2.py             act 4  They join with W P A 2, get their addresses, and ping.
+wifi/kvm_wpa2.py             act 6  One station put on a second air, where the access point cannot be heard, then back. An air is plugged like a lan.
 wifi/kvm_open.py             An open wifi between virtual machines. Every frame can be read on the air.
+wifi/kvm_open.py             act 1  The access point is host A P D, the station W P A supplicant. No password, no encryption.
+wifi/kvm_open.py             act 2  The air captured during a ping. On an open network, every frame can be read by anyone on the channel.
+wifi/kvm_walk.py             A station of a virtual machine walking away from its access point. The signal falls with the distance, the rate with the signal.
+wifi/kvm_walk.py             act 1  Both placed on the map of the net, five metres apart. The station joins.
+wifi/kvm_walk.py             act 2  The station placed farther and farther. Watch the signal in decibel milliwatts, and the rate that gets through.
+wifi/kvm_walk.py             act 3  The station rides away at eighteen kilometres an hour, until no frame reaches the access point.
+wifi/kvm_walk.py             act 4  Back at five metres, it joins its access point again.
 wifi/kvm_wpa3.py             W P A 3 between virtual machines. The S A E exchange, then only encrypted frames on the air.
+wifi/kvm_wpa3.py             act 2  The station joins. First S A E, where each password guess costs a live exchange, then the four way handshake of W P A 2.
+wifi/kvm_wpa3.py             act 3  A ping on the air: the frames are there, their content is not readable.
 wifi/kvm_bridge.py           A virtual machine access point bridging the air to a cable, one subnet for both.
+wifi/kvm_bridge.py           act 1  The access point puts its radio and its cable in one bridge, as a home box does: one subnet for both.
+wifi/kvm_bridge.py           act 2  The station pings the server on the cable. The frames cross the air as wifi, then the cable as ethernet.
 wifi/kvm_roaming.py          One network, two cells, virtual machines. A station moves, and keeps its address.
+wifi/kvm_roaming.py          act 1  Two access points, the same network name and key, each in a cell of its own. The station starts in the first cell.
+wifi/kvm_roaming.py          act 2  The station is moved to the second cell. It loses the first access point, finds the second, and keeps its address.
 wifi/kvm_mesh.py             A wifi mesh of virtual machines. Three radios relaying for each other, no access point.
+wifi/kvm_mesh.py             act 1  Each radio becomes a point of the same mesh. With no access point, they find each other, form peer links, and relay frames for one another.
+wifi/kvm_v2x.py              Two cars of virtual machines telling each other where they are, over the wifi of the cars, eight O two eleven P.
+wifi/kvm_v2x.py              act 1  Both cars parked fifty metres apart. Each sends a cooperative awareness message twice a second, and each hears the other.
+wifi/kvm_v2x.py              act 2  Car one drives away at ninety kilometres an hour. Its messages carry its speed and its heading, then stop reaching car two beyond about two hundred and fifty metres.
+wifi/kvm_v2x.py              act 3  Car one turns back. Its messages reach car two again, with nothing to join first.
+wifi/kvm_denm.py             A warning of a stopped car, carried to the cars behind by the cars between, each car a virtual machine.
+wifi/kvm_denm.py             act 1  Car one is stopped and repeats a warning every second. Car three, four hundred metres away, never hears car one, yet gets its warning through car two.
+wifi/kvm_denm.py             act 2  Car two drives away. No car carries the warning any more, and car three no longer hears it.
+wifi/kvm_denm.py             act 3  Car three drives toward the stopped car, and hears its warning straight from it at about two hundred and fifty metres.
+wifi/kvm_drone.py            A drone of ArduPilot in a virtual machine, flown over wifi by its ground station, the map following it.
+wifi/kvm_drone.py            act 1  The copter checks its sensors and waits for a good position. Then the ground station arms it, and it takes off to fifteen metres.
+wifi/kvm_drone.py            act 2  Sent four hundred metres east. The wifi fades out, the copter hears no ground station for five seconds, and comes back home by itself.
+wifi/kvm_drone.py            act 3  Back in reach, the station joins again. The copter lands where it took off, and disarms.
 wifi/cntkvm_home.py          A home box. A virtual machine access point gives a container and a virtual machine their address over the air.
+wifi/cntkvm_home.py          act 1  A virtual machine plays the home box: its radio and its cable in one bridge, W P A 2 on the air, and a DHCP server on the cable.
+wifi/cntkvm_home.py          act 3  Both stations ask for an address. The answer comes from the cable, through the bridge, over the air.
+wifi/cntkvm_home.py          act 4  The stations ping each other across the air, and the server across the bridge.
 wifi/cntkvm_enterprise.py    W P A 2 Enterprise. A login per user, checked by a radius server, for a container and a virtual machine.
+wifi/cntkvm_enterprise.py    act 1  Enterprise wifi: no shared password, a login per user. The access point knows no password, it passes each login to a RADIUS server on the cable.
+wifi/cntkvm_enterprise.py    act 2  Alice and Bob log in, and get their keys. Mallory gives a wrong password, and never gets one.
+wifi/cntkvm_enterprise.py    act 3  The two users let in ping each other.
 wifi/cntkvm_roaming.py       One network, two cells, a container access point and a virtual machine access point. The station keeps its address.
+wifi/cntkvm_roaming.py       act 1  Two cells with the same name and key. One access point is a container, the other a virtual machine.
+wifi/cntkvm_roaming.py       act 2  A ping runs without a stop while the station moves to the other cell. Roaming happens at layer two: I P sees only a short gap.
 wifi/cntkvm_monitor.py       Listening to the air. A virtual machine in monitor mode reads an open network, and not a W P A 2 one.
+wifi/cntkvm_monitor.py       act 1  An open network. The listener, a radio in monitor mode, reads the ping itself.
+wifi/cntkvm_monitor.py       act 2  The same network with W P A 2. The listener still sees every frame, its addresses, its length and its timing, but not one byte of content.
 
-freebsd.py                   FreeBSD. A BSD guest running the cloonix agent.
-windows.py                   Windows. A Windows guest, with virtio drivers from an added disc.
-cisco.py                     Cisco. A Cisco router driven through its serial console.
+satellite/broadcast.py       One programme sent once by satellite, and received by every home of the beam.
+satellite/broadcast.py       act 1  The studio broadcasts twenty packets. The gateway sends each one once, and the four homes receive them all.
+satellite/broadcast.py       act 2  The same programme, sent home by home. Four copies of each packet: the satellite carries four times the bytes.
+satellite/broadcast.py       act 3  A storm over the fourth home. Its mod cod falls, a frame for all takes the lowest mod cod of the beam, and every home still receives.
+satellite/broadcast.py       act 4  A deeper storm. The fourth home is below the most robust mod cod and receives nothing. The three others receive everything.
+satellite/internet.py        A home on the internet by satellite, from the geostationary orbit down to a low orbit.
+satellite/internet.py        act 1  Geostationary orbit, thirty six thousand kilometres up. Half a second for a ping, and about ten round trips of T C P for a file of one megabyte.
+satellite/internet.py        act 2  Bandwidth on demand. After a silence, a packet waits for the request of its terminal and the grant of the gateway. A stream rides the grant.
+satellite/internet.py        act 3  Medium orbit, eight thousand kilometres up. A ping in a hundred and forty milliseconds.
+satellite/internet.py        act 4  Low orbit, five hundred and fifty kilometres up. A ping in forty milliseconds, and the same file many times faster.
+satellite/leo.py             The pass of a low orbit satellite over a home, then the gap of its handover to the next one.
+satellite/leo.py             act 1  Ten pings a second over a pass. The round trip falls from sixty milliseconds at the horizon to forty at the zenith, and rises again. At the handover, the pings of half a second are lost.
+satellite/leo.py             act 2  A download across a handover. Nothing for more than half a second, then a burst. The server retransmits: its timer expired inside the gap.
+satellite/rain.py            A storm over one terminal, and the mod cod following its carrier to noise ratio.
+satellite/rain.py            act 1  Clear sky. Both villages receive in thirty two A P S K nine tenths, the most efficient mod cod.
+satellite/rain.py            act 2  A storm cell crosses one village, with no margin. The mod cod follows the reports late, and the frames sent while the fade deepens are lost.
+satellite/rain.py            act 3  The same storm, with a margin of three decibels. No frame is lost, and the rate in clear sky is lower: the price of the margin.
+satellite/rain.py            act 4  A storm too deep. Below the most robust mod cod, the link is down until the rain stops.
+satellite/priorities.py      A voice beside a download over a satellite. Its D S C P read by the gateway, then a mod cod of its own.
+satellite/priorities.py      act 1  A narrow carrier filled by a download. Every ping waits behind it, seconds, the voice mark of the pings not read.
+satellite/priorities.py      act 2  D S C P on at the gateway. The pings marked E F are served first and cross in six hundred milliseconds, the others still wait.
+satellite/priorities.py      act 3  A tenth of the carrier in Q P S K one half for E F, and storms on the home. The plain pings are lost at each storm until the mod cod follows, the voice never.
+satellite/scpc.py            A news truck on a carrier of its own, beside a home that shares the slots of the satellite.
+satellite/scpc.py            act 1  The truck on demand assignment, nothing reserved. A ping after a silence waits for the request of its terminal and the grant of the gateway: one to two seconds.
+satellite/scpc.py            act 2  The truck on a carrier of its own. Nothing to ask for: every ping crosses in five hundred and twenty milliseconds.
+satellite/scpc.py            act 3  The return band of the gateway, fewer slots by the carrier of the truck. The home still pings on the rest.
+satellite/sensors.py         Pipeline sensors sending their readings over Slotted Aloha, with no slot reserved.
+satellite/sensors.py         act 1  A quiet sky. Each well publishes a reading in M Q T T, in slots drawn at random, each packet sent twice.
+satellite/sensors.py         act 2  A busy sky, with D S A. The replicas collide with those of other terminals, and the wells send again and again.
+satellite/sensors.py         act 3  The same sky, with C R D S A. The gateway removes the replica of each packet it decodes, and the collisions resolve.
+satellite/regions.py         Two beams of one satellite, joined on the ground or switched on board.
+satellite/regions.py         act 1  A bent pipe. North to south goes down to a gateway, across the ground and up again: a second for a ping.
+satellite/regions.py         act 2  Switching on board. The satellite decodes each frame and sends it into the beam of its destination: half a second, and nothing on the ground.
+satellite/regions.py         act 3  The southern gateway beyond the horizon, reached through a link between satellites: eighty milliseconds more to the south.
+
+cellular/radio.py            One phone moved around its cell. Its signal, its channel quality and its rate.
+cellular/radio.py            act 1  The phone at a hundred, a thousand, then two thousand metres of its cell. The signal falls, the channel quality falls with it, and the rate.
+cellular/radio.py            act 2  The phone in a car, its signal fading seventy times a second. The channel quality moves, H A R Q sends again what the fades took, and the rate falls to half.
+cellular/radio.py            act 3  A second cell on the same frequency, empty, then full. Its interference lowers the signal to interference ratio of the phone, and its rate.
+cellular/radio.py            act 4  Twenty megahertz instead of ten: the rate doubles. Two layers on two antennas: it doubles again.
+cellular/sectors.py          One mast, three cells on one band. All around, then in three sectors.
+cellular/sectors.py          act 1  Three cells all around the same mast, two of them full. The phone hears their interference twice as loud as its own cell, and its rate falls to a few megabits.
+cellular/sectors.py          act 2  The three cells turned into sectors, pointing a hundred and twenty degrees apart. The two full ones now point away from the phone, and its rate comes back, on the same band.
+cellular/sectors.py          act 3  The phone drives north past the mast. It leaves the sector of the first cell for the sector of the second, a handover between two cells of one site, and no ping lost.
+cellular/handover.py         A car between two cells. A handover, a late one, then none.
+cellular/handover.py         act 1  The car drives toward the second cell. Three decibels better for half a second: the handover, and no ping lost.
+cellular/handover.py         act 2  Back toward the first cell, with six decibels and more than a second to trigger. The handover comes late, near the edge, and still gets through.
+cellular/handover.py         act 3  Handovers off. The signal of the old cell sinks, the radio link fails, and the phone connects again to the new cell. Pings are lost for a second.
+cellular/idle.py             A phone at rest. Released by its cell, woken by itself, then paged by the network.
+cellular/idle.py             act 1  Three seconds without a packet: the cell releases the phone. It keeps its address and its registration.
+cellular/idle.py             act 2  The laptop pings from idle. The first reply waits for a connection and a service request, a hundred milliseconds, the next ones go straight.
+cellular/idle.py             act 3  The server pings the phone at rest. The core holds the packet and pages the phone, which answers at its next paging occasion, within a second and a half.
+cellular/idle.py             act 4  The phone switched off. It detaches, and what the server sends it is dropped. Switched on, it attaches again.
+cellular/backhaul.py         A village of two cells whose core is behind a geostationary satellite.
+cellular/backhaul.py         act 1  The phone switched off and on. Its attach crosses the satellite six times, seconds longer than with fibre.
+cellular/backhaul.py         act 2  Five pings through the hop: six hundred milliseconds.
+cellular/backhaul.py         act 3  The phone at rest, paged by the network. The paging, the service request and the bearer each cross the satellite before the packet: two or three seconds.
+cellular/backhaul.py         act 4  A car toward the second cell. The handover request crosses the satellite before the command: the handover comes later, and no ping is lost.
+cellular/bearer.py           A call beside a download. On the default bearer, then on a bearer of its own, Q C I one.
+cellular/bearer.py           act 1  The call alone, then beside a download faster than the cell. One bearer, one queue: the voice waits behind the download, and much of it is lost.
+cellular/bearer.py           act 2  A dedicated bearer for the voice ports, opened at the attach. Its own queue, served first: beside the same download, the call keeps the delay it had alone.
+cellular/dualstack.py        Two phones of I P v 4 and I P v 6. A slash sixty four for each, and no N A T.
+cellular/dualstack.py        act 1  A P D N of I P v 4 only. The laptop reaches the server through the N A T, and has no I P v 6 route out of its lan.
+cellular/dualstack.py        act 2  I P v 6 on, the phones attach again with both stacks. Each gets its own slash sixty four, the laptop builds its address in it, and the server pings it back at that address.
+cellular/dualstack.py        act 3  One laptop pings the other, in the slash sixty four of the second phone, turned at the P G W.
+cellular/phone.py            One phone, two radios. Its wifi at home, the cell outside, and one Multipath T C P transfer on both.
+cellular/phone.py            act 1  At home. One transfer, two subflows, one from each address of the phone. The wifi carries the bytes.
+cellular/phone.py            act 2  The phone walks away at eighteen kilometres an hour. The wifi fades and is lost, the cell takes the transfer, and it never stops.
+cellular/phone.py            act 3  Back home, plain T C P on the wifi, the same walk. The connection is bound to the address of the wifi, and dies with it.
+cellular/drone.py            A drone of ArduPilot flown over the cell, then high above the roofs.
+cellular/drone.py            act 1  The ground station arms the copter through the cell, and it takes off to fifteen metres.
+cellular/drone.py            act 2  Sent six hundred metres east. The cell carries its telemetry where its wifi was lost, with a handover to the second mast on the way.
+cellular/drone.py            act 3  Up to a hundred and twenty metres. Above the roofs every mast is in sight: the signal of its cell gets stronger, but the other masts interfere, and the S I N R falls.
+cellular/drone.py            act 4  Back down to fifteen metres, the S I N R comes back. Then the copter flies home by itself, and lands.
+
+5g/registration.py           The identity of a phone on the air: the I M S I of 4G in clear, the S U P I of 5G hidden.
+5g/registration.py           act 1  An L T E phone attaches. Its first message carries its I M S I in clear: whoever listens to the cell reads who the phone is.
+5g/registration.py           act 2  A 5G phone registers twice. Its identity is enciphered with a key drawn for each message: two registrations, two different S U C I.
+5g/registration.py           act 3  The null scheme of the test networks: the identity in clear again, inside the S U C I.
+5g/registration.py           act 4  The profile B: the same protection, on another elliptic curve, the P 256 of NIST.
+5g/numerology.py             The numerology of 5G: the spacing of the subcarriers, and the length of a slot.
+5g/numerology.py             act 1  Thirty kilohertz between the subcarriers: slots of half a millisecond, and a ping of about twenty milliseconds.
+5g/numerology.py             act 2  Fifteen kilohertz, the spacing of L T E: slots of one millisecond, and the ping about thirty milliseconds.
+5g/numerology.py             act 3  Thirty kilohertz again, on forty megahertz: the resource blocks back, twice as wide, and the short ping.
+5g/slicing.py                Two slices of one 5G cell: broadband for the phones, low latency for the machines.
+5g/slicing.py                act 1  Each phone asks for its slice at its registration, and gets the data network of that slice, its own addresses and its own quality of service.
+5g/slicing.py                act 2  Each laptop reaches the server of its own slice, through the U P F of its data network.
+5g/slicing.py                act 3  The session of each phone, read on the air: its slice, its data network, and its flows.
+5g/tdd.py                    One channel for both ways in turn: the slots of 5G in the band n seventy eight.
+5g/tdd.py                    act 1  The band n seventy eight, three slots down, a special one, one slot up, every two and a half milliseconds. The download gets nearly four fifths of the time.
+5g/tdd.py                    act 2  Seven slots down, a special one, two up, every five milliseconds. The same shares, and a longer ping: a packet waits longer for its slot up.
+5g/tdd.py                    act 3  One slot down, a special one, three up. The upload is multiplied, the download about halved.
+5g/beams.py                  The beams of a 5G cell: a phone at the edge of the cell gets a beam of its own.
+5g/beams.py                  act 1  One beam: the cell sends all round. At the edge, beside a busy neighbour, the signal barely rises over the interference.
+5g/beams.py                  act 2  Eight beams: the phone reports its best one, and its data come on it. Eight decibels more, the download multiplied.
+5g/beams.py                  act 3  A car passing the mast: its beam follows it, switched every few seconds, and no ping is lost.
+5g/mmwave.py                 The millimetre waves of 5G: twenty six gigahertz, a wide channel, and a wall that stops them.
+5g/mmwave.py                 act 1  The mid band, n seventy eight: fifty megahertz, slots of half a millisecond.
+5g/mmwave.py                 act 2  The cell moves to n two fifty eight: one hundred megahertz, sixty four beams, slots of an eighth of a millisecond. The ping shorter, the download multiplied.
+5g/mmwave.py                 act 3  Indoors: behind glass, twenty decibels lost; behind concrete, the link is gone. Back on the mid band, the same phone is served.
+5g/xn.py                     The handover of 5G: from cell to cell over the X N interface.
+5g/xn.py                     act 1  A car drives from one cell to the other. The first cell asks the second over X N, hands the phone over, forwards its packets, and the core switches the path. No ping is lost.
+5g/xn.py                     act 2  The same drive back, between two cells of millimetre waves on sixty four beams, and again no ping is lost.
+5g/inactive.py               R R C inactive: a phone asleep that its cell still knows.
+5g/inactive.py               act 1  Idle between its packets: each first packet waits for a service request through the core.
+5g/inactive.py               act 2  Inactive between its packets: the cell kept the context, the phone resumes in one exchange, and its first packet comes sooner.
+5g/inactive.py               act 3  The server pings the sleeping phone: its cell pages it alone, and the core is not asked.
+5g/inactive.py               act 4  Carried asleep to the second cell, out of its area: the phone tells it, is set up there, and goes back to sleep.
+5g/nsa.py                    The first 5G: a 5G cell beside an L T E cell, and a phone on both radios at once.
+5g/nsa.py                    act 1  The phone on L T E alone: its ping and its download.
+5g/nsa.py                    act 2  The phone reports the 5G cell. The L T E cell adds it over X 2, and the core moves the data there: the download grows.
+5g/nsa.py                    act 3  The 5G leg is lost. The data comes back to L T E, and the phone stays connected. Near the mast again, the 5G cell is added again.
+tracking/ais.py              Two ships and a coast station. A I S on V H F, heard as far as forty kilometres.
+tracking/ais.py              act 1  The coast station decodes both ships. Their M M S I, their places, the ferry under way at ten knots, the tug at anchor.
+tracking/ais.py              act 2  The ferry turns east at twenty knots, and its next report says so.
+tracking/ais.py              act 3  The ferry forty five kilometres away, beyond the V H F of the coast. Only the tug is heard.
+tracking/adsb.py             Two aircraft and a ground station. A D S B on ten ninety megahertz, heard as far as the radio horizon.
+tracking/adsb.py             act 1  The airliner, decoded by readsb. Its callsign, its altitude, its speed, its track and its place.
+tracking/adsb.py             act 2  The second aircraft takes off and climbs eight metres a second, sixteen hundred feet a minute.
+tracking/adsb.py             act 3  The airliner descends. Below some three hundred metres the earth is between it and the ground station, and readsb hears it no more.

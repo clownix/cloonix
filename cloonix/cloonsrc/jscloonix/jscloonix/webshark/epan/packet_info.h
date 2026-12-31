@@ -32,8 +32,6 @@ struct conversation_element;
 
 /* Link direction */
 #define LINK_DIR_UNKNOWN    -1
-#define P2P_DIR_UL  0
-#define P2P_DIR_DL  1
 
 /*
  * Presence flags.
@@ -47,8 +45,6 @@ typedef struct _packet_info {
   uint32_t num;                      /**< Frame number */
   nstime_t abs_ts;                  /**< Packet absolute time stamp */
   nstime_t rel_ts;                  /**< Relative timestamp (yes, it can be negative) */
-  nstime_t rel_cap_ts;              /**< Relative timestamp from capture start (might be negative for broken files) */
-  bool rel_cap_ts_present;      /**< Relative timestamp from capture start valid */
   frame_data *fd;
   union wtap_pseudo_header *pseudo_header;
   wtap_rec *rec;                    /**< Record metadata */
@@ -163,16 +159,3 @@ typedef struct _packet_info {
 /** @} */
 
 #endif /* __PACKET_INFO_H__ */
-
-/*
- * Editor modelines
- *
- * Local Variables:
- * c-basic-offset: 2
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * ex: set shiftwidth=2 tabstop=8 expandtab:
- * :indentSize=2:tabSize=8:noTabs=true:
- */

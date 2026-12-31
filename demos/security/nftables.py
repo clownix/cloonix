@@ -78,25 +78,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, Tap, answers, check_net, create, erase_net, in_parallel, place, put,
-    run, ssh, step, story, wait_exists, unavailable, guarded)
+    NET, answers, check_net, create, erase_net, failed, guarded,
+    in_parallel, place, put, run, ssh, step, story, Tap, unavailable,
+    wait_exists)
 
 ROOTFS_CHOICES = ("nft_trixie",)
 
 HISTORY = """\
-Packet filtering in linux was rewritten three times by the same
-community: ipfwadm, then ipchains by Rusty Russell in 1998, then the
-netfilter framework and iptables, by Rusty Russell and Harald Welte, in
-kernel 2.4 of 2001. nftables is the fourth: Patrick McHardy presented
-it in 2008 as one virtual machine in the kernel replacing the separate
-ip, ip6, arp and ethernet tables, it was merged in kernel 3.13 in
-January 2014, and Pablo Neira Ayuso leads the netfilter project that
-maintains it. Connection tracking, the state seen here, dates from the
-iptables generation.
+Linux had ipfwadm, then ipchains by Rusty Russell in 1998, then iptables in
+2001, with the tracking of connections. Patrick McHardy presented nftables in
+2008, one machine in the kernel for all the tables; it has been in linux since
+2014, and Pablo Neira Ayuso leads it.
 
-Today: nftables is the default packet filter of Debian, Ubuntu, Fedora and
-RHEL; firewalld, docker and kubernetes rules end up in it, and the iptables
-command of those systems is a translator to it.
+Today: it is the packet filter of Debian, Ubuntu, Fedora and RHEL; the rules
+of docker and of iptables end up in it.
 """
 
 IN1, IN2, FW, SRV = "in1", "in2", "fw", "srv"
@@ -123,21 +118,18 @@ BLOCKED_PORT = 9999     # a port the ruleset refuses to let out
 def choose_rootfs():
     said = ""
     for cand in ROOTFS_CHOICES:
-        r = run("cloonix cli %s add cnt probe_nft eth=1 %s" % (NET, cand))
+        r = run("cloonix cli %s add cnt probe_nft eth=1 %s" % (NET, cand), check=False)
         ok = (r.returncode == 0) and wait_exists("probe_nft", 20)
-        run("cloonix --wait 0.3 cli %s del probe_nft" % NET)
+        run("cloonix --wait 0.3 cli %s del probe_nft" % NET, check=False)
         if ok:
             return cand
         said = (r.stdout + r.stderr).strip() or "nothing"
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "nft_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get nft_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_nft_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_nft_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said))
 
 def address(node):
@@ -149,16 +141,13 @@ def address(node):
 
 def tools_present(node, *tools):
     for t in tools:
-        r = run('cloonix cli %s ssh %s "command -v %s"' % (NET, node, t))
+        r = run('cloonix cli %s ssh %s "command -v %s"' % (NET, node, t), check=False)
         if r.returncode:
             unavailable("%s has no %s: this is not the nftables image.\n"
                      "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "nft_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
+                     "cloonix get nft_trixie\n"
                      "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_nft_trixie.sh"
+                     "cd vm_create/cnt_kvm_demo && ./cnt_nft_trixie.sh"
                      % (node, t))
 
 # the ruleset: named counters, readable and resettable on their own.
@@ -300,12 +289,12 @@ def start_server(node, source, port, name):
     if out.strip():
         raise RuntimeError("%s did not survive being written:\n%s"
                            % (name, out))
-    ssh(node, "pkill -f /tmp/%s.py 2>/dev/null; true" % name, check=False)
+    ssh(node, "pkill -f '/tmp/[%s]%s.py' 2>/dev/null; true" % (name[0], name[1:]), check=False)
     extra = " " + node if "argv" in source else ""
     ssh(node, "python3 /tmp/%s.py%s </dev/null >/tmp/%s.log 2>&1 &"
               % (name, extra, name))
     for _ in range(20):
-        if ssh(node, "pgrep -f /tmp/%s.py >/dev/null && echo up" % name,
+        if ssh(node, "pgrep -f '/tmp/[%s]%s.py' >/dev/null && echo up" % (name[0], name[1:]),
                check=False).strip():
             return
         time.sleep(0.5)
@@ -319,7 +308,7 @@ def fetch(node, url, timeout=5):
 
 def reaches(node, host, port, timeout=4):
     return run('cloonix cli %s ssh %s "nc -z -w %s %s %s"'
-               % (NET, node, timeout, host, port)).returncode == 0
+               % (NET, node, timeout, host, port), check=False).returncode == 0
 
 # the wire
 
@@ -414,7 +403,7 @@ def main():
     for node in ALL:
         for num, lan, _ in WIRING[node]:
             run("cloonix cli %s plug %s eth%d %s"
-                % (NET, node, num, lan))
+                % (NET, node, num, lan), check=False)
     in_parallel(address, list(ALL), "address")
     ssh(FW, "sysctl -w net.ipv4.ip_forward=1 >/dev/null")
     # tcp_loose=0: a mid-stream packet must not create a conntrack entry (act 4).
@@ -552,7 +541,7 @@ def main():
     if not (inside.ready() and outside.ready()):
         inside.stop()
         outside.stop()
-        sys.exit("could not sniff the firewall")
+        failed("could not sniff the firewall")
     time.sleep(1.0)
     inside.clear()
     outside.clear()
@@ -623,26 +612,26 @@ def main():
         bad.append("the echo connection never worked even before the entry"
                    " was deleted, so act 4 shows nothing")
     if bad:
-        sys.exit("\n" + "\n".join("  " + b for b in bad))
+        failed("\n" + "\n".join("  " + b for b in bad))
 
     story("""
 the network is left up, with the full ruleset loaded. Things to try:
 
   the whole ruleset, as the kernel holds it:
-    cloonix cli %s ssh fw "nft list ruleset"
+cloonix cli %s ssh fw "nft list ruleset"
 
   the counters, live, while you make traffic:
-    cloonix cli %s ssh fw "nft list counters table inet fw"
+cloonix cli %s ssh fw "nft list counters table inet fw"
 
   the state table, where the decisions live:
-    cloonix cli %s ssh fw "conntrack -L"
+cloonix cli %s ssh fw "conntrack -L"
 
   the same packet on both sides of the firewall at once, in two terminals:
-    cloonix cli %s sniff fw eth0 --dump tcp port %d
-    cloonix cli %s sniff fw eth1 --dump tcp port %d
+cloonix cli %s sniff fw eth0 --dump tcp port %d
+cloonix cli %s sniff fw eth1 --dump tcp port %d
 
   and add a rule of your own, then watch its counter move:
-    cloonix cli %s ssh fw "nft add rule inet fw forward icmp type echo-request counter drop"
+cloonix cli %s ssh fw "nft add rule inet fw forward icmp type echo-request counter drop"
 """ % (NET, NET, NET, NET, PAGE_PORT, NET, PAGE_PORT, NET))
 
 if __name__ == "__main__":

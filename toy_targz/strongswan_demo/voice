@@ -1,0 +1,58 @@
+# voice - the narration of strongswan_demo, as demos/voice: one line per demo,
+# a general summary of its goal, then "<demo> act <n> <phrase>" for a main
+# act. Appended to demos/voice by create_strongswan_toy_targz.sh; the clips
+# are strongswan_demo/audio/<demo>.ogg and <demo>.act<n>.ogg, made by
+# debug/demo_voice.py ../toy_targz/strongswan_demo/voice
+
+strongswan_demo/site_to_site.py       Site to site. Two gateways join their subnets, and the first packet brings the tunnel up.
+strongswan_demo/site_to_site.py       act 1  A certificate authority certifies the two gateways: each will prove who it is with its certificate.
+strongswan_demo/site_to_site.py       act 2  Both gateways load their configuration. The tunnel is not up yet: a trap waits for the first packet that needs it.
+strongswan_demo/site_to_site.py       act 3  The first ping triggers I K E, the tunnel comes up, and the pings cross it. Between the gateways only E S P, behind them plain I C M P.
+strongswan_demo/host_to_host.py       Host to host. Every packet between two hosts travels in E S P.
+strongswan_demo/host_to_host.py       act 2  Two single hosts, no network behind them: the policy covers the traffic between their two addresses.
+strongswan_demo/host_to_host.py       act 3  The first ping starts I K E, then every packet between the two hosts is E S P. A third machine, outside the policy, is still pinged in clear.
+strongswan_demo/roadwarrior.py        Roadwarriors. One gateway, any number of clients, each known by its certificate.
+strongswan_demo/roadwarrior.py        act 2  The gateway does not know its clients in advance. Each one connects, known by its certificate, and the gateway holds one tunnel per client.
+strongswan_demo/roadwarrior.py        act 3  The clients ping the server behind the gateway through their tunnels. On the outside wire, only E S P.
+strongswan_demo/roadwarrior_vip.py    Virtual I P. Each roadwarrior gets an inner address from the pool of the gateway.
+strongswan_demo/roadwarrior_vip.py    act 2  Each client receives an inner address from the pool of the gateway, inside the I K E exchange.
+strongswan_demo/roadwarrior_vip.py    act 3  The server sees the ping coming from that inner address, never from the outside address of the client: it routes its answers to one known subnet.
+strongswan_demo/roadwarrior_eap.py    E A P. Roadwarriors log in with a password, and a wrong one is refused.
+strongswan_demo/roadwarrior_eap.py    act 1  The clients have no certificate: they only check the certificate of the gateway.
+strongswan_demo/roadwarrior_eap.py    act 2  One client logs in with her password. The other types a wrong one: E A P failure, no tunnel.
+strongswan_demo/roadwarrior_eap.py    act 3  The right password loaded: he connects, and both reach the server.
+strongswan_demo/eap_identity.py       E A P identity. The client gives its login inside E A P, not in I K E.
+strongswan_demo/eap_identity.py       act 2  In I K E, the clients are known only by their addresses. The gateway asks their login inside E A P, and checks their password.
+strongswan_demo/eap_identity.py       act 3  Both reach the server through their tunnels.
+strongswan_demo/passthrough.py        Passthrough. A bypass policy keeps the local network out of a tunnel for everything.
+strongswan_demo/passthrough.py        act 2  The client sends all its traffic into the tunnel. A neighbour on its own lan can no longer answer it: the reply comes back in clear, and the policy drops it.
+strongswan_demo/passthrough.py        act 3  A pass policy exempts the local lan: the neighbour answers in clear, the far server still through the tunnel.
+strongswan_demo/certificates.py       Certificates. A C A, its certificates, and a revocation list that locks one roadwarrior out.
+strongswan_demo/certificates.py       act 1  A certificate authority is made: a key, and a certificate it signs itself.
+strongswan_demo/certificates.py       act 2  Each machine makes its own key and a request. The authority issues a certificate from each request.
+strongswan_demo/certificates.py       act 3  A revocation list: first empty, then naming one certificate, revoked as compromised.
+strongswan_demo/certificates.py       act 4  The gateway loads the list. The valid client connects, the revoked one is refused.
+strongswan_demo/nat_traversal.py      N A T traversal. Two clients behind one router, their E S P carried in U D P.
+strongswan_demo/nat_traversal.py      act 2  Two clients behind one router that masquerades them. E S P has no ports a NAT could map, so the peers detect the NAT and put E S P inside U D P.
+strongswan_demo/nat_traversal.py      act 3  Both clients reach the server. The outside wire carries U D P port forty five hundred, and not one raw E S P packet.
+strongswan_demo/mobike.py             MOBIKE. A cable is pulled, and the tunnel moves to the other path without a new key.
+strongswan_demo/mobike.py             act 2  The client connects directly to the gateway, and receives an inner address.
+strongswan_demo/mobike.py             act 3  The cable of that path pulled during a ping. The client moves its tunnel to the other path, through a NAT router, and the ping goes on.
+strongswan_demo/mobike.py             act 4  Same inner address, same security associations: the tunnel moved, no new key was negotiated.
+strongswan_demo/route_based.py        Route based V P N. An X F R M interface, and the routes decide what is encrypted.
+strongswan_demo/route_based.py        act 2  The tunnel is up, and still nothing reaches the far side: no route sends traffic into it.
+strongswan_demo/route_based.py        act 3  A route through the tunnel interface on each gateway, and the hosts reach each other: the routes decide what is encrypted, as on a router.
+strongswan_demo/route_based.py        act 4  The route removed: the far side is unreachable again, though the tunnel stays up.
+strongswan_demo/ipcomp.py             I P comp. Packets compressed before they are encrypted.
+strongswan_demo/ipcomp.py             act 2  The two gateways negotiate compression inside the tunnel.
+strongswan_demo/ipcomp.py             act 3  Large pings full of zeros: each packet is compressed before it is encrypted, and crosses the wire at less than a third of its size.
+strongswan_demo/split_tunneling.py    Split tunneling. All the traffic through the gateway, then only the company network.
+strongswan_demo/split_tunneling.py    act 2  The full tunnel: all the traffic of the client goes to the gateway, which forwards it to the internet and masquerades it, like a home router.
+strongswan_demo/split_tunneling.py    act 3  The split tunnel: only the company network goes through the tunnel. The rest leaves the client directly, in clear.
+strongswan_demo/rekeying.py           Rekeying. New keys every twenty seconds, under a running ping.
+strongswan_demo/rekeying.py           act 2  The tunnel starts, its keys to be renewed every twenty seconds.
+strongswan_demo/rekeying.py           act 3  A ping runs across the renewals. New keys each time, the new ones installed before the old go: not one ping is lost.
+strongswan_demo/retransmission.py     Retransmission. A request repeated at growing intervals, until the initiator gives up.
+strongswan_demo/retransmission.py     act 1  A cable that drops everything the gateway sends back.
+strongswan_demo/retransmission.py     act 2  The client sends its request, gets no answer, and sends it again, each time waiting longer. After the last try it gives up.
+strongswan_demo/retransmission.py     act 3  The cable clean again: the exchange succeeds at the first request.

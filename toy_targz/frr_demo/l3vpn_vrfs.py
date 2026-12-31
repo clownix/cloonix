@@ -78,6 +78,7 @@ service, on the shared backbone of a carrier.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("vrf", "mpls_router", "mpls_iptunnel")
 
 PE1, P, PE2 = "pe1", "p", "pe2"
 RED1, BLUE1, RED2, BLUE2 = "red1", "blue1", "red2", "blue2"
@@ -199,7 +200,7 @@ def count(node, num, filt, src, dst):
     return got["count"] > 0, got["out"]
 
 def main():
-    opening("vrf", "mpls_router", "mpls_iptunnel")
+    opening(*HOST_MODULES)
 
     step("act 1: the core and the VPN table come up")
     in_parallel(configure, list(ROUTERS), "frr start")
@@ -248,13 +249,13 @@ def main():
 the network is left up. Things to try:
 
   the labels of the VRFs, given by bgp, beside those of the SIDs:
-    cloonix cli %s ssh pe2 "vtysh -c 'show mpls table'"
+cloonix cli %s ssh pe2 "vtysh -c 'show mpls table'"
 
   the route targets of each route:
-    cloonix cli %s ssh pe1 "vtysh -c 'show bgp ipv4 vpn detail'"
+cloonix cli %s ssh pe1 "vtysh -c 'show bgp ipv4 vpn detail'"
 
   the core, which holds no customer route:
-    cloonix cli %s ssh p "ip route"
+cloonix cli %s ssh p "ip route"
 """ % (NET, NET, NET))
 
 main()

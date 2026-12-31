@@ -31,6 +31,16 @@ CLOONIX_NET: fido {
   c2c_udp_port_low 53713
 }
 
+# bake: the net of the image builders of vm_create, beside the nets of the tests.
+CLOONIX_NET: bake {
+  cloonix_ip       127.0.0.1
+  cloonix_port     45214
+  cloonix_passwd   bakeclown
+  cloonix_web      4504
+  c2c_udp_ip       127.0.0.1
+  c2c_udp_port_low 54713
+}
+
 CLOONIX_NET: cucu {
   cloonix_ip       10.7.7.1
   cloonix_port     45217
@@ -56,6 +66,17 @@ CLOONIX_NET: endu {
   cloonix_web      4494
   c2c_udp_ip       192.168.100.175
   c2c_udp_port_low 59713
+}
+
+# oven: the net of build_tools/vmbuild/baked.sh, apart from the builders;
+# last, so that the rank of every other net stays as it was.
+CLOONIX_NET: oven {
+  cloonix_ip       127.0.0.1
+  cloonix_port     45215
+  cloonix_passwd   ovenclown
+  cloonix_web      4514
+  c2c_udp_ip       127.0.0.1
+  c2c_udp_port_low 55713
 }
 
 """

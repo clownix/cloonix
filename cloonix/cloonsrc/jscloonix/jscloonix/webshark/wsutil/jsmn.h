@@ -26,9 +26,6 @@ THE SOFTWARE.
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /**
  * JSON type identifier. Basic types are:
@@ -65,9 +62,6 @@ typedef struct {
 	int start;
 	int end;
 	int size;
-#ifdef JSMN_PARENT_LINKS
-	int parent;
-#endif
 } jsmntok_t;
 
 /**
@@ -92,8 +86,5 @@ void jsmn_init(jsmn_parser *parser);
 int jsmn_parse(jsmn_parser *parser, const char *js, size_t len,
 		jsmntok_t *tokens, unsigned int num_tokens);
 
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* __JSMN_H_ */

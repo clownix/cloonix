@@ -46,19 +46,16 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, hold, place,
-    put, reached, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, hold, place, put, reached, ssh, step, story, tools_present)
 
 HISTORY = """\
-Unbound was written by NLnet Labs, first released in 2008, with Wouter
-Wijngaards as its main author: a validating, recursive, caching resolver,
-the piece that turns a name into an address for a client, checks DNSSEC as
-it goes, and remembers what it learnt. It was built as a clean,
-security-minded alternative to BIND for the resolver job.
+NLnet Labs released Unbound in 2008, Wouter Wijngaards its main author: a
+resolver, that asks for its clients, checks the signatures of DNSSEC and
+remembers.
 
-Today: Unbound is the default resolver of FreeBSD and OpenBSD, sits in
-pfSense, OPNsense and Pi-hole setups, and answers for large public
-resolvers; validating DNSSEC at the resolver is its usual role.
+Today: it is the resolver of FreeBSD and OpenBSD, of many home firewalls, and
+of large public resolvers.
 """
 
 ROOTFS_CHOICES = ("unbound_trixie",)
@@ -174,16 +171,16 @@ def main():
     story()
 
     if not (ok_ip and ok_ping):
-        sys.exit("a check failed: ip=%s ping=%s" % (ok_ip, ok_ping))
+        failed("a check failed: ip=%s ping=%s" % (ok_ip, ok_ping))
 
     story("""
 the network is left up. Things to try:
 
   ask the resolver by hand, and see the cache at work:
-    cloonix cli %s ssh cl "dig @10.0.0.53 www.shop.test"
+cloonix cli %s ssh cl "dig @10.0.0.53 www.shop.test"
 
   watch the exchange:
-    cloonix cli %s sniff ns eth0 --dump udp port 53
+cloonix cli %s sniff ns eth0 --dump udp port 53
 """ % (NET, NET))
 
-main()
+guarded(main, ALL)

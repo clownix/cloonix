@@ -2,12 +2,11 @@ source_suffix = '.rst'
 master_doc = 'dev'
 project = 'cloonix'
 version = '__LAST__'
-copyright = 'clownix@clownix.net'
+copyright = '2006-2026, authors: Vincent Perrier and Claude.ai'
 exclude_patterns = []
 highlight_language = 'none'
 smartquotes = False
-# '..' from the sources, '../..' from the stage of httpdoc/cmd
-html_theme_path = ['..', '../..']
+html_theme_path = ['..']
 html_theme = 'xdoc_theme'
 html_title = 'Developer documentation'
 html_permalinks = False

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.ax{stroke:#7a8695;stroke-width:1;fill:none}
+.gr{stroke:#e3e6ea;stroke-width:1;fill:none}
+.gain{stroke:#c8a24a;stroke-width:2.5;fill:none}
+.rate{stroke:#3498db;stroke-width:2.5;fill:none}
+.del{stroke:#27ae60;stroke-width:2.5;fill:none}
+.out{fill:#fdeef1;stroke:none}
+.pt{fill:#c8a24a}
+.ptg{fill:#27ae60}
+</style>
+<rect width="900" height="470" fill="#ffffff"/>
+<text x="70" y="24" class="t">geo_rain.prof: esno=12 symrate=10000, a loop of 1200 s</text>
+<rect class="out" x="412.4" y="40" width="8.2" height="150"/>
+<text x="416.5" y="204" class="s" text-anchor="middle">rate 0: nothing passes</text>
+<path class="gr" d="M70.0,40 L70.0,190"/>
+<text x="70.0" y="218" class="s" text-anchor="middle">0 s</text>
+<path class="gr" d="M262.5,40 L262.5,190"/>
+<text x="262.5" y="218" class="s" text-anchor="middle">300 s</text>
+<path class="gr" d="M455.0,40 L455.0,190"/>
+<text x="455.0" y="218" class="s" text-anchor="middle">600 s</text>
+<path class="gr" d="M647.5,40 L647.5,190"/>
+<text x="647.5" y="218" class="s" text-anchor="middle">900 s</text>
+<path class="gr" d="M840.0,40 L840.0,190"/>
+<text x="840.0" y="218" class="s" text-anchor="middle">1200 s</text>
+<path class="ax" d="M70,40 L70,190 L840,190"/>
+<path class="rate" d="M70.0,49.4 L267.6,49.4 L267.6,55.1 L275.0,55.1 L275.0,63.6 L285.6,63.6 L285.6,77.6 L301.4,77.6 L301.4,95.1 L315.1,95.1 L315.1,105.6 L331.7,105.6 L331.7,113.8 L334.2,113.8 L334.2,114.1 L346.0,114.1 L346.0,119.5 L350.2,119.5 L350.2,122.4 L356.6,122.4 L356.6,126.6 L364.9,126.6 L364.9,133.7 L376.8,133.7 L376.8,139.4 L383.0,139.4 L383.0,147.9 L390.9,147.9 L390.9,156.4 L399.2,156.4 L399.2,162.0 L405.3,162.0 L405.3,169.1 L412.4,169.1 L412.4,190.0 L420.7,190.0 L420.7,169.1 L427.8,169.1 L427.8,162.0 L433.8,162.0 L433.8,156.4 L442.2,156.4 L442.2,147.9 L450.1,147.9 L450.1,139.4 L456.3,139.4 L456.3,133.7 L468.2,133.7 L468.2,126.6 L476.5,126.6 L476.5,122.4 L482.9,122.4 L482.9,119.5 L487.1,119.5 L487.1,114.1 L498.9,114.1 L498.9,113.8 L501.5,113.8 L501.5,105.6 L517.9,105.6 L517.9,95.1 L531.6,95.1 L531.6,77.6 L547.5,77.6 L547.5,63.6 L558.1,63.6 L558.1,55.1 L565.5,55.1 L565.5,49.4 L840.0,49.4"/>
+<path class="gain" d="M70.0,50.0 L262.5,50.0 L378.0,128.8 L416.5,181.2 L455.0,128.8 L570.5,50.0 L840.0,50.0"/>
+<circle class="pt" cx="70.0" cy="50.0" r="3.5"/>
+<circle class="pt" cx="262.5" cy="50.0" r="3.5"/>
+<circle class="pt" cx="378.0" cy="128.8" r="3.5"/>
+<circle class="pt" cx="416.5" cy="181.2" r="3.5"/>
+<circle class="pt" cx="455.0" cy="128.8" r="3.5"/>
+<circle class="pt" cx="570.5" cy="50.0" r="3.5"/>
+<circle class="pt" cx="840.0" cy="50.0" r="3.5"/>
+<text x="64" y="44" class="s" text-anchor="end">4400</text>
+<text x="64" y="56" class="s" text-anchor="end">kB/s</text>
+<text x="64" y="193" class="s" text-anchor="end">0</text>
+<text x="844" y="54.0" class="s" style="fill:#9a7a2a">0 dB</text>
+<text x="844" y="194.0" class="s" style="fill:#9a7a2a">-16 dB</text>
+<text x="82.8" y="43.4" class="m">rate 4125 kB/s, 16APSK 5/6</text>
+<text x="583.3" y="68.0" class="m" fill="#c8a24a" style="fill:#9a7a2a">gain= points, 0 to -15 dB</text>
+<text x="458.2" y="153.4" class="s">a modcod a step: QPSK 3/5 at -9 dB, 1485 kB/s</text>
+<text x="70" y="254" class="t">leo.prof: a pass, then 10 s with no satellite, a loop of 310 s</text>
+<rect class="out" x="815.2" y="270" width="24.8" height="150"/>
+<text x="840.0" y="434" class="s" text-anchor="end">loss=10000: all lost</text>
+<path class="gr" d="M70.0,270 L70.0,420"/>
+<text x="70.0" y="448" class="s" text-anchor="middle">0 s</text>
+<path class="gr" d="M194.2,270 L194.2,420"/>
+<text x="194.2" y="448" class="s" text-anchor="middle">50 s</text>
+<path class="gr" d="M318.4,270 L318.4,420"/>
+<text x="318.4" y="448" class="s" text-anchor="middle">100 s</text>
+<path class="gr" d="M442.6,270 L442.6,420"/>
+<text x="442.6" y="448" class="s" text-anchor="middle">150 s</text>
+<path class="gr" d="M566.8,270 L566.8,420"/>
+<text x="566.8" y="448" class="s" text-anchor="middle">200 s</text>
+<path class="gr" d="M691.0,270 L691.0,420"/>
+<text x="691.0" y="448" class="s" text-anchor="middle">250 s</text>
+<path class="gr" d="M815.2,270 L815.2,420"/>
+<text x="815.2" y="448" class="s" text-anchor="middle">300 s</text>
+<path class="ax" d="M70,270 L70,420 L840,420"/>
+<path class="del" d="M70.0,291.4 L442.6,377.1 L815.2,291.4 L840.0,291.4"/>
+<circle class="ptg" cx="70.0" cy="291.4" r="3.5"/>
+<circle class="ptg" cx="442.6" cy="377.1" r="3.5"/>
+<circle class="ptg" cx="815.2" cy="291.4" r="3.5"/>
+<text x="64" y="274" class="s" text-anchor="end">14 ms</text>
+<text x="64" y="423" class="s" text-anchor="end">0</text>
+<text x="79.9" y="283.4" class="m">delay=12</text>
+<text x="442.6" y="395.1" class="m" text-anchor="middle">delay=4, overhead</text>
+<text x="805.2" y="283.4" class="m" text-anchor="end">delay=12</text>
+<text x="455.0" y="468" class="s" text-anchor="middle">after its last point a key keeps its last value; at the end of the loop it starts again</text>
+</svg>

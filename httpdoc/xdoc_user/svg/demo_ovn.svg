@@ -2,6 +2,8 @@
 <style>
 .m{font-family:monospace;font-size:11px;fill:#0f3460}
 .w{fill:#ffffff;font-size:11px;font-weight:bold}
+.w:not([font-size]){paint-order:stroke;stroke:#6666cc;stroke-width:3px;stroke-linejoin:round}
+.w.b{stroke:none}
 .cab{stroke:#3498db;stroke-width:2.5;fill:none}
 </style>
 <rect width="900" height="390" fill="#ffffff"/>
@@ -14,7 +16,7 @@
 <text x="86" y="72.5" text-anchor="middle" class="w" font-size="9">0</text>
 <text x="70" y="102" text-anchor="middle" class="m">10.0.0.11</text>
 <circle cx="370" cy="320" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
-<text x="370" y="324" text-anchor="middle" class="w">ovnc</text>
+<text x="379" y="324" text-anchor="end" class="w">ovnc</text>
 <circle cx="388" cy="320" r="7" fill="#27ae60" stroke="#54ff54" stroke-width="1.5"/>
 <text x="388" y="323.5" text-anchor="middle" class="w" font-size="9">0</text>
 <text x="370" y="362" text-anchor="middle" class="m">10.0.0.1</text>

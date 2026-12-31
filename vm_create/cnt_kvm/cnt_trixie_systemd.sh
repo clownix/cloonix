@@ -2,16 +2,13 @@
 # trixie_systemd - the trixie container image WITH systemd.
 HERE=`pwd`
 DISTRO="trixie"
-TRIXIE="/var/lib/cloonix/bulk/trixie_systemd"
+. "$(dirname "$0")/cnt_common.sh"
+TRIXIE=$(cnt_common_tree trixie_systemd)
 REPO="http://127.0.0.1/trixie"
 CNTREPO="http://10.117.0.1/trixie"
 MMDEBSTRAP="/usr/bin/mmdebstrap"
 if [ ! -x ${MMDEBSTRAP} ]; then
   echo ${MMDEBSTRAP} not installed
-  exit 1
-fi
-if [ -e $TRIXIE ] || [ -e $TRIXIE.tar.gz ]; then
-  echo $TRIXIE or $TRIXIE.tar.gz already exists, please delete
   exit 1
 fi
 wget -q --spider ${REPO}
@@ -38,6 +35,7 @@ unshare --map-root-user --user --map-auto --mount -- /bin/bash -c \
                --include=${LIST} \
                --aptopt='Acquire::AllowInsecureRepositories \"true\"' \
                --aptopt='APT::Get::AllowUnauthenticated \"true\"' \
+               --aptopt='Acquire::Check-Valid-Until \"false\"' \
                ${DISTRO} ${TRIXIE} \
                \"deb [ trusted=yes allow-insecure=yes ] ${REPO} ${DISTRO} main\" \
                \"deb [ trusted=yes allow-insecure=yes ] ${REPO} ${DISTRO}-updates main\" \
@@ -54,16 +52,12 @@ EOF"
 fct_unshare_chroot "rm -rf /var/lib/apt/lists/partial"
 fct_unshare_chroot "rm -rf /var/cache/apt/archives/partial"
 fct_unshare_chroot "${cmd}"
-rm -f ${TRIXIE}/usr/bin/sh
-cd ${TRIXIE}/usr/bin
-ln -s /usr/bin/bash sh
-cd ${HERE}
+ln -sf /usr/bin/bash ${TRIXIE}/usr/bin/sh
 for i in "dev" "proc" "sys"; do
   chmod 755 ${TRIXIE}/${i}
 done
 chmod 700 ${TRIXIE}/root
 # rsyslog, locale, hosts and the accounts: written into the image here,
 # not by cloonixsbininit at every boot.
-. "$(dirname "$0")/cnt_common.sh"
 cnt_common_config "${TRIXIE}" || exit 1
 cnt_common_pack "${TRIXIE}" || exit 1

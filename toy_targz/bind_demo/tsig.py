@@ -134,7 +134,8 @@ def main():
     ssh(HOST1, "mkdir -p /etc/bind")
     ssh(HOST1, "tsig-keygen host1-host2. > %s" % KEY)
     key = ssh(HOST1, "cat %s" % KEY)
-    ok_key = 'key "host1-host2."' in key and "hmac-sha256" in key
+    # tsig-keygen drops the final dot of the name
+    ok_key = 'key "host1-host2' in key and "hmac-sha256" in key
     proof("host1, the key, a directive for named.conf:", key)
     put_any(HOST2, KEY, key)
     hold()

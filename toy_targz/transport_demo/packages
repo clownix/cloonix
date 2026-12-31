@@ -1,0 +1,16 @@
+# packages - the transport_demo part of the Demo picker of the transport
+# toy, appended to demos/packages by create_transport_toy_targz.sh. Same
+# format: "<number> <title>", then "<area>/<demo>.py  <one line>".
+
+11 Beyond TCP: QUIC, MPTCP, SCTP, congestion control
+transport_demo/http3.py              HTTP/3: one round trip less than HTTP/2
+transport_demo/quic_initial.py       QUIC Initial packets, opened with the connection id
+transport_demo/hol.py                Head-of-line blocking: TCP and QUIC under loss
+transport_demo/migration.py          A NAT rebinds: TCP dies, QUIC follows
+transport_demo/zero_rtt.py           0-RTT: the request in the first flight
+transport_demo/mptcp_aggregate.py    Multipath TCP: two paths, twice the rate
+transport_demo/mptcp_failover.py     Multipath TCP: a cable pulled, the transfer goes on
+transport_demo/sctp_multihoming.py   SCTP multihoming: failover to the other network
+transport_demo/sctp_streams.py       SCTP streams: a loss stalls one stream
+transport_demo/cc_loss.py            CUBIC and BBR on a long path losing 1%
+transport_demo/cc_bufferbloat.py     Bufferbloat: CUBIC fills the queue, BBR does not

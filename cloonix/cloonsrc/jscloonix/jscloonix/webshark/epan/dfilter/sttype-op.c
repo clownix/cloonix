@@ -226,18 +226,6 @@ sttype_oper_set2(stnode_t *node, stnode_op_t op, stnode_t *val1, stnode_t *val2)
 	oper->val2 = val2;
 }
 
-void
-sttype_oper_set1_args(stnode_t *node, stnode_t *val1)
-{
-	oper_t	*oper;
-
-	oper = (oper_t*)stnode_data(node);
-	ws_assert_magic(oper, OPER_MAGIC);
-
-	ws_assert(num_operands(oper->op) == 1);
-	oper->val1 = val1;
-	oper->val2 = NULL;
-}
 
 void
 sttype_oper_set2_args(stnode_t *node, stnode_t *val1, stnode_t *val2)
@@ -261,13 +249,6 @@ sttype_oper_set_op(stnode_t *node, stnode_op_t op)
 	oper->op = op;
 }
 
-stnode_op_t
-sttype_oper_get_op(stnode_t *node)
-{
-	oper_t *oper = stnode_data(node);
-	ws_assert_magic(oper, OPER_MAGIC);
-	return oper->op;
-}
 
 void
 sttype_oper_get(stnode_t *node, stnode_op_t *p_op, stnode_t **p_val1, stnode_t **p_val2)
@@ -320,16 +301,3 @@ sttype_register_opers(void)
 	sttype_register(&test_type);
 	sttype_register(&arithmetic_type);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

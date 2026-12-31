@@ -1,0 +1,1224 @@
+- bake box.c WARNING the box is not in its cgroup, cpu= and ram= cannot be applied: No such file or directory
+- check box.c WARNING sysctl kernel/ns_last_pid=N: Invalid argument
+a2b.c:free_a2b ERROR a2b tfaNb gone before its answer to dir=N cmd=delay val=N
+a2b.c:free_a2b ERROR tisubGany gone before its answer to dir=N cmd=delay val=N
+a2b.c:free_a2b ERROR tisubGany gone before its answer to dir=N cmd=loss val=N
+a2b.c:free_a2b ERROR tisubGany gone before its answer to ueN x=N y=N
+a2b_main.c:config_profile WARNING a2b tisubGc: ANB profile, gain= needs esno= and symrate=, on lines with no time, refused
+a2b_main.c:config_profile WARNING a2b tisubGc: ANB profile, line N: delay=x, N to N ms, refused
+a2b_main.c:config_profile WARNING a2b tisubGc: ANB profile, line N: loss=N, N to N in N/N, refused
+a2b_main.c:config_profile WARNING a2b tisubGc: ANB profile, line N: speed= is not a key of a profile, one of delay rate loss gain esno symrate, refused
+a2b_main.c:config_profile WARNING a2b tisubGc: ANB profile, the last time is the length of the loop, it cannot be N, refused
+ack_pending.c:look_lan WARNING N line(s) of this site not logged: WARNING %s refused: deleted while it waited
+ack_pending.c:look_lan WARNING N line(s) of this site not logged: WARNING %s: deleted while it waited, its cable with it
+ack_pending.c:look_lan WARNING plug tisubDaN A tisubDl refused: deleted while it waited
+ack_pending.c:look_lan WARNING plug tisubDnN tisubDl refused: deleted while it waited
+ack_pending.c:look_lan WARNING plug tisubDtN tisubDl refused: deleted while it waited
+ack_pending.c:look_lan WARNING plug tisubGany tisubGany refused: deleted while it waited
+ack_pending.c:look_lan WARNING unplug tisubGany tisubGany: deleted while it waited, its cable with it
+ack_pending.c:look_state ERROR add c2c: tisubGany died before it was up
+ack_pending.c:look_state ERROR cnf tisubPbn publish=tcp:N:N: nat tisubPbn: the host could not hold the ports tcp:N:N (a host port in use, or under N?), the previous publish none is kept
+ack_pending.c:look_state ERROR cnf tisubPbn publish=tcp:N:N: nat tisubPbn: the host could not hold the ports tcp:N:N (a host port in use?), the previous publish none is kept
+ack_pending.c:look_state ERROR cnf tisubRn publish=tcp:N:N,tcp:N:N: nat tisubRn: the host could not hold the ports tcp:N:N,tcp:N:N (a host port in use, or under N?), the previous publish tcp:IP:N:N,udp:N:N is kept
+ack_pending.c:look_state WARNING N line(s) of this site not logged: %s %s: %s
+ack_pending.c:look_state WARNING cnf tisubGany sniff=off: tisubGany switched on meanwhile
+ack_pending.c:look_state WARNING cnf tisubGany sniff=on: tisubGany deleted or switched off before its capture was up
+ack_pending.c:look_state WARNING cnf tisubSob sniff=off: switched on meanwhile
+ack_pending.c:look_state WARNING plug c2c: c2c tisubDxN deleted before being in tisubDl
+ack_pending.c:look_state WARNING plug c2c: tisubGany deleted before being in tisubGany
+ack_pending.c:look_state WARNING plug c2c: tisubGany left tisubGany before being in it
+ack_pending.c:look_state WARNING unplug c2c: tisubGany plugged to tisubGany before out of tisubGany
+air_link.c:dropped WARNING air: doorways is not taking frames, N bytes queued, N dropped so far
+air_link.c:dropped WARNING check: the reader is not taking frames, N bytes queued, N dropped so far
+air_link.c:dropped WARNING kvmwifi: suid_power is not taking frames, N bytes queued, N dropped so far
+automates.c:auto_self_destruction WARNING net stopping, asked by: this server, one of its daemons lost (the ERROR before)
+automates.c:auto_self_destruction_wait WARNING stop asked again while the net stops: the first stop goes on, N more caller(s) answered at its end
+automates.c:extremely_last_action INFO stopped, all its processes ended
+boot.c:boot_linux ERROR tisubKd: no linux to start in its image: N extN or vfat seen in N places, no /boot/grub/grub.cfg nor /boot/loader/entries with one
+boot.c:loaded ERROR tisubKd: its kernel needs N MB of memory from N MB
+boot.c:pieces ERROR tisubKd: its initrd of N MB does not hold in its memory, ram= larger
+box.c:box_recv_sigdiag_msg WARNING tisubEsc: torn down after the create step that failed above
+box.c:box_sigdiag_resp ERROR tfB: its process pid N died, deleting it
+box.c:box_sigdiag_resp ERROR ticntN: cpu= ram= refused: a container of a toy has no cgroup of its own, cpu= and ram= cannot be applied in a toy
+box.c:box_sigdiag_resp ERROR tisubDsN: cpu= ram= refused: a container of a toy has no cgroup of its own, cpu= and ram= cannot be applied in a toy
+box.c:box_sigdiag_resp ERROR tisubPcN: cpu= ram= refused: a container of a toy has no cgroup of its own, cpu= and ram= cannot be applied in a toy
+box.c:box_sigdiag_resp ERROR tisubWsC: cpu= ram= refused: a container of a toy has no cgroup of its own, cpu= and ram= cannot be applied in a toy
+box.c:create_refused ERROR cnt tfbad refused by suid_power: host module missing: sudo modprobe macN_hwsim radios=N
+box.c:create_refused ERROR cnt tisubBad refused by suid_power: image tisub_notadir: /usr is missing, the root file-system is damaged (copied without tar?), re-extract it from its tar.gz
+box.c:create_refused ERROR cnt tisubDkE refused by suid_power: image /var/lib/cloonix/bulk_host/tisub_dk_own is owned by another user and this toy cannot write to it (persistent), a copy of your own on the host: d=/var/lib/cloonix/bulk/tisub_dk_own; mkdir $d.mine && sudo tar -C $d -cf - . | tar -C $d.mine -xpf -
+box.c:create_refused ERROR cnt tisubEsc refused by suid_power: /tmp/tisubEsc/vol not mounted on /mnt/vol: File exists
+box.c:create_refused ERROR cnt tisubEsc refused by suid_power: box_create_gave_no_pid
+box.c:create_refused ERROR cnt tisubMi refused by suid_power: /root/bulk_host/tisub_mi_share/a not mounted on /etc/passwd: Invalid argument
+box.c:create_refused ERROR cnt tisubMi refused by suid_power: /tmp/tisub_mi_share/a not mounted on /etc/passwd: Invalid argument
+box.c:create_refused ERROR cnt tisubMi refused by suid_power: /var/lib/cloonix/nemo/cnt/tisubMi/mountbear not mounted on /cloonixmnt: Read-only file system
+box.c:create_refused ERROR cnt tisubMi refused by suid_power: image tisub_mi_bad: /bin/sh leads to no file, the root file-system is damaged (copied without tar?), re-extract it from its tar.gz
+box.c:create_refused ERROR cnt tisubMi refused by suid_power: image tisub_mi_bad: /usr is missing, the root file-system is damaged (copied without tar?), re-extract it from its tar.gz
+box.c:create_refused ERROR cnt tisubMi refused by suid_power: its image is a link out of the bulk, to a tree that is not yours: move it in the bulk, or chown it
+box.c:create_refused ERROR cnt tisubMiN refused by suid_power: image /var/lib/cloonix/bulk/tisub_mi_link is in use by a container of another net of this machine: a persistent image takes one container at a time
+box.c:create_refused ERROR cnt tisubPcN refused by suid_power: image /var/lib/cloonix/bulk/tisub_persist_cnt is in use by a --persistent container: a persistent image takes one container at a time
+box.c:create_refused ERROR cnt tisubPcN refused by suid_power: image /var/lib/cloonix/bulk/tisub_persist_cnt is in use by a --persistent container: an image in use is either persistent or not, delete that container first
+box.c:oom_say WARNING hog: N process(es) killed for lack of memory, by its ram= cap or the host's, N in all
+box.c:oom_say WARNING tisubL: N process(es) killed for lack of memory, by its ram= cap or the host's, N in all
+box_utils.c:box_run ERROR tisubEsc: no container: /tmp/tisubEsc/vol not mounted on /mnt/vol: File exists
+box_utils.c:box_run ERROR tisubMi: no container: /root/bulk_host/tisub_mi_share/a not mounted on /etc/passwd: Invalid argument
+box_utils.c:box_run ERROR tisubMi: no container: /tmp/tisub_mi_share/a not mounted on /etc/passwd: Invalid argument
+box_utils.c:box_run ERROR tisubMi: no container: /var/lib/cloonix/nemo/cnt/tisubMi/mountbear not mounted on /cloonixmnt: Read-only file system
+box_utils.c:box_utils_make ERROR tisubMi: its root of /var/lib/cloonix/bulk/tisub_mi_link could not be mounted in /var/lib/cloonix/nemo/cnt/tisubMi
+box_utils.c:precopy_upper WARNING image /var/lib/cloonix/bulk_host/tisub_dk_own: N file(s) this toy cannot read (first /var/lib/cloonix/bulk_host/tisub_dk_own/etc/closed), each replaced by an empty file of the same mode
+box_utils.c:precopy_upper WARNING image /var/lib/cloonix/bulk_host/tisub_mi_bad: N file(s) this toy cannot read (first /var/lib/cloonix/bulk_host/tisub_mi_bad/etc/alone), each replaced by an empty file of the same mode
+c2c.c:c2c_del WARNING tisubCpw: delete arrived while it was already being destroyed, remembering it so that no restart follows
+c2c.c:c2c_kil WARNING tisubGany: destroyed before its process reported in and its socket is not there yet, so there is nothing to stop it with. It will stop itself on its own watchdog in about N seconds
+c2c.c:c2c_peer_ping ERROR tisubCpw: ping tid N does not match the agreed tid N, the two ends are on different sessions
+c2c.c:c2c_peer_ping WARNING N line(s) of this site not logged: ERROR %s: ping tid %d does not match the agreed tid %d, the two ends are on different sessions
+c2c.c:c2c_peer_ping WARNING nemoNmito: the peer end reported itself down and no delete was asked for here, destroying this side
+c2c.c:c2c_peer_ping WARNING tisubCpw: the peer end reported itself down and no delete was asked for here, destroying this side
+c2c.c:free_c2c ERROR tisubCpw restarted N times without settling, deleted: mito ends its link each time. cloonix_passwd of mito in the cloonix.cfg here is not its password, it serves N c2c already, or both sides ran 'add c2c', one does
+c2c.c:free_c2c WARNING RESTARTING nemoNmito (nobody asked for it to be deleted, so the master goes back to waiting for its peer)
+c2c.c:free_c2c WARNING RESTARTING tisubCpw (nobody asked for it to be deleted, so the master goes back to waiting for its peer)
+c2c.c:master_and_slave_ping_process WARNING c2c tisubCpw: its peer said nothing for N ms, it speaks again
+c2c.c:probe_received WARNING c2c nemoNmito: its peer answered no udp probe for N ms, it answers again
+c2c.c:probe_received WARNING c2c tisubCpw: its peer answered no udp probe for N ms, it answers again
+c2c.c:process_gone WARNING c2c nemoNmito: its channel closed, destroying this side
+c2c.c:stuck_look WARNING c2c nemoNfido: its peer net does not answer, the master keeps trying (N tries of all c2c so far, one in N said)
+c2c.c:stuck_look WARNING c2c tisubCpw: its peer net does not answer, the master keeps trying (N tries of all c2c so far, one in N said)
+c2c.c:timer_heartbeat ERROR tisubCpw: the peer answered no probe on the udp tunnel for N ms, destroying this side
+c2c.c:timer_heartbeat ERROR tisubCpw: the peer stopped answering while up, N ms, destroying this side
+c2c_chainlan.c:action_heartbeat_add ERROR c2c nemoNmito not put in lan tisubPhyL: lan tisubPhyL has a macvlan phy, which has nothing but its one guest beside it
+c2c_chainlan.c:c2c_chainlan_resp_add_lan WARNING tisubGany: cloonix-lan refused the add of lan tisubGany (N), the heartbeat will retry
+c2c_peer.c:c2c_peer_proxy_data_from_box ERROR c2c tisubCpw: no link to the peer net, its data dropped (the switch is told)
+c2c_peer.c:c2c_peer_proxy_data_from_box WARNING N line(s) of this site not logged: ERROR c2c %s: no link to the peer net, its data dropped (the switch is told)
+channel.c:apply_epoll_ctl WARNING fd N of rest_again left epoll: closed and opened again behind its channel
+channel.c:handle_io_on_fd WARNING llid N fd N kind N: EPOLLERR (Connection refused), closed
+channel.c:handle_io_on_fd WARNING llid N fd N kind N: EPOLLERR (no socket error), closed
+channel.c:turn_account WARNING late loop, N turns in N ms: epoll_wait came back late by N ms in all, N ms at worst (the cpu was not given); the callbacks took N ms in all, one turn N ms at worst with N ms of cpu, N voluntary and N forced switches, N major faults, N KB read from disk and N KB written (voluntary: it blocked in a call, a major fault on a page read back from disk; forced only: preempted and not run again), its slowest callback air with N ms
+channel.c:turn_account WARNING late loop, N turns in N ms: epoll_wait came back late by N ms in all, N ms at worst (the cpu was not given); the callbacks took N ms in all, one turn N ms at worst with N ms of cpu, N voluntary and N forced switches, N major faults, N KB read from disk and N KB written (voluntary: it blocked in a call, a major fault on a page read back from disk; forced only: preempted and not run again), no callback of it took a ms
+channel.c:turn_account WARNING late loop, not its own time (by its figures)
+cnt.c:cnt_delete WARNING N line(s) of this site not logged: WARNING %s: delete asked twice, the first is still running
+cnt.c:cnt_delete WARNING N line(s) of this site not logged: WARNING %s: deleted, %s refused
+cnt.c:cnt_delete WARNING tisubDeN: deleted, a request on it refused
+cnt.c:cnt_delete WARNING tisubDeN: deleted, its create refused
+cnt.c:cnt_delete WARNING tisubDsN: deleted, a request on it refused
+cnt.c:cnt_delete WARNING tisubGany: delete asked twice, the first is still running
+cnt.c:cnt_delete WARNING tisubGany: deleted, its create refused
+cnt.c:cnt_delete WARNING tisubRc: delete asked twice, the first is still running
+cnt.c:cnt_delete WARNING tisubZcN: deleted, its create refused
+cpu.c:cpu_run ERROR tisubCr: cpu N: a triple fault, the machine starts again: rip 0xH rsp 0xH cr0 0xH cr3 0xH cr4 0xH efer 0xH
+cpu.c:cpu_run ERROR tisubCr: cpu N: a triple fault, the machine starts again: rip 0xH rsp 0xH crN 0xH crN 0xH crN 0xH efer 0xH
+cpu.c:cpu_run ERROR vmN: cpu N: a triple fault, the machine starts again: rip 0xH rsp 0xH crN 0xH crN 0xH crN 0xH efer 0xH
+ctrl_link.c:ctrl_link_add_path WARNING a2b tfaNb: the previous one left /var/lib/cloonix/nemo/a2b/ctfaNb behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING c2c nemoNmito: the previous one left /var/lib/cloonix/mito/c2c/cnemoNmito behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING c2c nemoNmito: the previous one left /var/lib/cloonix/nemo/c2c/cnemoNmito behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING lte tflte: the previous one left /var/lib/cloonix/nemo/a2b/ctflte behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING nat tfnat: the previous one left /var/lib/cloonix/nemo/nat_m/ctfnat behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING sat tfsat: the previous one left /var/lib/cloonix/nemo/a2b/ctfsat behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING snf of tfA N on _k_N_N_N: the previous one left /var/lib/cloonix/nemo/snf/tfA_N_pcap_sock behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING tisubGany: the previous one left /var/lib/cloonix/mito/c2c/ctisubYN behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING tisubGany: the previous one left /var/lib/cloonix/mito/c2c/tisubGany.stats behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:ctrl_link_add_path WARNING tisubGany: the previous one left /var/lib/cloonix/nemo/c2c/ctisubYN behind, so it was killed rather than stopped. Erasing and carrying on
+ctrl_link.c:err_ctrl_cb WARNING nat tisubPbm: the ctrl connection to the main server closed, stopping
+ctrl_link.c:timeout_watchdog WARNING this loop did not beat, not its own time (by its figures)
+ctrl_link.c:timeout_watchdog WARNING tisubGany: never heard from the main server within N ms, so it was deleted while still starting, stopping
+demo_exec.c:handle_job WARNING demo baseN -d <<_END_ | cloonix cli "$N" apply - --only --test | its lines
+demo_exec.c:handle_job WARNING demo baseN -d <<_END_ | cloonix cli "$N" apply - --test | its lines
+demo_exec.c:handle_job WARNING demo exited N after N lines: baseN -d <<_END_ | cloonix cli "$N" apply - --only --test
+demo_exec.c:handle_job WARNING demo exited N after N lines: baseN -d <<_END_ | cloonix cli "$N" apply - --test
+demo_exec.c:job_relay WARNING demo job: its peer left after N lines
+doorways_sock.c:cut_frame_said WARNING llid N from a local peer: gone after N bytes of a frame not complete
+doorways_sock.c:local_header_get_info ERROR doorways frame: byte N where a marker was expected
+doorways_sock.c:rx_cb WARNING N line(s) of this site not logged: WARNING llid %d from %s: %s, closed
+doorways_sock.c:rx_cb WARNING llid N from a local peer: N bytes that are not a doorways frame, closed
+doorways_sock.c:rx_cb WARNING llid N from a local peer: a frame failed the hmac, wrong password, closed
+doorways_sock.c:rx_cb WARNING llid N from a local peer: a frame of payload length -N, closed
+doorways_sock.c:rx_cb WARNING llid N from a local peer: a frame of payload length N, closed
+doorways_sock.c:rx_cb WARNING llid N from a local peer: frame number N after N, closed
+guest action.c:helper_rx_virtio_noctx WARNING byte pipe N refused: N open already, the most
+guest action.c:helper_rx_virtio_noctx WARNING byte pipe N refused: no exec server on /cloonixmnt/tmp/unix_cloonix_cxp_sock (fd -N)
+guest cloonix-cxp-srv WARNING get /etc is a directory
+guest cloonix-cxp-srv WARNING get /etc/hostname: No such file or directory
+guest cloonix-cxp-srv WARNING get /no_such: No such file or directory
+guest cloonix-cxp-srv WARNING list /tmp/tisubF/nosuch: No such file or directory
+guest cloonix-cxp-srv WARNING list /tmp/tisubTm/none: No such file or directory
+guest cloonix-cxp-srv WARNING put /no/such/f: No such file or directory
+guest cloonix-cxp-srv WARNING put /no/where/: No such file or directory
+guest cloonix-cxp-srv WARNING put /no_such/: no such directory
+guest cloonix-cxp-srv WARNING put /tisub_nosuch_dir/kerr: No such file or directory
+guest cloonix-cxp-srv WARNING put /tmp/cut.bin: the pipe from the agent broke, the file left as far as written
+guest cloonix-cxp-srv WARNING put /var/tmp/bf_put.bin: the pipe from the agent broke, the file left as far as written
+guest cloonix-cxp-srv WARNING put write failed: No space left on device
+guest wifi.c:drops_say WARNING wifi: N frames of the radios dropped, not read in time, N so far
+helper.c:beat WARNING a2b tfaNb: its channel closed, its record is freed
+helper.c:beat WARNING lte tflte: its channel closed, its record is freed
+helper.c:beat WARNING nat tfnat: its channel closed, its record is freed
+helper.c:beat WARNING sat tfsat: its channel closed, its record is freed
+host| kernel: WARNING: CPU: N PID: N at include/net/ip_tunnels.h:N geneve_udp_encap_recv+0xH/0xH [geneve]
+host| kernel: WARNING: CPU: N PID: N at include/net/ip_tunnels.h:N validate_and_copy_set_tun+0xH/0xH [openvswitch]
+idmap.c:image_allowed ERROR REFUSED image /var/lib/cloonix/bulk/tisub_mi_link: it leads to /var/lib/cloonix/tisub_mi_tree, neither in the bulk nor of uid N
+idmap.c:tree_owner WARNING /var/lib/cloonix/bulk/tisub_mi_link: top owned by N, the tree under it by N, mapping the tree's owner
+intf_flags.c:tap_beat WARNING a2b aNbN tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING a2b bfaNb tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING a2b cable tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING a2b staNb tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING a2b tiflowab tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING c2c nemoNmito tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING nat bfnat tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING nat natN tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING nat stnat tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING nat tiflownat tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING nr nrN tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_beat WARNING tisubGany tap _k_N_N_N: not read as fast as frames come, N lost so far
+intf_flags.c:tap_gone ERROR a2b tfaNb tap _k_N_N_N: it is gone (File descriptor in bad state), stopping
+intf_flags.c:tap_gone ERROR lte tflte tap _k_N_N_N: it is gone (File descriptor in bad state), stopping
+intf_flags.c:tap_gone ERROR nat tfnat tap _k_N_N_N: it is gone (File descriptor in bad state), stopping
+intf_flags.c:tap_gone ERROR sat tfsat tap _k_N_N_N: it is gone (File descriptor in bad state), stopping
+item.c:item_sky WARNING cnf tisubGany sniff=off refused: the bt is starting or stopping
+item.c:item_sky WARNING cnf tisubGany sniff=off refused: the lte is starting or stopping
+item.c:item_sky WARNING cnf tisubGany sniff=off refused: the sat is starting or stopping
+item.c:item_sky WARNING cnf tisubGany sniff=on refused: the bt is starting or stopping
+item.c:item_sky WARNING cnf tisubGany sniff=on refused: the lte is starting or stopping
+item.c:item_sky WARNING cnf tisubGany sniff=on refused: the sat is starting or stopping
+item_warn.c:warn_bound WARNING lte lteN pdnN: a packet to an address off the lan of a pdn of no gateway, dropped: the last from IP to IP, ip protocol N port N, N so far
+item_warn.c:warn_bound WARNING lte lteN ueN leg: an rlc queue is full, an sdu is dropped, N so far
+item_warn.c:warn_bound WARNING lte lteN ueN: a downlink sdu of a bearer not set up, dropped, N so far
+item_warn.c:warn_bound WARNING lte lteN ueN: a packet for a ue of no bearer at its cell, dropped, N so far
+item_warn.c:warn_bound WARNING lte lteN ueN: an rlc queue is full, an sdu is dropped, N so far
+item_warn.c:warn_bound WARNING lte lteN ueN: an uplink packet of a source not the address of its ue, dropped: the last from IP to IP, ip protocol N port N, N so far
+item_warn.c:warn_bound WARNING lte: the ticks late, not its own time (by its figures)
+item_warn.c:warn_bound WARNING nr nrN ueN: a packet for a ue of no bearer at its cell, dropped, N so far
+item_warn.c:warn_bound WARNING nr nrN ueN: an rlc queue is full, an sdu is dropped, N so far
+item_warn.c:warn_bound WARNING sat tisubKs gwN: forward frames late by N periods, skipped, N so far
+item_warn.c:warn_bound WARNING sat tisubSs stN: an aloha ack of a packet given up, sa_timeout less than its round trip, N so far
+item_warn.c:warn_bound WARNING tisubGany: a gateway fifo is full, a frame is dropped, N so far
+item_warn.c:warn_bound WARNING tisubGany: a packet of the lan of a ue of a source not its address, dropped, N so far
+item_warn.c:warn_bound WARNING tisubGany: a terminal fifo is full, a frame is dropped, N so far
+item_warn.c:warn_bound WARNING tisubGany: forward frames late by N periods, skipped, N so far
+item_warn.c:warn_bound WARNING tisubGany: superframes late by N periods, skipped, N so far
+jail.c:refused ERROR vmN: the system call N (-N N N) is refused to its cloonix-kvm
+jail.c:refused ERROR vmN: the system call N (N N N) is refused to its cloonix-kvm
+json_interface.c:parse_eth_table ERROR a message it cannot decode, refused: "eth_table":[]}
+json_interface.c:parse_vwif_air WARNING tisubRpCN: N radios and the airs "cntwifi" do not match
+json_interface.c:parse_vwif_air WARNING tisubRpCN: N radios and the airs "tisubRpAir" do not match
+json_min.c:json_get_str WARNING json lan: N chars, N at most, dropped
+json_min.c:json_get_str WARNING json name: N chars, N at most, dropped
+json_min.c:json_text WARNING json lan: N chars, N at most, dropped
+json_min.c:json_text WARNING json name: N chars, N at most, dropped
+json_min.c:json_text WARNING json txt: N chars, N at most, dropped
+jsweb_relay.c:jsweb_rx_cb WARNING web port: wrong password from IP:N to port N
+jsweb_relay.c:jsweb_wait_back WARNING another program has the port N, no canvas until it is free
+jsweb_relay.c:jsweb_wait_back WARNING port N is free now, the canvas answers
+jsweb_relay.c:plain_http_redirect WARNING web port: plain http from IP:N to port N, sent to https://IP:N/ (N so far)
+kvm.c:disk ERROR tisubKd: /var/lib/cloonix/bulk/tisub_kd.qcowN: its file is cut short, N MB of it are there: copy it again
+kvm.c:disk ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.img: another machine has it
+kvm.c:disk ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.qcowN: another machine has it
+kvm.c:disk ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.qcowN: another machine writes in it
+kvm_automaton.c:timer_kvm_monitor ERROR tfK: pid N died without a guest shutdown: stderr empty ("/var/lib/cloonix/nemo/dtach/tfK.stderr")
+kvm_order.c:answer ERROR hello of tisubKd: its cloonix-kvm is gone
+kvm_order.c:answer ERROR save of tisubKd: /tmp/tisub_kd_full/saved.qcowN: No space left on device
+kvm_order.c:answer ERROR save of tisubS: its cloonix-kvm is gone
+kvm_order.c:answer ERROR save of tisubS: the kvm is going away
+kvmwifi.c:link_rx_msg WARNING kvmwifi: the agent of bfKN is behind, N frames to the guests dropped so far
+lan_bridge.c:lan_each WARNING lan tisubWlN: N macs learnt, the most it keeps, the frames for others go to all its ports
+lan_drv.c:lan_drv_destroy WARNING the net ends, its link with cloonix-lan is gone already
+lan_drv.c:lan_drv_llid_closed ERROR cloonix-lan is lost, no lan works without it: the net stops
+lan_main.c:timer_beat WARNING this loop did not beat, not its own time (by its figures)
+lan_to_name.c:lan_history_dump WARNING lan tisubGany history: BORN (users=N) N ms ago
+lan_to_name.c:lan_history_dump WARNING lan tisubGany history: DIED (users=N) N ms ago
+lan_to_name.c:lan_history_dump WARNING lan tisubGany history: tisubGany joined (users=N) N ms ago
+lan_to_name.c:lan_history_dump WARNING lan tisubGany history: tisubGany left (users=N) N ms ago
+leg.c:leg_free WARNING a2b tfaNb side A is freed while still cabled to lan tflan, telling the mac topology and cloonix-lan
+leg.c:leg_free WARNING a2b tfaNb side B is freed while still cabled to lan tflanB, telling the mac topology and cloonix-lan
+leg.c:leg_free WARNING lte tflte side pdnN is freed while still cabled to lan tflanB, telling the mac topology and cloonix-lan
+leg.c:leg_free WARNING lte tflte side ueN is freed while still cabled to lan tflan, telling the mac topology and cloonix-lan
+leg.c:leg_free WARNING sat tfsat side gwN is freed while still cabled to lan tflanB, telling the mac topology and cloonix-lan
+leg.c:leg_free WARNING sat tfsat side stN is freed while still cabled to lan tflan, telling the mac topology and cloonix-lan
+leg.c:leg_free WARNING tfnat is freed while still cabled to lan tflanN, telling the mac topology and cloonix-lan
+leg.c:leg_leave ERROR tfR ethN: the del of its lan could not be sent, deleting it anyway
+leg.c:leg_leave ERROR tfnat: the del of its lan could not be sent, deleting it anyway
+leg.c:leg_leave ERROR tftap: the del of its lan could not be sent, deleting it anyway
+leg.c:leg_leave WARNING N line(s) of this site not logged: WARNING %s: deleted while its plug to lan %s was in flight, the plug is refused
+leg.c:leg_leave WARNING tisubDcN ethN: deleted while its plug to lan tisubDl was in flight, the plug is refused
+leg.c:leg_leave WARNING tisubDkN ethN: deleted while its plug to lan tisubDl was in flight, the plug is refused
+leg.c:leg_leave WARNING tisubGany: deleted while its plug to lan tisubGany was in flight, the plug is refused
+leg.c:leg_plug ERROR phy ethN_N lanN: lan lanN has a nat, a macvlan phy takes the mac of one guest and has nothing else beside it
+leg.c:leg_plug ERROR tisubGany lanN: lan lanN has a macvlan phy and its one guest already
+leg.c:leg_plug ERROR tisubGany tisubGany-ethN_N: lan tisubGany-ethN_N has a macvlan phy and its one guest already
+leg.c:leg_plug WARNING CloonN ethN is already cabled to lan lanN, lanN asked
+leg.c:leg_plug WARNING CloonN ethN is already cabled to lan lanN, tisubGany asked
+leg.c:leg_plug WARNING CloonN ethN is already cabled to lan tisubGany, lanN asked
+leg.c:leg_plug WARNING CloonN ethN is already cabled to lan tisubGany, tisubGany asked
+leg.c:leg_plug WARNING CntN ethN is already cabled to lan lanN, lanN asked
+leg.c:leg_plug WARNING CntN ethN is already cabled to lan lanN, tisubGany asked
+leg.c:leg_plug WARNING CntN ethN is already cabled to lan tisubGany, lanN asked
+leg.c:leg_plug WARNING CntN ethN is already cabled to lan tisubGany, tisubGany asked
+leg.c:leg_plug WARNING N line(s) of this site not logged: WARNING %s
+leg.c:leg_plug WARNING N line(s) of this site not logged: WARNING plug %s %s refused: its delete is running
+leg.c:leg_plug WARNING a2b aNbN side A is already cabled to lan lanN, lanN asked
+leg.c:leg_plug WARNING a2b aNbN side A is already cabled to lan lanN, tisubGany asked
+leg.c:leg_plug WARNING a2b aNbN side A is already cabled to lan tisubGany, lanN asked
+leg.c:leg_plug WARNING a2b aNbN side A is already cabled to lan tisubGany, tisubGany asked
+leg.c:leg_plug WARNING a2b aNbN side B is already cabled to lan lanN, lanN asked
+leg.c:leg_plug WARNING a2b aNbN side B is already cabled to lan lanN, tisubGany asked
+leg.c:leg_plug WARNING a2b aNbN side B is already cabled to lan tisubGany, lanN asked
+leg.c:leg_plug WARNING a2b aNbN side B is already cabled to lan tisubGany, tisubGany asked
+leg.c:leg_plug WARNING natN is already cabled to lan lanN, lanN asked
+leg.c:leg_plug WARNING natN is already cabled to lan lanN, tisubGany asked
+leg.c:leg_plug WARNING natN is already cabled to lan tisubGany, lanN asked
+leg.c:leg_plug WARNING natN is already cabled to lan tisubGany, tisubGany asked
+leg.c:leg_plug WARNING plug a2b tisubDaN side A tisubDl refused: its delete is running
+leg.c:leg_plug WARNING plug tisubDnN tisubDl refused: its delete is running
+leg.c:leg_plug WARNING plug tisubDtN tisubDl refused: its delete is running
+leg.c:leg_plug WARNING plug tisubGany tisubGany refused: its delete is running
+leg.c:leg_plug WARNING tisubGany is already cabled to lan lanN, lanN asked
+leg.c:leg_plug WARNING tisubGany is already cabled to lan lanN, tisubGany asked
+leg.c:leg_plug WARNING tisubGany is already cabled to lan tisubGany, lanN asked
+leg.c:leg_plug WARNING tisubGany is already cabled to lan tisubGany, tisubGany asked
+leg.c:leg_plug WARNING tisubGany is already cabled to lan tisubGany-ethN_N, lanN asked
+leg.c:leg_plug WARNING tisubMvc ethN is already cabled to lan tisubMvN, tisubMvN asked
+leg.c:leg_plug WARNING tisubMvn is already cabled to lan tisubMvN, tisubMvN asked
+leg.c:leg_unplug WARNING N line(s) of this site not logged: WARNING unplug %s %s refused: its delete is running
+leg.c:leg_unplug WARNING unplug tisubGany tisubGany refused: its delete is running
+list_commands.c:last_write WARNING /var/lib/cloonix/bake.last not written, after the next start dump last is an older net: Operation not permitted
+llid_backdoor.c:ping_agent WARNING tfK: N pings sent to the agent, none answered, round N of its silence (told at N, N, N, N...)
+llid_backdoor.c:ping_agent WARNING tisubLwc: N pings sent to the agent, none answered, round N of its silence (told at N, N, N, N...)
+llid_backdoor.c:ping_agent WARNING tisubMs: N pings sent to the agent, none answered, round N of its silence (told at N, N, N, N...)
+llid_backdoor.c:ping_agent WARNING tisubNc: N pings sent to the agent, none answered, round N of its silence (told at N, N, N, N...)
+llid_traffic.c:stall_check WARNING byte pipe N of bfB held N s, N bytes queued and not shrinking
+llid_traffic.c:stall_check WARNING byte pipe N of bfKN held N s, N bytes queued and not shrinking
+llid_traffic.c:timer_leg_wait WARNING a leg refused after N s: its agent does not answer, KO_ping_to_agent DBSSH_CLI_DOORS_RESP name=CloonN
+llid_traffic.c:timer_leg_wait WARNING a leg refused after N s: its agent does not answer, KO_ping_to_agent DBSSH_CLI_DOORS_RESP name=tisubLwc
+lte.c:lte_add WARNING add lte tflte: enbs=N..N, pdns=N..N and ues=N..N, N N and N asked
+lte.c:lte_add WARNING add lte tflte: gnbs=N refused, the en-gnbs of an lte, enbs and gnbs N at most, ues N at most with them
+lte.c:lte_add WARNING add nr tfnr: gnbs=N..N, dns=N..N and ues=N..N, N N and N asked
+lte_nas.c:mme_reject WARNING lte lteN ueN: the mme refuses it, an authentication reject: the ue failed the authentication
+lte_nas.c:mme_reject WARNING lte tisubJl ueN: the mme refuses it, an authentication reject: the ue failed the authentication
+lte_nas.c:ue_auth WARNING lte tisubJl ueN: authentication failed, the mac of the network is not that of its usim
+lte_sec.c:aka_usim WARNING lte lteN ueN: authentication failed, the mac of the network is not that of its usim
+lte_sec.c:aka_usim WARNING lte tisubJl ueN: authentication failed, the mac of the network is not that of its usim
+lte_sec.c:aka_usim WARNING nr tisubNk ueN: authentication failed, the mac of the network is not that of its usim
+machine_create.c:machine_recv_add_vm WARNING tisubYbN refused: a del all is running
+mactopo.c:mactopo_add_req ERROR ethN N refused: lan lanN has a nat, a macvlan phy takes the mac of one guest and has nothing else beside it
+mactopo.c:mactopo_add_req ERROR nemoNmito N refused: lan tisubPhyL has a macvlan phy, which has nothing but its one guest beside it
+mactopo.c:mactopo_add_req ERROR tisubGany refused: lan lanN has a macvlan phy and its one guest already
+mactopo.c:mactopo_add_req ERROR tisubGany refused: lan tisubGany-ethN_N has a macvlan phy and its one guest already
+mactopo.c:mactopo_del_resp WARNING mac topology del of tisubGany lan tisubGany answered, it is plugged again
+map.c:map_gps_from WARNING map: tisubMg gives a fix on udp N, its map without follow=on, dropped
+msg.c:ask ERROR not sent to cloonix-lan: del_lan lan=tflan
+msg.c:ask ERROR not sent to cloonix-lan: del_tap name=tftap vhost=_k_N_N_N
+msg.c:ask ERROR not sent to cloonix-lan: unplug name=tfR num=N vhost=_k_N_N_N lan=tflan
+msg.c:ask ERROR not sent to cloonix-lan: unplug name=tfnat num=N vhost=_k_N_N_N lan=tflan
+msg.c:ask ERROR not sent to cloonix-lan: unplug name=tftap num=N vhost=_k_N_N_N lan=tflan
+msg.c:msg_lan_del_name ERROR the del of lan tflan was not sent to cloonix-lan
+msg.c:plug_done WARNING tisubGany tisubGany: the lan went away while the add was in flight, refusing the add instead of recreating it
+nat.c:ports_refused ERROR nat tisubPbm: the host could not hold the ports tcp:N:N (a host port in use, or under N?)
+nat_host.c:find_dns WARNING no usable host nameserver found, the guests are given IP
+nat_host.c:pub_take ERROR nat tisubPbm: port tcp N of the host cannot be held: Address already in use
+nat_host.c:pub_take ERROR nat tisubPbn: port tcp N of the host cannot be held: Address already in use
+nat_host.c:pub_take ERROR nat tisubRn: port tcp N of the host cannot be held: Address already in use
+nat_lan.c:lease_oldest WARNING N line(s) of this site not logged: WARNING nat: the %d addresses of its dhcp are given, N.N.N.%d goes to another machine
+nat_lan.c:lease_oldest WARNING nat: the N addresses of its dhcp are given, IP goes to another machine
+nat_main.c:err_prxy_cb WARNING nat tfnat: the proxymous connection closed, stopping
+nr_nas.c:amf_reject WARNING nr tisubNk ueN: the amf refuses it, an authentication reject: the ue failed the authentication
+nr_nas.c:ue_auth WARNING nr tisubNk ueN: authentication failed, the mac of the network is not that of its usim
+pcap_fan.c:rcv_end WARNING capture air bfair: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture air check: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture check: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of aNbN N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of bfA N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of bfB N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of bfC N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of bfD N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of bfKN N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of brN N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of stA N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of stB N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of stC N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of stD N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of stP N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of tiflowB N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of tisubGany on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_end WARNING capture snf of tisubYb N on _k_N_N_N: N records dropped, their receiver was behind
+pcap_fan.c:rcv_give WARNING capture air bfair: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture air check: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture check: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of aNbN N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of bfA N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of bfB N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of bfC N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of bfD N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of bfKN N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of brN N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of stA N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of stB N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of stC N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of stD N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of stP N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of tiflowB N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of tisubGany on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rcv_give WARNING capture snf of tisubYb N on _k_N_N_N: a receiver is behind, its queue of N bytes is full, records dropped
+pcap_fan.c:rx_listen ERROR capture check: a receiver refused, it has the N allowed
+pcap_fan.c:rx_listen ERROR capture snf of tisubFb N on _k_N_N_N: a receiver refused, it has the N allowed
+pcap_relay.c:open_refused ERROR pcap_open airN N refused: no item and no air called airN
+pcap_relay.c:open_refused ERROR pcap_open dnsN N refused: no item and no air called dnsN
+pcap_relay.c:open_refused ERROR pcap_open relayN N refused: no item and no air called relayN
+pcap_relay.c:open_refused ERROR pcap_open tisubEc N refused: tisubEc has no ethN, its eths are ethN to ethN
+pcap_relay.c:open_refused ERROR pcap_open web N refused: no item and no air called web
+pcap_relay.c:open_refused WARNING wireshark on CloonN N refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on CloonN refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on CntN N refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on CntN refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on aNbN N refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on aNbN refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on natN N refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on natN refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on tisubGany N refused: not captured
+pcap_relay.c:open_refused WARNING wireshark on tisubGany refused: not captured
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'host IP': 'IP' is not an ipvN address
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'host N.N.N': 'N.N.N' is not an ipvN address
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'host': host needs an address after it
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'http': 'http' is not something this filter understands
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'port N': 'N' is not a port number
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'port http': 'http' is not a port number
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'port': '(nothing)' is not a port number
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'portrange N': 'N' is not a range like N-N
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'portrange N-N': 'N-N' is not a range like N-N
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubFb N: bad filter 'portrange': portrange needs low-high after it
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubMp N: bad filter 'icmp and': the filter ends where something was expected
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubMr N: bad filter 'icmp and': the filter ends where something was expected
+pcap_relay.c:pcap_relay_open ERROR pcap_open tisubMs N: bad filter 'icmp and': the filter ends where something was expected
+pcap_relay.c:pcap_relay_open WARNING N line(s) of this site not logged: ERROR pcap_open %s %d: bad filter '%s': %s
+pcap_relay.c:pcap_rx_cb WARNING pcap tisubFb N: end of the capture
+pcap_relay.c:relay WARNING pcap bfA N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap bfB N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap bfC N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap bfD N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap bfKN N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap bfair N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap brN N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap stA N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap stB N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap stC N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap stD N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap stP N: the client is behind, dropping packets
+pcap_relay.c:relay WARNING pcap tiflowB N: the client is behind, dropping packets
+pcap_relay.c:sub_free WARNING pcap bfA N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap bfB N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap bfC N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap bfD N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap bfKN N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap bfair N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap brN N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap stA N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap stB N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap stC N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap stD N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap stP N ended having dropped N packets, the client could not keep up
+pcap_relay.c:sub_free WARNING pcap tiflowB N ended having dropped N packets, the client could not keep up
+pcap_relay.c:subscribe WARNING pcap_open tfA N: its capture is up and /var/lib/cloonix/nemo/snf/tfA_N_pcap_sock is not: No such file or directory
+port_ring.c:ring_losses WARNING snf of bfA N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of bfB N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of bfC N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of bfD N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of bfKN N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of bfP N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of brN N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of stA N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of stB N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of stC N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of stD N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of stP N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of stXN N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of tiflowA N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of tiflowB N on _k_N_N_N: N frames not shown so far, its ring full
+port_ring.c:ring_losses WARNING snf of tiflowP N on _k_N_N_N: N frames not shown so far, its ring full
+proxy_tls.c:log_ssl_err WARNING TLS SSL_accept: the browser refused the certificate /home/user/testitalltoy/nemo/bin/../config/cloonix_cert.pem, alert bad certificate, not accepted yet for this address: a first visit, or another certificate served before on this port. Reload the page and accept the warning of the browser once; if it offers no way to, in firefox: Settings, Privacy, Certificates, View Certificates, Servers, remove the entry for this address (N refusal(s) so far, this one from IP:N to port N)
+proxy_tls.c:log_ssl_err WARNING TLS SSL_accept: the browser refused the certificate /home/user/testitalltoy/nemo/bin/../config/cloonix_cert.pem, alert certificate unknown, not accepted yet for this address: a first visit, or another certificate served before on this port. Reload the page and accept the warning of the browser once; if it offers no way to, in firefox: Settings, Privacy, Certificates, View Certificates, Servers, remove the entry for this address (N refusal(s) so far, this one from IP:N to port N)
+proxy_tls.c:log_ssl_err WARNING TLS SSL_accept: the browser refused the certificate /usr/share/cloonix/cert/cloonix_cert.pem, alert bad certificate, not accepted yet for this address: a first visit, or another certificate served before on this port. Reload the page and accept the warning of the browser once; if it offers no way to, in firefox: Settings, Privacy, Certificates, View Certificates, Servers, remove the entry for this address (N refusal(s) so far, this one from IP:N to port N)
+proxy_tls.c:log_ssl_err WARNING TLS SSL_accept: the browser refused the certificate /usr/share/cloonix/cert/cloonix_cert.pem, alert certificate unknown, not accepted yet for this address: a first visit, or another certificate served before on this port. Reload the page and accept the warning of the browser once; if it offers no way to, in firefox: Settings, Privacy, Certificates, View Certificates, Servers, remove the entry for this address (N refusal(s) so far, this one from IP:N to port N)
+proxybox.c:timer_watch_proxymous WARNING this loop did not beat, not its own time (by its figures)
+qga_dialog.c:automate_rx_qga_msg ERROR tfK: the agent launcher exited N saying "cloonix-agent exit N: virtio port /dev/virtio-ports/net.cloon.N held by another program ". Exit N is no cloonix-agent on any disc /dev/vd?, N the agent and N the exec server ended at their start, their logs in /cloonixmnt/tmp of the guest. Launched again each N s
+qga_dialog.c:timer_heartbeat_qga WARNING agent startup for stK has not moved for Ns, stuck at: ping=N sync=N(N) open=N(N) write=N close=N exec=N(N). Its console ends: "..."
+qga_dialog.c:timer_heartbeat_qga WARNING agent startup for stK has not moved for Ns, stuck at: ping=N sync=N(N) open=N(N) write=N close=N exec=N(N). Its console has said nothing.
+qga_dialog.c:timer_heartbeat_qga WARNING agent startup for stK has not moved for Ns, stuck at: ping=N sync=N(N) open=N(N) write=N close=N exec=N(N). guest-ping got no answer: the guest is still booting, or its qemu guest agent is not on this port. From the guest console: ls /dev/virtio-ports/, then ps auxww | grep qemu-ga. Its console ends: "..."
+qga_dialog.c:timer_heartbeat_qga WARNING agent startup for stK has not moved for Ns, stuck at: ping=N sync=N(N) open=N(N) write=N close=N exec=N(N). guest-ping got no answer: the guest is still booting, or its qemu guest agent is not on this port. From the guest console: ls /dev/virtio-ports/, then ps auxww | grep qemu-ga. Its console has said nothing.
+radio_item.c:item_diag WARNING N line(s) of this site not logged: WARNING %s %s: cnf refused, %s
+radio_item.c:item_diag WARNING bt tisubbt: cnf refused, env=space: indoor, open or free
+radio_item.c:item_diag WARNING bt tisubbt: cnf refused, tx=N: x and y in m -N..N, tx in dBm -N..N
+radio_item.c:item_diag WARNING bt tisubbt: cnf refused, x=1eN: x and y in m -N..N, tx in dBm -N..N
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, bN=-N: dBm -N..-N, the rsrp of an en-gnb that event BN reports
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, band=nN: a band of FRN: an en-gnb of an lte is at N kHz
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, dns=IP/N: an address
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, earfcn=N: a downlink earfcn of band N, N, N, N, N or N of fdd, N of tdd
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, endc=maybe: on or off
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, gnbN: no such enb, gnb, pdn or ue of the lte
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, gwN=fdN::zz: an ipvN address or none
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, hyst=N: a number of dB N..N
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, indoor=deep: off, or low or high, the walls of TR N.N N.N.N
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, mcc=N: N digits
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, pf=N: a number N..N
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, pool=IP/N: an address/length
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, pool=IP: an address/length
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, sN_ms=N: a number of ms N..N
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, seed=N.N: a whole number N..N
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, tac=N: a whole number N..N
+radio_item.c:item_diag WARNING lte tisubJl: cnf refused, tdd=N: a configuration N to N of TS N.N; the earfcn makes the duplex, band N of tdd
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, apn=N: a pdn N..N
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, bw=N: N.N, N, N, N, N or N MHz
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, cfi=N: auto, N, N or N
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, earfcn=N: a downlink earfcn of band N, N, N, N, N or N of fdd, N of tdd
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, fading=evaN: off, epaN, evaN or etuN
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, ip=IP/N: an address/length
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, mnc=N: N digits
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, nat=maybe: on or off
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, sched=fair: pf or rr
+radio_item.c:item_diag WARNING lte tisubLt: cnf refused, ttt=N: ms of TS N.N: N N N N N N N N N N N N N N N N
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, band=nN: a band without the width of the gnb: nN N MHz at most, nN N at least, nN N at least
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, bearer: no such key of dnN
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, bw=N: MHz of TS N.N-N and -N within its band: at N kHz N to N, at N kHz N to N, nN N at most, nN N at least; at N kHz N or N, at N kHz N, N or N
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, dnn=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: N to N letters, digits, dots and dashes
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, ng_ms=N: ms N..N
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, qos=N:sctp:N-N: off, or <Nqi N-N>:<udp|tcp|any>:<port>-<port>
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, sd=Ng: none, or N hex digits
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, sst=N: N to N
+radio_item.c:item_diag WARNING nr tisubNk: cnf refused, suci=A: null, a or b
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, apn: no such key of dnN
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, band=nN: FRN at N or N kHz: scs=N of the nr takes every gnb to nN
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, band=nN: a band of FRN while the nr is in FRN: scs=N of the nr takes every gnb back
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, band=nN: a band without the width of the gnb: nN N MHz at most, nN N at least, nN N at least
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, band=nN: nN, nN, nN or nN of fdd, nN of tdd, nN of FRN
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, beams=N: N, N below N GHz, N on nN, up to N on nN, a power of N, the ssb beams of TS N.N N.N
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, bw=N: MHz of TS N.N-N and -N within its band: at N kHz N to N, at N kHz N to N, nN N at most, nN N at least; at N kHz N or N, at N kHz N, N or N
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, cipher=eeaN: neaN, neaN of SNOW 3G, neaN of AES or neaN of ZUC
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, coreset=N: auto, N, N or N symbols
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, dn=N: a dn N..N
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, earfcn: no such key of gnbN
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, fading=evaN: off, epaN, evaN or etuN
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, gnbN: no such gnb, dn or ue of the nr
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, imsi: no such key of ueN
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, inactive=-N: ms N..N of no packet before RRC_INACTIVE, N never
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, nat=maybe: on or off
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, ng_ms=N: ms N..N
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, qos=N:udp:N-N: off, or <Nqi N-N>:<udp|tcp|any>:<port>-<port>
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, sN_ms: no such key of the nr, ng_ms its delay
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, sched=fair: pf or rr
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, scs=N: N or N kHz of FRN, N or N of FRN, nN
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, scs=N: a spacing at which the tdd of a gnb has no period of TS N.N, N.N, N.N, N, N.N, N, N.N, N, N or N ms
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, sd=N: none, or N hex digits
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, sst=N: N to N
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, sst=N: N to N: N eMBB, N URLLC, N MIoT, N VNX
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, suci=c: null, a or b
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, supi=N: N digits
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, tdd=DDDSUU: D slots, one S or none, U slots, at most N U, a period of N.N, N.N, N, N.N, N, N.N, N, N or N ms at its spacing, DDDSU or DDDDDDDSUU; the band makes the duplex, nN and nN of tdd
+radio_item.c:item_diag WARNING nr tisubNr: cnf refused, tdd=off: D slots, one S or none, U slots, at most N U, a period of N.N, N.N, N, N.N, N, N.N, N, N or N ms at its spacing, DDDSU or DDDDDDDSUU; the band makes the duplex, nN and nN of tdd
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, band=nN: FRN at N or N kHz: scs=N of the nr takes every gnb to nN
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, band=nN: a band of FRN while the nr is in FRN: scs=N of the nr takes every gnb back
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, band=nN: a band without the width of the gnb: nN N MHz at most, nN N at least, nN N at least
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, band=nN: nN, nN, nN or nN of fdd, nN of tdd, nN of FRN
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, beams=N: N, N below N GHz, N on nN, up to N on nN, a power of N, the ssb beams of TS N.N N.N
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, bw=N: MHz of TS N.N-N and -N within its band: at N kHz N to N, at N kHz N to N, nN N at most, nN N at least; at N kHz N or N, at N kHz N, N or N
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, cipher=eeaN: neaN, neaN of SNOW 3G, neaN of AES or neaN of ZUC
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, inactive=-N: ms N..N of no packet before RRC_INACTIVE, N never
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, ng_ms=N: ms N..N
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, sN_ms: no such key of the nr, ng_ms its delay
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, sched=fair: pf or rr
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, scs=N: N or N kHz of FRN, N or N of FRN, nN
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, scs=N: a spacing at which the tdd of a gnb has no period of TS N.N, N.N, N.N, N, N.N, N, N.N, N, N or N ms
+radio_item.c:item_diag WARNING nr tisubNt: cnf refused, tdd=DDDSUU: D slots, one S or none, U slots, at most N U, a period of N.N, N.N, N, N.N, N, N.N, N, N or N ms at its spacing, DDDSU or DDDDDDDSUU; the band makes the duplex, nN and nN of tdd
+radio_item.c:item_diag WARNING sat satN: cnf refused, stN: not gwN..gwN or stN..stN
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, dama_simu=N:N:N:N:N:N: off, <terminals N..N>:<cra>:<rbdc>:<vbdc>:<mean kb/s>:<amplitude kb/s, at most twice the mean>, each N..N, or a trace file
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, fifo=N,N: N sizes N..N in frames, for nm ef sig af be
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, fwd_groups=N,N: the percents of groups N to N, N at most in all, as N,N
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, fwd_mc=N: ids N..N as N-N or N,N,N-N
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, group is a setting of a terminal
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, group=N: its gateway gives group N no forward share, fwd_groups= and rtn_groups= of the gateway first
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, min_cn=N: acm or a number -N..N
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, rtn_wf=N: ids N..N as N-N or N,N,N-N
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, vcm is a setting of a gateway
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, vcm=N:N:ef,N:N:be: N% of the carrier, N at most
+radio_item.c:item_diag WARNING sat tisubOs: cnf refused, vcm=N:N:ef,N:N:ef: the class ef twice
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, cra is a setting of a terminal
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, fade_down=tri:N:N: a fade is <dB> N..N, onoff:<on_ms>:<off_ms>:<dB>, tri:<period_ms>:<dB>, each N..N ms, or a file of <seconds> <dB> lines
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, fade_down=tri:N:N: a fade is <dB> N..N, onoff:<on_ms>:<off_ms>:<dB>, tri:<period_ms>:<dB>, or a file of <seconds> <dB> lines
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, fwd_bw is a setting of a gateway
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, fwd_mode is a setting of a gateway
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, fwd_ro=N.N: a number N.N..N.N
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, rtn_mode=regen: one of transparent bbframe ip
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, stN: not gwN..gwN or stN..stN
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, topology is a setting of the whole sat
+radio_item.c:item_diag WARNING sat tisubSs: cnf refused, topology=ring: one of star mesh
+recv_add_lan.c:local_del_lan WARNING N line(s) of this site not logged: WARNING unplug %s%s %s during its plug: the plug refused
+recv_add_lan.c:local_del_lan WARNING unplug tisubGany tisubGany during its plug: the plug refused
+recv_add_lan.c:plug_endp WARNING N line(s) of this site not logged: WARNING plug %s %d %s refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug CloonN N lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug CloonN N tisubGany refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug CntN N lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug CntN N tisubGany refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug aNbN N lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug aNbN N tisubGany refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug enpNsN_N N lanx refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug kvmN N lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug natN N lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug natN N tisubGany refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug nosuch N tflan refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubDaN N tisubDl refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubDcN N tisubDl refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubDkN N tisubDl refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubDnN N tisubDl refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubDtN N tisubDl refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubDxN N tisubDl refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubGany N lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubGany N tisubGany refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubGany lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubGany tisubGany refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubNo N lanN refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubNo N tisubRl refused: nothing has that name
+recv_add_lan.c:plug_endp WARNING plug tisubWsCN N tisubWsL refused: nothing has that name
+recv_add_lan.c:plug_go WARNING plug tisubDaN N tisubDl refused: deleted during the plug, the config says nothing has that name
+recv_add_lan.c:plug_go WARNING plug tisubDcN N tisubDl refused: deleted during the plug, the config says nothing has that name
+recv_add_lan.c:plug_go WARNING plug tisubDnN N tisubDl refused: deleted during the plug, the config says nothing has that name
+recv_add_lan.c:plug_go WARNING plug tisubDtN N tisubDl refused: deleted during the plug, the config says nothing has that name
+recv_add_lan.c:plug_go WARNING plug tisubGany tisubGany refused: deleted during the plug, the config says nothing has that name
+recv_add_lan.c:recv_add_lan_endp ERROR plug nemoNmito tisubPhyL refused: the lan has a macvlan phy, which has nothing but its one guest beside it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tfA ethN refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tfA wlanN cntwifi refused: tfA has no wlanN
+recv_add_lan.c:recv_add_lan_endp ERROR plug tflan tfA refused: tfA is a container
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubEc wlanN tisubEl refused: tisubEc has no wlanN
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubGany tisubGany refused: tisubGany is an item
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubKN ethN tisubkairN refused: tisubkairN is an air of wlans, an eth goes on a lan
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubMvc ethN tisubMv$ refused: bad name tisubMv$: letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmAir tisubNmLanN refused: tisubNmAir is an air, the wlans of the guests are plugged onto it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN A refused: A is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN B refused: B is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN dnN refused: dnN is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN ethN refused: ethN is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN gwN refused: gwN is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN pdnN refused: pdnN is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN stN refused: stN is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN tisubNmA refused: tisubNmA is an a2b
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN tisubNmAir refused: tisubNmAir is an air of wlans, an eth goes on a lan
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN tisubNmK refused: tisubNmK is a kvm
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN tisubNmS refused: tisubNmS is a sat
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN tisubNmT refused: tisubNmT is a tap
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN tisubNmX refused: tisubNmX is a c2c
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubNmC ethN wlanN refused: wlanN is the word of an interface, a lan cannot take it
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRa A refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRa B refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRc ethN refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRpc -N tisubRpc refused: tisubRpc has no -N
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRs gwN refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRs stN refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRt refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubRx refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubW wlanN tisubairN refused: tisubW has no wlanN
+recv_add_lan.c:recv_add_lan_endp ERROR plug tisubWN ethN tisubairN refused: tisubairN is an air of wlans, an eth goes on a lan
+recv_add_lan.c:recv_add_lan_endp ERROR tisubGany is already cabled to lan tisubGany, unplug it first
+recv_add_lan.c:recv_add_lan_endp WARNING N line(s) of this site not logged: ERROR %s
+recv_add_lan.c:refuse_iface ERROR plug tfA ethN tflan refused: tfA has no ethN, N eth in all
+recv_add_lan.c:refuse_iface ERROR plug tisubEc ethN tisubEl refused: tisubEc has no ethN, N eth in all
+recv_add_lan.c:refuse_iface ERROR plug tisubGany tisubGany refused: tisubGany has no N
+recv_add_lan.c:refuse_iface ERROR plug tisubGany tisubGany refused: tisubGany has no gwN
+recv_add_lan.c:refuse_iface ERROR plug tisubGany tisubGany refused: tisubGany has one end, its name is enough
+recv_add_lan.c:refuse_iface ERROR plug tisubGany tisubGany refused: tisubGany is an item, no cable goes to it, a kvm does: cnf <kvm> bt=tisubGany
+recv_add_lan.c:refuse_iface ERROR plug tisubMr ethN tisubMp-tisubMr refused: tisubMr has no ethN, N eth in all
+recv_add_lan.c:refuse_iface ERROR plug tisubRa N tisubRl refused: tisubRa has no N
+recv_add_lan.c:refuse_iface ERROR plug tisubRc ethN tisubRl refused: tisubRc has no ethN, N eth in all
+recv_add_lan.c:refuse_iface ERROR plug tisubRs gwN tisubRl refused: tisubRs has no gwN
+recv_add_lan.c:refuse_iface ERROR plug tisubRt N tisubRl refused: tisubRt has one end, its name is enough
+recv_add_lan.c:refuse_iface ERROR plug tisubRz ethN tisubRl refused: tisubRz has no eth, it was made without: eth=N in its add makes one
+recv_add_lan.c:refuse_iface ERROR plug tisubSs stN tisubSlN refused: tisubSs has no stN
+recv_add_lan.c:refuse_iface ERROR unplug tfA ethN tflan refused: tfA has no ethN, N eth in all
+recv_add_lan.c:refuse_iface ERROR unplug tisubGany tisubGany refused: tisubGany has no N
+recv_add_lan.c:refuse_iface ERROR unplug tisubGany tisubGany refused: tisubGany is an item, no cable goes to it, a kvm does: cnf <kvm> bt=tisubGany
+recv_add_lan.c:refuse_iface ERROR unplug tisubRc ethN refused: tisubRc has no ethN, N eth in all
+recv_add_lan.c:refuse_iface WARNING N line(s) of this site not logged: ERROR %s
+recv_add_lan.c:refuse_iface WARNING N line(s) of this site not logged: WARNING %snothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CloonN N lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CloonN N tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CloonN lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CloonN tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CntN N lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CntN N tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CntN lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug CntN tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug aNbN N lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug aNbN N tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug aNbN lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug aNbN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug aNbN tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug kvmN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug natN N lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug natN N tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug natN lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug natN tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug nosuch refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug nosuch tflan refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug tisubGany N lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug tisubGany N tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug tisubGany lanN refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug tisubGany tisubGany refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug tisubNo refused: nothing has that name
+recv_add_lan.c:refuse_iface WARNING unplug tisubNo tisubRl refused: nothing has that name
+recv_add_lan.c:refuse_zombie WARNING plug tisubDkN N tisubDl refused: its delete is running
+recv_from_client.c:cnt_add_go ERROR ../x refused: bad name ../x: letters, digits, _ - . only, not starting with - or ., under N chars
+recv_from_client.c:cnt_add_go ERROR a b refused: bad name a b: letters, digits, _ - . only, not starting with - or ., under N chars
+recv_from_client.c:cnt_add_go ERROR a/b refused: bad name a/b: letters, digits, _ - . only, not starting with - or ., under N chars
+recv_from_client.c:cnt_add_go ERROR all refused: all is for system use
+recv_from_client.c:cnt_add_go ERROR bulk refused: bulk is for system use
+recv_from_client.c:cnt_add_go ERROR carN refused: vNx_trixie is not in /var/lib/cloonix/bulk, as a directory or as vNx_trixie.tar.gz: cloonix get vNx_trixie fetches it, cnt_vNx_trixie.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR cloonix refused: cloonix is for system use
+recv_from_client.c:cnt_add_go ERROR cntN refused: vmount /home/joe/data: not a directory the server sees
+recv_from_client.c:cnt_add_go ERROR cntwifi refused: cntwifi is the air of the cnt radios, no item or lan may take the name
+recv_from_client.c:cnt_add_go ERROR drone refused: drone_trixie is not in /var/lib/cloonix/bulk, as a directory or as drone_trixie.tar.gz: cloonix get drone_trixie fetches it, cnt_drone_trixie.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR ethN_N refused: the name ethN_N is taken, by a phy
+recv_from_client.c:cnt_add_go ERROR ground refused: tracking_trixie is not in /var/lib/cloonix/bulk, as a directory or as tracking_trixie.tar.gz: cloonix get tracking_trixie fetches it, cnt_tracking_trixie.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR kvmwifi refused: kvmwifi is the air of the kvm radios, no item or lan may take the name
+recv_from_client.c:cnt_add_go ERROR lan refused: lan is for system use
+recv_from_client.c:cnt_add_go ERROR pcN refused: trixie is not in /var/lib/cloonix/bulk, as a directory or as trixie.tar.gz: cloonix get trixie fetches it, cnt_trixie.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_from_client.c:cnt_add_go ERROR tfA refused: the name tfA is taken, by a container
+recv_from_client.c:cnt_add_go ERROR tfbad refused: no image named: dump images lists them
+recv_from_client.c:cnt_add_go ERROR tfbad refused: no_such_image is not in /var/lib/cloonix/bulk, as a directory or as no_such_image.tar.gz: cloonix get no_such_image fetches it, cnt_no_such_image.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tfbad refused: startup_env NOVALUE: VAR=value wanted, a value has no space
+recv_from_client.c:cnt_add_go ERROR tfbad refused: startup_env words: VAR=value wanted, a value has no space
+recv_from_client.c:cnt_add_go ERROR tfbad refused: startup_env= and vmount= are one line of printable text
+recv_from_client.c:cnt_add_go ERROR tfbad refused: vmount /no/such/dir: not a directory the server sees
+recv_from_client.c:cnt_add_go ERROR tfbad refused: vmount /no/such/dir: not a directory the server sees (a toy sees the host bulk as /root/bulk_host and nothing else of the host)
+recv_from_client.c:cnt_add_go ERROR tfbad refused: vmount /tmp:: <dir>:<guest path> wanted
+recv_from_client.c:cnt_add_go ERROR tflan refused: the name tflan is taken, by a lan
+recv_from_client.c:cnt_add_go ERROR tilongN refused: name of N chars, N at most in this net: <net>_<name> and <name>_<eth> hold N
+recv_from_client.c:cnt_add_go ERROR tisubBad refused: the image name "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..." has N chars, N at most
+recv_from_client.c:cnt_add_go ERROR tisubEc refused: the name tisubEc is taken, by a container
+recv_from_client.c:cnt_add_go ERROR tisubGany refused: the name tisubGany is taken, by an item
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: tisub_mi_bad is there and closed to you: sudo chmod a+rX /var/lib/cloonix/bulk/tisub_mi_bad
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: tisub_mi_bad is there and closed to you: sudo chmod a+rX tisub_mi_bad, in the bulk of the host
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: tisub_mi_link is not in /var/lib/cloonix/bulk, as a directory or as tisub_mi_link.tar.gz: cloonix get tisub_mi_link fetches it, cnt_tisub_mi_link.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: tisub_mi_link is read only, Read-only file system on /var/lib/cloonix/bulk/tisub_mi_link: --persistent needs a writable directory
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: tisub_mi_link is read only, Read-only file system on /var/lib/cloonix/bulk_host/tisub_mi_link: --persistent needs a writable directory
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: vmount /root/bulk_host/tisub_mi_share/a/said: not a directory the server sees (a toy sees the host bulk as /root/bulk_host and nothing else of the host)
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: vmount /root/bulk_host/tisub_mi_share/a: not a directory the server sees (a toy sees the host bulk as /root/bulk_host and nothing else of the host)
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: vmount /tmp/tisub_mi_share/a/said: not a directory the server sees
+recv_from_client.c:cnt_add_go ERROR tisubMi refused: vmount /tmp/tisub_mi_share/a: not a directory the server sees
+recv_from_client.c:cnt_add_go ERROR tisubNmA refused: the name tisubNmA is taken, by an a2b
+recv_from_client.c:cnt_add_go ERROR tisubNmAir refused: the name tisubNmAir is taken, by an air
+recv_from_client.c:cnt_add_go ERROR tisubNmC refused: the name tisubNmC is taken, by a container
+recv_from_client.c:cnt_add_go ERROR tisubNmE refused: the name tisubNmE is taken, by an lte
+recv_from_client.c:cnt_add_go ERROR tisubNmK refused: the name tisubNmK is taken, by a kvm
+recv_from_client.c:cnt_add_go ERROR tisubNmLan refused: the name tisubNmLan is taken, by a lan
+recv_from_client.c:cnt_add_go ERROR tisubNmN refused: the name tisubNmN is taken, by a nat
+recv_from_client.c:cnt_add_go ERROR tisubNmR refused: the name tisubNmR is taken, by an nr
+recv_from_client.c:cnt_add_go ERROR tisubNmS refused: the name tisubNmS is taken, by a sat
+recv_from_client.c:cnt_add_go ERROR tisubNmT refused: the name tisubNmT is taken, by a tap
+recv_from_client.c:cnt_add_go ERROR tisubNmX refused: the name tisubNmX is taken, by a c2c
+recv_from_client.c:cnt_add_go ERROR tisubNo refused: tisub:N.N is not in /var/lib/cloonix/bulk, as a directory or as tisub:N.N.tar.gz: cloonix get tisub:N.N fetches it, cnt_tisub:N.N.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubNo refused: tisubNoImage is not in /var/lib/cloonix/bulk, as a directory or as tisubNoImage.tar.gz: cloonix get tisubNoImage fetches it, cnt_tisubNoImage.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubRc refused: the name tisubRc is taken, by a container
+recv_from_client.c:cnt_add_go ERROR tisubRp refused: the name tisubRp is taken, by a container
+recv_from_client.c:cnt_add_go ERROR tisubRpc refused: no image named: dump images lists them
+recv_from_client.c:cnt_add_go ERROR tisubSuid refused: tisub_no_such_image is not in /var/lib/cloonix/bulk, as a directory or as tisub_no_such_image.tar.gz: cloonix get tisub_no_such_image fetches it, cnt_tisub_no_such_image.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubTgzA refused: tisub_tgzx_trixie is not in /var/lib/cloonix/bulk, as a directory or as tisub_tgzx_trixie.tar.gz: cloonix get tisub_tgzx_trixie fetches it, cnt_tisub_tgzx_trixie.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubTgzC refused: tisub_no_such_image is not in /var/lib/cloonix/bulk, as a directory or as tisub_no_such_image.tar.gz: cloonix get tisub_no_such_image fetches it, cnt_tisub_no_such_image.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubTgzC refused: tisub_tgz is in /var/lib/cloonix/bulk as a tar.gz, read only: --persistent needs the directory form, untar tisub_tgz.tar.gz yourself there
+recv_from_client.c:cnt_add_go ERROR tisubTgzC refused: tisub_tgz is read only, no write bit for its owner on /var/lib/cloonix/bulk/tisub_tgz: --persistent needs a writable directory
+recv_from_client.c:cnt_add_go ERROR tisubTgzC refused: tisub_tgz_targz comes from a tar.gz and is read only: --persistent needs the directory form, untar the tar.gz yourself in /var/lib/cloonix/bulk
+recv_from_client.c:cnt_add_go ERROR tisubTgzC refused: tisub_tgz_trixie is not in /var/lib/cloonix/bulk, as a directory or as tisub_tgz_trixie.tar.gz: cloonix get tisub_tgz_trixie fetches it, cnt_tisub_tgz_trixie.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubWsCN refused: tisub_no_image is not in /var/lib/cloonix/bulk, as a directory or as tisub_no_image.tar.gz: cloonix get tisub_no_image fetches it, cnt_tisub_no_image.sh of vm_create builds it
+recv_from_client.c:cnt_add_go ERROR tisubphyN_N refused: the name tisubphyN_N is taken, by a phy
+recv_from_client.c:cnt_add_go WARNING N line(s) of this site not logged: ERROR %s refused: %s
+recv_from_client.c:held_play WARNING N request(s) arrived during a del all, played after it: ...
+recv_from_client.c:kvm_add_go ERROR kvmN refused: bt_trixie.qcowN is not in /var/lib/cloonix/bulk: cloonix get bt_trixie.qcowN fetches it, kvm_bt_trixie.sh of vm_create builds it
+recv_from_client.c:kvm_add_go ERROR tfbad refused: a kvm has N radios at most, wlan=N asked
+recv_from_client.c:kvm_add_go ERROR tfbad refused: cpu=N asked: a kvm has N to N cpus, those of this host
+recv_from_client.c:kvm_add_go ERROR tfbad refused: no_such.qcowN is not in /var/lib/cloonix/bulk: cloonix get no_such.qcowN fetches it, kvm_no_such.sh of vm_create builds it
+recv_from_client.c:kvm_add_go ERROR tfbad refused: not found: "/var/lib/cloonix/bulk/no_such.iso"
+recv_from_client.c:kvm_add_go ERROR tfbad refused: not found: "/var/lib/cloonix/bulk/no_such.qcowN"
+recv_from_client.c:kvm_add_go ERROR tfbad refused: ram=N asked: a kvm has N to N MB, the ram and swap of this host
+recv_from_client.c:kvm_add_go ERROR tisubBad refused: not a qcowN: "/var/lib/cloonix/bulk/tisub_text.qcowN"
+recv_from_client.c:kvm_add_go ERROR tisubBad refused: not a qcowN: "/var/lib/cloonix/bulk/tisub_zero.qcowN"
+recv_from_client.c:kvm_add_go ERROR tisubBad refused: not a qcowN: "/var/lib/cloonix/bulk_host/tisub_text.qcowN"
+recv_from_client.c:kvm_add_go ERROR tisubBad refused: not a qcowN: "/var/lib/cloonix/bulk_host/tisub_zero.qcowN"
+recv_from_client.c:kvm_add_go ERROR tisubBad refused: not found: "/var/lib/cloonix/bulk/tisub_no_such.img"
+recv_from_client.c:kvm_add_go ERROR tisubBad refused: not found: "/var/lib/cloonix/bulk/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+recv_from_client.c:kvm_add_go ERROR tisubBad refused: the image name "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..." has N chars, N at most
+recv_from_client.c:kvm_add_go ERROR tisubK refused: a kvm has N radios at most, wlan=N asked
+recv_from_client.c:kvm_add_go ERROR tisubK refused: wlan=N asked: the radio of a kvm is made by its cloonix agent
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: --persistent needs a writable rootfs, not writable: "/var/lib/cloonix/bulk/tisub_kd.qcowN"
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: /dev/kvm closed to you: sudo setfacl -m u:${USER}:rw /dev/kvm
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: closed to you, sudo chmod a+r: "/var/lib/cloonix/bulk/tisub_kd.img"
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: not a qcowN: "/var/lib/cloonix/bulk/tisub_kdd.qcowN"
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: ram=N asked: a kvm has N to N MB, the ram and swap of this host
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: tisub_kd.qcowN is not in /var/lib/cloonix/bulk: cloonix get tisub_kd.qcowN fetches it, kvm_tisub_kd.sh of vm_create builds it
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: tisub_kd.qcowN is there and closed to you: sudo chmod a+rX /var/lib/cloonix/bulk/tisub_kd.qcowN
+recv_from_client.c:kvm_add_go ERROR tisubKd refused: you may not write in it, sudo chmod a+rw: "/var/lib/cloonix/bulk/tisub_kd.img"
+recv_from_client.c:kvm_add_go WARNING N line(s) of this site not logged: ERROR %s refused: %s
+recv_from_client.c:recv_c2c_peer_create WARNING c2c tisubCpw: the peer create of nemo refused: the net is stopping
+recv_from_client.c:recv_del_name ERROR del refused: lanN is a lan, it goes away with the unplug of its last cable
+recv_from_client.c:recv_del_name ERROR del refused: lanN is an item, it goes away with the unplug of its last cable
+recv_from_client.c:recv_del_name ERROR del refused: nothing named  is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named CntN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named aNbN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named cnt* is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named cntwifi is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named enpNsN_N is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named lanN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named lanN is an item, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named natN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named nosuch is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named nosuchN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubDeN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubGany is an item, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubRa is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubRc is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubRn is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubRs is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubRt is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubSuidNope is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: nothing named tisubWsCN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_del_name ERROR del refused: tflan is a lan, it goes away with the unplug of its last cable
+recv_from_client.c:recv_del_name ERROR del refused: tisubGany is an item, it goes away with the unplug of its last cable
+recv_from_client.c:recv_del_name ERROR del refused: tisubNmAir is an air, it goes away with the unplug of its last radio
+recv_from_client.c:recv_del_name ERROR del refused: tisubNmLan is a lan, it goes away with the unplug of its last cable
+recv_from_client.c:recv_del_name WARNING N line(s) of this site not logged: ERROR del refused: nothing named %s is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt or c2c in this config
+recv_from_client.c:recv_item_note WARNING N line(s) of this site not logged: WARNING note refused: %s does not exist
+recv_from_client.c:recv_item_note WARNING note on tisubNote refused: N bytes
+recv_from_client.c:recv_item_note WARNING note on tisubNote refused: a control character
+recv_from_client.c:recv_item_note WARNING note on tisubNote refused: too long for dump commands
+recv_from_client.c:recv_item_note WARNING note refused: CntN does not exist
+recv_from_client.c:recv_item_note WARNING note refused: aNbN does not exist
+recv_from_client.c:recv_item_note WARNING note refused: lanN does not exist
+recv_from_client.c:recv_item_note WARNING note refused: natN does not exist
+recv_from_client.c:recv_item_note WARNING note refused: tisubGany does not exist
+recv_from_client.c:recv_item_note WARNING note refused: tisubNoGhost does not exist
+recv_from_client.c:recv_sav_vm WARNING save refused: no machine named nosuch
+recv_from_client.c:recv_sav_vm WARNING save refused: no machine named tisubNo
+recv_from_client.c:recv_sav_vm WARNING save refused: no machine named tisubS
+recv_from_client.c:recv_sav_vm WARNING save refused: no machine named tisubSvNo
+recv_from_client.c:recv_sav_vm WARNING save refused: tfA is a container, save writes the disk of a kvm
+recv_from_client.c:recv_tap_add ERROR tap xxxxxxxxxxxxxxxxxxxx: a host interface name has N chars at most
+recv_from_client.c:recv_tool_req WARNING dump lans stHNlN refused: no lan is named stHNlN
+recv_from_client.c:recv_tool_req WARNING dump lans tisubTlc refused: no lan is named tisubTlc
+recv_from_client.c:recv_tool_req WARNING dump lans xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx refused: no lan is named xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+recv_from_client.c:refuse ERROR c2c tisubCpN refused: a net serves N c2c at a time
+recv_from_client.c:refuse ERROR c2c tisubRpc refused: bad name  of its peer net
+recv_from_client.c:refuse ERROR cnf  stp=on refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars, stp= goes on a lan
+recv_from_client.c:refuse ERROR cnf carN map x=N y=N power=N gps=on refused: no machine and no air of that name, an air being named by a radio plugged on it
+recv_from_client.c:refuse ERROR cnf dnsN ethN link=down refused: no cnt or kvm of that name
+recv_from_client.c:refuse ERROR cnf drone map x=N y=N power=N follow=on refused: no machine and no air of that name, an air being named by a radio plugged on it
+recv_from_client.c:refuse ERROR cnf ground map x=N y=N adsb=rx refused: no machine and no air of that name, an air being named by a radio plugged on it
+recv_from_client.c:refuse ERROR cnf kvmN bt=btN refused: no machine and no air of that name, an air being named by a radio plugged on it
+recv_from_client.c:refuse ERROR cnf kvmN map x=N y=N refused: no machine and no air of that name, an air being named by a radio plugged on it
+recv_from_client.c:refuse ERROR cnf lanN stp=off refused: no lan of that name
+recv_from_client.c:refuse ERROR cnf lanN stp=on refused: no lan of that name
+recv_from_client.c:refuse ERROR cnf map lat=N refused: lat=N: degrees -N..N, north above N
+recv_from_client.c:refuse ERROR cnf map lon=N refused: lon=N: degrees -N..N, east above N
+recv_from_client.c:refuse ERROR cnf nemoNmito mac_mangle=zz:N:N:N:N:N refused: not six hex bytes
+recv_from_client.c:refuse ERROR cnf nosuch ANB delay=N refused: no a2b of that name
+recv_from_client.c:refuse ERROR cnf nosuch BNA profile=off refused: no a2b of that name
+recv_from_client.c:refuse ERROR cnf nosuch cpu=N refused: no cnt of that name
+recv_from_client.c:refuse ERROR cnf nosuch ethN link=down refused: no cnt or kvm of that name
+recv_from_client.c:refuse ERROR cnf nosuch publish=tcp:N:N refused: no nat of that name
+recv_from_client.c:refuse ERROR cnf nosuch sched=rr refused: no a2b, sat, lte, nr or bt of that name
+recv_from_client.c:refuse ERROR cnf nosuch scs=N refused: no a2b, sat, lte, nr or bt of that name
+recv_from_client.c:refuse ERROR cnf nosuch show refused: no a2b, sat, lte, nr or bt of that name
+recv_from_client.c:refuse ERROR cnf nosuch stN cra=N refused: no a2b, sat, lte, nr or bt of that name
+recv_from_client.c:refuse ERROR cnf nosuch stp=on refused: no lan of that name
+recv_from_client.c:refuse ERROR cnf nosuch topology=mesh refused: no a2b, sat, lte, nr or bt of that name
+recv_from_client.c:refuse ERROR cnf nosuch ueN power=off refused: no a2b, sat, lte, nr or bt of that name
+recv_from_client.c:refuse ERROR cnf tfA ANB delay=N refused: tfA is a container, ANB|BNA goes on an a2b
+recv_from_client.c:refuse ERROR cnf tfA dnN sst=N refused: tfA is a container, that goes on a sat, lte, nr or bt
+recv_from_client.c:refuse ERROR cnf tfA enbN bw=N refused: tfA is a container, that goes on a sat, lte, nr or bt
+recv_from_client.c:refuse ERROR cnf tfA ethN delay=N refused: tfA is a container, that goes on a sat, lte, nr or bt
+recv_from_client.c:refuse ERROR cnf tfA gnbN bw=N refused: tfA is a container, that goes on a sat, lte, nr or bt
+recv_from_client.c:refuse ERROR cnf tfA publish=tcp:N:N refused: tfA is a container, publish= goes on a nat
+recv_from_client.c:refuse ERROR cnf tfA stN cra=N refused: tfA is a container, that goes on a sat, lte, nr or bt
+recv_from_client.c:refuse ERROR cnf tfA stp=on refused: tfA is a container, stp= goes on a lan
+recv_from_client.c:refuse ERROR cnf tflan cpu=N refused: tflan is a lan, cpu=|ram= goes on a cnt
+recv_from_client.c:refuse ERROR cnf tflan ethN link=down refused: tflan is a lan, link= goes on a cnt or kvm
+recv_from_client.c:refuse ERROR cnf tflan mac_mangle=N:N:N:N:N:N refused: tflan is a lan, mac_mangle= goes on a c2c
+recv_from_client.c:refuse ERROR cnf tflan mac_mangle=zz refused: not six hex bytes
+recv_from_client.c:refuse ERROR cnf tilanN ethN link=down refused: tilanN is a lan, link= goes on a cnt or kvm
+recv_from_client.c:refuse ERROR cnf tisubEc delay=N refused: tisubEc is a container, that goes on a sat, lte, nr or bt
+recv_from_client.c:refuse ERROR cnf tisubGany ANB delay=N refused: no a2b of that name
+recv_from_client.c:refuse ERROR cnf tisubGany BNA loss=N refused: no a2b of that name
+recv_from_client.c:refuse ERROR cnf tisubGany link=down refused: no cnt or kvm of that name
+recv_from_client.c:refuse ERROR cnf tisubGany link=down refused: tisubGany is an item, link= goes on a cnt or kvm
+recv_from_client.c:refuse ERROR cnf tisubGany link=up refused: no cnt or kvm of that name
+recv_from_client.c:refuse ERROR cnf tisubGany link=up refused: tisubGany is an item, link= goes on a cnt or kvm
+recv_from_client.c:refuse ERROR cnf tisubGany x=N y=N refused: no a2b, sat, lte, nr or bt of that name
+recv_from_client.c:refuse ERROR cnf tisubGany x=N y=N refused: the lte is starting or stopping
+recv_from_client.c:refuse ERROR cnf tisubGany-ethN_N stp=on refused: no lan of that name
+recv_from_client.c:refuse ERROR cnf tisubLt ueN at=tisubLN power=on refused: at= goes alone after ue<k>: ue<k> at=<machine>|off
+recv_from_client.c:refuse ERROR cnf tisubLt ueN at=tisubLN refused: ueN: no such ue, ueN..ueN
+recv_from_client.c:refuse ERROR cnf tisubLt ueN at=tisubLnone refused: tisubLnone: no machine of that name
+recv_from_client.c:refuse ERROR cnf tisubMMc mac_mangle=N:cN:cN:N:N:N refused: tisubMMc is a container, mac_mangle= goes on a c2c
+recv_from_client.c:refuse ERROR cnf tisubMair env=water refused: env=water: indoor, open or free
+recv_from_client.c:refuse ERROR cnf tisubMair fading=N refused: fading=N: a number of dB N..N
+recv_from_client.c:refuse ERROR cnf tisubMb map bogus=N refused: bogus: not a key of the map, x= y= alt= climb= speed= heading= power= gps= follow= ais= adsb= bt= path=, or off
+recv_from_client.c:refuse ERROR cnf tisubMb map heading=N refused: heading=N: a number of degrees N..N
+recv_from_client.c:refuse ERROR cnf tisubMb map power=N refused: power=N: a whole number of dBm N..N
+recv_from_client.c:refuse ERROR cnf tisubMb map speed=N refused: speed=N: a number of km/h N..N
+recv_from_client.c:refuse ERROR cnf tisubMb map x=abc refused: x=abc: a number of m -N..N
+recv_from_client.c:refuse ERROR cnf tisubMg map follow=maybe refused: follow=maybe: on or off
+recv_from_client.c:refuse ERROR cnf tisubMg map gps=maybe refused: gps=maybe: on or off
+recv_from_client.c:refuse ERROR cnf tisubMk map follow=maybe refused: follow=maybe: on or off
+recv_from_client.c:refuse ERROR cnf tisubMk map gps=maybe refused: gps=maybe: on or off
+recv_from_client.c:refuse ERROR cnf tisubMnone map x=N refused: no machine and no air of that name, an air being named by a radio plugged on it
+recv_from_client.c:refuse ERROR cnf tisubMs map adsb=N refused: adsb=N: an icao address of N hex digits, rx, or off
+recv_from_client.c:refuse ERROR cnf tisubMs map ais=N refused: ais=N: an mmsi of N digits, or off
+recv_from_client.c:refuse ERROR cnf tisubMs map alt=N refused: alt=N: a number of m N..N above the ground
+recv_from_client.c:refuse ERROR cnf tisubMs map climb=N refused: climb=N: a number of m/s -N..N, up or down
+recv_from_client.c:refuse ERROR cnf tisubNo ethN link=up refused: no cnt or kvm of that name
+recv_from_client.c:refuse ERROR cnf tisubNr ueN at=tisubN power=on refused: at= goes alone after ue<k>: ue<k> at=<machine>|off
+recv_from_client.c:refuse ERROR cnf tisubNr ueN at=tisubN refused: ueN: no such ue, ueN..ueN
+recv_from_client.c:refuse ERROR cnf tisubNr ueN at=tisubNnone refused: tisubNnone: no machine of that name
+recv_from_client.c:refuse ERROR cnf tisubNt ueN at=tisubN power=on refused: at= goes alone after ue<k>: ue<k> at=<machine>|off
+recv_from_client.c:refuse ERROR cnf tisubNt ueN at=tisubN refused: ueN: no such ue, ueN..ueN
+recv_from_client.c:refuse ERROR cnf tisubNt ueN at=tisubNnone refused: tisubNnone: no machine of that name
+recv_from_client.c:refuse ERROR cnf tisubRa ANB bsize=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB burstms=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB damams=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB delay=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB framems=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB jitter=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB qsize=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB replace_ipdst IP IP refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa ANB silentms=N refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa BNA replace_ipsrc IP with IP refused: bad parameter
+recv_from_client.c:refuse ERROR cnf tisubRa delay=N refused: an a2b, its settings go after ANB or BNA
+recv_from_client.c:refuse ERROR cnf tisubRx mac_mangle=N:cN:N:N:N:N:N refused: not six hex bytes
+recv_from_client.c:refuse ERROR cnf tisubSs ANB delay=N refused: a sat, ANB and BNA are of an a2b
+recv_from_client.c:refuse ERROR cnf tisubWsC publish=tcp:N:N refused: tisubWsC is a container, publish= goes on a nat
+recv_from_client.c:refuse ERROR cnf tisubWsL cpu=N refused: tisubWsL is a lan, cpu=|ram= goes on a cnt
+recv_from_client.c:refuse ERROR cnf tisubWsN stp=on refused: tisubWsN is a nat, stp= goes on a lan
+recv_from_client.c:refuse ERROR cnf tisubbtc bt=nobt refused: bt=nobt: no bt of that name
+recv_from_client.c:refuse ERROR cnf tisubbtc bt=tisubbt refused: bt=tisubbt: a container has no Bluetooth, the kernel refusing its sockets out of the first network namespace; a kvm takes bt=
+recv_from_client.c:refuse ERROR cnf tisubbtnone bt=nobt refused: no machine and no air of that name, an air being named by a radio plugged on it
+recv_from_client.c:refuse ERROR dump ip nosuch tfA refused: no nat of that name
+recv_from_client.c:refuse ERROR dump ip tfA tfB refused: tfA is a container, dump ip goes on a nat
+recv_from_client.c:refuse ERROR phy enpNsN refused: no host interface of that name
+recv_from_client.c:refuse ERROR phy lo refused: not an ethernet interface (type N)
+recv_from_client.c:refuse ERROR phy tfnosuchifN refused: no host interface of that name
+recv_from_client.c:refuse ERROR save of tisubSN refused: a name, for /var/lib/cloonix/bulk, or a path that begins with /
+recv_from_client.c:refuse ERROR tfbad refused: ../../etc is a path, a container image is a name in /var/lib/cloonix/bulk
+recv_from_client.c:refuse ERROR tfbad: N eth asked, maximum N per machine
+recv_from_client.c:refuse ERROR tfbad: N radios asked, maximum N per container
+recv_from_client.c:refuse ERROR tisubEN: N eth asked, maximum N per machine
+recv_from_client.c:refuse WARNING N line(s) of this site not logged: ERROR %s
+recv_from_client.c:refuse WARNING N line(s) of this site not logged: WARNING %s
+recv_from_client.c:refuse WARNING cnf airN sniff=on refused: nothing named airN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt, c2c or air
+recv_from_client.c:refuse WARNING cnf dnsN N sniff=on refused: nothing named dnsN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt, c2c or air
+recv_from_client.c:refuse WARNING cnf nosuch sniff=on refused: nothing named nosuch is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt, c2c or air
+recv_from_client.c:refuse WARNING cnf relayN N sniff=on refused: nothing named relayN is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt, c2c or air
+recv_from_client.c:refuse WARNING cnf tfA ethN link=down refused: tfA has no ethN, N eth in all
+recv_from_client.c:refuse WARNING cnf tfA ethN sniff=on refused: tfA has no ethN, N eth in all
+recv_from_client.c:refuse WARNING cnf ticntN ethN link=down refused: ticntN has no ethN, N eth in all
+recv_from_client.c:refuse WARNING cnf tisubEc ethN sniff=on refused: tisubEc has no ethN, N eth in all
+recv_from_client.c:refuse WARNING cnf tisubGany ANB delay=N refused: the a2b is starting or stopping
+recv_from_client.c:refuse WARNING cnf tisubGany BNA loss=N refused: the a2b is starting or stopping
+recv_from_client.c:refuse WARNING cnf tisubGany link=down refused: tisubGany is being deleted
+recv_from_client.c:refuse WARNING cnf tisubGany link=up refused: tisubGany is being deleted
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: a bt is captured whole, sniff <bt>
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: a c2c has one interface
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: a nat has one interface
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: a sat has the sides gw<k> and st<k> it was made with
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: a tap has one interface
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: an a2b has sides A and B
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: an lte has the sides pdn<k> and ue<k> it was made with
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: nothing named tisubGany is an item, cnt, tap, phy, nat, a2b, sat, lte, nr, bt, c2c or air
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=off refused: tisubGany has no ethN, N eth in all
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: a bt is captured whole, sniff <bt>
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: a c2c has one interface
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: a nat has one interface
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: a sat has the sides gw<k> and st<k> it was made with
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: a tap has one interface
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: an a2b has sides A and B
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: an lte has the sides pdn<k> and ue<k> it was made with
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: nothing named tisubGany is an item, cnt, tap, phy, nat, a2b, sat, lte, nr, bt, c2c or air
+recv_from_client.c:refuse WARNING cnf tisubGany sniff=on refused: tisubGany has no ethN, N eth in all
+recv_from_client.c:refuse WARNING cnf tisubMr ethN link=down refused: tisubMr has no ethN, N eth in all
+recv_from_client.c:refuse WARNING cnf web sniff=on refused: nothing named web is a kvm, cnt, tap, phy, nat, a2b, sat, lte, nr, bt, c2c or air
+recv_from_client.c:refuse WARNING snf tisubGany refused: tisubGany is being deleted
+recv_from_client.c:refuse WARNING tisubTN refused: this net has the most items it may hold, N
+recv_from_client.c:refuse WARNING tisubZcN refused: the net is stopping
+recv_from_client.c:refuse_new_name ERROR ../tisubRpc refused: bad name ../tisubRpc: letters, digits, _ - . only, not starting with - or ., under N chars
+recv_from_client.c:refuse_new_name ERROR all refused: all is for system use
+recv_from_client.c:refuse_new_name ERROR bulk refused: bulk is for system use
+recv_from_client.c:refuse_new_name ERROR cloonix refused: cloonix is for system use
+recv_from_client.c:refuse_new_name ERROR cntwifi refused: cntwifi is the air of the cnt radios, no item or lan may take the name
+recv_from_client.c:refuse_new_name ERROR ethN_N refused: the name ethN_N is taken, by a phy
+recv_from_client.c:refuse_new_name ERROR kvmwifi refused: kvmwifi is the air of the kvm radios, no item or lan may take the name
+recv_from_client.c:refuse_new_name ERROR lan refused: lan is for system use
+recv_from_client.c:refuse_new_name ERROR refused: bad name (empty or too long): letters, digits, _ - . only, not starting with - or ., under N chars
+recv_from_client.c:refuse_new_name ERROR tfA refused: the name tfA is taken, by a container
+recv_from_client.c:refuse_new_name ERROR tisubGany refused: the name tisubGany is taken, by an item
+recv_from_client.c:refuse_new_name ERROR tisubNmA refused: the name tisubNmA is taken, by an a2b
+recv_from_client.c:refuse_new_name ERROR tisubNmAir refused: the name tisubNmAir is taken, by an air
+recv_from_client.c:refuse_new_name ERROR tisubNmC refused: the name tisubNmC is taken, by a container
+recv_from_client.c:refuse_new_name ERROR tisubNmE refused: the name tisubNmE is taken, by an lte
+recv_from_client.c:refuse_new_name ERROR tisubNmK refused: the name tisubNmK is taken, by a kvm
+recv_from_client.c:refuse_new_name ERROR tisubNmLan refused: the name tisubNmLan is taken, by a lan
+recv_from_client.c:refuse_new_name ERROR tisubNmN refused: the name tisubNmN is taken, by a nat
+recv_from_client.c:refuse_new_name ERROR tisubNmR refused: the name tisubNmR is taken, by an nr
+recv_from_client.c:refuse_new_name ERROR tisubNmS refused: the name tisubNmS is taken, by a sat
+recv_from_client.c:refuse_new_name ERROR tisubNmT refused: the name tisubNmT is taken, by a tap
+recv_from_client.c:refuse_new_name ERROR tisubNmX refused: the name tisubNmX is taken, by a c2c
+recv_from_client.c:refuse_new_name ERROR tisubRa refused: the name tisubRa is taken, by an a2b
+recv_from_client.c:refuse_new_name ERROR tisubRn refused: the name tisubRn is taken, by a nat
+recv_from_client.c:refuse_new_name ERROR tisubRpc?tisubRpc refused: bad name tisubRpc?tisubRpc: letters, digits, _ - . only, not starting with - or ., under N chars
+recv_from_client.c:refuse_new_name ERROR tisubRs refused: the name tisubRs is taken, by a sat
+recv_from_client.c:refuse_new_name ERROR tisubRt refused: the name tisubRt is taken, by a tap
+recv_from_client.c:refuse_new_name ERROR tisubWsC refused: the name tisubWsC is taken, by a container
+recv_from_client.c:refuse_new_name ERROR tisubbt refused: the name tisubbt is taken, by a bt
+recv_from_client.c:refuse_new_name ERROR tisubphyN_N refused: the name tisubphyN_N is taken, by a phy
+recv_from_client.c:refuse_new_name WARNING N line(s) of this site not logged: ERROR %s refused: %s
+recv_from_client.c:test_dev_kvm ERROR /dev/kvm closed to you: sudo setfacl -m u:${USER}:rw /dev/kvm
+recv_from_client.c:why_lines WARNING why nosuch refused: no kvm and no container of that name
+recv_from_client.c:why_lines WARNING why tisubNo refused: no kvm and no container of that name
+relay_peer.c:relay_peer_broken WARNING N line(s) of this site not logged: WARNING %s port: %s refused, it has not shown the password
+relay_peer.c:relay_peer_broken WARNING doors port: IP:N to port N refused, it has not shown the password
+relay_peer.c:relay_peer_room WARNING doors port: N connections, the most, the oldest with no password shown closed for a new one (N so far)
+relay_peer.c:relay_peer_room WARNING web port: N connections, the most, the oldest with no password shown closed for a new one (N so far)
+relay_peer.c:relay_peer_second WARNING doors port: N connection(s) with no first byte or tls handshake in N s, closed
+relay_peer.c:relay_peer_second WARNING web port: N connection(s) with no first byte or tls handshake in N s, closed
+sat.c:sat_add WARNING add sat tfsat: gateways=N..N and terminals=N..N, N and N asked
+sat.c:sat_add WARNING add sat tisubWsCN: gateways=N..N and terminals=N..N, N and N asked
+sched.c:drop_warn WARNING a2b bfaNb dir N: a silent period holds the most it may, N dropped so far
+sched.c:drop_warn WARNING a2b bfaNb dir N: its queue is at its bound, N dropped so far
+sched.c:sched_cnf WARNING a2b tisubRa: ANB loss=N, N to N expected, refused
+sched.c:sched_cnf WARNING a2b tisubRa: ANB rate=N, N to N expected, refused
+sched.c:sched_cnf WARNING a2b tisubRa: ANB reorder=N, N to N expected, refused
+set_config.c:connect_from_pmain_tcp_client ERROR a client dropped, doorways does not answer: dead, or the net stops
+sig_process.c:sig_process_heartbeat WARNING this loop did not beat, not its own time (by its figures)
+sig_process.c:sig_process_rx ERROR nat tisubPbm: could not start with the ports tcp:N:N
+slowperiodic.c:deliver WARNING the read of bulk ended after N ms
+slowperiodic.c:timer_walk WARNING the read of /var/lib/cloonix/bulk has not ended in N s: the canvas lists and dump images wait for it
+snf.c:ended WARNING the snf of tfA N on _k_N_N_N ended on its own: another one is started
+tap.c:tap_left_lan ERROR tap tftap: the del could not be sent to cloonix-lan
+tar_img.c:add_subid WARNING user had no range in /etc/subgid, added user:N:N
+tar_img.c:add_subid WARNING user had no range in /etc/subuid, added user:N:N
+targz.c:extract ERROR /var/lib/cloonix/bulk/tisub_bad.tar.gz: it ends too early
+targz.c:extract ERROR /var/lib/cloonix/bulk/tisub_bad.tar.gz: neither a tar.gz nor a tar
+targz.c:extract_clone WARNING /var/lib/cloonix/bulk/tisub_tgz_targz: tree of an earlier extraction, erased and extracted again
+targz.c:extract_death WARNING hostA: client gone during the extraction
+targz.c:targz_forget WARNING hostA: deleted, its create refused
+targz.c:targz_forget WARNING tisubTgzA: deleted, its create refused
+targz.c:targz_forget WARNING tisubTgzB: deleted, its create refused
+topo_web.c:do_add_c2c WARNING web c2c cNcN refused: no net tisub-nowhere in cloonix.cfg, its nets: nemo, mito, fido, bake, cucu, lolo, endu, oven,
+topo_web.c:do_add_c2c WARNING web c2c tisubWsCN refused: no net tisubnonet in cloonix.cfg, its nets: nemo, mito, fido, bake, cucu, lolo, endu, oven,
+topo_web.c:pending_lan_add WARNING gui lan tisubWqN not kept: N lans wait for a plug already
+udp.c:set_mtu WARNING tisubCpw: path mtu to the peer down from N to N: frames over N bytes go in chunks, the tcp mss lowered to fit
+udp_proxy.c:udp_kernel_drops WARNING nemoNmito: the kernel dropped N datagram(s) from the peer, its udp receive buffer full, N so far
+uml_clownix_switch.c:check_for_work_dir_inexistance WARNING suid_power erase_workdir: Path: /var/lib/cloonix/mito already exists, removing it
+uml_clownix_switch.c:check_for_work_dir_inexistance WARNING suid_power erase_workdir: Path: /var/lib/cloonix/nemo already exists, removing it
+uml_clownix_switch.c:everything_is_ready INFO started, version N, doors port N, https port N
+uml_clownix_switch.c:everything_is_ready INFO started, version N, doors port N, https port N, with the shipped cloonix_passwd
+uml_clownix_switch.c:get_parsed_config KILL ERROR name:tisubnonet not in config file
+uml_clownix_switch.c:main KILL ERROR another program has the port N
+uml_clownix_switch.c:only_one KILL ERROR the server of bake runs already
+uml_clownix_switch.c:only_one KILL ERROR the server of nemo runs already
+uml_clownix_switch.c:uml_clownix_switch_rx ERROR unknown json message received: {"fctident":"no_such_message","tid":N}
+uml_clownix_switch.c:uml_clownix_switch_rx ERROR unknown json message received: {"tid":N}
+uml_clownix_switch.c:wait_port_free WARNING port N was free after N ms
+uml_clownix_switch.c:wait_port_free WARNING port N was still in use after N ms
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm ERROR tisubKd: cloonix-kvm ended at its start: boot.c:boot_linux line:N ERROR tisubKd: no linux to start in its image: N extN or vfat seen in N places, no /boot/grub/grub.cfg nor /boot/loader/entries with one (kvm exit N)
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm ERROR tisubKd: cloonix-kvm ended at its start: boot.c:loaded line:N ERROR tisubKd: its kernel needs N MB of memory from N MB (kvm exit N)
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm ERROR tisubKd: cloonix-kvm ended at its start: boot.c:pieces line:N ERROR tisubKd: its initrd of N MB does not hold in its memory, ram= larger (kvm exit N)
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm ERROR tisubKd: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKd: /var/lib/cloonix/bulk/tisub_kd.qcowN: its file is cut short, N MB of it are there: copy it again (kvm exit N)
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm ERROR tisubKdN: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.img: another machine has it (kvm exit N)
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm ERROR tisubKdN: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.qcowN: another machine has it (kvm exit N)
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm ERROR tisubKdN: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.qcowN: another machine writes in it (kvm exit N)
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm WARNING N line(s) of this site not logged: WARNING %s: deleted, its create refused
+utils_cmd_line_maker.c:free_wake_up_eths_and_delete_vm WARNING tisubYbN: deleted, its create refused
+utils_cmd_line_maker.c:utils_finish_vm_init ERROR tisubKd refused: cloonix-kvm ended at its start: boot.c:boot_linux line:N ERROR tisubKd: no linux to start in its image: N extN or vfat seen in N places, no /boot/grub/grub.cfg nor /boot/loader/entries with one (kvm exit N)
+utils_cmd_line_maker.c:utils_finish_vm_init ERROR tisubKd refused: cloonix-kvm ended at its start: boot.c:loaded line:N ERROR tisubKd: its kernel needs N MB of memory from N MB (kvm exit N)
+utils_cmd_line_maker.c:utils_finish_vm_init ERROR tisubKd refused: cloonix-kvm ended at its start: boot.c:pieces line:N ERROR tisubKd: its initrd of N MB does not hold in its memory, ram= larger (kvm exit N)
+utils_cmd_line_maker.c:utils_finish_vm_init ERROR tisubKd refused: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKd: /var/lib/cloonix/bulk/tisub_kd.qcowN: its file is cut short, N MB of it are there: copy it again (kvm exit N)
+utils_cmd_line_maker.c:utils_finish_vm_init ERROR tisubKdN refused: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.img: another machine has it (kvm exit N)
+utils_cmd_line_maker.c:utils_finish_vm_init ERROR tisubKdN refused: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.qcowN: another machine has it (kvm exit N)
+utils_cmd_line_maker.c:utils_finish_vm_init ERROR tisubKdN refused: cloonix-kvm ended at its start: kvm.c:disk line:N ERROR tisubKdN: /var/lib/cloonix/bulk/tisub_kd.qcowN: another machine writes in it (kvm exit N)
+utils_cmd_line_maker.c:utils_unplug_answered WARNING N line(s) of this site not logged: WARNING %s
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tfA ethN tfnolan refused: it is on lan tflan
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubGany tisubGany refused: it is on lan tisubGany
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubMvc ethN tisubMvN refused: it is on lan tisubMvN
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubMvn tisubMvN refused: it is on lan tisubMvN
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubRa A tisubRm refused: it is on lan tisubRl
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubRa B tisubRm refused: it is on lan tisubRl
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubRc ethN tisubRm refused: it is on lan tisubRl
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubRs gwN tisubRm refused: it is on lan tisubRl
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubRs stN tisubRm refused: it is on lan tisubRl
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubRt tisubRm refused: it is on lan tisubRl
+utils_cmd_line_maker.c:utils_unplug_answered WARNING unplug tisubRx tisubRm refused: it is on lan tisubRl
+virtio.c:queue_on ERROR vmN: queue N of ports laid out of the memory
+vwifi.c:medium_drops WARNING air: N frames of the radios dropped, not read in time by the medium, N so far
+vwifi.c:radios_check ERROR cannot add a vwifi interface: the macN_hwsim module is not loaded, and cloonix does not load it for you. For wifi emulation: sudo modprobe macN_hwsim radios=N
+ways.c:thread_say_flush WARNING c2c nemoNmito: N udp datagram(s) not from the peer or not of a c2c dropped so far, the last of N bytes from IP:N
+ways.c:thread_say_flush WARNING c2c nemoNmito: udp sequence gap: N frame(s) missing before N; in N s N of N frames missing (N.N%), largest gap N, largest datagram N; since the start N gaps, N missing, N with a chunk lost, N late, of N received
+ways.c:thread_say_flush WARNING nat tisubNtN: N tcp at one time, no more is taken
+ways.c:thread_say_flush WARNING nat tisubOpn: IP refused at port N of the host, a net with the password of the install
+web_auth.c:auth_ok ERROR auth: Authorization is not Basic
+web_auth.c:auth_ok ERROR auth: no colon in the basic credential
+web_auth.c:auth_ok ERROR auth: the basic credential is not baseN
+web_auth.c:auth_ok ERROR auth: user is not the net name, root was offered
+web_ctl.c:child_stop WARNING console N still there N s after signal N, killed
+web_ctl.c:ctl_start ERROR ctl_start: refused sock=[../x] snf=[] snf_sock=[]: these are names, not paths
+web_ctl.c:ctl_start ERROR ctl_start: refused sock=[x] snf=[] snf_sock=[../y]: these are names, not paths
+web_ctl.c:ctl_stop ERROR ctl_stop: refused sock=[../x]
+web_ctl.c:files_get WARNING files/get /usr/share/cloonix/demos/cloonix: not a file
+web_ctl.c:files_list WARNING files/list /usr/share/cloonix/demos/tisub_nosuch: No such file or directory
+web_ctl.c:prune_dead_procs WARNING webshark N of sock_tisubPcN_N ended by itself, signal N
+web_ctl.c:prune_dead_procs WARNING webshark N of sock_tisubWiA_N ended by itself, signal N
+web_ctl.c:serve_file WARNING http N static file: cannot open /cloonix/cloonfs/bin/jscloonix/audio: not a file
+web_ctl.c:serve_file WARNING http N static file: cannot open /cloonix/cloonfs/bin/jscloonix/no_such: No such file or directory
+web_ctl.c:serve_file WARNING http N static file: cannot open /cloonix/cloonfs/bin/jscloonix/no_such_file.html: No such file or directory
+web_ctl.c:serve_file WARNING http N static file: cannot open /usr/libexec/cloonix/cloonfs/bin/jscloonix/audio: not a file
+web_ctl.c:serve_file WARNING http N static file: cannot open /usr/libexec/cloonix/cloonfs/bin/jscloonix/no_such: No such file or directory
+web_ctl.c:serve_file WARNING http N static file: cannot open /usr/libexec/cloonix/cloonfs/bin/jscloonix/no_such_file.html: No such file or directory
+web_ctl.c:webshark_refused WARNING ctl_start: N websharks run, the most: sock_tisubWsatqN_N refused
+web_ctl_play.c:play_ko WARNING play refused: a demo is played by its name in the share directory, [../x.py] in [demos/cloonix] is not one
+web_ctl_play.c:play_ko WARNING play refused: a demo is played by its name in the share directory, [] in [] is not one
+web_ctl_play.c:play_ko WARNING play refused: a demo is played by its name in the share directory, [passwd] in [demos/../../etc] is not one
+web_ctl_play.c:play_ko WARNING play refused: a lab is asked by apply, dry or test in baseN, by take and its name, or by dump, a ping by why and two names, all of them by reach
+web_ctl_play.c:play_ko WARNING play refused: demolib.py is not a demo: a demo is a programme and starts with a shebang, #!/usr/bin/env pythonN for a python one
+web_ctl_play.c:play_ko WARNING play refused: the demo /usr/share/cloonix/demos/cloonix cannot be played: not a file
+web_ctl_play.c:play_ko WARNING play refused: the demo /usr/share/cloonix/demos/cloonix/tisub_nosuch.py cannot be played: No such file or directory
+web_ctl_post.c:handle_cnf_a2b_profile WARNING web cnf a2b profile of x refused: no text, or more than N bytes
+web_ctl_post.c:handle_cnf_item WARNING web cnf sat of x refused: no text, or more than N bytes
+web_ctl_post.c:handle_snf WARNING web sniff=off of ethN of tisubWiA refused: in use by a running webshark
+web_ctl_post.c:handle_snf WARNING web sniff=off of ethN of tisubZa refused: in use by the main record (PcapRec)
+web_ctl_post.c:handle_snf WARNING web sniff=off of the capture of tisubLt refused: in use by a running webshark
+web_ctl_post.c:handle_snf WARNING web sniff=off of the capture of tisubOs refused: in use by a running webshark
+web_ctl_post.c:refused WARNING N line(s) of this site not logged: WARNING web %s refused: %s, body=%.Ns
+web_ctl_post.c:refused WARNING web add c2c refused: no name or dest, body={"name": "tisubWicNc"}
+web_ctl_post.c:refused WARNING web add cnt refused: no name, body={"image":"x"}
+web_ctl_post.c:refused WARNING web add lan refused: no name or a bad one, body=
+web_ctl_post.c:refused WARNING web add lan refused: no name or a bad one, body={"name": ".a"}
+web_ctl_post.c:refused WARNING web add lan refused: no name or a bad one, body={"name": "a?b"}
+web_ctl_post.c:refused WARNING web add lan refused: no name or a bad one, body={"name": "a\\b"}
+web_ctl_post.c:refused WARNING web add lan refused: no name or a bad one, body={"tisub":N
+web_ctl_post.c:refused WARNING web add lan refused: no name or a bad one, body={}
+web_ctl_post.c:refused WARNING web add lte refused: no name, body={"enbs": N, "pdns": N, "ues": N}
+web_ctl_post.c:refused WARNING web add nr refused: no name, body={"enbs": N, "pdns": N, "ues": N}
+web_ctl_post.c:refused WARNING web add phy refused: bad params, body={"name": "ethN", "type": "nosuch"}
+web_ctl_post.c:refused WARNING web add phy refused: bad params, body={"name": "tisubphyN", "type": "nosuch"}
+web_ctl_post.c:refused WARNING web add sat refused: no name, body={"gateways": N, "terminals": N}
+web_ctl_post.c:refused WARNING web cnf a2b profile refused: bad params, body={"name": "x", "dir": N, "file": "a/b", "txt": "N loss=N"}
+web_ctl_post.c:refused WARNING web cnf a2b refused: bad params, body={"name": "tisubWiab", "dir": N, "cmd": "nosuch", "val": N}
+web_ctl_post.c:refused WARNING web cnf a2b refused: bad params, body={"name": "x", "dir": N, "cmd": "loss", "val": N}
+web_ctl_post.c:refused WARNING web cnf map refused: bad params, body={"name": "x", "cmd": "x=N\ny=N"}
+web_ctl_post.c:refused WARNING web cnf refused: bad params, body={"name": "", "kind": "cnt", "cmd": "cpu=N"}
+web_ctl_post.c:refused WARNING web cnf refused: bad params, body={"name": "tisubWsC", "kind": "cnt", "cmd": "cpu=N\uN"}
+web_ctl_post.c:refused WARNING web cnf refused: bad params, body={"name": "tisubWsC", "kind": "kvm", "cmd": "cpu=N"}
+web_ctl_post.c:refused WARNING web cnf refused: bad params, body={}
+web_ctl_post.c:refused WARNING web eth position refused: bad params, body={"name": "x", "num": N}
+web_ctl_post.c:refused WARNING web link refused: bad params, body={"name": "tisubWiA", "num": -N, "up": N}
+web_ctl_post.c:refused WARNING web link refused: bad params, body={"name": "tisubWiA", "num": N, "up": N}
+web_ctl_post.c:refused WARNING web link refused: bad params, body={"name": "x", "num": N, "up": N}
+web_ctl_post.c:refused WARNING web note refused: bad params, body={"name": "x"}
+web_ctl_post.c:refused WARNING web plug refused: bad params, body={"name":"x"}
+web_ctl_post.c:refused WARNING web position refused: bad params, body={"name": "x", "x": N}
+web_ctl_post.c:refused WARNING web save refused: bad params, body={}
+web_ctl_post.c:refused WARNING web sniff refused: bad params, body={"name": "x", "num": N, "on": N}
+web_ctl_post.c:refused WARNING web wireshark start refused: no name, body={}
+web_ctl_rec.c:rec_error WARNING N line(s) of this site not logged: WARNING rec refused: %s
+web_ctl_rec.c:rec_error WARNING rec refused: bad directory
+web_ctl_rec.c:rec_error WARNING rec refused: neither start nor stop
+web_ctl_rec.c:rec_error WARNING rec refused: no sniffable interfaces
+web_ctl_rec.c:rec_error WARNING rec refused: record already running
+web_ctl_rec.c:rec_parse_ifaces WARNING rec: refused the interface name [a/b]: a name, not a path
+web_http.c:handle_conn WARNING http answer N to a request header with no end in its first N bytes
+web_http.c:handle_conn WARNING http: N bytes of a request header and no end in N s, closed
+web_http.c:handle_conn WARNING http: the peer left after N bytes of a request header with no end
+web_http.c:one_request WARNING N line(s) of this site not logged: WARNING http: the peer left after %d bytes of a request header with no end
+web_http.c:one_request WARNING http answer N to a request header with no end in its first N bytes
+web_http.c:one_request WARNING http: N bytes of a request header and no end in N s, closed
+web_http.c:one_request WARNING http: the peer left after N bytes of a request header with no end
+web_http.c:read_body WARNING http /ctl/add-lan: a body of N bytes, N at most, not read
+web_http.c:read_body WARNING http /ctl/add-lan: the body ended at N of its N bytes: nothing more in time
+web_pty.c:proxy_to_sh ERROR pty: refused console kind=[nokind] vm=[tisubXc]: a console is ssh, shk or box, and needs a guest name
+web_pty.c:proxy_to_sh WARNING pty: refused a console of the net mito: this port serves its own net only
+web_pty.c:proxy_to_sh WARNING pty: refused a console path with a net name of N chars, N at most
+web_save.c:send_error WARNING save of sock_tisubWcA_N: Cannot write /home/user/tisub_save_N/no/a.pcap: No such file or directory
+web_save.c:send_error WARNING save of sock_tisubWcA_N: That is the directory itself, not a file
+web_save.c:send_error WARNING save of sock_tisubWcA_N: The path has to be absolute
+web_save.c:send_error WARNING save of sock_tisubWcA_N: The path has to be inside your home directory
+web_save.c:send_error WARNING save of sock_tisubWcA_N: The path may not contain ..
+web_vnc.c:proxy_to_unix ERROR ws proxy: nothing listens on /var/lib/cloonix/nemo/snf/sock_CntN_N after N s
+web_vnc.c:proxy_to_unix ERROR ws proxy: nothing listens on /var/lib/cloonix/nemo/snf/sock_aNbN_N after N s
+web_vnc.c:proxy_to_unix ERROR ws proxy: nothing listens on /var/lib/cloonix/nemo/snf/sock_natN_N after N s
+web_vnc.c:proxy_to_unix ERROR ws proxy: nothing listens on /var/lib/cloonix/nemo/snf/sock_tisubGscntN_N after N s
+web_vnc.c:proxy_to_unix ERROR ws proxy: nothing listens on /var/lib/cloonix/nemo/snf/sock_tisubGsnatN_N after N s
+web_vnc.c:proxy_to_unix ERROR ws proxy: nothing listens on /var/lib/cloonix/nemo/snf/sock_tisubPcN_N after N s
+web_ws.c:http_fail WARNING N line(s) of this site not logged: WARNING http answer %d to %s: %s
+web_ws.c:http_fail WARNING http answer N to /images: WebSocket upgrade required
+web_ws.c:http_fail WARNING http answer N to /play: WebSocket upgrade required
+web_ws.c:http_fail WARNING http answer N to /topo: WebSocket upgrade required
+web_ws.c:http_fail WARNING http answer N to ctl: /ctl/no_such_thing
+web_ws.c:http_fail WARNING http answer N to ctl: /ctl/rma
+web_ws.c:http_fail WARNING http answer N to ctl_start: Missing params
+web_ws.c:http_fail WARNING http answer N to ctl_start: bad name
+web_ws.c:http_fail WARNING http answer N to ctl_start: webshark made no socket in N s
+web_ws.c:http_fail WARNING http answer N to ctl_stop: bad name
+web_ws.c:http_fail WARNING http answer N to files/get: bad demo name or directory
+web_ws.c:http_fail WARNING http answer N to files/list: bad directory
+web_ws.c:http_fail WARNING http answer N to files: /files/nosuch
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /ctl/rma
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /ctl/start?sock=sock_x_N
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /ctl/stop?sock=x
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /images
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /play
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /play?Host:evil.example
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /play?Origin:https://IP:N
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /rec
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /sh-nemo/box/x/ws
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /topo
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /vnc-x/ws
+web_ws.c:http_fail WARNING http answer N to origin check: another origin, GET /ws-sock_x_N/ws
+web_ws.c:http_fail WARNING http answer N to request line: cannot parse the request line
+web_ws.c:http_fail WARNING http answer N to static file: path contains ..
+web_ws.c:http_fail WARNING http answer N to the desktop of tisubXc: the net has no kvm of that name
+web_ws.c:http_fail WARNING http answer N to the desktop of tisubXk: the net has no kvm of that name
+web_ws.c:http_fail WARNING http answer N to the desktop of tisubXnone: the net has no kvm of that name
+web_ws.c:http_fail WARNING http answer N to webshark-save: bad name
+web_ws.c:ws_read_frame WARNING websocket fd N: a frame of N bytes, N at most, closed
+web_ws.c:ws_set_add WARNING images websocket: N clients, the most, a new one closed
+web_ws.c:ws_set_add WARNING topo websocket: N clients, the most, a new one closed
+web_ws.c:ws_write_iov WARNING websocket fd N: nothing taken in N s, closed
+webshark.c:capture_thread WARNING flow: dissection is behind, N of N packets dropped at the input
+webshark.c:client_thread WARNING client N: N bytes and no end of the request header in N s, closed
+webshark.c:client_thread WARNING client N: N bytes and no end of the request header, closed
+webshark.c:client_thread WARNING client N: a frame of N bytes, over the N bytes rx holds with its header, closed
+webshark.c:client_thread WARNING client N: gone after N bytes of a frame not complete
+webshark.c:client_thread WARNING client N: gone after N bytes of a request header not complete
+webshark.c:dissect_thread ERROR capacity: N packets held, the capture is stopped
+webshark.c:handle_http WARNING client N: http answer N to /tisub-nosuch
+webshark.c:handle_http WARNING client N: http answer N to POST / HTTP/N.N
+webshark.c:handle_http WARNING client N: http answer N to a path of N chars, N at most
+webshark.c:main WARNING N clients, the most: a new one refused, N
+webshark.c:send_error WARNING client N: sent the error: "tisub.nosuch" is not a valid protocol or protocol field.
+webshark.c:send_error WARNING client N: sent the error: Frame bytes no longer kept
+webshark.c:send_error WARNING client N: sent the error: Frame not found
+webshark.c:send_error WARNING client N: sent the error: Missing frame parameter
+webshark.c:send_error WARNING client N: sent the error: No cmd in the message
+webshark.c:send_error WARNING client N: sent the error: Regex compilation error: a back reference is not done here.
+webshark.c:send_error WARNING client N: sent the error: Unexpected end of filter expression.
+webshark.c:send_error WARNING client N: sent the error: Unknown command
+webshark.c:tx_thread ERROR flow: client N took nothing for N seconds, closing it
+webshark.c:ws_enqueue WARNING flow: client N is behind, N bytes queued, dropping rows
+webshark.c:ws_upgrade WARNING client N: a Sec-WebSocket-Key of N chars, N at most, closed
+webshark.c:ws_upgrade WARNING client N: a websocket upgrade with no Sec-WebSocket-Key, closed
+webshark.c:ws_xon_locked WARNING flow: client N served again, N rows lost while behind (N total)
+wifi_air.c:refuse_air ERROR plug tisubKN wlanN tisubKlan refused: tisubKlan is a lan of eths, a wlan goes on an air
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN A refused: A is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN B refused: B is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN dnN refused: dnN is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN ethN refused: ethN is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN gwN refused: gwN is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN pdnN refused: pdnN is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN stN refused: stN is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN tisubNmLan refused: tisubNmLan is a lan of eths, a wlan goes on an air
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN tisubNmN refused: tisubNmN is a nat
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN ueN refused: ueN is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubNmC wlanN wlanN refused: wlanN is the word of an interface, an air cannot take it
+wifi_air.c:refuse_air ERROR plug tisubWN wlanN tisubWlan refused: tisubWlan is a lan of eths, a wlan goes on an air
+wifi_air.c:refuse_air ERROR unplug tisubK wlanN kvmwifi refused: wlanN is on no air
+wifi_air.c:refuse_air ERROR unplug tisubW wlanN cntwifi refused: wlanN is on no air
+wifi_air.c:refuse_air WARNING N line(s) of this site not logged: ERROR %s

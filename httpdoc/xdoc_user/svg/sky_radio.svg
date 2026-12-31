@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.t{font-size:12.5px;font-weight:bold;fill:#0f3460}
+.sat{fill:#fdf6d0;stroke:#8a6d00;stroke-width:1.5}
+.pan{fill:#dce8f7;stroke:#0f3460;stroke-width:1.2}
+.up{stroke:#0f3460;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#a)}
+.dn{stroke:#e94560;stroke-width:2;fill:none;stroke-dasharray:7 4;marker-end:url(#ar)}
+.cloud{fill:#e3e6ea;stroke:#7a8695;stroke-width:1.2}
+.rain{stroke:#3498db;stroke-width:1.5}
+</style>
+<rect width="900" height="380" fill="#ffffff"/>
+<text x="20" y="22" class="t">The c/n: the power of the carrier over the power of the noise, in dB</text>
+<text x="20" y="50" class="b">dB counts times, on a scale of tens</text>
+<text x="30" y="94" class="m">0 dB</text>
+<rect x="90" y="72" width="10" height="26" fill="#e94560" fill-opacity="0.35" stroke="#e94560"/>
+<rect x="110" y="72" width="10" height="26" fill="#3498db" fill-opacity="0.45" stroke="#0f3460"/>
+<text x="128" y="90" class="s">x 1</text>
+<text x="30" y="140" class="m">3 dB</text>
+<rect x="90" y="118" width="10" height="26" fill="#e94560" fill-opacity="0.35" stroke="#e94560"/>
+<rect x="110" y="118" width="20" height="26" fill="#3498db" fill-opacity="0.45" stroke="#0f3460"/>
+<text x="138" y="136" class="s">x 2</text>
+<text x="30" y="186" class="m">10 dB</text>
+<rect x="90" y="164" width="10" height="26" fill="#e94560" fill-opacity="0.35" stroke="#e94560"/>
+<rect x="110" y="164" width="100" height="26" fill="#3498db" fill-opacity="0.45" stroke="#0f3460"/>
+<text x="218" y="182" class="s">x 10</text>
+<text x="30" y="232" class="m">20 dB</text>
+<rect x="90" y="210" width="10" height="26" fill="#e94560" fill-opacity="0.35" stroke="#e94560"/>
+<rect x="110" y="210" width="100" height="26" fill="#3498db" fill-opacity="0.45" stroke="#0f3460"/>
+<path d="M226,231 l6,-16 m4,16 l6,-16" stroke="#0f3460" stroke-width="1.5"/>
+<rect x="244" y="210" width="30" height="26" fill="#3498db" fill-opacity="0.45" stroke="#0f3460"/>
+<text x="282" y="228" class="s">x 100</text>
+<text x="90" y="268" class="s">red: the noise; blue: the carrier.</text>
+<text x="90" y="281" class="s">+3 dB doubles it, +10 dB multiplies it by 10,</text>
+<text x="90" y="294" class="s">-3 dB halves it</text>
+<rect class="pan" x="428.4" y="72.8" width="27.2" height="14.4"/>
+<rect class="pan" x="484.4" y="72.8" width="27.2" height="14.4"/>
+<rect class="sat" x="455.6" y="68.8" width="28.8" height="22.4" rx="3"/>
+<path d="M380,250 L380,242" stroke="#5a6472" stroke-width="2"/>
+<path d="M368.8,235.28 A11.2,8.96 0 0 0 391.2,235.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="380" y="264" class="s" text-anchor="middle">gateway</text>
+<path d="M560,250 L560,242" stroke="#5a6472" stroke-width="2"/>
+<path d="M548.8,235.28 A11.2,8.96 0 0 0 571.2,235.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="560" y="264" class="s" text-anchor="middle">terminal</text>
+<path class="up" d="M384,228 L454,95"/>
+<path class="dn" d="M486,95 L556,228"/>
+<text x="408" y="150" class="m" text-anchor="end">up=20</text>
+<text x="532" y="150" class="m">down=20</text>
+<text x="470" y="290" class="s" text-anchor="middle">a transparent satellite sends down its noise:</text>
+<text x="470" y="303" class="m" text-anchor="middle">1/(c/n) = 1/up + 1/down</text>
+<text x="470" y="320" class="b" text-anchor="middle">20 dB and 20 dB give 16.99 dB</text>
+<text x="470" y="335" class="s" text-anchor="middle">32APSK-9/10, 178 Mbit/s</text>
+<rect class="pan" x="708.4" y="72.8" width="27.2" height="14.4"/>
+<rect class="pan" x="764.4" y="72.8" width="27.2" height="14.4"/>
+<rect class="sat" x="735.6" y="68.8" width="28.8" height="22.4" rx="3"/>
+<path d="M680,250 L680,242" stroke="#5a6472" stroke-width="2"/>
+<path d="M668.8,235.28 A11.2,8.96 0 0 0 691.2,235.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<path d="M820,250 L820,242" stroke="#5a6472" stroke-width="2"/>
+<path d="M808.8,235.28 A11.2,8.96 0 0 0 831.2,235.28 Z" fill="#dce8f7" stroke="#0f3460" stroke-width="1.5"/>
+<text x="820" y="264" class="s" text-anchor="middle">terminal under rain</text>
+<path class="up" d="M684,228 L738,95"/>
+<path class="dn" d="M762,95 L816,228"/>
+<path d="M782,170 a14,14 0 0 1 20,-14 a18,18 0 0 1 32,4 a12,12 0 0 1 8,22 Z" class="cloud"/>
+<path d="M790,174 l-5,12" class="rain"/>
+<path d="M801,174 l-5,12" class="rain"/>
+<path d="M812,174 l-5,12" class="rain"/>
+<path d="M823,174 l-5,12" class="rain"/>
+<path d="M834,174 l-5,12" class="rain"/>
+<text x="814" y="138" class="m" text-anchor="middle">fade_down=8</text>
+<text x="750" y="290" class="s" text-anchor="middle">the rain takes 8 dB off the downlink:</text>
+<text x="750" y="303" class="b" text-anchor="middle">20 and 12 dB give 11.36 dB</text>
+<text x="750" y="320" class="s" text-anchor="middle">16APSK-4/5, 127 Mbit/s</text>
+<text x="20" y="368" class="s">In cloonix each station has a c/n for its uplink and one for its downlink, up= and down=, 20 dB by default, less its fades, fade_up= and fade_down=.</text>
+</svg>

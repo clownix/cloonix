@@ -14,12 +14,6 @@
 
 #define	PCAP_MAGIC			0xa1b2c3d4
 #define	PCAP_SWAPPED_MAGIC		0xd4c3b2a1
-#define	PCAP_MODIFIED_MAGIC		0xa1b2cd34
-#define	PCAP_SWAPPED_MODIFIED_MAGIC	0x34cdb2a1
-#define PCAP_IXIAHW_MAGIC		0x1c0001ac
-#define PCAP_SWAPPED_IXIAHW_MAGIC	0xac01001c
-#define PCAP_IXIASW_MAGIC		0x1c0001ab
-#define PCAP_SWAPPED_IXIASW_MAGIC	0xab01001c
 #define	PCAP_NSEC_MAGIC			0xa1b23c4d
 #define	PCAP_SWAPPED_NSEC_MAGIC		0x4d3cb2a1
 
@@ -39,32 +33,5 @@ struct pcaprec_hdr {
 	uint32_t orig_len;	/* actual length of packet */
 };
 
-struct pcaprec_modified_hdr {
-	struct pcaprec_hdr hdr;	/* the regular header */
-	uint32_t ifindex;	/* index, in *capturing* machine's list of
-				   interfaces, of the interface on which this
-				   packet came in. */
-	uint16_t protocol;	/* Ethernet packet type */
-	uint8_t pkt_type;	/* broadcast/multicast/etc. indication */
-	uint8_t pad;		/* pad to a 4-byte boundary */
-};
-
-struct pcaprec_ss990915_hdr {
-	struct pcaprec_hdr hdr;	/* the regular header */
-	uint32_t ifindex;	/* index, in *capturing* machine's list of
-				   interfaces, of the interface on which this
-				   packet came in. */
-	uint16_t protocol;	/* Ethernet packet type */
-	uint8_t pkt_type;	/* broadcast/multicast/etc. indication */
-	uint8_t cpu1, cpu2;	/* SMP debugging gunk? */
-	uint8_t pad[3];		/* pad to a 4-byte boundary */
-};
-
-struct pcaprec_nokia_hdr {
-	struct pcaprec_hdr hdr;	/* the regular header */
-	uint8_t stuff[4];	/* mysterious stuff */
-};
-
-wtap_open_return_val libpcap_open(wtap *wth, int *err, char **err_info);
 
 #endif

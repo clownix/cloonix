@@ -3,7 +3,7 @@ r"""wg - a wireguard tunnel between two sites, and the wire that reads nothing.
 
     ./wg.py [net]                  the net defaults to nemo
 
-Five machines and three lans::
+Four machines and three lans::
 
   hostA -- lanA -- gwA -- lanC -- gwB -- lanB -- hostB
  10.1.0.10     10.1.0.1      10.0.0.1  10.0.0.2   10.2.0.10
@@ -80,25 +80,21 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, ACK_FAST, CLOONIX, capturable, cli, create_cnt, erase_net,
-    in_parallel, net_answers, parse_bytes_line, show, step, story, trace,
-    trace_ssh, wait_ready, unavailable)
+    ACK_FAST, CLOONIX, NET, capturable, cli, create_cnt, erase_net, failed,
+    guarded, in_parallel, need_host_modules, net_answers, parse_bytes_line,
+    put, ssh, step, story, trace, unavailable, wait_ready)
 
 ROOTFS_CHOICES = ("wg_trixie",)
+HOST_MODULES = ("wireguard",)
 
 HISTORY = """\
-WireGuard was written by Jason A. Donenfeld and published in 2016, and
-merged into linux 5.6 in March 2020 after Linus Torvalds called its few
-thousand lines a work of art next to the ipsec code. It negotiates nothing:
-one key exchange from the Noise framework of Trevor Perrin, Curve25519 by
-Daniel J. Bernstein, ChaCha20-Poly1305 for the data, and a peer is a public
-key with a list of allowed addresses. The 1-RTT handshake caught below is
-the whole protocol.
+Jason A. Donenfeld published WireGuard in 2016; it has been in linux since
+March 2020. It negotiates nothing: one exchange of keys, one cipher, and a
+peer is a public key with a list of addresses.
 
-Today: WireGuard is in the linux, windows, macos, ios and android of
-commercial VPN providers, in Tailscale and Netbird meshes and in kubernetes
-network plugins; its code is about four thousand lines, where IPsec stacks
-count hundreds of thousands.
+Today: it is in most commercial VPNs, in Tailscale and Netbird, in network
+plugins of Kubernetes; some four thousand lines, where IPsec has hundreds of
+thousands.
 """
 
 HA, HB, GA, GB = "hostA", "hostB", "gwA", "gwB"
@@ -125,51 +121,6 @@ WG = {
 
 PAGE_PORT = 8080
 
-def ssh(node, cmd, check=True, log=None):
-    trace_ssh("ssh %s: %s", node, cmd if len(cmd) < 70 else cmd[:67] + "...")
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        trace_ssh("ssh %s: returned %d", node, r.returncode)
-    if check and r.returncode:
-        said = (r.stderr or r.stdout).strip()
-        if not said and log:
-            said = ssh(node, "tail -n 20 %s 2>/dev/null" % log,
-                       check=False).strip()
-        raise RuntimeError("%s: %s\n  -> %s" %
-                           (node, cmd, said or "no output anywhere"))
-    return r.stdout
-
-def put(node, path, text):
-    """Write a file into a guest with printf.
-
-    printf reads its first argument as a FORMAT: three things in it are
-    not literal:
-
-      %   a conversion. Refused outright below.
-      \'   ends the shell argument. Refused too.
-      \\   an escape. printf turns \\r into a carriage return, \\t into a tab,
-          \\n into a newline -- so any backslash in the text has to be
-          doubled before it is sent, or the file that arrives is not the
-          file that was meant.
-
-    That last one is not hypothetical. A python script containing
-    f.write("\\r\\n") arrived with a real carriage return in the middle of a
-    string literal, and the guest reported an unterminated string on a line
-    that looked perfectly fine in the source here.
-
-    So: backslashes are doubled FIRST, and only then are real newlines
-    turned into the escape that printf will turn back.
-    """
-    if "'" in text or "%" in text:
-        raise RuntimeError("%s cannot be written with printf as it stands"
-                           % path)
-    trace_ssh("writing %s on %s, %d bytes", path, node, len(text))
-    escaped = text.replace("\\", "\\\\").replace("\n", "\\n")
-    ssh(node, "printf '%s' > %s" % (escaped, path))
-
 def choose_rootfs():
     up, why = net_answers()
     if not up:
@@ -190,12 +141,9 @@ def choose_rootfs():
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "wg_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get wg_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_wg_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_wg_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said or "nothing"))
 
 def tools_present(node, *tools):
@@ -206,12 +154,9 @@ def tools_present(node, *tools):
         if r.returncode:
             unavailable("%s has no %s: this is not the wireguard image.\n"
                      "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "wg_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
+                     "cloonix get wg_trixie\n"
                      "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_wg_trixie.sh"
+                     "cd vm_create/cnt_kvm_demo && ./cnt_wg_trixie.sh"
                      % (node, t))
 
 def address(node):
@@ -272,10 +217,10 @@ def page_start():
     if out.strip():
         raise RuntimeError("the page server did not survive being written:\n%s"
                            % out)
-    ssh(HB, "pkill -f /tmp/page.py 2>/dev/null; true", check=False)
+    ssh(HB, "pkill -f '/tmp/[p]age.py' 2>/dev/null; true", check=False)
     ssh(HB, "python3 /tmp/page.py </dev/null >/tmp/page.log 2>&1 &")
     for _ in range(20):
-        if ssh(HB, "pgrep -f /tmp/page.py >/dev/null && echo up",
+        if ssh(HB, "pgrep -f '/tmp/[p]age.py' >/dev/null && echo up",
                check=False).strip():
             trace("%s is serving a page on port %d", HB, PAGE_PORT)
             return
@@ -582,6 +527,7 @@ def main():
     step("waiting for them to answer")
     in_parallel(wait_ready, list(ALL), "wait_ready")
     tools_present(GA, "wg")
+    need_host_modules(GA, HOST_MODULES)
     tools_present(HB, "python3")
     tools_present(HA, "curl")
 
@@ -617,13 +563,14 @@ def main():
     b = watch(lambda: [wg_up(n, pub) for n in GATES] and tunnel_routes(),
               "the entire negotiation, from the outside:", settle=4.0)
     if b is None:
-        sys.exit("could not sniff the path")
-    story("    Two messages, and neither of them says anything. There is no")
-    story("    version, no list of ciphers, no certificate, no name. Even")
-    story("    the sender's identity inside the first message is encrypted")
-    story("    to the recipient, so an eavesdropper cannot tell WHO is")
-    story("    connecting, only that somebody did.")
-    story()
+        failed("could not sniff the path")
+    else:
+        story("    Two messages, and neither of them says anything. There is no")
+        story("    version, no list of ciphers, no certificate, no name. Even")
+        story("    the sender's identity inside the first message is encrypted")
+        story("    to the recipient, so an eavesdropper cannot tell WHO is")
+        story("    connecting, only that somebody did.")
+        story()
 
     step("act 3: the identical fetch, through the tunnel")
     story()
@@ -656,42 +603,43 @@ def main():
         for line in wg_show(n).rstrip().split("\n"):
             story("      " + line)
         story()
-    story("    latest handshake and the byte counters are local knowledge.")
-    story("    Neither gateway told the other anything about them and")
-    story("    nothing on lanC carries them.")
-    story()
 
     if not (ok_plain and ok_tunnel):
-        sys.exit("\nthe page did not arrive in one of the acts,"
-                 " see the history"
-                 "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+        failed("\nthe page did not arrive in one of the acts,"
+               " see the history"
+               "\n  the history says where: on a terminal, CLOONIX_DEMO_STORY=1 prints it")
+    else:
+        story("    latest handshake and the byte counters are local knowledge.")
+        story("    Neither gateway told the other anything about them and")
+        story("    nothing on lanC carries them.")
+        story()
     if not ok_seen_before:
-        sys.exit("\nthe string was never found on lanC even in act 1, when"
-                 " nothing\nwas protecting it. That means the lanC tap saw"
-                 " nothing at all, so\nact 3 finding nothing says nothing."
-                 " Check the tap before believing\nany of this.")
+        failed("\nthe string was never found on lanC even in act 1, when"
+               " nothing\nwas protecting it. That means the lanC tap saw"
+               " nothing at all, so\nact 3 finding nothing says nothing."
+               " Check the tap before believing\nany of this.")
     if not ok_hidden:
-        sys.exit("\nthe string was still readable on lanC with the tunnel up")
+        failed("\nthe string was still readable on lanC with the tunnel up")
 
     story("""
 the network is left up. Things to try:
 
   watch the tunnel carry traffic, live, and see how little it says:
-    cloonix cli %s sniff gwA eth1 --dump
+cloonix cli %s sniff gwA eth1 --dump
 
   compare the two ends of the same packet at the same time -- readable on
   one side of a gateway and not on the other:
-    cloonix cli %s sniff hostA eth0 --dump
-    cloonix cli %s sniff gwA eth1 --dump
+cloonix cli %s sniff hostA eth0 --dump
+cloonix cli %s sniff gwA eth1 --dump
 
   take the tunnel down and watch the same fetch become readable again:
-    cloonix cli %s ssh gwA "ip link del wg0"
-    cloonix cli %s ssh gwA "ip route replace 10.2.0.0/24 via 10.0.0.2"
+cloonix cli %s ssh gwA "ip link del wg0"
+cloonix cli %s ssh gwA "ip route replace 10.2.0.0/24 via 10.0.0.2"
 
   and change one byte of a peer's key, to see a handshake that never
   completes -- wireguard does not negotiate, it either knows you or it
   does not:
-    cloonix cli %s ssh gwA "wg show"
+cloonix cli %s ssh gwA "wg show"
 """ % (NET, NET, NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

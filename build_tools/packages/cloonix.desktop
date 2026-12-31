@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cloonix
+GenericName=Laboratory of networks
+Comment=Networks of containers and virtual machines, drawn in the browser
+Exec=sh -c "cloonix try; echo; echo Enter closes this window; read x"
+Terminal=true
+Icon=cloonix
+Categories=Education;ComputerScience;
+Keywords=network;router;lab;virtual;simulator;

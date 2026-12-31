@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -8,16 +8,15 @@
 #include "rpc_clownix.h"
 #include "commun_daemon.h"
 
-#include "doors_rpc.h"
 #include "cfg_store.h"
 #include "automates.h"
 #include "suid_power.h"
 #include "hop_event.h"
-#include "ovs.h"
-#include "ovs_snf.h"
-#include "ovs_nat_main.h"
-#include "ovs_c2c.h"
-#include "ovs_a2b.h"
+#include "lan_drv.h"
+#include "snf.h"
+#include "nat.h"
+#include "c2c.h"
+#include "a2b.h"
 
 void rpct_recv_poldiag_msg(int llid, int tid, char *line)
 {
@@ -28,17 +27,9 @@ void rpct_recv_poldiag_msg(int llid, int tid, char *line)
     {
     suid_power_poldiag_resp(llid, tid, line);
     }
-  else if (ovs_snf_diag_llid(llid))
+  else if (snf_diag_llid(llid))
     {
-    ovs_snf_poldiag_resp(llid, tid, line);
-    }
-  else if (ovs_nat_main_diag_llid(llid))
-    {
-    ovs_nat_main_poldiag_resp(llid, tid, line);
-    }
-  else if (ovs_c2c_diag_llid(llid))
-    {
-    ovs_c2c_poldiag_resp(llid, tid, line);
+    snf_poldiag_resp(llid, tid, line);
     }
   else
     {
@@ -52,6 +43,7 @@ void rpct_recv_poldiag_msg(int llid, int tid, char *line)
 
 void rpct_recv_sigdiag_msg(int llid, int tid, char *line)
 {
+  t_helper *h = helper_of_llid(llid);
   if (get_glob_req_self_destruction())
     return;
 
@@ -59,25 +51,21 @@ void rpct_recv_sigdiag_msg(int llid, int tid, char *line)
     {
     suid_power_sigdiag_resp(llid, tid, line);
     }
-  else if (ovs_find_with_llid(llid))
+  else if (lan_drv_is_llid(llid))
     {
-    ovs_rpct_recv_sigdiag_msg(llid, tid, line);
+    lan_drv_rx(llid, tid, line);
     }
-  else if (ovs_snf_diag_llid(llid))
+  else if (h && (h->type == type_hop_nat_main))
     {
-    ovs_snf_sigdiag_resp(llid, tid, line);
+    nat_sigdiag_resp(llid, line);
     }
-  else if (ovs_nat_main_diag_llid(llid))
+  else if (h)
     {
-    ovs_nat_main_sigdiag_resp(llid, tid, line);
+    a2b_sigdiag_resp(llid, line);
     }
-  else if (ovs_c2c_diag_llid(llid))
+  else if (c2c_diag_llid(llid))
     {
-    ovs_c2c_sigdiag_resp(llid, tid, line);
-    }
-  else if (ovs_a2b_diag_llid(llid))
-    {
-    ovs_a2b_sigdiag_resp(llid, tid, line);
+    c2c_sigdiag_resp(llid, tid, line);
     }
   else
     {

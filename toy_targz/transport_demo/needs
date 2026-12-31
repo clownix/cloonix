@@ -1,0 +1,15 @@
+# needs - what the demos of transport_demo take from transport_trixie besides
+# the commands they run, read by lib/special_needs.py: packages taken whole
+# (dpkg names, globs), and "!word" for a word of a configuration that is
+# not a command.
+# openssl req of translib.py reads openssl.cnf.
+openssl
+# quicdemo.py and initial.py of translib.py: aioquic and what it loads at
+# run time as well as at import, cryptography and the QPACK of pylsqpack.
+python3-aioquic
+python3-cryptography
+python3-pylsqpack
+# @python: of the standard library, what the scripts written into the
+# containers import and what their python3 -m runs (http.server);
+# @python:<module> for one they import at run time only.
+@python

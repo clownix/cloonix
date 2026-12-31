@@ -1,0 +1,5 @@
+The file /etc/hosts of pc1 gives srv.lab the address that srv had before,
+10.0.1.30: pc1 asks who has it, and nobody answers. A machine reads that file
+first, whatever a server of names says. The network is good, the name is old:
+
+    pc1# sed -i s/10.0.1.30/10.0.1.40/ /etc/hosts

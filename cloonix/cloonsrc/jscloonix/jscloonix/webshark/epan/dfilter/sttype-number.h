@@ -15,8 +15,6 @@
 stnumber_t
 sttype_number_get_type(stnode_t*st);
 
-void
-sttype_number_set_integer(stnode_t *st, int64_t value);
 
 int64_t
 sttype_number_get_integer(stnode_t *st);

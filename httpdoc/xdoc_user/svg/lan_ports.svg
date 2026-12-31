@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 270" width="900" height="270" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+.arr2{stroke:#0f3460;stroke-width:1.8;fill:none;marker-end:url(#a);marker-start:url(#a)}
+.ard{stroke:#e94560;stroke-width:2.4;fill:none;marker-end:url(#ar)}
+</style>
+<rect width="900" height="270" fill="#ffffff"/>
+<rect class="zone" x="10" y="10" width="880" height="250" rx="10"/>
+<text x="20" y="26" text-anchor="start" class="s">namespace cloonix_nemo</text>
+<rect class="box" x="30" y="50" width="130" height="40" rx="6"/>
+<text x="95" y="68" text-anchor="middle" class="m">Cloon1</text>
+<text x="95" y="82" text-anchor="middle" class="s">sniff=on</text>
+<rect class="box" x="30" y="170" width="130" height="40" rx="6"/>
+<text x="95" y="188" text-anchor="middle" class="m">Cloon2</text>
+<text x="95" y="202" text-anchor="middle" class="s">sniff=on</text>
+<rect class="box" x="230" y="50" width="150" height="40" rx="6"/>
+<text x="305" y="68" text-anchor="middle" class="m">_k_1_1_0</text>
+<text x="305" y="82" text-anchor="middle" class="s">rank, obj_id, eth</text>
+<rect class="box" x="230" y="170" width="150" height="40" rx="6"/>
+<text x="305" y="188" text-anchor="middle" class="m">_k_1_2_0</text>
+<text x="305" y="202" text-anchor="middle" class="s">rank, obj_id, eth</text>
+<path class="arr2" d="M160,70 L230,70"/>
+<path class="arr2" d="M160,190 L230,190"/>
+<rect class="acc" x="230" y="110" width="150" height="40" rx="6"/>
+<text x="305" y="128" text-anchor="middle" class="m">cloonix-snf</text>
+<text x="305" y="142" text-anchor="middle" class="s">one per eth with sniff=on</text>
+<path class="ard" d="M305,90 L305,110"/>
+<path class="ard" d="M305,170 L305,150"/>
+<rect class="box" x="450" y="110" width="130" height="40" rx="6"/>
+<text x="515" y="128" text-anchor="middle" class="m">webshark, sniff</text>
+<text x="515" y="142" text-anchor="middle" class="s">who watches</text>
+<path class="ard" d="M380,130 L450,130"/>
+<circle cx="760" cy="130" r="26" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="760" y="176" text-anchor="middle" class="m">_b_lan01</text>
+<text x="760" y="190" text-anchor="middle" class="s">a bridge of the kernel</text>
+<path class="arr2" d="M380,70 L736,119"/>
+<path class="arr2" d="M380,190 L736,141"/>
+</svg>

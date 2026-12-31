@@ -25,38 +25,47 @@ SRC = \
       gui_server_mngt.c \
       llid_trace.c \
       eventfull.c \
-      qemu_automaton.c \
+      kvm_automaton.c \
       qcow2_hdr.c \
       hop_event.c \
-      qmp_dialog.c \
-      qmp.c \
+      kvm_order.c \
       qga_dialog.c \
       kvm.c \
-      ovs.c \
-      ovs_snf.c \
+      lan_drv.c \
+      tool_answer.c \
+      snf.c \
       wifi_air.c \
+      map.c \
       ack_pending.c \
-      ovs_nat_main.c \
+      leg.c \
+      helper.c \
+      nat.c \
       proxymous.c \
-      ovs_a2b.c \
-      ovs_tap.c \
-      ovs_phy.c \
-      ovs_c2c.c \
+      a2b.c \
+      sat.c \
+      lte.c \
+      bt.c \
+      item.c \
+      tap.c \
+      phy.c \
+      c2c.c \
       c2c_peer.c \
       msg.c \
+      lan_dump.c \
       list_commands.c \
-      fmt_diag.c \
       slowperiodic.c \
+      bulk_scan.c \
       suid_power.c \
       dispatch_diag_msg.c \
       cnt.c \
-      crun.c \
-      base64.c \
+      box.c \
       mactopo.c \
-      proxycrun.c \
+      proxybox.c \
       c2c_chainlan.c \
       layout_store.c \
-      targz.c
+      targz.c \
+      untar.c \
+      gz.c
 
 INCLUDES= -I./src \
           -I$(GLOB_INCLUDE) \
@@ -68,12 +77,12 @@ INCLUDES= -I./src \
 LIBS = -L${RPC_CLOWNIX} -lrpc_clownix \
        -L${IO_CLOWNIX} -lio_clownix \
          -lcrypto -lrt \
-       -lutil -lm 
+       -lutil
 
-CFLAGS+=-mtune=generic -fno-stack-protector
-CFLAGS+= -g -rdynamic $(WARNINGS) $(INCLUDES)  
+CFLAGS+=-O2 -fno-strict-aliasing -Wno-stringop-truncation
+CFLAGS+= -g $(WARNINGS) $(INCLUDES)  
 
-LDFLAGS+= -g -rdynamic
+LDFLAGS+= -g
 
 CC=gcc 
 all: $(shell mkdir -p ./obj) $(EXE)

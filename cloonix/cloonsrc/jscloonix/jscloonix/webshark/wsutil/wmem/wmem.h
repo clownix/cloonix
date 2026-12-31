@@ -18,8 +18,8 @@
 #include "wmem_list.h"
 #include "wmem_map.h"
 #include "wmem_miscutl.h"
-#include "wmem_multimap.h"
-#include "wmem_queue.h"
+#include <glib.h>
+#include <string.h>
 #include "wmem_stack.h"
 #include "wmem_strbuf.h"
 #include "wmem_strutl.h"
@@ -28,16 +28,3 @@
 #include "wmem_user_cb.h"
 
 #endif /* __WMEM_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

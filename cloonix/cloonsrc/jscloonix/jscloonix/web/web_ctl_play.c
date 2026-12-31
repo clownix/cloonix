@@ -1,6 +1,10 @@
-/* ws /play: two header lines name a demo, read here from disk and run by
-   proxymous (browser bytes never run); output as text frames, last
-   "[DONE ok=<n> ko=<n>]". */
+/* ws /play: two header lines name a demo of the share directory, read here
+   from disk and run by proxymous; the rest of the frame, the copy of the
+   browser, is not used. One header line for a lab instead, apply, dry, test
+   or dump: its bytes, in base64, go to the client of the host and to no
+   shell. why, two names or addresses: a ping followed. reach: a ping from
+   each machine to each.
+   Output as text frames, last "[DONE ok=<n> ko=<n>]". */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,25 +15,18 @@
 #include <time.h>
 #include <sys/wait.h>
 #include <sys/types.h>
-
-#define DEMO_TRACE 0
-#if DEMO_TRACE
-#define DLOG(fmt, ...) KERR("DEMOEXEC GUI " fmt, ##__VA_ARGS__)
-#else
-#define DLOG(fmt, ...) do { if (0) KERR(fmt, ##__VA_ARGS__); } while(0)
-#endif
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/un.h>
-
 #include <poll.h>
 #include "web_common.h"
 #include "pthexec.h"
 
-/* Must match DEMO_EXEC_SOCK of proxymous_passt/src/demo_exec.h: the socket
+/* Must match DEMO_EXEC_SOCK of proxymous/src/demo_exec.h: the socket
    in the proxyshare directory on which proxymous accepts a demo to run. */
 #define DEMO_EXEC_SOCK  "proxymous_demo.sock"
 
-#define PLAY_MAX_SCRIPT (1024 * 1024)   /* 1 MB script cap */
+#define PLAY_MAX_SCRIPT (1024 * 1024)
 
 #define HOST_RDBUF      8192
 
@@ -154,43 +151,115 @@ static char *play_take_header(char *script, const char *key, char *out, int sz)
   return nl + 1;
 }
 
-static int play_name_is_sane(const char *s)
+/* a play refused: the reason to the browser and to the syslog */
+static void play_ko(int browser_fd, const char *why)
 {
-  int i;
-  if ((!s) || (!s[0]) || (s[0] == '.') || (s[0] == '/'))
-    return 0;
-  if (strstr(s, ".."))
-    return 0;
-  for (i = 0; s[i]; i++)
-    {
-    if (s[i] == '/')
-      return 0;
-    }
-  return 1;
+  char msg[MAX_PATH_LEN + 256];
+  KERR("WARNING play refused: %s", why);
+  snprintf(msg, sizeof(msg), "[KO %s]", why);
+  play_send(browser_fd, msg);
+  play_send(browser_fd, "[DONE ok=0 ko=1]");
 }
 
-static int play_demo_path(char *path, int sz)
+/* the demo named by the header lines, its bytes from disk, or NULL said */
+static char *play_read(int browser_fd, int *len)
 {
-  const char *root = g_share_dir[0] ? g_share_dir : CLOONIX_SHARE_DIR;
-  const char *p;
-  if (!play_name_is_sane(g_play_name))
-    return 0;
-  if (g_play_dir[0])
+  char base[MAX_PATH_LEN], path[MAX_PATH_LEN + 256], why[MAX_PATH_LEN + 200];
+  struct stat st;
+  char *script;
+  int fd;
+  if (!web_name_ok(g_play_name) ||
+      !safe_subdir(g_play_dir, base, sizeof(base)))
     {
-    if (g_play_dir[0] == '/')
-      return 0;
-    if (strstr(g_play_dir, ".."))
-      return 0;
-    for (p = g_play_dir; *p; p++)
-      {
-      if ((*p == '.') && ((p == g_play_dir) || (p[-1] == '/')))
-        return 0;
-      }
-    snprintf(path, sz, "%s/%s/%s", root, g_play_dir, g_play_name);
+    snprintf(why, sizeof(why), "a demo is played by its name in the share "
+             "directory, [%.200s] in [%.200s] is not one", g_play_name,
+             g_play_dir);
+    play_ko(browser_fd, why);
+    return NULL;
     }
-  else
-    snprintf(path, sz, "%s/%s", root, g_play_name);
-  return 1;
+  snprintf(path, sizeof(path), "%s/%s", base, g_play_name);
+  fd = open(path, O_RDONLY);
+  if ((fd < 0) || fstat(fd, &st) || !S_ISREG(st.st_mode) ||
+      (st.st_size <= 0) || (st.st_size > PLAY_MAX_SCRIPT))
+    {
+    snprintf(why, sizeof(why), "the demo %s cannot be played: %s", path,
+             (fd < 0) ? strerror(errno) : !S_ISREG(st.st_mode) ?
+             "not a file" : "empty or over 1 MB");
+    if (fd >= 0)
+      close(fd);
+    play_ko(browser_fd, why);
+    return NULL;
+    }
+  script = (char *) malloc(st.st_size + 1);
+  if (!script)
+    KOUT("ERROR play: no memory for %ld bytes", (long) st.st_size);
+  *len = (int) read(fd, script, st.st_size);
+  close(fd);
+  if (*len != (int) st.st_size)
+    {
+    free(script);
+    snprintf(why, sizeof(why), "the demo %s came short", path);
+    play_ko(browser_fd, why);
+    return NULL;
+    }
+  script[*len] = 0;
+  if (!play_first_is_shebang(script))
+    {
+    free(script);
+    snprintf(why, sizeof(why), "%s is not a demo: a demo is a programme and "
+             "starts with a shebang, #!/usr/bin/env python3 for a python one",
+             g_play_name);
+    play_ko(browser_fd, why);
+    return NULL;
+    }
+  return script;
+}
+
+/* the script that gives a lab of the browser to the client, or its tests,
+   takes one of demos/labs by its name, or follows a ping; NULL if refused,
+   the reason said. The letters of each kind hold nothing that ends the line
+   or the text of the script. A test that does not hold, a ping lost, exit 1,
+   are answers, no failure of the run */
+static char *lab_script(int browser_fd, const char *what, const char *arg,
+                        int *len)
+{
+#define LETTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+#define BASE64 LETTERS "+/=\n"
+#define SAID " || [ $? = 1 ]"
+#define GIVEN(words) \
+        "base64 -d <<_END_ | cloonix cli \"$1\" " words "\n", "\n_END_\n"
+#define NB_KINDS 9
+  static const char *kind[NB_KINDS][4] = {
+    { "apply", BASE64, GIVEN("apply - --test") },
+    { "apply --only", BASE64, GIVEN("apply - --only --test") },
+    { "dry", BASE64, GIVEN("apply - --dry") },
+    { "dry --only", BASE64, GIVEN("apply - --only --dry") },
+    { "test", BASE64, GIVEN("test /dev/stdin" SAID) },
+    { "why", LETTERS "_.:- ", "cloonix cli \"$1\" why ",
+      " --lines" SAID "\n" },
+    { "take", LETTERS "_", "cloonix cli \"$1\" apply ", " --only --test\n" },
+    { "dump", "", "cloonix cli \"$1\" dump lab - > $0.lab && "
+                  "base64 -w 3000 $0.lab\nrc=$?; rm -f $0.lab; exit $rc",
+                  "\n" },
+    { "reach", "", "cloonix cli \"$1\" dump reach", "\n" } };
+  char *script;
+  int i, sz = (int) strlen(arg) + 256;
+  for (i = 0; (i < NB_KINDS) && strcmp(what, kind[i][0]); i++);
+  if ((i == NB_KINDS) || arg[strspn(arg, kind[i][1])] ||
+      (!strcmp(what, "why") && ((arg[0] == '-') || strstr(arg, " -"))))
+    {
+    play_ko(browser_fd, "a lab is asked by apply, dry or test in base64, by "
+            "take and its name, or by dump, a ping by why and two names, all "
+            "of them by reach");
+    return NULL;
+    }
+  script = (char *) malloc(sz);
+  if (!script)
+    KOUT("ERROR play: no memory for %d bytes", sz);
+  *len = snprintf(script, sz, "#!/bin/sh\n%s%s%s", kind[i][2], arg,
+                  kind[i][3]);
+  snprintf(g_play_name, sizeof(g_play_name), "%s of a lab", kind[i][0]);
+  return script;
 }
 
 static int host_runner_connect(void)
@@ -202,104 +271,49 @@ static int host_runner_connect(void)
   memset(path, 0, MAX_PATH_LEN);
   snprintf(path, MAX_PATH_LEN-1, "%s_%s/%s",
            PROXYSHARE_IN, g_net_name, DEMO_EXEC_SOCK);
-  DLOG("trying host runner %s", path);
   if (strlen(path) >= sizeof(addr.sun_path))
     {
-    KERR("ERROR DEMOEXEC GUI path too long");
-    return -1;
-    }
-  if (access(path, W_OK))
-    {
-    DLOG("no socket there (%d), staying in the crun", errno);
+    errno = ENAMETOOLONG;
     return -1;
     }
   fd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0)
-    {
-    KERR("ERROR DEMOEXEC GUI socket: %s", strerror(errno));
     return -1;
-    }
   memset(&addr, 0, sizeof(addr));
   addr.sun_family = AF_UNIX;
   strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
   if (connect(fd, (struct sockaddr *) &addr, sizeof(addr)))
     {
-    KERR("ERROR DEMOEXEC GUI connect: %s", strerror(errno));
     close(fd);
     return -1;
     }
-  DLOG("connected fd=%d", fd);
   return fd;
 }
 
-static int host_play(int browser_fd, const char *path)
+static void host_play(int browser_fd, char *script, int len)
 {
   char buf[HOST_RDBUF], line[HOST_RDBUF], msg[1200], hdr[256];
   char kline[HOST_RDBUF];
-  char *script;
   uint8_t *key = NULL;
   uint64_t klen = 0;
   struct pollfd pfd[2];
-  int fd, len, used = 0, code = -1, done = 0, n, i, start, skipping = 0;
+  int fd, used = 0, code = -1, done = 0, n, i, start, skipping = 0;
   int op, browser_gone = 0, stopped;
-  long size;
-  FILE *f;
-
-  f = fopen(path, "r");
-  if (!f)
-    {
-    KERR("ERROR play: cannot open the demo %s errno=%d", path, errno);
-    return -1;
-    }
-  if (fseek(f, 0, SEEK_END))
-    {
-    fclose(f);
-    KERR("ERROR play: cannot seek in %s errno=%d", path, errno);
-    return -1;
-    }
-  size = ftell(f);
-  rewind(f);
-  if ((size <= 0) || (size > PLAY_MAX_SCRIPT))
-    {
-    fclose(f);
-    KERR("ERROR play: %s is %ld bytes, the limit is %d", path, size, PLAY_MAX_SCRIPT);
-    return -1;
-    }
-  script = (char *) malloc(size + 1);
-  if (!script)
-    {
-    fclose(f);
-    KERR("ERROR play: no memory for %ld bytes of %s", size, path);
-    return -1;
-    }
-  len = (int) fread(script, 1, size, f);
-  fclose(f);
-  if (len <= 0)
-    {
-    free(script);
-    KERR("ERROR play: short read on %s", path);
-    return -1;
-    }
 
   fd = host_runner_connect();
-  if (fd < 0)
-    {
-    free(script);
-    return -1;
-    }
-
-  DLOG("sending %s len=%d", path, len);
   snprintf(hdr, sizeof(hdr), "RUN %s %d\n", g_net_name, len);
-  if (util_write_all(fd, hdr, (int) strlen(hdr)) ||
+  if ((fd < 0) || util_write_all(fd, hdr, (int) strlen(hdr)) ||
       util_write_all(fd, script, len))
     {
-    free(script);
-    close(fd);
-    return -1;
+    snprintf(msg, sizeof(msg), "the host runner of proxymous does not take "
+             "the demo: %s", strerror(errno));
+    if (fd >= 0)
+      close(fd);
+    play_ko(browser_fd, msg);
+    return;
     }
-  free(script);
 
-  snprintf(msg, sizeof(msg), ">>> %s %s (on the host, outside the crun)",
+  snprintf(msg, sizeof(msg), ">>> %s %s (on the host, outside the box)",
            g_play_name, g_net_name);
   play_send(browser_fd, msg);
   run_add(fd);
@@ -330,10 +344,7 @@ static int host_play(int browser_fd, const char *path)
         (void) util_write_all(fd, kline, (int) strlen(kline));
         }
       else if (op == 0x9)
-        {
-        uint8_t pong[2] = { 0x8A, 0x00 };
-        (void) write(browser_fd, pong, 2);
-        }
+        ws_pong(browser_fd, key, klen);
       if (key)
         {
         free(key);
@@ -344,7 +355,7 @@ static int host_play(int browser_fd, const char *path)
       continue;
     if (used >= (int) sizeof(buf))
       {
-      KERR("WARNING DEMOEXEC GUI record longer than %d, resynchronising",
+      KERR("WARNING play: a line of the demo longer than %d, resynchronising",
            (int) sizeof(buf));
       used = 0;
       skipping = 1;
@@ -390,116 +401,69 @@ static int host_play(int browser_fd, const char *path)
     {
     play_send(browser_fd, "[KO stopped, everything deleted]");
     play_send(browser_fd, "[DONE ok=0 ko=1]");
-    return 0;
     }
-  if (code)
-    KERR("WARNING DEMOEXEC GUI demo finished with code %d", code);
-  else
-    DLOG("host run finished code=0");
-
-  if (code == 0)
+  else if (code == 0)
     play_send(browser_fd, "[DONE ok=1 ko=0]");
+  else if (code < 0)
+    play_ko(browser_fd, "the host runner stopped without a result");
   else
     {
-    snprintf(msg, sizeof(msg), "[KO the demo exited with %d]", code);
+    /* the runner said it with the last lines of the demo */
+    snprintf(msg, sizeof(msg), "[KO it exited with %d%s]", code,
+             (code == 127) ? ": a program it calls is not on the host, "
+                             "where it runs" : "");
     play_send(browser_fd, msg);
-    if (code == 127)
-      {
-      play_send(browser_fd, "[KO it ran on the host, outside the crun, and "
-                            "the interpreter of its first line is not "
-                            "installed there either]");
-      }
-    else if (code < 0)
-      play_send(browser_fd, "[KO the host runner stopped without a result]");
     play_send(browser_fd, "[DONE ok=0 ko=1]");
     }
-  return 0;
-}
-
-static void play_programme(int browser_fd, char *script)
-{
-  char demo[MAX_PATH_LEN];
-  (void) script;
-  if (!play_demo_path(demo, sizeof(demo)))
-    {
-    play_send(browser_fd, "[KO a demo is played by its name in the share "
-                          "directory, and none was given]");
-    play_send(browser_fd, "[DONE ok=0 ko=1]");
-    return;
-    }
-  if (host_play(browser_fd, demo))
-    {
-    play_send(browser_fd, "[KO the host runner of proxymous is not "
-                          "reachable, the demo cannot be played from here]");
-    play_send(browser_fd, "[DONE ok=0 ko=1]");
-    }
-}
-
-static void play_script(int browser_fd, char *script)
-{
-  g_play_dir[0] = 0;
-  g_play_name[0] = 0;
-  script = play_take_header(script, "#!cloonix-play-dir ",
-                            g_play_dir, sizeof(g_play_dir));
-  script = play_take_header(script, "#!cloonix-play-name ",
-                            g_play_name, sizeof(g_play_name));
-
-  if (!play_first_is_shebang(script))
-    {
-    play_send(browser_fd, "[KO this file is not a demo: a demo is a"
-                          " programme and starts with a shebang]");
-    play_send(browser_fd, "[KO a python one starts with"
-                          " #!/usr/bin/env python3]");
-    play_send(browser_fd, "[DONE ok=0 ko=1]");
-    return;
-    }
-  play_programme(browser_fd, script);
 }
 
 void handle_play_ws(int browser_fd, const char *full_hdr)
 {
   uint8_t *payload = NULL;
   uint64_t plen = 0;
-  int op;
+  char *script, *rest, lab[16] = "";
+  int op, len;
 
   if (ws_handshake(browser_fd, full_hdr))
+    {
+    KERR("ERROR play: websocket handshake failed");
     return;
-
+    }
+  ws_bound(browser_fd);
   for (;;)
     {
     op = ws_read_frame(browser_fd, &payload, &plen);
-    if (op < 0)
-      return;
-    if (op == 0x8)                       /* client closed before sending */
+    if ((op < 0) || (op == 0x8))
       {
-      if (payload) free(payload);
+      if (payload)
+        free(payload);
       return;
       }
-    if (op == 0x9)                       /* ping -> pong, keep waiting */
-      {
-      uint8_t pong[2] = { 0x8A, 0x00 };
-      (void) write(browser_fd, pong, 2);
-      if (payload) free(payload);
-      continue;
-      }
-    if (op == 0x1)                       /* the script (text frame) */
+    if (op == 0x9)
+      ws_pong(browser_fd, payload, plen);
+    else if (op == 0x1)
       break;
-    if (payload) { free(payload); payload = NULL; }   /* ignore other ops */
+    if (payload)
+      {
+      free(payload);
+      payload = NULL;
+      }
     }
-
-  if (plen == 0 || !payload)
-    {
-    if (payload) free(payload);
-    play_send(browser_fd, "[DONE ok=0 ko=0]");
-    return;
-    }
-  if (plen > PLAY_MAX_SCRIPT)
-    {
+  g_play_dir[0] = 0;
+  g_play_name[0] = 0;
+  rest = payload ? (char *) payload : "";
+  rest = play_take_header(rest, "#!cloonix-play-dir ", g_play_dir,
+                          sizeof(g_play_dir));
+  rest = play_take_header(rest, "#!cloonix-play-name ", g_play_name,
+                          sizeof(g_play_name));
+  rest = play_take_header(rest, "#!cloonix-play-lab ", lab, sizeof(lab));
+  script = lab[0] ? lab_script(browser_fd, lab, rest, &len) :
+                    play_read(browser_fd, &len);
+  if (payload)
     free(payload);
-    play_send(browser_fd, "[KO script too large]");
-    return;
+  if (script)
+    {
+    host_play(browser_fd, script, len);
+    free(script);
     }
-
-  play_script(browser_fd, (char *) payload);
-  free(payload);
 }

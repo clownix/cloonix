@@ -1,0 +1,5 @@
+r2 has no route to 10.0.1.0/24. The question goes to srv, srv answers, and r2
+does not know where to send the answer. r1 is answered since its address,
+10.0.12.1, is on a network of r2. A route is wanted both ways.
+
+    r2# ip route add 10.0.1.0/24 via 10.0.12.1

@@ -1,17 +1,13 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
-typedef void (*t_from_child_to_main)(void *data, char *msg);
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 typedef int (*t_fct_to_launch)(void *data);
-typedef void (*t_launched_death)(void *data, int status, char *nm);
-int pid_clone_launch(t_fct_to_launch fct, t_launched_death death, 
-                     t_from_child_to_main fct_msg, 
-                     void *data_start, void *data_end, void *data_msg, 
-                     char *vm_name, int fd_not_to_close, int no_kerr);
-void pid_clone_init(void);
-void send_to_daddy (char *str);
-char *pid_get_clone_internal_com(void);
-
+/* status: that of the child, 0 or 255 for a fct, else a signal */
+typedef void (*t_launched_death)(void *data, int status, char *name);
+/* fct(data_start) in a child, death(data_end) in the loop at its end; what
+   the child writes in memory is lost, but in a map it shares. No process to
+   be had: 0, then its death with 255 */
+int pid_clone_launch(t_fct_to_launch fct, t_launched_death death,
+                     void *data_start, void *data_end, char *name);
 void pid_clone_kill_all(void);
-int pid_clone_kill_single(int pid);
-
+void pid_clone_kill_single(int pid);
+/* those left, at the last step of a stop */
 void kerr_running_pids(void);
-

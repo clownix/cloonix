@@ -101,32 +101,6 @@ wmem_list_remove_frame(wmem_list_t *list, wmem_list_frame_t *frame)
     wmem_free(list->allocator, frame);
 }
 
-wmem_list_frame_t *
-wmem_list_find(wmem_list_t *list, const void *data)
-{
-    wmem_list_frame_t *cur;
-
-    for (cur = list->head; cur; cur = cur->next) {
-        if(cur->data == data)
-            return cur;
-    }
-
-    return NULL;
-}
-
-wmem_list_frame_t *
-wmem_list_find_custom(wmem_list_t *list, const void *data, GCompareFunc compare_func)
-{
-    wmem_list_frame_t *cur;
-
-    for (cur = list->head; cur != NULL; cur = cur->next) {
-        if (compare_func(cur->data, data) == 0) {
-            return cur;
-        }
-    }
-
-    return NULL;
-}
 
 void
 wmem_list_prepend(wmem_list_t *list, void *data)
@@ -171,102 +145,6 @@ wmem_list_append(wmem_list_t *list, void *data)
     list->count++;
 }
 
-void
-wmem_list_insert_sorted(wmem_list_t *list, void* data, GCompareFunc func)
-{
-    wmem_list_frame_t *new_frame;
-    wmem_list_frame_t *cur;
-    wmem_list_frame_t *prev;
-
-    new_frame = wmem_new(list->allocator, wmem_list_frame_t);
-    new_frame->data = data;
-    new_frame->next = NULL;
-    new_frame->prev = NULL;
-
-    list->count++;
-
-    if (!list->head) {
-        list->head = new_frame;
-        list->tail = new_frame;
-        return;
-    }
-
-    cur = list->head;
-
-    if (func(cur->data, data) >= 0) {
-        cur->prev = new_frame;
-        new_frame->next = cur;
-        list->head = new_frame;
-        return;
-    }
-
-    do {
-        prev = cur;
-        cur = cur->next;
-    } while (cur && func(cur->data, data) <= 0);
-
-    if (!cur) {
-        prev->next = new_frame;
-        new_frame->prev = prev;
-        list->tail = new_frame;
-        return;
-    }
-
-    new_frame->prev = prev;
-    new_frame->next = cur;
-    new_frame->prev->next = new_frame;
-    new_frame->next->prev = new_frame;
-}
-
-void
-wmem_list_append_sorted(wmem_list_t *list, void* data, GCompareFunc func)
-{
-    wmem_list_frame_t *new_frame;
-    wmem_list_frame_t *cur;
-    wmem_list_frame_t *next;
-
-    new_frame = wmem_new(list->allocator, wmem_list_frame_t);
-    new_frame->data = data;
-    new_frame->next = NULL;
-    new_frame->prev = NULL;
-
-    list->count++;
-
-    if (!list->head) {
-        list->head = new_frame;
-        list->tail = new_frame;
-        return;
-    }
-
-    cur = list->tail;
-
-    /* best case scenario: append */
-    if (func(cur->data, data) <= 0) {
-        cur->next = new_frame;
-        new_frame->prev = cur;
-        list->tail = new_frame;
-        return;
-    }
-
-    do {
-        next = cur;
-        cur = cur->prev;
-    } while (cur && func(cur->data, data) >= 0);
-
-    /* worst case scenario: prepend */
-    if (!cur) {
-        next->prev = new_frame;
-        new_frame->next = next;
-        list->head = new_frame;
-        return;
-    }
-
-    /* ordinary case: insert */
-    new_frame->next = next;
-    new_frame->prev = cur;
-    new_frame->prev->next = new_frame;
-    new_frame->next->prev = new_frame;
-}
 
 wmem_list_t *
 wmem_list_new(wmem_allocator_t *allocator)
@@ -283,44 +161,4 @@ wmem_list_new(wmem_allocator_t *allocator)
     return list;
 }
 
-void
-wmem_destroy_list(wmem_list_t *list)
-{
-    wmem_list_frame_t *cur, *next;
 
-    cur = list->head;
-
-    while (cur) {
-        next = cur->next;
-        wmem_free(list->allocator, cur);
-        cur = next;
-    }
-
-    wmem_free(list->allocator, list);
-}
-
-void
-wmem_list_foreach(wmem_list_t *list, GFunc foreach_func, void * user_data)
-{
-    wmem_list_frame_t *cur;
-
-    cur = list->head;
-
-    while (cur) {
-        foreach_func(cur->data, user_data);
-        cur = cur->next;
-    }
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

@@ -5,7 +5,7 @@
 demo_begin strongswan_trixie
 # adduser: --variant=minbase has neither adduser nor passwd, and postinsts need them.
 LIST="adduser,iputils-ping,net-tools,procps,iproute2,rsyslog,strace,vim,kmod,tcpdump,iw,hostapd,wpasupplicant,"
-LIST+="strongswan,strongswan-swanctl,strongswan-pki,curl,python3"
+LIST+="strongswan,strongswan-swanctl,strongswan-pki,libcharon-extra-plugins,nftables,curl,python3"
 
 EXTRA="iperf3 netcat-openbsd psmisc conntrack"
 demo_strap

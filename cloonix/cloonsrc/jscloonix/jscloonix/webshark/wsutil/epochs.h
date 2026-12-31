@@ -24,14 +24,12 @@
  * 1900-01-01 00:00:00 (proleptic?) UTC.
  * Used by a number of time formats.
  */
-#define EPOCH_DELTA_1900_01_01_00_00_00_UTC 2208988800U
 
 /*
  * 1904-01-01 00:00:00 (proleptic?) UTC.
  * Used in the classic Mac OS, and by formats, such as MPEG-4 Part 14 (MP4),
  * which is based on Apple's QuickTime format.
  */
-#define EPOCH_DELTA_1904_01_01_00_00_00_UTC  2082844800U
 
 /*
  * 1601-01-01 (proleptic Gregorian) 00:00:00 (proleptic?) UTC.
@@ -62,12 +60,10 @@
  * (as they lack a leap year), and one leftover year, 1969, that is
  * 365 days long.
  */
-#define EPOCH_DELTA_1601_01_01_00_00_00_UTC UINT64_C(11644473600)
 
 /*
  * 2000-01-01 00:00:00 UTC.
  * Used by the Zigbee Zigbee Cluster Library protocol.
  */
-#define EPOCH_DELTA_2000_01_01_00_00_00_UTC ((unsigned)(((3*365 + 366)*7 + 2*365)*24*3600))
 
 #endif /* __EPOCHS_H__ */

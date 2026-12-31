@@ -4,8 +4,8 @@ RPC_CLOWNIX=../lib_rpc_clownix/
 OBJ_DIR=obj/
 EXE = cloonix-suid-power
 
-SRC = suid_power.c crun.c console.c \
-      crun_utils.c tar_img.c net_phy.c idmap.c \
+SRC = suid_power.c box.c console.c \
+      box_utils.c cnt_eths.c tar_img.c net_phy.c idmap.c \
       vwifi.c air_proc.c utils.c guard.c
 
 VPATH=./src
@@ -13,18 +13,17 @@ VPATH=./src
 WARNINGS=-Wall -Wstrict-prototypes -Wdeclaration-after-statement
 
 INCLUDES= -I./src \
-          -I/usr/include/libnl3 \
           -I$(GLOB_INCLUDE) \
           -I${IO_CLOWNIX}/include \
           -I${RPC_CLOWNIX}/include
 
-LIBS = -L${IO_CLOWNIX} -lio_clownix -lnl-3 -lnl-genl-3 \
+LIBS = -L${IO_CLOWNIX} -lio_clownix \
        -lcrypto
 
-CFLAGS+=-mtune=generic -fno-stack-protector -Wno-format-truncation
-CFLAGS+=-g -rdynamic -DIS_DOORWAYS $(WARNINGS) $(INCLUDES)
+CFLAGS+=-O2 -fno-strict-aliasing -Wno-stringop-truncation -Wno-format-truncation
+CFLAGS+=-g -DIS_DOORWAYS $(WARNINGS) $(INCLUDES)
 
-LDFLAGS+= -g -rdynamic
+LDFLAGS+= -g
 
 CC=gcc
 
@@ -38,7 +37,6 @@ $(OBJ_DIR)%.o: %.c
 
 $(EXE): $(OBJS)
 	$(CC) $(LDFLAGS) $^ $(LIBS) -o $(EXE) 
-	# NO strip: it threw away the -g above, and the crash handler prints offsets.
 
 clean:
 	@-rm -vf $(OBJ_DIR)*.o *~ $(VPATH)/*~ $(EXE) core*

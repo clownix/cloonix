@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Canvas positions set from the cli, keyed by item name, shared by all
    browsers and kept across reloads. */
 
@@ -16,7 +16,6 @@ typedef struct t_layout
 int  layout_set_pos(char *name, int x, int y);
 int  layout_set_eth(char *name, int num, int deg);
 int  layout_set_note(char *name, char *note);
-int  layout_note_cmd(char *out, int size, char *name, char *note);
 void layout_replay(int llid, int tid);
 void layout_del_all(void);
 void layout_forget_absent(void);

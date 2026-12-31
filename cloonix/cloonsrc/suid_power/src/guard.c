@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,7 +10,7 @@
 #include <pwd.h>
 #include <sys/types.h>
 #include <sys/stat.h>
-#include <sys/fsuid.h>
+#include <sys/syscall.h>
 
 #include "io_clownix.h"
 #include "rpc_clownix.h"
@@ -53,13 +53,13 @@ int guard_group_allows(uid_t uid)
     return 1;
   list = (gid_t *) malloc(n * sizeof(gid_t));
   if (list == NULL)
-    KOUT("ERROR malloc");
+    KOUT("ERROR out of memory for %d groups", n);
   if (getgrouplist(pw->pw_name, pw->pw_gid, list, &n) == -1)
     {
     free(list);
     list = (gid_t *) malloc(n * sizeof(gid_t));
     if (list == NULL)
-      KOUT("ERROR malloc");
+      KOUT("ERROR out of memory for %d groups", n);
     if (getgrouplist(pw->pw_name, pw->pw_gid, list, &n) == -1)
       n = 0;
     }
@@ -95,14 +95,10 @@ int guard_caller_can_access(char *path, int mode)
     return 0;
   if (g_uid == 0)
     return 1;
-  if (setfsuid(g_uid) < 0)
-    {
-    KERR("WARNING setfsuid %d: %s", g_uid, strerror(errno));
-    return 0;
-    }
-  setfsgid(g_gid);
+  /* AT_EACCESS: access() asks for the real uid, root once suidroot is done */
+  cloonix_as_caller(1);
   if (stat(path, &st) == 0)
-    result = (access(path, mode) == 0);
+    result = (faccessat(AT_FDCWD, path, mode, AT_EACCESS) == 0);
   else
     {
     memset(dir, 0, MAX_PATH_LEN);
@@ -112,218 +108,164 @@ int guard_caller_can_access(char *path, int mode)
       *ptr = 0;
     else
       strcpy(dir, "/");
-    result = (access(dir, W_OK | X_OK) == 0);
+    result = (faccessat(AT_FDCWD, dir, W_OK | X_OK, AT_EACCESS) == 0);
     }
-  setfsuid(0);
-  setfsgid(0);
+  cloonix_as_caller(0);
   return result;
 }
 
-static int guard_qemu_token(char *tok)
+/* A directory of the caller to mount on, by the path given in at: one opened
+   here, a link put there meanwhile changes nothing. -1 for any other. */
+int guard_mount_point(char *path, char *at, int len)
 {
-  char item[MAX_PATH_LEN];
-  char *p, *q, *save;
-  int mode;
-  if (!strchr(tok, '/'))
-    return 1;
-  memset(item, 0, MAX_PATH_LEN);
-  strncpy(item, tok, MAX_PATH_LEN-1);
-  p = strtok_r(item, ",", &save);
-  while (p)
-    {
-    q = strrchr(p, '=');
-    if (q)
-      q += 1;
-    else
-      q = p;
-    if (q[0] == '/')
-      {
-      mode = R_OK;
-      if ((strstr(p, "path=")) || (strstr(p, "pidfile")) ||
-          (strstr(p, "unix:")))
-        mode = W_OK;
-      if (!guard_caller_can_access(q, mode))
-        {
-        KERR("ERROR REFUSED launch, %s not readable by uid %d", q, (int)g_uid);
-        return 0;
-        }
-      }
-    p = strtok_r(NULL, ",", &save);
-    }
-  return 1;
-}
-
-int guard_launch_script(char *script)
-{
-  char head[2*MAX_PATH_LEN];
-  char *buf, *line2, *line3, *tok, *save, *nl;
   struct stat st;
-  int fd, len, n, result = 0;
-  char bad[] = ";|&`$<()\n\\\"'";
-  if (!guard_path_in_root(script))
+  int fd = open(path, O_PATH | O_DIRECTORY | O_CLOEXEC);
+  if ((fd < 0) || fstat(fd, &st))
+    KERR("ERROR no mount on %s: %s", path, strerror(errno));
+  else if (st.st_uid == g_uid)
     {
-    KERR("ERROR REFUSED launch script outside the net dir: %s", script);
-    return 0;
+    snprintf(at, len, "/proc/self/fd/%d", fd);
+    return fd;
     }
-  if ((lstat(script, &st)) || (!S_ISREG(st.st_mode)) || (st.st_uid != g_uid))
-    {
-    KERR("ERROR REFUSED launch script not a file of uid %d: %s",
-         (int)g_uid, script);
-    return 0;
-    }
-  if (st.st_size >= MAX_TRACE_LEN)
-    return 0;
-  buf = (char *) malloc(st.st_size + 1);
-  memset(buf, 0, st.st_size + 1);
-  fd = open(script, O_RDONLY);
-  if (fd < 0)
-    {
-    KERR("WARNING %s: %s", script, strerror(errno));
-    free(buf);
-    return 0;
-    }
-  len = read(fd, buf, st.st_size);
-  close(fd);
-  if (len != st.st_size)
-    goto out;
-  snprintf(head, sizeof(head)-1, "#!%s\n", pthexec_bash_bin());
-  if (strncmp(buf, head, strlen(head)))
-    {
-    KERR("ERROR REFUSED launch script shebang: %s", script);
-    goto out;
-    }
-  line2 = buf + strlen(head);
-  nl = strchr(line2, '\n');
-  if (!nl)
-    {
-    KERR("ERROR REFUSED launch script is one line: %s", script);
-    goto out;
-    }
-  *nl = 0;
-  line3 = nl + 1;
-  nl = strchr(line3, '\n');
-  if ((!nl) || (nl[1] != 0))
-    {
-    KERR("ERROR REFUSED launch script is not three lines: %s", script);
-    goto out;
-    }
-  *nl = 0;
-  snprintf(head, sizeof(head)-1,
-           "%s --net=%s%s_%s %s/cloonfs/bin/cloonix-qemu-system -L ",
-           pthexec_nsenter_bin(), PATH_NAMESPACE, BASE_NAMESPACE, g_net,
-           pthexec_usr_libexec_cloonix());
-  if (strncmp(line2, head, strlen(head)))
-    {
-    KERR("ERROR REFUSED launch line head: %s", line2);
-    goto out;
-    }
-  tok = strrchr(line2, '>');
-  if ((!tok) || (tok[-1] != '2') || (tok[-2] != ' ') ||
-      (!guard_path_in_root(tok+1)))
-    {
-    KERR("ERROR REFUSED launch line stderr redirection: %s", line2);
-    goto out;
-    }
-  /* Line 3, the one text allowed: qemu's exit status into the same file. */
-  snprintf(head, sizeof(head)-1, "echo qemu exit $? >>%s", tok+1);
-  if (strcmp(line3, head))
-    {
-    KERR("ERROR REFUSED launch script third line: %s", line3);
-    goto out;
-    }
-  tok[-2] = 0;
-  for (n=0; bad[n]; n++)
-    {
-    if (strchr(line2, bad[n]))
-      {
-      KERR("ERROR REFUSED launch line shell character %c", bad[n]);
-      goto out;
-      }
-    }
-  tok = strtok_r(line2 + strlen(head), " ", &save);
-  while (tok)
-    {
-    if (!guard_qemu_token(tok))
-      goto out;
-    tok = strtok_r(NULL, " ", &save);
-    }
-  result = 1;
-out:
-  free(buf);
-  return result;
+  else
+    KERR("ERROR REFUSED mount on %s, of uid %d", path, (int) st.st_uid);
+  if (fd >= 0)
+    close(fd);
+  return -1;
 }
 
+/* what a word of the launch of a machine may say: a file the caller can
+   open, one of the net, or no file at all */
+enum { of_caller_r = 1, of_caller_w, of_net, second_of_net, no_file };
+static struct { char *key; int is; } g_words[] = {
+  { "mem=", no_file }, { "cpus=", no_file }, { "noreboot", no_file },
+  { "eth=", no_file }, { "disk=", of_caller_w }, { "kept=", of_caller_w },
+  { "more=", of_caller_w }, { "read=", of_caller_r }, { "log=", of_net },
+  { "pid=", of_net }, { "order=", of_net }, { "screen=", of_net },
+  { "port=", second_of_net }, { NULL, 0 } };
+
+static int guard_kvm_word(char *w)
+{
+  char *v;
+  int i, ok = 0;
+  for (i = 0; g_words[i].key; i++)
+    if (!strncmp(w, g_words[i].key, strlen(g_words[i].key)))
+      break;
+  v = w + (g_words[i].key ? strlen(g_words[i].key) : 0);
+  switch (g_words[i].is)
+    {
+    case of_caller_r: ok = guard_caller_can_access(v, R_OK); break;
+    case of_caller_w: ok = guard_caller_can_access(v, W_OK); break;
+    case second_of_net: v = strchr(v, ','); v = v ? v + 1 : w;
+    /* fall through */
+    case of_net: ok = guard_path_in_root(v); break;
+    case no_file: ok = !strchr(v, '/'); break;
+    }
+  return ok;
+}
+
+/* dtach -n <socket> cloonix-kvm <vm> net= run= ...: the programs of cloonix,
+   the namespace of the net, the caller as user, then what it may name. */
 int guard_launch_line(char *line)
 {
-  char copy[MAX_PRINT_LEN];
-  char *tok[8];
-  char *save, *t;
-  int nb = 0;
-  memset(copy, 0, MAX_PRINT_LEN);
-  strncpy(copy, line, MAX_PRINT_LEN-1);
-  t = strtok_r(copy, " ", &save);
-  while ((t) && (nb < 8))
+  char copy[MAX_PRINT_LEN], net[MAX_PATH_LEN], run[MAX_NAME_LEN];
+  char *t, *save;
+  int nb = 0, has_net = 0, has_run = 0, ok;
+  snprintf(copy, sizeof(copy), "%s", line);
+  snprintf(net, sizeof(net), "net=%s%s_%s", PATH_NAMESPACE, BASE_NAMESPACE,
+           g_net);
+  snprintf(run, sizeof(run), "run=%d:%d", (int) g_uid, (int) g_gid);
+  for (t = strtok_r(copy, " ", &save); t; t = strtok_r(NULL, " ", &save))
     {
-    tok[nb++] = t;
-    t = strtok_r(NULL, " ", &save);
+    if (nb == 0)
+      ok = !strcmp(t, pthexec_dtach_bin());
+    else if (nb == 1)
+      ok = !strcmp(t, "-n");
+    else if (nb == 2)
+      ok = guard_path_in_root(t);
+    else if (nb == 3)
+      ok = !strcmp(t, pthexec_kvm_bin());
+    else if (nb == 4)
+      ok = !strchr(t, '/') && !strchr(t, '=');
+    else if (!strcmp(t, net))
+      ok = has_net = 1;
+    else if (!strcmp(t, run))
+      ok = has_run = 1;
+    else
+      ok = guard_kvm_word(t);
+    nb++;
+    if (!ok)
+      {
+      KERR("ERROR REFUSED launch line of uid %d, its word %d: %s",
+           (int) g_uid, nb, t);
+      return 0;
+      }
     }
-  if (nb != 5)
-    {
-    KERR("ERROR REFUSED launch line has %d words", nb);
-    return 0;
-    }
-  if (strcmp(tok[0], pthexec_dtach_bin()))
-    {
-    KERR("ERROR REFUSED launch not the pinned dtach: %s", tok[0]);
-    return 0;
-    }
-  if (strcmp(tok[1], "-n"))
-    return 0;
-  if (!guard_path_in_root(tok[2]))
-    {
-    KERR("ERROR REFUSED launch dtach sock outside net dir: %s", tok[2]);
-    return 0;
-    }
-  if (strcmp(tok[3], pthexec_bash_bin()))
-    {
-    KERR("ERROR REFUSED launch not the pinned bash: %s", tok[3]);
-    return 0;
-    }
-  return guard_launch_script(tok[4]);
+  if (has_net && has_run)
+    return 1;
+  KERR("ERROR REFUSED launch line without %s", has_net ? run : net);
+  return 0;
 }
 
-/* Killable: a process of the caller, or a root process of this net (its
-   work directory is on the command line). */
-int guard_pid_is_callers(int pid)
+/* a file of /proc/<pid>, its zeros made spaces: its length */
+static int proc_read(int pid, char *name, char *buf, int max)
 {
-  char path[MAX_PATH_LEN];
-  char buf[MAX_BIG_BUF];
-  char *ptr;
+  char path[MAX_NAME_LEN];
   int fd, len, i;
-  unsigned int ruid;
-  if (pid <= 1)
-    return 0;
-  snprintf(path, MAX_PATH_LEN-1, "/proc/%d/status", pid);
-  fd = open(path, O_RDONLY);
-  if (fd < 0)
-    return 0;
-  memset(buf, 0, MAX_BIG_BUF);
-  len = read(fd, buf, MAX_BIG_BUF-1);
-  close(fd);
-  if (len <= 0)
-    return 0;
-  ptr = strstr(buf, "\nUid:");
-  if ((ptr) && (sscanf(ptr, "\nUid: %u", &ruid) == 1) && (ruid == g_uid))
-    return 1;
-  snprintf(path, MAX_PATH_LEN-1, "/proc/%d/cmdline", pid);
-  fd = open(path, O_RDONLY);
-  if (fd < 0)
-    return 0;
-  memset(buf, 0, MAX_BIG_BUF);
-  len = read(fd, buf, MAX_BIG_BUF-2);
-  close(fd);
-  for (i=0; i<len; i++)
+  snprintf(path, sizeof(path), "/proc/%d/%s", pid, name);
+  fd = open(path, O_RDONLY | O_CLOEXEC);
+  len = (fd < 0) ? 0 : read(fd, buf, max - 1);
+  if (fd >= 0)
+    close(fd);
+  if (len < 0)
+    len = 0;
+  for (i = 0; i < len; i++)
     if (buf[i] == 0)
       buf[i] = ' ';
-  return (strstr(buf, g_root) != NULL);
+  buf[len] = 0;
+  return len;
+}
+
+/* Killable: a process of the caller, one of a container of his, or a root
+   process of this net (its work directory is on the command line). */
+int guard_pid_is_callers(int pid)
+{
+  char buf[MAX_BIG_BUF], *ptr;
+  int l = strlen(g_root);
+  unsigned int uid;
+  if (pid <= 1)
+    return 0;
+  proc_read(pid, "status", buf, sizeof(buf));
+  ptr = strstr(buf, "\nUid:");
+  if (ptr && (sscanf(ptr, "\nUid: %u", &uid) == 1) && (uid == g_uid))
+    return 1;
+  proc_read(pid, "uid_map", buf, sizeof(buf));
+  if ((sscanf(buf, "%*u %u", &uid) == 1) && (uid == g_uid))
+    return 1;
+  proc_read(pid, "cmdline", buf, sizeof(buf));
+  /* that of net1 is not that of net10 */
+  for (ptr = strstr(buf, g_root); ptr; ptr = strstr(ptr + l, g_root))
+    if (strchr(" /", ptr[l]))
+      return 1;
+  return 0;
+}
+
+/* sig to pid, 0 when sent. The number of a process that ended goes to
+   another, of root maybe: the one looked at is the one that gets it. */
+int guard_kill(int pid, int sig)
+{
+  int err = 0, fd = syscall(SYS_pidfd_open, pid, 0);
+  if (fd < 0)
+    return -1;
+  if (!guard_pid_is_callers(pid))
+    {
+    KERR("ERROR REFUSED signal %d to pid %d, not a process of uid %d", sig,
+         pid, (int) g_uid);
+    err = EPERM;
+    }
+  else if (syscall(SYS_pidfd_send_signal, fd, sig, NULL, 0))
+    err = errno;
+  close(fd);
+  errno = err;
+  return err ? -1 : 0;
 }

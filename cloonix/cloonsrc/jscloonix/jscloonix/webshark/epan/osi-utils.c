@@ -23,53 +23,8 @@
 #include "address.h"
 #include "address_types.h"
 
-static void print_nsap_net_buf( const uint8_t *, int, char *, int);
-static void print_area_buf ( const uint8_t *, int, char *, int);
 static void print_address_prefix_buf ( const uint8_t *, int, char *, int);
 
-/*
- * XXX - shouldn't there be a centralized routine for dissecting NSAPs?
- * See also "dissect_atm_nsap()" in epan/dissectors/packet-arp.c and
- * "dissect_nsap()" in epan/dissectors/packet-isup.c.
- */
-char *
-print_nsap_net( wmem_allocator_t *scope, tvbuff_t *tvb, const int offset, int length )
-{
-  char *cur;
-
-  cur = (char *)wmem_alloc(scope, MAX_NSAP_LEN * 3 + 50);
-  print_nsap_net_buf( tvb_get_ptr(tvb, offset, length), length, cur, MAX_NSAP_LEN * 3 + 50);
-  return( cur );
-}
-
-static void
-print_nsap_net_buf( const uint8_t *ad, int length, char *buf, int buf_len)
-{
-  char *cur;
-
-  /* to do : NSAP / NET decoding */
-
-  if ( (length <= 0 ) || ( length > MAX_NSAP_LEN ) ) {
-    (void) g_strlcpy(buf, "<Invalid length of NSAP>", buf_len);
-    return;
-  }
-  cur = buf;
-  if ( ( length == RFC1237_NSAP_LEN ) || ( length == RFC1237_NSAP_LEN + 1 ) ) {
-    print_area_buf(ad, RFC1237_FULLAREA_LEN, cur, buf_len);
-    cur += strlen( cur );
-    print_system_id_buf( ad + RFC1237_FULLAREA_LEN, RFC1237_SYSTEMID_LEN, cur, (int) (buf_len-(cur-buf)));
-    cur += strlen( cur );
-    cur += snprintf(cur, buf_len-(cur-buf), "[%02x]",
-                    ad[ RFC1237_FULLAREA_LEN + RFC1237_SYSTEMID_LEN ] );
-    if ( length == RFC1237_NSAP_LEN + 1 ) {
-      snprintf(cur, (int) (buf_len-(cur-buf)), "-%02x", ad[ length -1 ] );
-    }
-  }
-  else {    /* probably format as standard */
-    /* XXX - this is an NSAP, not an area address/address prefix */
-    print_area_buf( ad, length, buf, buf_len);
-  }
-} /* print_nsap */
 
 char *
 print_system_id(wmem_allocator_t* scope, const uint8_t *ad, int length )
@@ -132,15 +87,6 @@ print_system_id_buf( const uint8_t *ad, int length, char *buf, int buf_len)
   }
 }
 
-char *
-print_area(wmem_allocator_t *scope, tvbuff_t *tvb, const int offset, int length)
-{
-  char *cur;
-
-  cur = (char *)wmem_alloc(scope, MAX_AREA_LEN * 3 + 20);
-  print_area_buf(tvb_get_ptr(tvb, offset, length), length, cur, MAX_AREA_LEN * 3 + 20);
-  return cur;
-}
 
 /*
  * Note: length is in units of half-octets.
@@ -155,14 +101,6 @@ print_address_prefix(wmem_allocator_t *scope, tvbuff_t *tvb, const int offset, i
   return cur;
 }
 
-/*
- * Note: length is in units of octets.
- */
-static void
-print_area_buf(const uint8_t *ad, int length, char *buf, int buf_len)
-{
-  print_address_prefix_buf(ad, length*2, buf, buf_len);
-}
 
 /*
  * Note: length is in units of half-octets.
@@ -260,46 +198,3 @@ print_address_prefix_buf(const uint8_t *ad, int length, char *buf, int buf_len)
     }
   }
 } /* print_address_prefix_buf */
-
-/******************************************************************************
- * OSI Address Type
- ******************************************************************************/
-static int osi_address_type = -1;
-
-static int osi_address_to_str(const address* addr, char *buf, int buf_len)
-{
-    print_nsap_net_buf((const uint8_t *)addr->data, addr->len, buf, buf_len);
-    return (int)strlen(buf)+1;
-}
-
-static int osi_address_str_len(const address* addr )
-{
-    return MAX_NSAP_LEN * 3 + 50;
-}
-
-int get_osi_address_type(void)
-{
-    return osi_address_type;
-}
-
-void register_osi_address_type(void)
-{
-    if (osi_address_type != -1)
-        return;
-
-    osi_address_type = address_type_dissector_register("AT_OSI", "OSI Address", osi_address_to_str, osi_address_str_len, NULL, NULL, NULL, NULL, NULL);
-}
-
-
-/*
- * Editor modelines
- *
- * Local Variables:
- * c-basic-offset: 2
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * ex: set shiftwidth=2 tabstop=8 expandtab:
- * :indentSize=2:tabSize=8:noTabs=true:
- */

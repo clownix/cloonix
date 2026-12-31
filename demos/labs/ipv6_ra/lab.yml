@@ -1,0 +1,27 @@
+name: ipv6_ra
+about: |
+    a router announces its prefixes, the machines make their addresses alone
+
+    pc1, pc2 -- r -- pc3
+
+    No address is given to a machine: the router says its prefix every 3 s, a
+    machine adds to it what it makes of its mac, and takes the router as its
+    gateway.
+
+nodes:
+    r: {frr: zebra}
+    pc1:
+    pc2:
+    pc3:
+
+links:
+    lan1: [r 2001:db8:1::1/64, pc1, pc2]
+    lan2: [r 2001:db8:2::1/64, pc3]
+
+tests:
+    - pc1  ip -6 addr show dev eth0           within 30   says "2001:db8:1:.*global"
+    - pc3  ping -c 1 -W 1 2001:db8:1::1       within 30
+
+try:
+    "what the router announces": sniff r eth0 --dump icmp6
+    "what a machine made of it": ssh pc1 ip -6 route

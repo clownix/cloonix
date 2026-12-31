@@ -13,7 +13,8 @@
 #include "syntax-tree.h"
 #include <wsutil/wmem/wmem.h>
 #include <wsutil/str_util.h>
-#include <wsutil/glib-compat.h>
+#include <glib.h>
+#include <string.h>
 #include "sttype-op.h"
 #include "sttype-function.h"
 #include "dfilter-int.h"
@@ -33,12 +34,6 @@ sttype_init(void)
 	sttype_register_slice();
 	sttype_register_string();
 	sttype_register_opers();
-}
-
-void
-sttype_cleanup(void)
-{
-	/* nothing to do */
 }
 
 
@@ -348,11 +343,6 @@ stnode_location(stnode_t *node)
 	return node->location;
 }
 
-void
-stnode_set_location(stnode_t *node, df_loc_t loc)
-{
-	node->location = loc;
-}
 
 bool
 stnode_get_flags(stnode_t *node, uint16_t flags)
@@ -434,20 +424,6 @@ stnode_tostr(stnode_t *node, bool pretty)
 	}
 
 	return str;
-}
-
-static char *
-sprint_node(stnode_t *node)
-{
-	wmem_strbuf_t *buf = wmem_strbuf_new(NULL, NULL);
-
-	wmem_strbuf_append_printf(buf, "{ ");
-	wmem_strbuf_append_printf(buf, "type = %s, ", stnode_type_name(node));
-	wmem_strbuf_append_printf(buf, "data = %s, ", stnode_todebug(node));
-	wmem_strbuf_append_printf(buf, "location = %ld:%zu",
-			node->location.col_start, node->location.col_len);
-	wmem_strbuf_append_printf(buf, " }");
-	return wmem_strbuf_finalize(buf);
 }
 
 

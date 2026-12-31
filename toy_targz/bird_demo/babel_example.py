@@ -163,10 +163,10 @@ def main():
 the network is left up. Things to try:
 
   the Babel interfaces and their type:
-    cloonix cli %s ssh r1 "birdc show babel interfaces"
+cloonix cli %s ssh r1 "birdc show babel interfaces"
 
   the Babel route entries, with their metric:
-    cloonix cli %s ssh r1 "birdc show babel entries"
+cloonix cli %s ssh r1 "birdc show babel entries"
 """ % (NET, NET))
 
 main()

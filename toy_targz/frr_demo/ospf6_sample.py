@@ -175,10 +175,10 @@ def main():
 the network is left up. Things to try:
 
   the link state database of r1:
-    cloonix cli %s ssh r1 "vtysh -c 'show ipv6 ospf6 database'"
+cloonix cli %s ssh r1 "vtysh -c 'show ipv6 ospf6 database'"
 
   the route-map and what it matched:
-    cloonix cli %s ssh r2 "vtysh -c 'show route-map static-ospf6'"
+cloonix cli %s ssh r2 "vtysh -c 'show route-map static-ospf6'"
 """ % (NET, NET))
 
 main()

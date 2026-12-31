@@ -14,10 +14,6 @@
 #include "dfilter-int.h"
 #include "drange.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
-
 
 header_field_info *
 sttype_field_hfinfo(stnode_t *node);
@@ -25,8 +21,6 @@ sttype_field_hfinfo(stnode_t *node);
 ftenum_t
 sttype_field_ftenum(stnode_t *node);
 
-drange_t *
-sttype_field_drange(stnode_t *node);
 
 drange_t *
 sttype_field_drange_steal(stnode_t *node);
@@ -53,16 +47,5 @@ sttype_field_set_raw(stnode_t *node, bool raw);
 void
 sttype_field_set_value_string(stnode_t *node, bool is_vs);
 
-char *
-sttype_field_set_number(stnode_t *node, const char *number_str);
-
-/* Clear the 'drange' variable to remove responsibility for
- * freeing it. */
-void
-sttype_field_remove_drange(stnode_t *node);
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* STTYPE_FIELD_H */

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The key lookup every json decoder of cloonix shares: one flat object. */
 #include <stdio.h>
 #include <string.h>
@@ -115,7 +115,12 @@ static char *json_utf8(char *q, char *out, int *j, int maxlen)
 /* something else than what was asked. */
 char *json_get_str(char *buf, const char *key, char *out, int maxlen)
 {
-  char *p = json_find_key(buf, key);
+  return json_text(json_find_key(buf, key), key, out, maxlen);
+}
+
+/* the text whose first quote is at p, what is past its last; NULL for none */
+char *json_text(char *p, const char *key, char *out, int maxlen)
+{
   char *q; int j;
   if (!p || *p != '"') { out[0] = 0; return NULL; }
   p++;
@@ -200,18 +205,27 @@ int json_escape(char *dst, const char *src, int dstlen)
   return j;
 }
 
-/* Copy the "fctident" of a message into output; none is fatal. */
-void json_fctident(char *input, char *output)
+/* Copy the "fctident" of a message into output: -1, output empty, when it
+   has none or one too long. */
+int json_fctident(char *input, char *output)
 {
-  char *p, *q; int len;
+  char *p, *q = NULL;
+  int len = 0;
   p = strstr(input, "\"fctident\"");
-  if (!p) KOUT("%s", input);
-  p = strchr(p, ':'); if (!p) KOUT("%s", input); p++;
-  while (*p == ' ') p++;
-  if (*p != '"') KOUT("%s", input);
-  p++;
-  q = strchr(p, '"'); if (!q) KOUT("%s", input);
-  len = (int)(q - p);
-  if (len <= 0 || len >= MAX_CLOWNIX_BOUND_LEN) KOUT("%s", input);
-  memcpy(output, p, len); output[len] = 0;
+  if (p)
+    p = strchr(p + strlen("\"fctident\""), ':');
+  if (p)
+    {
+    for (p++; *p == ' '; p++);
+    if (*p == '"')
+      q = strchr(++p, '"');
+    }
+  if (q)
+    len = (int) (q - p);
+  output[0] = 0;
+  if ((len <= 0) || (len >= MAX_CLOWNIX_BOUND_LEN))
+    return -1;
+  memcpy(output, p, len);
+  output[len] = 0;
+  return 0;
 }

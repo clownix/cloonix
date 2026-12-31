@@ -103,52 +103,7 @@ bool ws_strtoi##bits(const char* str, const char** endptr, int##bits##_t* cint) 
 }
 
 DEFINE_WS_STRTOI_BITS(32)
-DEFINE_WS_STRTOI_BITS(16)
-DEFINE_WS_STRTOI_BITS(8)
 
-bool ws_strtoi(const char* str, const char** endptr, int* cint)
-{
-	int64_t val = 0;
-	if (!ws_strtoi64(str, endptr, &val)) {
-		/*
-		 * For ERANGE, return either INT_MIN or
-		 * INT_MAX so our caller knows whether
-		 * to report the value as "too small" or "too
-		 * large".
-		 *
-		 * For other errors, return 0, for parallelism
-		 * with ws_strtoi64().
-		 */
-		if (errno == ERANGE) {
-			if (val < 0)
-				*cint = INT_MIN;
-			else
-				*cint = INT_MAX;
-		} else
-			*cint = 0;
-		return false;
-	}
-	if (val < INT_MIN) {
-		/*
-		 * Return INT_MIN so our caller knows whether to
-		 * report the value as "too small" or "too large".
-		 */
-		*cint = INT_MIN;
-		errno = ERANGE;
-		return false;
-	}
-	if (val > INT_MAX) {
-		/*
-		 * Return INT_MAX so our caller knows whether to
-		 * report the value as "too small" or "too large".
-		 */
-		*cint = INT_MAX;
-		errno = ERANGE;
-		return false;
-	}
-	*cint = (int)val;
-	return true;
-}
 
 bool ws_basestrtou64(const char* str, const char** endptr, uint64_t* cint, int base)
 {
@@ -202,10 +157,6 @@ bool ws_strtou64(const char* str, const char** endptr, uint64_t* cint)
 	return ws_basestrtou64(str, endptr, cint, 10);
 }
 
-bool ws_hexstrtou64(const char* str, const char** endptr, uint64_t* cint)
-{
-	return ws_basestrtou64(str, endptr, cint, 16);
-}
 
 #define DEFINE_WS_STRTOU_BITS(bits) \
 bool ws_basestrtou##bits(const char* str, const char** endptr, uint##bits##_t* cint, int base) \
@@ -249,58 +200,4 @@ bool ws_hexstrtou##bits(const char* str, const char** endptr, uint##bits##_t* ci
 }
 
 DEFINE_WS_STRTOU_BITS(32)
-DEFINE_WS_STRTOU_BITS(16)
 DEFINE_WS_STRTOU_BITS(8)
-
-bool ws_basestrtou(const char* str, const char** endptr, unsigned* cint, int base)
-{
-	uint64_t val;
-	if (!ws_basestrtou64(str, endptr, &val, base)) {
-		/*
-		 * For ERANGE, return UINT_MAX for parallelism
-		 * with ws_strtoi().
-		 *
-		 * For other errors, return 0, for parallelism
-		 * with ws_basestrtou64().
-		 */
-		if (errno == ERANGE)
-			*cint = UINT_MAX;
-		else
-			*cint = 0;
-		return false;
-	}
-	if (val > UINT_MAX) {
-		/*
-		 * Return UINT_MAX for parallelism with
-		 * ws_strtoi().
-		 */
-		*cint = UINT_MAX;
-		errno = ERANGE;
-		return false;
-	}
-	*cint = (unsigned)val;
-	return true;
-}
-
-bool ws_strtou(const char* str, const char** endptr, unsigned* cint)
-{
-	return ws_basestrtou(str, endptr, cint, 10);
-}
-\
-bool ws_hexstrtou(const char* str, const char** endptr, unsigned* cint)
-{
-	return ws_basestrtou(str, endptr, cint, 16);
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 noexpandtab:
- * :indentSize=4:tabSize=8:noTabs=false:
- */

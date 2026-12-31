@@ -1,0 +1,45 @@
+# demos_first - the demos of the latest work: top_testitall.sh and
+# top_testitalltoy.sh play them in phase 1.1 on nemo, before the long
+# phases, so a failure there is known in minutes, and not again in phase 5.
+# One name a line; TESTITALL_DEMOS_FIRST, a comma list, replaces this one.
+# Item 126: EN-DC and the live stream.
+5g/nsa.py
+services/live.py
+# Item 127: two of the 28 demos that check first, narrate after.
+cloonix/tap.py
+cellular/handover.py
+# Item 122: the demos of 5G phase 2, of the video and of the call.
+5g/beams.py
+5g/mmwave.py
+5g/xn.py
+5g/inactive.py
+services/hls.py
+services/dash.py
+services/webrtc.py
+# Item 121: the four demos it adds, then those of the lte and the nr and
+# of the sat it changes.
+cellular/backhaul.py
+satellite/leo.py
+satellite/priorities.py
+satellite/scpc.py
+5g/tdd.py
+cloonix/lte.py
+cloonix/nr.py
+cloonix/sat.py
+# Item 110, the demos written out: one of each new form.
+cloonix/cnt.py
+cloonix/limit.py
+cloonix/mount.py
+cloonix/nat.py
+cloonix/a2b.py
+cloonix/snf.py
+cloonix/tap.py
+cloonix/systemd.py
+cloonix/nginx.py
+routing/bird.py
+routing/babel.py
+routing/isis.py
+routing/batman.py
+wifi/cnt_wpa2.py
+wifi/cnt_open.py
+wifi/cnt_bridge.py

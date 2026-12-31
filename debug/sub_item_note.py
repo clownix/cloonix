@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """sub_item_note - cnf <n> note= is kept by the switch and replayed to a
 topology subscriber (what the gui sends), spaces, accents and quotes intact;
-dump commands gives a line that sets it back; too long, a control
-character, a line dump commands cannot hold and a missing item are
-refused; the POST /ctl/note of the canvas sets it too; note= removes it,
-and a deleted item's note is forgotten. The refusal is logged as every KERR
+dump commands gives a line that sets it back; too long, a control character
+and a missing item are refused; the POST /ctl/note of the canvas sets it too;
+note= removes it, and a deleted item's note is forgotten, an item of its
+name made at once has none. The refusal is logged as every KERR
 line is: "KERR: <net> <file>.c:<function> line:<n> <text>".
 """
 import json
@@ -14,14 +14,13 @@ import time
 from sublib import *
 import testitall as ti
 
-C = "tisubNote"
-SUB = '{"fctident":"event_topo_sub","tid":0}'
+C, N = "tisubNote", "tisubNoteN"
 TEXT = "it's réseau A, area 0"
 
 
 def notes():
     out = {}
-    for m in raw_rpc(SUB):
+    for m in raw_rpc(TOPO_SUB):
         if m.get("fctident") == "item_note" and m.get("txt"):
             out[m.get("name")] = m.get("txt")
     return out
@@ -46,8 +45,31 @@ def note_line():
     return None
 
 
+def made_again():
+    """A nat made again under the name of one just deleted: the note of the
+    first is not its own. Nor does dump commands keep the place of a cnt."""
+    kept, rounds = 0, 10
+    must(cli("add", "nat", N), "add nat")
+    for i in range(rounds):
+        must(cli("cnf", N, "note=of the first"), "note on the nat")
+        must(cli("del", N), "del nat")
+        must(cli("add", "nat", N), "add nat again")
+        kept += "cnf %s note=" % N in dump_list()
+    delete(N)
+    for i in range(rounds):
+        add_cnt(C, "s")
+        must(cli("cnf", C, "map", "x=5", "y=6"), "a place on the map")
+        must(cli("del", C), "del cnt")
+        if "cnf %s map" % C in dump_list():
+            raise Fail("dump commands has the place of a cnt deleted")
+    if kept:
+        raise Fail("a new item has the note of the one deleted before it, "
+                   "%d times of %d" % (kept, rounds))
+    print("      made again %d times under its name: no note" % rounds)
+
+
 def sub_item_note():
-    clean(C)
+    clean(C, N)
     try:
         add_cnt(C, "s")
         must(cli("cnf", C, "note=" + TEXT), "note")
@@ -66,9 +88,14 @@ def sub_item_note():
         if notes().get(C) != TEXT:
             raise Fail("the dump commands line did not set the note back")
 
+        must(rpc_note("'" * 100), "a note of 100 quotes")
+        line = note_line()
+        if not line or shlex.split(line)[-1] != "note=" + "'" * 100:
+            raise Fail("dump commands of a note of 100 quotes: %r" % line)
+        must(cli("cnf", C, "note=" + TEXT), "the first note again")
+
         refused(rpc_note("x" * 101), "a note of 101 bytes")
         refused(rpc_note("a\tb"), "a note with a tab")
-        refused(rpc_note("'" * 60), "a note dump commands cannot hold")
         mark = ti.syslog_mark()
         refused(rpc_note("x", "tisubNoGhost"), "a note on no item")
         rx = re.compile(r"KERR: \S+ recv_from_client\.c:recv_item_note line:\d+ "
@@ -76,7 +103,7 @@ def sub_item_note():
         end = time.time() + 15
         while time.time() < end and not rx.search(
                 ti.syslog_after(mark).decode("utf-8", "replace")):
-            time.sleep(1)
+            time.sleep(0.2)
         if not rx.search(ti.syslog_after(mark).decode("utf-8", "replace")):
             raise Fail("no KERR line <file>.c:<function> line:<n> for the "
                        "refused note in %s" % ti.SYSLOG)
@@ -95,7 +122,7 @@ def sub_item_note():
             raise Fail("POST /ctl/note: %d" % st)
         end = time.time() + 15
         while time.time() < end and notes().get(C) != "from the canvas":
-            time.sleep(1)
+            time.sleep(0.2)
         if notes().get(C) != "from the canvas":
             raise Fail("POST /ctl/note did not reach the switch")
 
@@ -109,8 +136,9 @@ def sub_item_note():
         delete(C)
         if C in notes():
             raise Fail("the note of a deleted item is still replayed")
+        made_again()
     finally:
-        clean(C)
+        clean(C, N)
 
 
 if __name__ == "__main__":

@@ -2,23 +2,14 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <time.h>
 #include <sys/types.h>
+#include <sys/fsuid.h>
 #include <grp.h>
 #include <errno.h>
+#include <stdio.h>
+#include <arpa/inet.h>
 
 #include "glob_common.h"
-
-unsigned long cloonix_now_ms(void)
-{
-  struct timespec ts;
-  if (clock_gettime(CLOCK_MONOTONIC, &ts))
-    {
-    KERR("ERROR clock_gettime %s", strerror(errno));
-    return 0;
-    }
-  return (unsigned long)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
-}
 
 int cloonix_caller_uid(void)
 {
@@ -52,6 +43,12 @@ int cloonix_caller_gid(void)
   return (int) getgid();
 }
 
+void cloonix_as_caller(int on)
+{
+  setfsgid(on ? (gid_t) cloonix_caller_gid() : getegid());
+  setfsuid(on ? (uid_t) cloonix_caller_uid() : geteuid());
+}
+
 int name_is_sane(char *name)
 {
   int i, len;
@@ -79,7 +76,15 @@ int name_is_sane(char *name)
   return 1;
 }
 
-/* A path is not a name: the satellites get one as argv[2]. */
+/* A net works in /var/lib/cloonix/<net>, erased at its start and stop: */
+/* not the bulk, nor the host bulk of a toy. */
+int net_name_is_sane(char *name)
+{
+  return (name_is_sane(name) && strcmp(name, "bulk") &&
+          strcmp(name, "bulk_host"));
+}
+
+/* A path is not a name: the helpers get one as argv[2]. */
 int path_is_sane(char *path)
 {
   int len;
@@ -91,4 +96,28 @@ int path_is_sane(char *path)
   if (strstr(path, ".."))
     return 0;
   return 1;
+}
+
+int nat_publish_parse(char *tok, char *proto, char *addr, int *host,
+                      int *guest)
+{
+  char a[MAX_NAME_LEN], b[MAX_NAME_LEN], extra;
+  struct in_addr in;
+  memset(proto, 0, MAX_NAME_LEN);
+  memset(addr, 0, MAX_NAME_LEN);
+  if (sscanf(tok, "%3[a-z]:%63[0-9.]:%63[0-9]:%d%c", proto, a, b, guest,
+             &extra) == 4)
+    {
+    if (inet_pton(AF_INET, a, &in) != 1)
+      return -1;
+    strncpy(addr, a, MAX_NAME_LEN-1);
+    *host = atoi(b);
+    }
+  else if (sscanf(tok, "%3[a-z]:%d:%d%c", proto, host, guest, &extra) != 3)
+    return -1;
+  if (strcmp(proto, "tcp") && strcmp(proto, "udp"))
+    return -1;
+  if ((*host < 1) || (*host > 65535) || (*guest < 1) || (*guest > 65535))
+    return -1;
+  return 0;
 }

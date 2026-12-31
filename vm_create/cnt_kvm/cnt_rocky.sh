@@ -1,8 +1,8 @@
 #!/bin/bash
 # Rocky Linux container rootfs (directory, no kernel/grub).
 releasever=10
-ROCKY0="/var/lib/cloonix/bulk/rocky"
-WK="${ROCKY0}"
+. "$(dirname "$0")/cnt_common.sh"
+WK=$(cnt_common_tree rocky)
 # Local mirror.
 BASE="http://127.0.0.1/rocky/${releasever}"
 CNTBASE="http://10.117.0.1/rocky/${releasever}"
@@ -11,24 +11,7 @@ ROCKY_APPSTREAM="${BASE}/AppStream/x86_64/os"
 CNT_BASEOS="${CNTBASE}/BaseOS/x86_64/os"
 CNT_APPSTREAM="${CNTBASE}/AppStream/x86_64/os"
 PKGCACHE=/tmp/rocky-cnt-pkgs
-# chroot lives in /usr/sbin, which is not on a normal user's PATH.
-CHROOT=/usr/sbin/chroot
-[ -x ${CHROOT} ] || CHROOT=/sbin/chroot
-[ -x ${CHROOT} ] || CHROOT=$(command -v chroot 2>/dev/null)
-[ -n "${CHROOT}" ] && [ -x "${CHROOT}" ] || { echo "ERROR: chroot not found"; exit 1; }
-# NOTE: --map-auto needs /etc/subuid and /etc/subgid entries for you, e.g.
-if [ -z "${CLOONIX_IN_USERNS}" ]; then
-  for t in dnf rpm wget unshare openssl; do
-    command -v $t >/dev/null 2>&1 || { echo "ERROR: $t required"; exit 1; }
-  done
-  [ -e ${ROCKY0} ] || [ -e ${ROCKY0}.tar.gz ] && { echo "ERROR ${ROCKY0} or ${ROCKY0}.tar.gz exists, please erase"; exit 1; }
-  wget -q --spider ${ROCKY_BASEOS}/ || \
-    { echo "${ROCKY_BASEOS} not reachable"; exit 1; }
-  mkdir -p $(dirname ${ROCKY0}) 2>/dev/null || true
-  export CLOONIX_IN_USERNS=1
-  exec unshare --map-root-user --user --map-auto --mount -- "$0" "$@"
-fi
-set -e
+cnt_common_begin "${ROCKY_BASEOS}/" dnf rpm
 fct_mount_pseudo_fs(){
   for d in dev sys proc; do
     mountpoint -q ${WK}/${d} || mount --rbind /${d} ${WK}/${d}
@@ -45,7 +28,7 @@ REPO_LOCAL=("baseos|Rocky ${releasever} BaseOS|${ROCKY_BASEOS}"
 DNF_CHROOT="${DNF_COMMON} $(rpm_dnf_repo_args baseos appstream)"
 mkdir -p ${WK}/{dev,proc,sys}
 fct_mount_pseudo_fs
-rm -rf "${PKGCACHE}" && mkdir -p "${PKGCACHE}"
+rm -rf "${PKGCACHE}"; mkdir "${PKGCACHE}" || exit 1
 dnf ${DNF_COMMON} --installroot=${WK} ${REPO_ARGS} \
     --downloadonly --downloaddir="${PKGCACHE}" \
     -y install filesystem setup rpm dnf
@@ -118,7 +101,6 @@ chmod -R u+w ${WK}
 set -e
 # rsyslog, locale, hosts and the accounts: written into the image here, not by
 # cloonixsbininit at every boot.
-. "$(dirname "$0")/cnt_common.sh"
 cnt_common_config "${WK}" || exit 1
 echo "rootfs ready in ${WK}"
 cnt_common_pack "${WK}" || exit 1

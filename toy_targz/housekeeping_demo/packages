@@ -1,0 +1,12 @@
+# packages - the housekeeping_demo part of the Demo picker of the
+# housekeeping toy, appended to demos/packages by
+# create_housekeeping_toy_targz.sh. Same format: "<number> <title>", then
+# "<area>/<demo>.py  <one line>".
+
+11 LAN housekeeping: LLDP, PTP, mDNS and DNS-SD
+housekeeping_demo/lldp_map.py        LLDP: the cabling plan rebuilt from the neighbours
+housekeeping_demo/lldp_moved.py      LLDP: a box shut down, a cable moved
+housekeeping_demo/ptp_bmca.py        PTP: the clocks elect their grandmaster
+housekeeping_demo/ptp_asymmetry.py   PTP: an asymmetric path, an offset error
+housekeeping_demo/mdns.py            mDNS: names in .local with no server
+housekeeping_demo/dnssd.py           DNS-SD: services that announce themselves

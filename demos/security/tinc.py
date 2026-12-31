@@ -50,22 +50,21 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, in_parallel,
-    place, put, reached, run, ssh, step, story, tools_present, unavailable)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    guarded, in_parallel, place, put, reached, run, ssh, step, story,
+    tools_present, unavailable)
 
 HISTORY = """\
-tinc was started by Guus Sliepen and Ivo Timmermans in the late 1990s. Its
-distinctive idea is the automatic full mesh: tell each node how to reach one
-or two others and tinc works out direct paths between every pair, routing
-around a node that goes down: a peer-to-peer VPN, where a classic OpenVPN
-server is a hub with spokes.
+Guus Sliepen and Ivo Timmermans started tinc in the late 1990s. Tell each node
+how to reach one or two others: tinc finds the direct paths between all, and
+goes round a node that falls.
 
-Today: tinc links small fleets of servers and home networks where no node
-can be the hub; its mesh idea is the one later tools such as ZeroTier,
-Nebula and Tailscale built products on.
+Today: it joins small fleets of servers and homes; ZeroTier, Nebula and
+Tailscale made products of the same idea.
 """
 
 ROOTFS_CHOICES = ("tinc_trixie",)
+HOST_MODULES = ("tun",)
 
 NA, NB = "na", "nb"
 ALL = (NA, NB)
@@ -115,7 +114,7 @@ def tunnel_ready(timeout=45):
     end = time.time() + timeout
     while time.time() < end:
         r = run('cloonix cli %s ssh %s "ping -c1 -W1 10.9.0.2"'
-                % (NET, NA), quiet=True)
+                % (NET, NA), quiet=True, check=False)
         if r.returncode == 0:
             return True
         time.sleep(2)
@@ -127,7 +126,7 @@ def ensure_tun(node):
         unavailable("%s has no /dev/net/tun.\n"
                  "  the container is given this node whenever the host has it.\n"
                  "  On the host, once per boot, load the module as yourself:\n"
-                 "    sudo modprobe tun\n"
+                 "sudo modprobe tun\n"
                  "  then start this demo again as your normal user." % node)
 
 LAYOUT = {NA: (-260, 0), LAN: (0, 0), NB: (260, 0)}
@@ -165,9 +164,9 @@ def main():
     exchange()
     in_parallel(start, list(ALL), "tinc start")
     if not tunnel_ready(90):
-        sys.exit("the VPN never came up: na could not reach 10.9.0.2\n%s"
-                 % ssh(NA, "ip -br addr show tun0; tail -n 20 /var/log/syslog",
-                       check=False))
+        failed("the VPN never came up: na could not reach 10.9.0.2\n%s"
+               % ssh(NA, "ip -br addr show tun0; tail -n 20 /var/log/syslog",
+                     check=False))
     story("    tun0 on na:")
     for line in ssh(NA, "ip -br addr show tun0", check=False).strip()\
             .split("\n"):
@@ -201,18 +200,18 @@ def main():
     story()
 
     if not (ok_ping and ok_tinc and ok_hidden):
-        sys.exit("a check failed: ping=%s tinc=%s hidden=%s"
-                 % (ok_ping, ok_tinc, ok_hidden))
+        failed("a check failed: ping=%s tinc=%s hidden=%s"
+               % (ok_ping, ok_tinc, ok_hidden))
 
     story("""
 the network is left up. Things to try:
 
   the tunnel interface and a ping over it:
-    cloonix cli %s ssh na "ip addr show tun0"
-    cloonix cli %s ssh na "ping -c3 10.9.0.2"
+cloonix cli %s ssh na "ip addr show tun0"
+cloonix cli %s ssh na "ping -c3 10.9.0.2"
 
   the tinc flow on the underlay:
-    cloonix cli %s sniff na eth0 --dump port 655
+cloonix cli %s sniff na eth0 --dump port 655
 """ % (NET, NET, NET))
 
-main()
+guarded(main, ALL)

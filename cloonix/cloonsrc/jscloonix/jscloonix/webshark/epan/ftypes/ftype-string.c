@@ -16,7 +16,6 @@
 #include <wsutil/array.h>
 #include <wsutil/strtoi.h>
 
-
 static void
 string_fvalue_new(fvalue_t *fv)
 {
@@ -60,7 +59,6 @@ string_to_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtype , int
 	}
 	ws_assert_not_reached();
 }
-
 
 static const wmem_strbuf_t *
 value_get(fvalue_t *fv)
@@ -334,84 +332,8 @@ ftype_register_string(void)
 		NULL,				/* divide */
 		NULL,				/* modulo */
 	};
-	static const ftype_t uint_string_type = {
-		FT_UINT_STRING,		/* ftype */
-		0,				/* wire_size */
-		string_fvalue_new,		/* new_value */
-		string_fvalue_copy,		/* copy_value */
-		string_fvalue_free,		/* free_value */
-		val_from_literal,		/* val_from_literal */
-		val_from_string,		/* val_from_string */
-		val_from_charconst,		/* val_from_charconst */
-		NULL,				/* val_from_uinteger64 */
-		NULL,				/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		string_to_repr,			/* val_to_string_repr */
-
-		NULL,				/* val_to_uinteger64 */
-		NULL,				/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_strbuf = string_fvalue_set_strbuf },	/* union set_value */
-		{ .get_value_strbuf = value_get },	/* union get_value */
-
-		cmp_order,
-		cmp_contains,			/* cmp_contains */
-		cmp_matches,
-
-		string_hash,			/* hash */
-		string_is_zero,			/* is_zero */
-		NULL,				/* is_negative */
-		len,
-		(FvalueSlice)slice,
-		NULL,				/* bitwise_and */
-		NULL,				/* unary_minus */
-		NULL,				/* add */
-		NULL,				/* subtract */
-		NULL,				/* multiply */
-		NULL,				/* divide */
-		NULL,				/* modulo */
-	};
 	static const ftype_t stringzpad_type = {
 		FT_STRINGZPAD,			/* ftype */
-		0,				/* wire_size */
-		string_fvalue_new,		/* new_value */
-		string_fvalue_copy,		/* copy_value */
-		string_fvalue_free,		/* free_value */
-		val_from_literal,		/* val_from_literal */
-		val_from_string,		/* val_from_string */
-		val_from_charconst,		/* val_from_charconst */
-		NULL,				/* val_from_uinteger64 */
-		NULL,				/* val_from_sinteger64 */
-		NULL,				/* val_from_double */
-		string_to_repr,			/* val_to_string_repr */
-
-		NULL,				/* val_to_uinteger64 */
-		NULL,				/* val_to_sinteger64 */
-		NULL,				/* val_to_double */
-
-		{ .set_value_strbuf = string_fvalue_set_strbuf },	/* union set_value */
-		{ .get_value_strbuf = value_get },	/* union get_value */
-
-		cmp_order,
-		cmp_contains,			/* cmp_contains */
-		cmp_matches,
-
-		string_hash,			/* hash */
-		string_is_zero,			/* is_zero */
-		NULL,				/* is_negative */
-		len,
-		(FvalueSlice)slice,
-		NULL,				/* bitwise_and */
-		NULL,				/* unary_minus */
-		NULL,				/* add */
-		NULL,				/* subtract */
-		NULL,				/* multiply */
-		NULL,				/* divide */
-		NULL,				/* modulo */
-	};
-	static const ftype_t stringztrunc_type = {
-		FT_STRINGZTRUNC,		/* ftype */
 		0,				/* wire_size */
 		string_fvalue_new,		/* new_value */
 		string_fvalue_copy,		/* copy_value */
@@ -487,70 +409,9 @@ ftype_register_string(void)
 		NULL,				/* modulo */
 	};
 
-
 	ftype_register(FT_STRING, &string_type);
 	ftype_register(FT_STRINGZ, &stringz_type);
-	ftype_register(FT_UINT_STRING, &uint_string_type);
 	ftype_register(FT_STRINGZPAD, &stringzpad_type);
-	ftype_register(FT_STRINGZTRUNC, &stringztrunc_type);
 	ftype_register(FT_AX25, &ax25_type);
 }
 
-void
-ftype_register_pseudofields_string(int proto)
-{
-	static int hf_ft_string;
-	static int hf_ft_stringz;
-	static int hf_ft_uint_string;
-	static int hf_ft_stringzpad;
-	static int hf_ft_stringztrunc;
-	static int hf_ft_ax25;
-
-	static hf_register_info hf_ftypes[] = {
-		{ &hf_ft_string,
-		    { "FT_STRING", "_ws.ftypes.string",
-			FT_STRING, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_stringz,
-		    { "FT_STRINGZ", "_ws.ftypes.stringz",
-			FT_STRINGZ, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_uint_string,
-		    { "FT_UINT_STRING", "_ws.ftypes.uint_string",
-			FT_UINT_STRING, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_stringzpad,
-		    { "FT_STRINGZPAD", "_ws.ftypes.stringzpad",
-			FT_STRINGZPAD, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_stringztrunc,
-		    { "FT_STRINGZTRUNC", "_ws.ftypes.stringztrunc",
-			FT_STRINGZTRUNC, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-                { &hf_ft_ax25,
-                    { "FT_AX25", "_ws.ftypes.ax25",
-                        FT_AX25, BASE_NONE, NULL, 0x00,
-                        NULL, HFILL }
-                },
-	};
-
-	proto_register_field_array(proto, hf_ftypes, array_length(hf_ftypes));
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

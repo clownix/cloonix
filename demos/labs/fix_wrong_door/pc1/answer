@@ -1,0 +1,5 @@
+What is not for its lan, a machine gives to its gateway. The one of pc1 is
+10.0.1.20, pc2: a machine like it, no router, which throws away what is not for
+itself. The router of the office is r1, 10.0.1.1:
+
+    pc1# ip route replace default via 10.0.1.1

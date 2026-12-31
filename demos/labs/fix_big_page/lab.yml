@@ -1,0 +1,35 @@
+name: fix_big_page
+about: |
+    exercise, find the fault: the small page comes, the big one never
+
+    pc1 -- r1 ====== r2 -- srv
+              tunnel
+
+    What joins r1 and r2 is a tunnel: 1400 bytes a packet and no more. It has
+    worked for years; the rules of r2/etc/nftables.conf are of yesterday. pc1
+    pings srv, reads its small page, and waits for ever for the big one.
+
+defaults: {image: nft_trixie}
+
+nodes:
+    pc1:
+    r1:  {run: sh /etc/router.sh}
+    r2:  {run: [sh /etc/router.sh, nft -f /etc/nftables.conf]}
+    srv: {run: sh /etc/pages.sh}
+
+links:
+    lan1:   [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    tunnel: [r1 10.0.12.1/30, r2 10.0.12.2/30]
+    lan2:   [r2 10.0.2.1/24, srv 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - pc1  curl -sm 2 http://10.0.2.10/small                within 30   says "the small page"
+    - pc1  curl -sm 3 http://10.0.2.10/big | tail -c 20     within 5    says "end of the big page"
+
+try:
+    "the packets of srv that do not go through": sniff r2 eth1 --dump tcp or icmp
+    "what r2 stops": ssh r2 nft list ruleset
+    "a ping of 1500 bytes, then one of 1400":
+        - ssh srv ping -c 1 -W 1 -M do -s 1472 10.0.1.10
+        - ssh srv ping -c 1 -W 1 -M do -s 1372 10.0.1.10
+    "the answer, when you have searched": ssh pc1 cat /answer

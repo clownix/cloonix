@@ -1,0 +1,31 @@
+# voice - the narration of housekeeping_demo, as demos/voice: one line per
+# demo, a general summary of its goal, then "<demo> act <n> <phrase>" for a
+# main act. Appended to demos/voice by create_housekeeping_toy_targz.sh; the
+# clips are housekeeping_demo/audio/<demo>.ogg and <demo>.act<n>.ogg, made by
+# debug/demo_voice.py ../toy_targz/housekeeping_demo/voice
+
+housekeeping_demo/lldp_map.py        L L D P. Seven boxes tell their neighbours who they are, and the cabling plan comes out.
+housekeeping_demo/lldp_map.py        act 1  Three switches bridge their ports, and the hosts reach each other across them.
+housekeeping_demo/lldp_map.py        act 2  Every box sends on each port a small frame saying who it is: its name, its port, its address. No switch forwards it, so only the direct neighbour hears it.
+housekeeping_demo/lldp_map.py        act 3  The tables of the seven boxes, read together: every cable is found, seen from both ends. The cabling plan comes out, with nobody documenting it.
+housekeeping_demo/lldp_map.py        act 4  What the switches announce of themselves: their management address, and their role of bridge.
+housekeeping_demo/lldp_moved.py      L L D P in time. A goodbye is heard at once, a pulled cable only when its entry expires.
+housekeeping_demo/lldp_moved.py      act 1  Each switch hears its neighbours, refreshed every two seconds.
+housekeeping_demo/lldp_moved.py      act 2  A box stopped cleanly says goodbye: its neighbour forgets it at once.
+housekeeping_demo/lldp_moved.py      act 3  A cable moved says nothing. The new switch learns the box within seconds, the old one keeps a stale entry until it expires. A table is a picture a few seconds old.
+housekeeping_demo/ptp_bmca.py        Precision time. The clocks of a lan elect their grandmaster.
+housekeeping_demo/ptp_bmca.py        act 1  Nobody configures the grandmaster: each clock announces its qualities, and all apply the same rule. With equal priorities, the smallest identity wins.
+housekeeping_demo/ptp_bmca.py        act 2  One clock given a better priority: it becomes the grandmaster.
+housekeeping_demo/ptp_bmca.py        act 3  That clock stopped. After a few silent intervals, the two left elect a new grandmaster.
+housekeeping_demo/ptp_asymmetry.py   Precision time and asymmetry. A path slower one way, and the clock is wrong by half the difference.
+housekeeping_demo/ptp_asymmetry.py   act 1  Ten milliseconds each way. The measured offset is about zero, and the two clocks are indeed the same.
+housekeeping_demo/ptp_asymmetry.py   act 2  Fifteen milliseconds one way, five back. The mean delay is unchanged, but the offset jumps by five milliseconds while the clocks did not move: P T P assumes the path is the same both ways.
+housekeeping_demo/ptp_asymmetry.py   act 3  The slave told the asymmetry: the offset is back near zero.
+housekeeping_demo/mdns.py            Multicast D N S. Names in dot local with no server, and a name taken twice.
+housekeeping_demo/mdns.py            act 1  Names in dot local, with no server: a question goes to the multicast group, and the owner of the name answers.
+housekeeping_demo/mdns.py            act 2  A fourth machine claims a name already taken. Its probes are answered by the owner, so it takes another name.
+housekeeping_demo/mdns.py            act 3  The reverse, from an address to its name.
+housekeeping_demo/dnssd.py           Service discovery. A web site and a printer announce themselves, and are used without an address.
+housekeeping_demo/dnssd.py           act 1  A web site and a printer announce themselves. The client browses, and gets each service with its host, its port and its parameters.
+housekeeping_demo/dnssd.py           act 2  The client uses what it found, nobody typing an address.
+housekeeping_demo/dnssd.py           act 3  The printer withdrawn: its goodbye removes it from every cache at once.

@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """sub_web_items - every /ctl route the canvas uses that no other test drives,
 posted as the page posts it, each checked by its effect on the net:
-add-tap, add-nat, add-a2b, add-c2c, del-node; cnf-a2b on a cable carrying a
-ping; snf on and off, wireshark-start, the webshark start and stop, and the
-409 of an snf off under a running webshark; position and poseth read back;
-add-vm, reboot-vm, save-vm on one kvm; add-phy when TESTITALL_PHY names a
-spare interface. Then the client paths no test takes: add cisco, the flag
---no_qemu_ga it carries, -s host:port:passwd and --cfg, each with a wrong
-password refused.
+add-tap, add-nat, add-a2b, add-bt, add-c2c, del-node; cnf-a2b on a cable carrying a
+ping; snf on and off, wireshark-start, the webshark start and stop, and an
+snf off closing a running webshark; position and poseth read back;
+add-vm, reboot-vm, save-vm on one kvm; add-phy on TESTITALL_PHY or its
+veth stand-in; link cutting the cable of a cnt eth, the canvas told by
+the down of its topology, and mending it. Then the client paths no test takes: -s host:port:passwd
+and --cfg, each with a wrong password refused.
 """
-import importlib.util
 import json
 import os
 import re
-import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -22,11 +21,9 @@ from sublib import *
 A, B, CABLE = "tisubWiA", "tisubWiB", "tisubWiab"
 LAN_A, LAN_B = "tisubWilA", "tisubWilB"
 TAP, NAT = "tisubWitap", "tisubWinat"
-C2C = "tisubWic2c"
-K, CI = "tisubWik", "tisubWici"
-PHY_IF = os.environ.get("TESTITALL_PHY", "")
+C2C, BTAIR = "tisubWic2c", "tisubWibt"
+K = "tisubWik"
 PATH, SEEN = shared_file("tisub_websave_%s.qcow2" % NET)
-SUB = '{"fctident":"event_topo_sub","tid":0}'
 
 
 class Page:
@@ -58,29 +55,31 @@ def gone(*names, net=None):
 
 
 def web_items():
-    clean(TAP, NAT, CABLE, C2C)
+    clean(TAP, NAT, CABLE, C2C, BTAIR)
     p = Page()
     try:
         p.post("add-tap", {"name": TAP})
         p.post("add-nat", {"name": NAT})
         p.post("add-a2b", {"name": CABLE})
-        for n in (TAP, NAT, CABLE):
+        p.post("add-bt", {"name": BTAIR})
+        for n in (TAP, NAT, CABLE, BTAIR):
             wait_topo(n, True)
+        p.post("add-c2c", {"name": C2C}, want=400)
         p.post("add-c2c", {"name": C2C, "dest": PEER})
         end = time.time() + 60
         while time.time() < end:
             if in_topo(C2C) and in_topo(C2C, PEER) and ti.c2c_peered(C2C, NET):
                 break
-            time.sleep(1)
+            time.sleep(0.2)
         else:
             raise Fail("the c2c %s posted by the page is not peered within "
                        "60s" % C2C)
-        for n in (TAP, NAT, CABLE, C2C):
+        for n in (TAP, NAT, CABLE, C2C, BTAIR):
             p.post("del-node", {"name": n})
-        gone(TAP, NAT, CABLE, C2C)
+        gone(TAP, NAT, CABLE, C2C, BTAIR)
         gone(C2C, net=PEER)
     finally:
-        clean(TAP, NAT, CABLE, C2C)
+        clean(TAP, NAT, CABLE, C2C, BTAIR)
 
 
 def rtt():
@@ -119,9 +118,18 @@ def web_cnf_a2b():
             if time.time() > end:
                 raise Fail("cnf-a2b delay 100 each way: the rtt went from "
                            "%.1f to %.1f ms, 120 more wanted" % (base, now))
-            time.sleep(1)
+            time.sleep(0.2)
         print("      cnf-a2b delay: rtt %.1f -> %.1f ms" % (base, now))
-        for cmd in ("delay", "loss", "rate", "silentms", "jitter"):
+        # the lines the sliders of a panel opened later read
+        p.post("cnf-a2b", {"name": CABLE, "dir": 0, "cmd": "reorder",
+                           "val": 1})
+        lines, end = ["cnf %s A2B reorder=1" % CABLE,
+                      "cnf %s B2A delay=100" % CABLE], time.time() + 10
+        while not all(l in dump_list() for l in lines):
+            if time.time() > end:
+                raise Fail("dump commands lacks one of %s" % lines)
+            time.sleep(0.2)
+        for cmd in ("delay", "loss", "rate", "silentms", "jitter", "reorder"):
             for d in (0, 1):
                 p.post("cnf-a2b", {"name": CABLE, "dir": d, "cmd": cmd,
                                    "val": 0})
@@ -129,9 +137,56 @@ def web_cnf_a2b():
         while rtt() - base >= 120:
             if time.time() > end:
                 raise Fail("cnf-a2b delay 0: the rtt did not come back")
-            time.sleep(1)
+            time.sleep(0.2)
     finally:
         clean(A, B, CABLE)
+
+
+def canvas_down(name, want, what, timeout=10):
+    """The down list of a cnt in the topology the canvas draws from, until
+    its eth0 is want: the switch sends its topology a second after a
+    change, an event the canvas waits for too."""
+    end = time.time() + timeout
+    while True:
+        down = None
+        for c in json.loads(Web().websocket("/topo")).get("cnt", []):
+            if c.get("name") == name:
+                down = c.get("down")
+        if down and down[0] == want:
+            return
+        if time.time() > end:
+            raise Fail("the canvas is not told the %s in %d s: down of %s "
+                       "is %r" % (what, timeout, name, down))
+        time.sleep(0.2)
+
+
+def web_link():
+    clean(A, B)
+    p = Page()
+    try:
+        add_cnt(A, "s")
+        add_cnt(B, "s")
+        for item in (A, B):
+            must(cli("plug", item, "eth0", LAN_A), "plug")
+        wait_answer(A)
+        wait_answer(B)
+        address(A, 0, "10.62.0.1/24")
+        address(B, 0, "10.62.0.2/24")
+        ping(B, "10.62.0.1", 3)
+        for bad in ({"name": A, "num": 0, "up": 5},
+                    {"name": A, "num": -1, "up": 0}):
+            p.post("link", bad, want=400)
+        p.post("link", {"name": A, "num": 0, "up": 0})
+        ti.wait_carrier(A, 0, True, "POST /ctl/link up 0")
+        if ping(B, "10.62.0.1", 2, check=False):
+            raise Fail("POST /ctl/link up 0: a ping crosses the cut cable")
+        canvas_down(A, 1, "cut")
+        p.post("link", {"name": A, "num": 0, "up": 1})
+        ti.wait_carrier(A, 0, False, "POST /ctl/link up 1")
+        ti.ping_back(B, "10.62.0.1", 3)
+        canvas_down(A, 0, "mend")
+    finally:
+        clean(A, B)
 
 
 def sniff_live(timeout=30):
@@ -140,7 +195,7 @@ def sniff_live(timeout=30):
         s = Sniff(A, 0, "icmp")
         if s.ready(8):
             return s.start()
-        time.sleep(1)
+        time.sleep(0.2)
     raise Fail("snf on=1 by the page: sniff %s eth0 never went live" % A)
 
 
@@ -151,7 +206,7 @@ def sniff_refused(timeout=30):
     while time.time() < end:
         if line not in dump_list():
             return
-        time.sleep(1)
+        time.sleep(0.2)
     raise Fail("snf on=0 by the page: %s is still in dump commands" % line)
 
 
@@ -176,27 +231,36 @@ def web_snf_webshark():
         out = p.get("start?sock=%s&snf_sock=%s_0" % (sock, A))
         if "started" not in out:
             raise Fail("/ctl/start answered %r, not started" % out)
-        p.post("snf", {"name": A, "num": 0, "on": 0}, want=409)
         out = p.get("stop?sock=%s" % sock)
         if "stopped" not in out:
             raise Fail("/ctl/stop answered %r, not stopped" % out)
         out = p.get("stop?sock=sock_tisub_nothing_0")
         if "none" not in out:
             raise Fail("/ctl/stop of no webshark answered %r, not none" % out)
+        out = p.get("start?sock=%s&snf_sock=%s_0" % (sock, A))
+        mark, shark = ti.syslog_mark(), pgrep("cloonix-webshark .*%s" % sock)
+        if len(shark) != 1:
+            raise Fail("%d webshark of %s, 1 wanted" % (len(shark), sock))
+        os.kill(shark[0], signal.SIGKILL)
+        time.sleep(0.2)
+        out = p.get("stop?sock=%s" % sock)
+        if "none" not in out:
+            raise Fail("/ctl/stop of a dead webshark answered %r" % out)
+        kerr(mark, "a webshark killed", "of %s ended by itself, signal 9"
+             % sock)
+        out = p.get("start?sock=%s&snf_sock=%s_0" % (sock, A))
+        if "started" not in out:
+            raise Fail("/ctl/start again answered %r, not started" % out)
+        # the sniff off closes the webshark of the interface, then the capture
         p.post("snf", {"name": A, "num": 0, "on": 0})
+        out = p.get("stop?sock=%s" % sock)
+        if "none" not in out:
+            raise Fail("the snf off left its webshark: /ctl/stop answered %r, "
+                       "not none" % out)
+        print("      the snf off closed its webshark")
         sniff_refused()
     finally:
         clean(A, B)
-
-
-def layout():
-    pos, eth = {}, {}
-    for m in raw_rpc(SUB):
-        if m.get("fctident") == "item_pos":
-            pos[m.get("name")] = (m.get("x"), m.get("y"))
-        elif m.get("fctident") == "item_poseth":
-            eth[(m.get("name"), m.get("num"))] = m.get("deg")
-    return pos, eth
 
 
 def web_position():
@@ -214,7 +278,7 @@ def web_position():
             if time.time() > end:
                 raise Fail("position -30 40 / angle 270 of eth0 posted, read back "
                            "%s / %s" % (pos.get(A), eth.get((A, 0))))
-            time.sleep(1)
+            time.sleep(0.2)
     finally:
         clean(A)
 
@@ -244,6 +308,7 @@ def size_settled(timeout=600):
 
 
 def web_kvm():
+    need_kvm()
     clean(K)
     if os.path.exists(PATH):
         os.unlink(PATH)
@@ -281,21 +346,24 @@ def web_kvm():
 
 
 def web_phy():
-    if not PHY_IF or PHY_IF == "eth0":
-        print("      (no TESTITALL_PHY: add-phy not posted)")
+    phy_if = spare_if("TESTITALL_PHY", "add-phy")
+    if not phy_if:
         return
-    obj = PHY_IF + "_1"
+    obj = phy_if + "_1"
     clean(obj)
     p = Page()
     try:
-        p.post("add-phy", {"name": PHY_IF, "type": "macvlan"})
-        p.post("add-phy", {"name": PHY_IF, "type": "nosuch"}, want=400)
+        p.post("add-phy", {"name": phy_if, "type": "macvlan"})
+        p.post("add-phy", {"name": phy_if, "type": "nosuch"}, want=400)
         end = time.time() + 30
         while time.time() < end and not in_topo(obj):
-            time.sleep(1)
+            time.sleep(0.2)
         if not in_topo(obj):
+            if phy_far(phy_if):
+                raise Fail("add-phy macvlan of the veth %s: answered 200, "
+                           "not in the net after 30 s" % phy_if)
             print("      (macvlan on %s refused by the server, the route "
-                  "answered 200)" % PHY_IF)
+                  "answered 200)" % phy_if)
             return
         p.post("del-node", {"name": obj})
         gone(obj)
@@ -303,41 +371,15 @@ def web_phy():
         clean(obj)
 
 
-def cli_cisco():
-    clean(CI)
-    try:
-        must(cli("add", "cisco", CI, "ram=1024", "cpu=1", "eth=1",
-                 KVM_ROOTFS, ack=180), "add cisco")
-        line = [l for l in dump_list().splitlines()
-                if re.search(r"add kvm %s " % CI, l)]
-        if not line or "--no_qemu_ga" not in line[0]:
-            raise Fail("add cisco: dump commands has %r, --no_qemu_ga wanted"
-                       % (line[0] if line else "no line"))
-        delete(CI)
-    finally:
-        clean(CI)
-
-
-def client_path():
-    env = os.environ.get("CLOONIX_CLIENT")
-    path = env or shutil.which("cloonix")
-    if not path:
-        raise Fail("no cloonix client found")
-    return os.path.realpath(path)
-
-
 def net_entry():
-    cfg = os.path.join(os.path.dirname(client_path()), "cloonix_config.py")
-    spec = importlib.util.spec_from_file_location("tisub_cfg", cfg)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod, = client_modules("config")
     for name, block in re.findall(r"CLOONIX_NET\s*:\s*(\S+)\s*\{(.*?)\}",
                                   mod.CONFIG, re.S):
         if name == NET:
             return dict(l.split(None, 1) for l in
                         (x.split("#", 1)[0].strip()
                          for x in block.splitlines()) if len(l.split()) == 2)
-    raise Fail("%s is not in %s" % (NET, cfg))
+    raise Fail("%s is not in %s" % (NET, mod.__file__))
 
 
 def client(*args):
@@ -384,8 +426,8 @@ if __name__ == "__main__":
                    ("web snf, wireshark-start, webshark start stop",
                     web_snf_webshark),
                    ("web position poseth", web_position),
+                   ("web link, cut and mend", web_link),
                    ("web add-vm reboot-vm save-vm", web_kvm),
                    ("web add-phy", web_phy),
-                   ("add cisco, --no_qemu_ga", cli_cisco),
                    ("client -s and --cfg", cli_options)),
                   "sub_web_items on %s, peer %s" % (NET, PEER), "SUB OK")

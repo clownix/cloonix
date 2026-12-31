@@ -1,17 +1,14 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* One warning site, one gate: KERR_BURST lines at most in KERR_WINDOW_MS, */
-/* the others counted and announced by the next line that passes. KERR */
-/* keeps a gate per call site; the loggers of the guest agents keep one per */
-/* format string, kerr_gate_of_fmt. */
+/* the others counted and announced by the next line that passes, or for a */
+/* KERR site by kerr_gate_flush of glob_common.h when none comes, and by */
+/* kerr_gate_exit at the exit. KERR keeps a gate per call site; the loggers */
+/* of the guest agents keep one per format string, kerr_gate_of_fmt. */
 #ifndef KERR_GATE_H
 #define KERR_GATE_H
 
 #include <stdio.h>
-#ifdef _WIN32
-#include <windows.h>
-#else
 #include <time.h>
-#endif
 
 #define KERR_WINDOW_MS 10000
 #define KERR_BURST 10
@@ -23,17 +20,19 @@ typedef struct t_kerr_gate
   long long start_ms;
   unsigned int nb;
   unsigned int skipped;
+  /* a KERR site with lines not logged: listed for kerr_gate_flush */
+  const char *file;
+  const char *func;
+  int line;
+  int listed;
+  struct t_kerr_gate *next;
 } t_kerr_gate;
 
 static inline long long kerr_gate_now_ms(void)
 {
-#ifdef _WIN32
-  return (long long) GetTickCount64();
-#else
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (((long long) ts.tv_sec) * 1000) + (ts.tv_nsec / 1000000);
-#endif
 }
 
 /* 1: log the line, note is its suffix. 0: this line is counted only. */

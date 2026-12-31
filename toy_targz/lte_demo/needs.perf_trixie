@@ -1,0 +1,9 @@
+# needs.perf_trixie - what cellular/radio.py, sectors.py, bearer.py and
+# phone.py take from perf_trixie besides the commands they run (iperf3,
+# mptcpize, python3, and the library mptcpize names to preload), read by
+# lib/special_needs.py.
+# @python: of the standard library, what the call and the echo bearer.py
+# writes into pc1 and srv import.
+@python
+# a key of the state of the ground station of the drone, not a command
+!link

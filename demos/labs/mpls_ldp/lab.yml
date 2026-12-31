@@ -1,0 +1,39 @@
+name: mpls_ldp
+about: |
+    a provider whose core forwards labels, for networks that it does not know
+
+    pc1 -- pe1 -- p1 -- p2 -- pe2 -- pc2
+           push   swap  pop
+
+    OSPF and LDP join the four routers, and pe1 and pe2 tell each other their
+    customers by BGP. A packet of pc1 gets a label at pe1; p1 and p2 look at
+    the label alone: 10.0.2.0/24 is in none of their tables.
+
+    The kernel of the host must have mpls: sudo modprobe -a mpls_router
+    mpls_iptunnel
+
+nodes:
+    pc1:
+    pc2:
+    pe1: {frr: ospfd ldpd bgpd, run: sh /etc/mpls.sh eth1}
+    p1:  {frr: ospfd ldpd, run: sh /etc/mpls.sh eth0 eth1}
+    p2:  {frr: ospfd ldpd, run: sh /etc/mpls.sh eth0 eth1}
+    pe2: {frr: ospfd ldpd bgpd, run: sh /etc/mpls.sh eth0}
+
+links:
+    site1: [pc1 10.0.1.10/24 gw 10.0.1.1, pe1 10.0.1.1/24]
+    core1: [pe1 172.16.1.1/30, p1 172.16.1.2/30]
+    core2: [p1 172.16.2.1/30, p2 172.16.2.2/30]
+    core3: [p2 172.16.3.1/30, pe2 172.16.3.2/30]
+    site2: [pe2 10.0.2.1/24, pc2 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - p1   vtysh -c "show mpls ldp neighbor" | grep -c OPERATIONAL   within 90   says 2
+    - pe1  ip route show 10.0.2.0/24     within 90   says "encap mpls"
+    - pc1  ping -c 1 -W 1 10.0.2.10      within 30
+    - p1   ip route get 10.0.2.10        fails
+
+try:
+    "the pings of pc1 in the core, the label before the address": sniff p1 eth1 --dump mpls
+    "the labels of p1, what comes in and what goes out": ssh p1 vtysh -c "show mpls table"
+    "what pe1 puts on a packet for the other site": ssh pe1 ip route show 10.0.2.0/24

@@ -1,8 +1,8 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* A cnt image given as bulk/<image>.tar.gz when bulk/<image>/ is absent. */
 /* Extracted once into bulk/<image>_targz, shared by every net; the cnt is */
 /* created on that directory. Never persistent, by its name. The tree stays */
-/* what the tar.gz holds: its modes are the image's (tar -p), so they do */
+/* what the tar.gz holds: its modes are the image's (untar.c), so they do */
 /* not protect it; suid_power mounts it read only under the overlay. */
 /* Top writable: a plain rm -rf removes it. */
 #define _XOPEN_SOURCE 700
@@ -17,21 +17,23 @@
 #include <dirent.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 
 #include "io_clownix.h"
 #include "rpc_clownix.h"
-#include "pthexec.h"
 #include "cfg_store.h"
 #include "pid_clone.h"
 #include "uml_clownix_switch.h"
 #include "targz.h"
+#include "untar.h"
 
 #define TARGZ_SUFFIX "_targz"
-/* Marker at the top of an extracted tree; a tree without the current one is
-   redone. 4: trees of 3 can lack their setuid bits. */
-#define TARGZ_MARKER ".cloonix_targz_4"
+/* Marker at the top of an extracted tree, holding the size and mtime of the
+   tar.gz extracted; a tree without it, or naming another tar.gz, is redone.
+   4: trees of 3 can lack their setuid bits. 5: a replaced tar.gz was not
+   extracted again. */
+#define TARGZ_MARKER ".cloonix_targz_5"
 
 typedef struct t_pending
 {
@@ -93,7 +95,7 @@ static char *targz_bulk(char *image)
   char *cand[2];
   int i, nb = 1;
   cand[0] = cfg_get_bulk();
-  if (get_running_in_crun())
+  if (get_running_in_toy())
     cand[nb++] = cfg_get_bulk_host();
   for (i=0; i<nb; i++)
     {
@@ -113,16 +115,17 @@ static char *targz_bulk(char *image)
   return NULL;
 }
 
-/* The directory of the image, in whichever bulk, has no write bit for its */
-/* owner: a tree chmoded read only by its owner is not persistent. */
-static int dir_read_only(char *image, char *found)
+/* Why the directory of the image, in whichever bulk, is not persistent: a */
+/* tree chmoded read only by its owner, a disk mounted read only; or NULL. */
+static char *dir_read_only(char *image, char *found)
 {
   struct stat sb;
+  struct statvfs disk;
   char path[MAX_PATH_LEN];
   char *cand[2];
   int i, nb = 1;
   cand[0] = cfg_get_bulk();
-  if (get_running_in_crun())
+  if (get_running_in_toy())
     cand[nb++] = cfg_get_bulk_host();
   for (i=0; i<nb; i++)
     {
@@ -130,10 +133,14 @@ static int dir_read_only(char *image, char *found)
     if ((stat(path, &sb) == 0) && S_ISDIR(sb.st_mode))
       {
       strncpy(found, path, MAX_PATH_LEN-1);
-      return ((sb.st_mode & S_IWUSR) == 0);
+      if ((sb.st_mode & S_IWUSR) == 0)
+        return "no write bit for its owner";
+      if ((!statvfs(path, &disk)) && (disk.f_flag & ST_RDONLY))
+        return "Read-only file system";
+      return NULL;
       }
     }
-  return 0;
+  return NULL;
 }
 
 static int rw_dir_cb(const char *path, const struct stat *sb, int flag,
@@ -144,21 +151,34 @@ static int rw_dir_cb(const char *path, const struct stat *sb, int flag,
   return 0;
 }
 
+/* the entries a rm_tree left, the first named */
+static int g_rm_nb, g_rm_err;
+static char g_rm_first[MAX_PATH_LEN];
+
 static int rm_cb(const char *path, const struct stat *sb, int flag,
                  struct FTW *ftw)
 {
-  if (flag == FTW_DP)
-    rmdir(path);
-  else if (flag != FTW_D)
-    unlink(path);
+  if ((flag == FTW_DP) ? rmdir(path) : ((flag != FTW_D) && unlink(path)))
+    {
+    if (!g_rm_nb++)
+      {
+      snprintf(g_rm_first, MAX_PATH_LEN, "%s", path);
+      g_rm_err = errno;
+      }
+    }
   return 0;
 }
 
-/* Directories without a write bit are made writable first. */
+/* Directories without a write bit are made writable first; a failed chmod
+   shows as the entries left. */
 static void rm_tree(char *path)
 {
+  g_rm_nb = 0;
   nftw(path, rw_dir_cb, 16, FTW_PHYS);
   nftw(path, rm_cb, 16, FTW_DEPTH|FTW_PHYS);
+  if (g_rm_nb)
+    KERR("WARNING %s: %d entries not erased, the first %s: %s", path,
+         g_rm_nb, g_rm_first, strerror(g_rm_err));
 }
 
 /* A tree a container stands on: another mount of its device whose root is
@@ -211,7 +231,7 @@ static void retired_cleanup(char *bulk, char *image)
   DIR *d = opendir(bulk);
   if (d == NULL)
     {
-    KERR("ERROR %s: %s", bulk, strerror(errno));
+    KERR("ERROR opendir of %s: %s", bulk, strerror(errno));
     return;
     }
   snprintf(prefix, MAX_PATH_LEN-1, ".%s%s.", image, TARGZ_SUFFIX);
@@ -229,41 +249,77 @@ static void retired_cleanup(char *bulk, char *image)
   closedir(d);
 }
 
-static int tree_is_current(char *dir)
+/* What the marker holds for this tar.gz. */
+static int targz_ident(char *targz, char *ident, int len)
 {
-  char marker[MAX_PATH_LEN];
   struct stat sb;
-  if (!is_dir(dir))
-    return 0;
-  snprintf(marker, MAX_PATH_LEN-1, "%s/%s", dir, TARGZ_MARKER);
-  return (stat(marker, &sb) == 0);
+  if (stat(targz, &sb))
+    return -1;
+  snprintf(ident, len, "%lld %lld.%09ld\n", (long long) sb.st_size,
+           (long long) sb.st_mtim.tv_sec, (long) sb.st_mtim.tv_nsec);
+  return 0;
 }
 
-static int run_tar(char *targz, char *dir, char *log)
+static int tree_is_current(char *dir, char *targz)
 {
-  int status, fd;
-  pid_t pid = fork();
-  if (pid < 0)
+  char marker[MAX_PATH_LEN], want[MAX_NAME_LEN], got[MAX_NAME_LEN];
+  FILE *fp;
+  int current = 0;
+  if ((!is_dir(dir)) || targz_ident(targz, want, MAX_NAME_LEN))
+    return 0;
+  snprintf(marker, MAX_PATH_LEN-1, "%s/%s", dir, TARGZ_MARKER);
+  fp = fopen(marker, "r");
+  if (fp)
     {
-    KERR("ERROR %s: fork: %s", targz, strerror(errno));
-    return -1;
+    memset(got, 0, MAX_NAME_LEN);
+    current = ((fgets(got, MAX_NAME_LEN, fp) != NULL) && (!strcmp(got, want)));
+    fclose(fp);
     }
-  if (pid == 0)
+  return current;
+}
+
+/* What was wrong is for the client too: left in why, read by why_of(), once
+   what was extracted is erased, the disk may be full. */
+static int extract(char *targz, char *dir, char *why)
+{
+  char said[MAX_PATH_LEN];
+  FILE *fp;
+  if (untar(targz, dir, said, sizeof(said)) == 0)
     {
-    fd = open(log, O_WRONLY|O_CREAT|O_TRUNC, 0644);
-    if (fd >= 0)
-      {
-      dup2(fd, 2);
-      close(fd);
-      }
-    execl(pthexec_tar_bin(), pthexec_tar_bin(),
-          "--use-compress-program", pthexec_gzip_bin(),
-          "--no-same-owner", "-p", "-xf", targz, "-C", dir, (char *) NULL);
-    _exit(127);
+    if (said[0])
+      KERR("WARNING %s: %s", targz, said);
+    return 0;
     }
-  if (waitpid(pid, &status, 0) != pid)
-    return -1;
-  return (WIFEXITED(status) && (WEXITSTATUS(status) == 0)) ? 0 : -1;
+  KERR("ERROR %s: %s", targz, said);
+  rm_tree(dir);
+  fp = fopen(why, "w");
+  if (fp)
+    {
+    fprintf(fp, "%s", said);
+    fclose(fp);
+    }
+  return -1;
+}
+
+static void why_path(t_job *job, char *why)
+{
+  snprintf(why, MAX_PATH_LEN-1, "%s/.%s%s.%d.why", job->bulk, job->image,
+           TARGZ_SUFFIX, host_uid());
+}
+
+static void why_of(t_job *job, char *said, int len)
+{
+  char why[MAX_PATH_LEN];
+  FILE *fp;
+  why_path(job, why);
+  fp = fopen(why, "r");
+  if ((!fp) || !fgets(said, len, fp))
+    snprintf(said, len, "the reason is in the syslog of the net");
+  if (fp)
+    {
+    fclose(fp);
+    unlink(why);
+    }
 }
 
 /* In the clone. The lock serialises every net of the machine on one tar. */
@@ -271,9 +327,10 @@ static int extract_clone(void *data)
 {
   t_job *job = (t_job *) data;
   char targz[MAX_PATH_LEN], dir[MAX_PATH_LEN], tmp[MAX_PATH_LEN];
-  char lock[MAX_PATH_LEN], log[MAX_PATH_LEN], marker[MAX_PATH_LEN];
-  char old[MAX_PATH_LEN];
-  int fd, fd_marker, result = -1;
+  char lock[MAX_PATH_LEN], why[MAX_PATH_LEN], marker[MAX_PATH_LEN];
+  char old[MAX_PATH_LEN], ident[MAX_NAME_LEN];
+  struct stat sb;
+  int fd, fd_marker, len, result = -1;
   snprintf(targz, MAX_PATH_LEN-1, "%s/%s.tar.gz", job->bulk, job->image);
   snprintf(dir, MAX_PATH_LEN-1, "%s/%s%s", job->bulk, job->image,
            TARGZ_SUFFIX);
@@ -282,10 +339,16 @@ static int extract_clone(void *data)
            TARGZ_SUFFIX, host_uid());
   snprintf(lock, MAX_PATH_LEN-1, "%s/.%s%s.lock", job->bulk, job->image,
            TARGZ_SUFFIX);
-  snprintf(log, MAX_PATH_LEN-1, "%s.%d.log", dir, host_uid());
+  why_path(job, why);
+  /* 0666 by the user who made it, another one cannot change it; one who
+     cannot write it locks it read only */
   fd = open(lock, O_RDWR|O_CREAT, 0666);
   if (fd >= 0)
-    chmod(lock, 0666);
+    {
+    if ((!fstat(fd, &sb)) && (sb.st_uid == getuid()) && fchmod(fd, 0666))
+      KERR("WARNING %s: chmod 0666: %s, another user cannot take it", lock,
+           strerror(errno));
+    }
   else
     fd = open(lock, O_RDONLY);
   if ((fd < 0) || (flock(fd, LOCK_EX)))
@@ -296,7 +359,7 @@ static int extract_clone(void *data)
     return -1;
     }
   retired_cleanup(job->bulk, job->image);
-  if (tree_is_current(dir))
+  if (tree_is_current(dir, targz))
     result = 0;
   else
     {
@@ -319,26 +382,24 @@ static int extract_clone(void *data)
       rm_tree(dir);
       }
     rm_tree(tmp);
-    if (mkdir(tmp, 0755))
-      result = -1;
-    else if (run_tar(targz, tmp, log))
-      rm_tree(tmp);
-    else
+    /* Taken before: a tar.gz replaced meanwhile is redone at next add. */
+    if (targz_ident(targz, ident, MAX_NAME_LEN))
+      KERR("ERROR image %s: %s", targz, strerror(errno));
+    else if (mkdir(tmp, 0755) || chmod(tmp, 0755))
+      KERR("ERROR %s: cannot be made to extract %s in: %s", tmp, targz,
+           strerror(errno));
+    else if (!extract(targz, tmp, why))
       {
-      /* tar -p gave the top the mode of "./" in the archive. */
-      chmod(tmp, 0755);
       snprintf(marker, MAX_PATH_LEN-1, "%s/%s", tmp, TARGZ_MARKER);
       fd_marker = open(marker, O_WRONLY|O_CREAT|O_TRUNC, 0644);
-      if (fd_marker >= 0)
-        close(fd_marker);
-      else
+      len = strlen(ident);
+      if ((fd_marker < 0) || (write(fd_marker, ident, len) != len))
         KERR("ERROR %s: %s, the tree will be extracted at every add",
              marker, strerror(errno));
+      if (fd_marker >= 0)
+        close(fd_marker);
       if (rename(tmp, dir) == 0)
-        {
-        unlink(log);
         result = 0;
-        }
       else
         {
         KERR("ERROR %s: could not be put in place: %s (a tree of another "
@@ -356,18 +417,16 @@ static void extract_death(void *data, int status, char *nm)
 {
   t_job *job = (t_job *) data, *cur, *prev = NULL;
   t_pending *p, *next;
-  char err[MAX_PATH_LEN];
+  char err[2*MAX_PATH_LEN], said[MAX_PATH_LEN];
   for (cur = g_head; cur && (cur != job); prev = cur, cur = cur->next);
   if (cur == NULL)
-    KOUT("ERROR targz job %s", job->image);
+    KOUT("ERROR targz job %s ended, not in the job list", job->image);
   if (prev)
     prev->next = job->next;
   else
     g_head = job->next;
   if (status)
-    KERR("ERROR %s/%s.tar.gz: extraction failed, see %s/%s%s.%d.log",
-         job->bulk, job->image, job->bulk, job->image, TARGZ_SUFFIX,
-         host_uid());
+    why_of(job, said, sizeof(said));
   for (p = job->head; p; p = next)
     {
     next = p->next;
@@ -375,11 +434,8 @@ static void extract_death(void *data, int status, char *nm)
       KERR("WARNING %s: client gone during the extraction", p->cnt.name);
     else if (status)
       {
-      snprintf(err, MAX_PATH_LEN-1,
-               "%s.tar.gz could not be extracted into %s/%s%s, "
-               "see %s/%s%s.%d.log", job->image, job->bulk, job->image,
-               TARGZ_SUFFIX, job->bulk, job->image, TARGZ_SUFFIX, host_uid());
-      KERR("ERROR %s", err);
+      snprintf(err, sizeof(err), "%s/%s.tar.gz could not be extracted: %s",
+               job->bulk, job->image, said);
       send_status_ko(p->llid, p->tid, err);
       }
     else
@@ -406,8 +462,8 @@ static void park(t_job *job, int llid, int tid, t_topo_cnt *cnt)
 
 int targz_resolve(int llid, int tid, t_topo_cnt *cnt, char *err)
 {
-  char dir[MAX_PATH_LEN];
-  char *bulk;
+  char dir[MAX_PATH_LEN], targz[MAX_PATH_LEN];
+  char *bulk, *why;
   t_job *job;
   if (ends_with(cnt->image, TARGZ_SUFFIX))
     {
@@ -423,11 +479,10 @@ int targz_resolve(int llid, int tid, t_topo_cnt *cnt, char *err)
   bulk = targz_bulk(cnt->image);
   if (bulk == NULL)
     {
-    if (cnt->is_persistent && dir_read_only(cnt->image, dir))
+    if (cnt->is_persistent && (why = dir_read_only(cnt->image, dir)))
       {
-      snprintf(err, MAX_PATH_LEN-1, "%s is read only, no write bit for its "
-               "owner on %s: --persistent needs a writable directory",
-               cnt->image, dir);
+      snprintf(err, MAX_PATH_LEN-1, "%s is read only, %s on %s: --persistent "
+               "needs a writable directory", cnt->image, why, dir);
       return -1;
       }
     return 0;
@@ -440,7 +495,8 @@ int targz_resolve(int llid, int tid, t_topo_cnt *cnt, char *err)
     return -1;
     }
   snprintf(dir, MAX_PATH_LEN-1, "%s/%s%s", bulk, cnt->image, TARGZ_SUFFIX);
-  if (tree_is_current(dir))
+  snprintf(targz, MAX_PATH_LEN-1, "%s/%s.tar.gz", bulk, cnt->image);
+  if (tree_is_current(dir, targz))
     {
     /* image is MAX_PATH_LEN: the room left, never a negative turned huge. */
     if (strlen(cnt->image) + strlen(TARGZ_SUFFIX) < MAX_PATH_LEN)
@@ -459,16 +515,55 @@ int targz_resolve(int llid, int tid, t_topo_cnt *cnt, char *err)
     strncpy(job->bulk, bulk, MAX_PATH_LEN-1);
     job->next = g_head;
     g_head = job;
-    pid_clone_launch(extract_clone, extract_death, NULL, (void *) job,
-                     (void *) job, NULL, cnt->name, -1, 1);
+    pid_clone_launch(extract_clone, extract_death, job, job, cnt->name);
     }
   park(job, llid, tid, cnt);
   return 1;
 }
 
+/* The adds of that name that wait for their image, or all by NULL, are
+   refused, deleted before they are made: their number. */
+int targz_forget(char *name)
+{
+  t_job *job;
+  t_pending **at, *p;
+  int nb = 0;
+  for (job = g_head; job; job = job->next)
+    for (at = &(job->head); (p = *at) != NULL; )
+      {
+      if (name && strcmp(name, p->cnt.name))
+        {
+        at = &(p->next);
+        continue;
+        }
+      KERR("WARNING %s: deleted, its create refused", p->cnt.name);
+      if (msg_exist_channel(p->llid))
+        send_status_ko(p->llid, p->tid, "deleted");
+      *at = p->next;
+      clownix_free(p, __FUNCTION__);
+      nb += 1;
+      }
+  return nb;
+}
+
 int targz_is_extracted_name(char *name)
 {
   return ends_with(name, TARGZ_SUFFIX);
+}
+
+/* The length of the name an add takes: no _targz when its archive is there. */
+int targz_name_len(char *image)
+{
+  char name[MAX_PATH_LEN];
+  int len = strlen(image);
+  if (ends_with(image, TARGZ_SUFFIX))
+    {
+    snprintf(name, MAX_PATH_LEN-1, "%.*s",
+             (int) (len - strlen(TARGZ_SUFFIX)), image);
+    if (targz_bulk(name))
+      len -= strlen(TARGZ_SUFFIX);
+    }
+  return len;
 }
 
 void targz_init(void)

@@ -1,0 +1,27 @@
+# subs_load - the sub tests that top_testitall.sh plays in phase 7.1 while the
+# net fido takes every cpu of the machine (load.py): those where things cross,
+# whose waits are on a state, no measure of a speed. One name a line, in the
+# order they run, the most useful first: those past LOADED_SECS are not played.
+sub_page_monkey.py
+sub_kvm_disks.py
+sub_newcomer.py
+sub_cli_monkey.py
+sub_lab_random.py
+sub_many_at_once.py
+sub_kvm_crash_reboot.py
+sub_cntwifi.py
+sub_wifi_neighbour.py
+sub_daemon_lost.py
+sub_accidents.py
+sub_neighbour.py
+sub_del_in_flight.py
+sub_teardown_order.py
+sub_c2c_order.py
+sub_c2c_peer.py
+sub_net_stop.py
+sub_snf_cut.py
+sub_sniff_at_ok.py
+sub_web_consoles.py
+sub_apply.py
+sub_kvm_persistent.py
+sub_airchurn.py

@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#define _GNU_SOURCE
 #include "config.h"
 #include "ftypes-int.h"
 
@@ -14,7 +13,6 @@
 #include <stdlib.h>
 #include <math.h>
 
-#include <epan/prefs.h>
 #include <epan/to_str.h>
 #include <wsutil/time_util.h>
 #include <wsutil/ws_strptime.h>
@@ -450,9 +448,7 @@ absolute_val_to_repr(wmem_allocator_t *scope, const fvalue_t *fv, ftrepr_t rtype
 	 * ISO 8601 when generating a filter, although filters do support
 	 * the older format.
 	 */
-	if (prefs.display_abs_time_ascii != ABS_TIME_ASCII_ALWAYS) {
-		flags |= ABS_TIME_TO_STR_ISO8601;
-	}
+	flags |= ABS_TIME_TO_STR_ISO8601;
 
 	if (field_display == BASE_NONE)
 		field_display = ABSOLUTE_TIME_LOCAL;
@@ -749,37 +745,3 @@ ftype_register_time(void)
 	ftype_register(FT_RELATIVE_TIME, &reltime_type);
 }
 
-void
-ftype_register_pseudofields_time(int proto)
-{
-	static int hf_ft_rel_time;
-	static int hf_ft_abs_time;
-
-	static hf_register_info hf_ftypes[] = {
-		{ &hf_ft_abs_time,
-		    { "FT_ABSOLUTE_TIME", "_ws.ftypes.abs_time",
-			FT_ABSOLUTE_TIME, ABSOLUTE_TIME_UTC, NULL, 0x00,
-			NULL, HFILL }
-		},
-		{ &hf_ft_rel_time,
-		    { "FT_RELATIVE_TIME", "_ws.ftypes.rel_time",
-			FT_RELATIVE_TIME, BASE_NONE, NULL, 0x00,
-			NULL, HFILL }
-		},
-	};
-
-	proto_register_field_array(proto, hf_ftypes, array_length(hf_ftypes));
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

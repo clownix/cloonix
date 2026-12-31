@@ -23,15 +23,11 @@
 #include <stdlib.h>
 
 #include <epan/packet.h>
-#include <epan/prefs.h>
 #include <epan/expert.h>
 #include <epan/in_cksum.h>
-#include <epan/sequence_analysis.h>
 #include <epan/to_str.h>
 #include <epan/conversation.h>
-#include <epan/tap.h>
 #include <epan/ipproto.h>
-#include <epan/capture_dissectors.h>
 #include <epan/proto_data.h>
 #include <epan/afn.h>
 #include <epan/tfs.h>
@@ -45,7 +41,6 @@ void proto_register_icmp(void);
 void proto_reg_handoff_icmp(void);
 
 static heur_dissector_list_t icmp_heur_subdissector_list;
-static int icmp_tap;
 
 /* Conversation related data */
 static int hf_icmp_resp_in;
@@ -442,42 +437,6 @@ static const value_string interface_role_str[] = {
 
 
 /* whenever a ICMP packet is seen by the tap listener */
-/* Add a new frame into the graph */
-static tap_packet_status
-icmp_seq_analysis_packet( void *ptr, packet_info *pinfo, epan_dissect_t *edt , const void *dummy , tap_flags_t flags )
-{
-	seq_analysis_info_t *sainfo = (seq_analysis_info_t *) ptr;
-	seq_analysis_item_t *sai = sequence_analysis_create_sai_with_addresses(pinfo, sainfo);
-
-	if (!sai)
-		return TAP_PACKET_DONT_REDRAW;
-
-	sai->frame_number = pinfo->num;
-
-	sequence_analysis_use_color_filter(pinfo, sai);
-
-	sai->port_src=pinfo->srcport;
-	sai->port_dst=pinfo->destport;
-
-	sequence_analysis_use_col_info_as_label_comment(pinfo, sai);
-
-	if (pinfo->ptype == PT_NONE) {
-		icmp_info_t *p_icmp_info = (icmp_info_t *)p_get_proto_data(wmem_file_scope(), pinfo, proto_icmp, 0);
-
-		if (p_icmp_info != NULL) {
-			sai->port_src = 0;
-			sai->port_dst = p_icmp_info->type * 256 + p_icmp_info->code;
-		}
-	}
-
-	sai->line_style = 1;
-	sai->conv_num = 0;
-	sai->display = true;
-
-	g_queue_push_tail(sainfo->items, sai);
-
-	return TAP_PACKET_REDRAW;
-}
 
 static conversation_t *_find_or_create_conversation(packet_info * pinfo)
 {
@@ -1467,12 +1426,6 @@ get_best_guess_mstimeofday(tvbuff_t * tvb, int offset, uint32_t comp_ts)
 	return le_ts;
 }				/* get_best_guess_mstimeofday() */
 
-static bool
-capture_icmp(const unsigned char *pd , int offset , int len , capture_packet_info_t *cpinfo, const union wtap_pseudo_header *pseudo_header )
-{
-	capture_dissector_increment_count(cpinfo, proto_icmp);
-	return true;
-}
 
 /*
  * RFC 792 for basic ICMP.
@@ -1803,12 +1756,10 @@ dissect_icmp(tvbuff_t * tvb, packet_info * pinfo, proto_tree * tree, void* data)
 				if (conv_key[0] == 0xffff) {
 					conv_key[0] = 0;
 				}
-				if (pinfo->flags.in_gre_pkt && prefs.strict_conversation_tracking_heuristics)
-					conv_key[0] |= 0x00010000;	/* set a bit for "in GRE" */
 				conv_key[1] =
 				    ((uint32_t) tvb_get_ntohs(tvb, 4) << 16) |
 				     tvb_get_ntohs(tvb, 6);
-				conv_key[2] = prefs.strict_conversation_tracking_heuristics ? pinfo->vlan_id : 0;
+				conv_key[2] = 0;
 				trans =
 				    transaction_end(pinfo, icmp_tree,
 						    conv_key);
@@ -1822,13 +1773,10 @@ dissect_icmp(tvbuff_t * tvb, packet_info * pinfo, proto_tree * tree, void* data)
 				conv_key[0] =
 				    ip_checksum((uint8_t *) & tmp,
 						sizeof(tmp));
-				if (pinfo->flags.in_gre_pkt && prefs.strict_conversation_tracking_heuristics) {
-					conv_key[0] |= 0x00010000;	/* set a bit for "in GRE" */
-				}
 				conv_key[1] =
 				    ((uint32_t) tvb_get_ntohs(tvb, 4) << 16) |
 				     tvb_get_ntohs(tvb, 6);
-				conv_key[2] = prefs.strict_conversation_tracking_heuristics ? pinfo->vlan_id : 0;
+				conv_key[2] = 0;
 				trans =
 				    transaction_start(pinfo, icmp_tree,
 						      conv_key);
@@ -1932,9 +1880,6 @@ dissect_icmp(tvbuff_t * tvb, packet_info * pinfo, proto_tree * tree, void* data)
 		p_add_proto_data(wmem_file_scope(), pinfo, proto_icmp, 0, p_icmp_info);
 	}
 
-	if (trans) {
-		tap_queue_packet(icmp_tap, pinfo, trans);
-	}
 
 	return tvb_reported_length(tvb);
 }
@@ -1973,22 +1918,22 @@ void proto_register_icmp(void)
 		{&hf_icmp_ident,
 		 {"Identifier (BE)", "icmp.ident", FT_UINT16, BASE_DEC_HEX,
 		  NULL, 0x0,
-		  "Identifier (big endian representation)", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_ident_le,
 		 {"Identifier (LE)", "icmp.ident_le", FT_UINT16, BASE_DEC_HEX,
 		  NULL, 0x0,
-		  "Identifier (little endian representation)", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_seq_num,
 		 {"Sequence Number (BE)", "icmp.seq", FT_UINT16,
 		  BASE_DEC_HEX, NULL, 0x0,
-		  "Sequence Number (big endian representation)", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_seq_num_le,
 		 {"Sequence Number (LE)", "icmp.seq_le", FT_UINT16,
 		  BASE_DEC_HEX, NULL,
-		  0x0, "Sequence Number (little endian representation)",
+		  0x0, NULL,
 		  HFILL}},
 
 		{&hf_icmp_mtu,
@@ -2084,49 +2029,49 @@ void proto_register_icmp(void)
 		{&hf_icmp_mip_r,
 		 {"Registration Required", "icmp.mip.r", FT_BOOLEAN, 16,
 		  NULL, 0x8000,
-		  "Registration with this FA is required", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_b,
 		 {"Busy", "icmp.mip.b", FT_BOOLEAN, 16, NULL, 0x4000,
-		  "This FA will not accept requests at this time", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_h,
 		 {"Home Agent", "icmp.mip.h", FT_BOOLEAN, 16, NULL, 0x2000,
-		  "Home Agent Services Offered", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_f,
 		 {"Foreign Agent", "icmp.mip.f", FT_BOOLEAN, 16, NULL,
 		  0x1000,
-		  "Foreign Agent Services Offered", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_m,
 		 {"Minimal Encapsulation", "icmp.mip.m", FT_BOOLEAN, 16,
 		  NULL, 0x0800,
-		  "Minimal encapsulation tunneled datagram support",
+		  NULL,
 		  HFILL}},
 
 		{&hf_icmp_mip_g,
 		 {"GRE", "icmp.mip.g", FT_BOOLEAN, 16, NULL, 0x0400,
-		  "GRE encapsulated tunneled datagram support", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_v,
 		 {"VJ Comp", "icmp.mip.v", FT_BOOLEAN, 16, NULL, 0x0200,
-		  "Van Jacobson Header Compression Support", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_rt,
 		 {"Reverse tunneling", "icmp.mip.rt", FT_BOOLEAN, 16, NULL,
 		  0x0100,
-		  "Reverse tunneling support", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_u,
 		 {"UDP tunneling", "icmp.mip.u", FT_BOOLEAN, 16, NULL,
 		  0x0080,
-		  "UDP tunneling support", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_x,
 		 {"Revocation support", "icmp.mip.x", FT_BOOLEAN, 16, NULL,
 		  0x0040,
-		  "Registration revocation support", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_mip_reserved,
 		 {"Reserved", "icmp.mip.reserved", FT_UINT16, BASE_HEX,
@@ -2220,50 +2165,50 @@ void proto_register_icmp(void)
 		{&hf_icmp_resp_in,
 		 {"Response frame", "icmp.resp_in", FT_FRAMENUM, BASE_NONE,
 		  FRAMENUM_TYPE(FT_FRAMENUM_RESPONSE), 0x0,
-		  "The frame number of the corresponding response",
+		  NULL,
 		  HFILL}},
 
 		{&hf_icmp_no_resp,
 		 {"No response seen", "icmp.no_resp", FT_NONE, BASE_NONE,
 		  NULL, 0x0,
-		  "No corresponding response frame was seen",
+		  NULL,
 		  HFILL}},
 
 		{&hf_icmp_resp_to,
 		 {"Request frame", "icmp.resp_to", FT_FRAMENUM, BASE_NONE,
 		  FRAMENUM_TYPE(FT_FRAMENUM_REQUEST), 0x0,
-		  "The frame number of the corresponding request", HFILL}},
+		  NULL, HFILL}},
 
 		{&hf_icmp_resptime,
 		 {"Response time", "icmp.resptime", FT_DOUBLE, BASE_NONE,
 		  NULL, 0x0,
-		  "The time between the request and the response, in ms.",
+		  NULL,
 		  HFILL}},
 
 		{&hf_icmp_data_time,
 		 {"Timestamp from icmp data", "icmp.data_time",
 		  FT_ABSOLUTE_TIME,
 		  ABSOLUTE_TIME_LOCAL, NULL, 0x0,
-		  "The timestamp in the first 8 or 16 bytes of the icmp data",
+		  NULL,
 		  HFILL}},
 
 		{&hf_icmp_data_time_relative,
 		 {"Timestamp from icmp data (relative)",
 		  "icmp.data_time_relative",
 		  FT_RELATIVE_TIME, BASE_NONE, NULL, 0x0,
-		  "The timestamp of the packet, relative to the timestamp in the first 8 or 16 bytes of the icmp data",
+		  NULL,
 		  HFILL}},
 
 		{&hf_icmp_length,
 		 {"Length", "icmp.length", FT_UINT8,
 		  BASE_DEC, NULL,
 		  0x0,
-		  "The length of the original datagram", HFILL}},
+		  NULL, HFILL}},
 		{&hf_icmp_length_original_datagram,
 		 {"Length of original datagram", "icmp.length.original_datagram", FT_UINT8,
 		  BASE_DEC, NULL,
 		  0x0,
-		  "The length of the original datagram (length * 4)", HFILL}},
+		  NULL, HFILL}},
 		{&hf_icmp_int_info_role,
 		 {"Interface Role", "icmp.int_info.role",
 		  FT_UINT8, BASE_DEC, VALS(interface_role_str),
@@ -2276,7 +2221,7 @@ void proto_register_icmp(void)
 		{&hf_icmp_int_info_ifindex,
 		 {"ifIndex", "icmp.int_info.ifindex", FT_BOOLEAN, 8, NULL,
 		  INT_INFO_IFINDEX,
-		  "True: ifIndex of the interface included; False: ifIndex of the interface not included",
+		  NULL,
 		  HFILL}},
 		{&hf_icmp_int_info_ipaddr,
 		 {"IP Address", "icmp.int_info.ipaddr", FT_BOOLEAN, 8,
@@ -2302,7 +2247,7 @@ void proto_register_icmp(void)
 		 {"Address Family Identifier", "icmp.int_info.afi",
 		  FT_UINT16, BASE_DEC,
 		  NULL, 0x0,
-		  "Address Family of the interface address", HFILL}},
+		  NULL, HFILL}},
 		{&hf_icmp_int_info_ipv4,
 		 {"Source", "icmp.int_info.ipv4", FT_IPv4, BASE_NONE, NULL,
 		  0x0,
@@ -2373,7 +2318,7 @@ void proto_register_icmp(void)
 		{&hf_icmp_int_ident_afi,
 		 {"Address Family Identifier", "icmp.int_ident.afi", FT_UINT16,
 		  BASE_DEC, VALS(afn_vals), 0x0,
-		  "Address Family of the interface address", HFILL}},
+		  NULL, HFILL}},
 		{&hf_icmp_int_ident_addr_length,
 		 {"Address Length", "icmp.int_ident.addr_length", FT_UINT8,
 		  BASE_DEC, NULL, 0x0,
@@ -2418,7 +2363,6 @@ void proto_register_icmp(void)
 		{ &ei_icmp_ext_checksum, { "icmp.ext.checksum_bad", PI_CHECKSUM, PI_WARN, "Bad checksum", EXPFILL }},
 	};
 
-	module_t *icmp_module;
 	expert_module_t* expert_icmp;
 
 	proto_icmp =
@@ -2429,23 +2373,13 @@ void proto_register_icmp(void)
 	expert_register_field_array(expert_icmp, ei, array_length(ei));
 	proto_register_subtree_array(ett, array_length(ett));
 
-	icmp_module = prefs_register_protocol(proto_icmp, NULL);
-
-	prefs_register_bool_preference(icmp_module, "favor_icmp_mpls",
-				       "Favor ICMP extensions for MPLS",
-				       "Whether the 128th and following bytes of the ICMP payload should be decoded as MPLS extensions or as a portion of the original packet",
-				       &favor_icmp_mpls_ext);
-
-	register_seq_analysis("icmp", "ICMP Flows", proto_icmp, NULL, TL_REQUIRES_COLUMNS, icmp_seq_analysis_packet);
 	icmp_handle = register_dissector("icmp", dissect_icmp, proto_icmp);
 	icmp_heur_subdissector_list = register_heur_dissector_list_with_description("icmp", "ICMP Echo payload", proto_icmp);
 	register_dissector("icmp_extension", dissect_icmp_extension, proto_icmp);
-	icmp_tap = register_tap("icmp");
 }
 
 void proto_reg_handoff_icmp(void)
 {
-	capture_dissector_handle_t icmp_cap_handle;
 
 	/*
 	 * Get handle for the IP dissector.
@@ -2453,19 +2387,4 @@ void proto_reg_handoff_icmp(void)
 	ip_handle = find_dissector_add_dependency("ip", proto_icmp);
 
 	dissector_add_uint("ip.proto", IP_PROTO_ICMP, icmp_handle);
-	icmp_cap_handle = create_capture_dissector_handle(capture_icmp, proto_icmp);
-	capture_dissector_add_uint("ip.proto", IP_PROTO_ICMP, icmp_cap_handle);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

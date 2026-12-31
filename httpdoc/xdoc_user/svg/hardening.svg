@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 280" width="900" height="280" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+</style>
+<rect width="900" height="280" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">Seven steps after the install, for a machine others reach</text>
+<rect class="acc" x="16" y="180" width="115" height="60" rx="6"/>
+<circle cx="73" cy="180" r="12" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="73" y="184" text-anchor="middle" class="w">1</text>
+<text x="73" y="214" text-anchor="middle" class="b" style="font-size:11px">passwords</text>
+<text x="73" y="230" text-anchor="middle" class="ms" style="font-size:9.5px">cloonix.cfg</text>
+<rect class="box" x="141" y="166" width="115" height="74" rx="6"/>
+<circle cx="198" cy="166" r="12" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="198" y="170" text-anchor="middle" class="w">2</text>
+<text x="198" y="200" text-anchor="middle" class="b" style="font-size:11px">a group</text>
+<text x="198" y="216" text-anchor="middle" class="ms" style="font-size:9.5px">cloonix</text>
+<rect class="box" x="266" y="152" width="115" height="88" rx="6"/>
+<circle cx="323" cy="152" r="12" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="323" y="156" text-anchor="middle" class="w">3</text>
+<text x="323" y="186" text-anchor="middle" class="b" style="font-size:11px">limit the cfg</text>
+<text x="323" y="202" text-anchor="middle" class="ms" style="font-size:9.5px">and the key</text>
+<rect class="box" x="391" y="138" width="115" height="102" rx="6"/>
+<circle cx="448" cy="138" r="12" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="448" y="142" text-anchor="middle" class="w">4</text>
+<text x="448" y="172" text-anchor="middle" class="b" style="font-size:11px">bulk 1777</text>
+<text x="448" y="188" text-anchor="middle" class="ms" style="font-size:9.5px">owner removes</text>
+<rect class="box" x="516" y="124" width="115" height="116" rx="6"/>
+<circle cx="573" cy="124" r="12" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="573" y="128" text-anchor="middle" class="w">5</text>
+<text x="573" y="158" text-anchor="middle" class="b" style="font-size:11px">tls only</text>
+<text x="573" y="174" text-anchor="middle" class="ms" style="font-size:9.5px">REQUIRE_TLS=1</text>
+<rect class="box" x="641" y="110" width="115" height="130" rx="6"/>
+<circle cx="698" cy="110" r="12" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="698" y="114" text-anchor="middle" class="w">6</text>
+<text x="698" y="144" text-anchor="middle" class="b" style="font-size:11px">your certificate</text>
+<text x="698" y="160" text-anchor="middle" class="ms" style="font-size:9.5px">cert, key</text>
+<rect class="box" x="766" y="96" width="115" height="144" rx="6"/>
+<circle cx="823" cy="96" r="12" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="823" y="100" text-anchor="middle" class="w">7</text>
+<text x="823" y="130" text-anchor="middle" class="b" style="font-size:11px">the ports</text>
+<text x="823" y="146" text-anchor="middle" class="ms" style="font-size:9.5px">45211, 4444</text>
+<text x="450" y="270" text-anchor="middle" class="s">step one for whoever leaves his own network or runs a guest he does not trust, the others for a shared machine</text>
+</svg>

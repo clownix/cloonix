@@ -81,6 +81,7 @@ Canada, Iliad; one IPv6 network instead of IP plus MPLS.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("vrf",)
 
 PE1, P, PE2 = "pe1", "p", "pe2"
 RED1, BLUE1, RED2, BLUE2 = "red1", "blue1", "red2", "blue2"
@@ -202,7 +203,7 @@ def configure(node):
               frr_conf(node))
 
 def main():
-    opening("vrf")
+    opening(*HOST_MODULES)
     need_kernel(5, 11, "End.DT4, the SRv6 decapsulation into a VRF")
 
     step("act 1: the VPN routes come up, each with a SID")
@@ -285,13 +286,13 @@ def main():
 the network is left up. Things to try:
 
   the SIDs bgp took from the locator:
-    cloonix cli %s ssh pe2 "vtysh -c 'show bgp segment-routing srv6'"
+cloonix cli %s ssh pe2 "vtysh -c 'show bgp segment-routing srv6'"
 
   the SID reachability bgp checks:
-    cloonix cli %s ssh pe1 "vtysh -c 'show bgp nexthop detail'"
+cloonix cli %s ssh pe1 "vtysh -c 'show bgp nexthop detail'"
 
   the packets on the core, IPv6 around IPv4:
-    cloonix cli %s sniff p eth1 --dump "ip6"
+cloonix cli %s sniff p eth1 --dump "ip6"
 """ % (NET, NET, NET))
 
 main()

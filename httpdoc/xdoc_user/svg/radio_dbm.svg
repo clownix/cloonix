@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a_red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d62d45"/></marker>
+</defs>
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.b{font-size:13px;font-weight:bold;fill:#16202a}
+.t{font-size:12px;fill:#16202a}
+.s{font-size:11px;fill:#45525f}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">Power in dBm: from the antenna to the noise</text>
+<defs><linearGradient id="lad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a3fb0"/><stop offset=".35" stop-color="#13915a"/><stop offset=".7" stop-color="#1b63c6"/><stop offset="1" stop-color="#d62d45"/></linearGradient></defs>
+<rect x="120" y="54.0" width="18" height="334.40000000000003" rx="9" fill="url(#lad)"/>
+<path d="M110,60.0 L148,60.0" stroke="#16202a" stroke-width="1.5"/>
+<text x="100" y="64.0" class="b" text-anchor="end" style="font-size:12.5px">30 dBm</text>
+<rect x="160" y="48.0" width="74" height="24" rx="12.0" fill="#f4eafa" stroke="#8a3fb0" stroke-width="1.2"/>
+<text x="197.0" y="64.5" class="t" text-anchor="middle" style="fill:#5e2a79;font-size:11px">1 W</text>
+<text x="246" y="64.0" class="t" style="font-size:12px">a small cell of a phone network, for a street</text>
+<path d="M110,86.0 L148,86.0" stroke="#16202a" stroke-width="1.5"/>
+<text x="100" y="90.0" class="b" text-anchor="end" style="font-size:12.5px">20 dBm</text>
+<rect x="160" y="74.0" width="74" height="24" rx="12.0" fill="#e4f5ec" stroke="#13915a" stroke-width="1.2"/>
+<text x="197.0" y="90.5" class="t" text-anchor="middle" style="fill:#0c6e44;font-size:11px">100 mW</text>
+<text x="246" y="90.0" class="t" style="font-size:12px">a wifi card, an access point</text>
+<path d="M110,138.0 L148,138.0" stroke="#16202a" stroke-width="1.5"/>
+<text x="100" y="142.0" class="b" text-anchor="end" style="font-size:12.5px">0 dBm</text>
+<rect x="160" y="126.0" width="74" height="24" rx="12.0" fill="#eef1f4" stroke="#56626f" stroke-width="1.2"/>
+<text x="197.0" y="142.5" class="t" text-anchor="middle" style="fill:#39424c;font-size:11px">1 mW</text>
+<path d="M110,216.0 L148,216.0" stroke="#16202a" stroke-width="1.5"/>
+<text x="100" y="220.0" class="b" text-anchor="end" style="font-size:12.5px">-30 dBm</text>
+<rect x="160" y="204.0" width="74" height="24" rx="12.0" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.2"/>
+<text x="197.0" y="220.5" class="t" text-anchor="middle" style="fill:#0f3f86;font-size:11px">1 µW</text>
+<text x="246" y="220.0" class="t" style="font-size:12px">a strong signal, next to the access point</text>
+<path d="M110,320.0 L148,320.0" stroke="#16202a" stroke-width="1.5"/>
+<text x="100" y="324.0" class="b" text-anchor="end" style="font-size:12.5px">-70 dBm</text>
+<rect x="160" y="308.0" width="74" height="24" rx="12.0" fill="#e0f5f8" stroke="#0f8fa3" stroke-width="1.2"/>
+<text x="197.0" y="324.5" class="t" text-anchor="middle" style="fill:#0b6676;font-size:11px">0.1 nW</text>
+<text x="246" y="324.0" class="t" style="font-size:12px">a good signal, across a flat</text>
+<path d="M110,382.40000000000003 L148,382.40000000000003" stroke="#16202a" stroke-width="1.5"/>
+<text x="100" y="386.40000000000003" class="b" text-anchor="end" style="font-size:12.5px">-94 dBm</text>
+<text x="246" y="386.40000000000003" class="t" style="font-size:12px">the noise of a wifi receiver: nothing below</text>
+<path d="M 610,86.0 C 680,86.0 680,281.0 610,281.0" stroke="#d62d45" stroke-width="2.2" fill="none" marker-end="url(#a_red)"/>
+<text x="690" y="177.5" class="b" style="fill:#a3182c">75 dB lost</text>
+<text x="690" y="195.5" class="s">20 dBm sent, -55 dBm received</text>
+<path d="M560,281.0 L606,281.0" stroke="#d62d45" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="556" y="285.0" class="m" text-anchor="end" style="font-size:11px">-55 dBm</text>
+<path d="M 560,287.0 L 560,380.40000000000003" stroke="#13915a" stroke-width="2" fill="none"/>
+<path d="M552,287.0 L568,287.0" stroke="#13915a" stroke-width="2"/>
+<path d="M552,380.40000000000003 L568,380.40000000000003" stroke="#13915a" stroke-width="2"/>
+<text x="576" y="335.70000000000005" class="b" style="fill:#0c6e44;font-size:12px">snr 39 dB: every rate gets through</text>
+<text x="450" y="408" class="s" text-anchor="middle">adding 10 dB multiplies by ten, adding 3 dB doubles, a loss in dB is subtracted</text>
+</svg>

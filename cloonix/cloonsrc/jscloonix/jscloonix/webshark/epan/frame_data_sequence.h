@@ -11,9 +11,6 @@
 #ifndef __FRAME_DATA_SEQUENCE_H__
 #define __FRAME_DATA_SEQUENCE_H__
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 typedef struct _frame_data_sequence frame_data_sequence;
 
@@ -28,16 +25,5 @@ typedef struct _frame_data_sequence frame_data_sequence;
  frame_data *frame_data_sequence_find(frame_data_sequence *fds,
     uint32_t num);
 
-/*
- * Free a frame_data_sequence and all the frame_data structures in it.
- */
- void free_frame_data_sequence(frame_data_sequence *fds);
-
- void find_and_mark_frame_depended_upon(void *key, void *value, void *user_data);
-
-
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __FRAME_DATA_SEQUENCE_H__ */

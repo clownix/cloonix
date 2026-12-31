@@ -21,18 +21,15 @@
 
 #include <epan/packet.h>
 #include <epan/conversation.h>
-#include <epan/prefs.h>
 #include <epan/strutil.h>
 #include <epan/reassemble.h>
 #include <epan/proto_data.h>
 
-#include <tap.h>
 
 #include <wsutil/str_util.h>
 
 /* RFC 2821 */
 #define TCP_PORT_SMTP      "25"
-#define TCP_PORT_SSL_SMTP 465
 
 /* RFC 4409 */
 #define TCP_PORT_SUBMISSION 587
@@ -42,7 +39,6 @@ void proto_reg_handoff_smtp(void);
 
 static int proto_smtp;
 
-static int credentials_tap;
 
 static int hf_smtp_req;
 static int hf_smtp_rsp;
@@ -55,7 +51,6 @@ static int hf_smtp_rsp_code;
 static int hf_smtp_rsp_parameter;
 static int hf_smtp_username;
 static int hf_smtp_password;
-static int hf_smtp_username_password;
 static int hf_smtp_eom;
 
 static int hf_smtp_data_fragments;
@@ -75,10 +70,6 @@ static int ett_smtp_cmdresp;
 static int ett_smtp_data_fragment;
 static int ett_smtp_data_fragments;
 
-static bool    smtp_auth_parameter_decoding_enabled;
-/* desegmentation of SMTP command and response lines */
-static bool    smtp_desegment              = true;
-static bool    smtp_data_desegment         = true;
 
 static reassembly_table smtp_data_reassembly_table;
 
@@ -312,19 +303,6 @@ dissect_smtp_data(tvbuff_t *tvb, int offset, proto_tree *smtp_tree)
   }
 }
 
-static void
-dissect_ntlm_auth(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree,
-                  const char *line)
-{
-    tvbuff_t *ntlm_tvb;
-
-    ntlm_tvb = base64_to_tvb(tvb, line);
-    if(tvb_strneql(ntlm_tvb, 0, "NTLMSSP", 7) == 0) {
-      add_new_data_source(pinfo, ntlm_tvb, "NTLMSSP Data");
-      call_dissector(ntlmssp_handle, ntlm_tvb, pinfo, tree);
-    }
-}
-
 
 static int
 dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_tree *smtp_tree, struct smtp_session_state *session_state, struct smtp_proto_data *spd_frame_data, bool first_pdu)
@@ -351,29 +329,21 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
         col_append_str(pinfo->cinfo, COL_INFO, "C: ");
     else
         col_append_str(pinfo->cinfo, COL_INFO, " | ");
-    col_append_str(pinfo->cinfo, COL_INFO, smtp_data_desegment ? "DATA fragment" : "Message Body");
+    col_append_str(pinfo->cinfo, COL_INFO, "DATA fragment");
     col_append_fstr(pinfo->cinfo, COL_INFO, ", %d byte%s", length_remaining,
                       plurality (length_remaining, "", "s"));
 
-    if (smtp_data_desegment) {
-      frag_msg = fragment_add_seq_next(&smtp_data_reassembly_table, tvb, 0,
-                                       pinfo, spd_frame_data->conversation_id, NULL,
-                                       tvb_reported_length(tvb),
-                                       spd_frame_data->more_frags);
-      if (spd_frame_data->more_frags) {
-        /* Show the text lines within this PDU fragment
-         * Calling this on the last fragment would interfere with
-         * process reassembled data below, by changing the layer number.
-         * (We'll display the data anyway as part of the reassembly.)
-         */
-        call_dissector(data_text_lines_handle, tvb, pinfo, smtp_tree);
-      }
-    } else {
-      /*
-       * Message body.
-       * Put its lines into the protocol tree, a line at a time.
+    frag_msg = fragment_add_seq_next(&smtp_data_reassembly_table, tvb, 0,
+                                     pinfo, spd_frame_data->conversation_id, NULL,
+                                     tvb_reported_length(tvb),
+                                     spd_frame_data->more_frags);
+    if (spd_frame_data->more_frags) {
+      /* Show the text lines within this PDU fragment
+       * Calling this on the last fragment would interfere with
+       * process reassembled data below, by changing the layer number.
+       * (We'll display the data anyway as part of the reassembly.)
        */
-      dissect_smtp_data(tvb, offset, smtp_tree);
+      call_dissector(data_text_lines_handle, tvb, pinfo, smtp_tree);
     }
     break;
 
@@ -417,19 +387,6 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
           /* This line wasn't already decrypted through the state machine */
           decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset, linelen, ENC_ASCII);
           decrypt_len = linelen;
-          if (smtp_auth_parameter_decoding_enabled) {
-            if (strlen(decrypt) > 1) {
-              g_base64_decode_inplace(decrypt, &decrypt_len);
-              decrypt[decrypt_len] = 0;
-            } else {
-              decrypt_len = 0;
-            }
-            if (decrypt_len == 0) {
-              /* Go back to the original string */
-              decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset, linelen, ENC_ASCII);
-              decrypt_len = linelen;
-            }
-          }
         }
 
         if (!session_state->username)
@@ -442,19 +399,6 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
           /* This line wasn't already decrypted through the state machine */
           decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset, linelen, ENC_ASCII);
           decrypt_len = linelen;
-          if (smtp_auth_parameter_decoding_enabled) {
-            if (strlen(decrypt) > 1) {
-              g_base64_decode_inplace(decrypt, &decrypt_len);
-              decrypt[decrypt_len] = 0;
-            } else {
-              decrypt_len = 0;
-            }
-            if (decrypt_len == 0) {
-              /* Go back to the original string */
-              decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset, linelen, ENC_ASCII);
-              decrypt_len = linelen;
-            }
-          }
         }
         proto_tree_add_string(smtp_tree, hf_smtp_password, tvb,
                               offset, linelen, decrypt);
@@ -463,31 +407,9 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
       } else if (session_state->ntlm_rsp_frame == pinfo->num) {
         decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset, linelen, ENC_ASCII);
         decrypt_len = linelen;
-        if (smtp_auth_parameter_decoding_enabled) {
-          if (strlen(decrypt) > 1) {
-            g_base64_decode_inplace(decrypt, &decrypt_len);
-            decrypt[decrypt_len] = 0;
-          } else {
-            decrypt_len = 0;
-          }
-          if (decrypt_len == 0) {
-            /* Go back to the original string */
-            decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset, linelen, ENC_ASCII);
-            decrypt_len = linelen;
-            col_append_str(pinfo->cinfo, COL_INFO, format_text(pinfo->pool, decrypt, linelen));
-            proto_tree_add_item(smtp_tree, hf_smtp_command_line, tvb,
-                                offset, linelen, ENC_ASCII);
-          }
-          else {
-            base64_string = tvb_get_string_enc(pinfo->pool, tvb, offset, linelen, ENC_ASCII);
-            dissect_ntlm_auth(tvb, pinfo, smtp_tree, base64_string);
-          }
-        }
-        else {
-          col_append_str(pinfo->cinfo, COL_INFO, format_text(pinfo->pool, decrypt, linelen));
-          proto_tree_add_item(smtp_tree, hf_smtp_command_line, tvb,
-                              offset, linelen, ENC_ASCII);
-        }
+        col_append_str(pinfo->cinfo, COL_INFO, format_text(pinfo->pool, decrypt, linelen));
+        proto_tree_add_item(smtp_tree, hf_smtp_command_line, tvb,
+                            offset, linelen, ENC_ASCII);
       } else if (session_state->user_pass_frame == pinfo->num) {
       } else {
 
@@ -515,19 +437,6 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
               /* This line wasn't already decrypted through the state machine */
                decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset + 11, linelen - 11, ENC_ASCII);
                decrypt_len = linelen - 11;
-               if (smtp_auth_parameter_decoding_enabled) {
-                 if (strlen(decrypt) > 1) {
-                   g_base64_decode_inplace(decrypt, &decrypt_len);
-                   decrypt[decrypt_len] = 0;
-                 } else {
-                   decrypt_len = 0;
-                 }
-                 if (decrypt_len == 0) {
-                   /* Go back to the original string */
-                   decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset + 11, linelen - 11, ENC_ASCII);
-                   decrypt_len = linelen - 11;
-                 }
-               }
             }
             proto_tree_add_string(cmdresp_tree, hf_smtp_username, tvb, offset + 11, linelen - 11, decrypt);
             col_append_str(pinfo->cinfo, COL_INFO,
@@ -541,33 +450,9 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
           if (linelen >= 10) {
             decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset + 10, linelen - 10, ENC_ASCII);
             decrypt_len = linelen - 10;
-            if (smtp_auth_parameter_decoding_enabled) {
-              if (strlen(decrypt) > 1) {
-                g_base64_decode_inplace(decrypt, &decrypt_len);
-                decrypt[decrypt_len] = 0;
-              } else {
-                decrypt_len = 0;
-              }
-              if (decrypt_len == 0) {
-                /* Go back to the original string */
-                decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset + 10, linelen - 10, ENC_ASCII);
-                decrypt_len = linelen - 10;
-                col_append_str(pinfo->cinfo, COL_INFO,
-                               tvb_format_text(pinfo->pool, tvb, offset, 10));
-                col_append_str(pinfo->cinfo, COL_INFO, format_text(pinfo->pool, decrypt, linelen - 10));
-              }
-              else {
-                base64_string = tvb_get_string_enc(pinfo->pool, tvb, offset + 10, linelen - 10, ENC_ASCII);
-                col_append_str(pinfo->cinfo, COL_INFO,
-                               tvb_format_text(pinfo->pool, tvb, offset, 10));
-                dissect_ntlm_auth(tvb, pinfo, cmdresp_tree, format_text(pinfo->pool, base64_string, linelen - 10));
-              }
-            }
-            else {
-              col_append_str(pinfo->cinfo, COL_INFO,
-                             tvb_format_text(pinfo->pool, tvb, offset, 10));
-              col_append_str(pinfo->cinfo, COL_INFO, format_text(pinfo->pool, decrypt, linelen - 10));
-            }
+            col_append_str(pinfo->cinfo, COL_INFO,
+                           tvb_format_text(pinfo->pool, tvb, offset, 10));
+            col_append_str(pinfo->cinfo, COL_INFO, format_text(pinfo->pool, decrypt, linelen - 10));
           }
         }
         else if ((linelen > 5) && (session_state->user_pass_cmd_frame == pinfo->num) ) {
@@ -587,7 +472,7 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
                          tvb_format_text(pinfo->pool, tvb, offset, linelen));
         }
 
-        if (smtp_data_desegment && !spd_frame_data->more_frags) {
+        if (!spd_frame_data->more_frags) {
           /* terminate the desegmentation */
           frag_msg = fragment_end_seq_next(&smtp_data_reassembly_table,
                                            pinfo, spd_frame_data->conversation_id, NULL);
@@ -600,7 +485,7 @@ dissect_smtp_request(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, proto_
     }
   }
 
-  if (smtp_data_desegment && (spd_frame_data->pdu_type == SMTP_PDU_MESSAGE || spd_frame_data->more_frags == false) ) {
+  if ((spd_frame_data->pdu_type == SMTP_PDU_MESSAGE || spd_frame_data->more_frags == false) ) {
     /* XXX: fragment_add_seq_next() only supports one PDU with a given ID
      * being completed in a frame.
      *
@@ -759,27 +644,6 @@ dissect_smtp_response(tvbuff_t *tvb, packet_info *pinfo, proto_tree *smtp_tree, 
           }
           decrypt = NULL;
           if (linelen >= 4) {
-              if ((smtp_auth_parameter_decoding_enabled) && (code == 334)) {
-                  decrypt = tvb_get_string_enc(pinfo->pool, tvb, offset + 4, linelen - 4, ENC_ASCII);
-                  if (strlen(decrypt) > 1 && (g_base64_decode_inplace(decrypt, &decrypt_len)) && decrypt_len > 0) {
-                    decrypt[decrypt_len] = 0;
-                    if (g_ascii_strncasecmp(decrypt, "NTLMSSP", 7) == 0) {
-                      base64_string = tvb_get_string_enc(pinfo->pool, tvb, offset + 4, linelen - 4, ENC_ASCII);
-                      col_append_fstr(pinfo->cinfo, COL_INFO, "%d ", code);
-                      proto_tree_add_string(cmdresp_tree, hf_smtp_rsp_parameter, tvb,
-                                        offset + 4, linelen - 4, (const char*)base64_string);
-                      dissect_ntlm_auth(tvb, pinfo, cmdresp_tree, base64_string);
-                    }
-                    else {
-                      proto_tree_add_string(cmdresp_tree, hf_smtp_rsp_parameter, tvb,
-                                        offset + 4, linelen - 4, (const char*)decrypt);
-
-                      col_append_fstr(pinfo->cinfo, COL_INFO, "%d %s", code, format_text(pinfo->pool, decrypt, decrypt_len));
-                    }
-                  } else {
-                    decrypt = NULL;
-                  }
-              }
 
               if (decrypt == NULL) {
                   proto_tree_add_item(cmdresp_tree, hf_smtp_rsp_parameter, tvb,
@@ -911,7 +775,7 @@ dissect_smtp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
     loffset = offset;
     while (tvb_offset_exists(tvb, loffset)) {
       linelen = tvb_find_line_end(tvb, loffset, -1, &next_offset,
-                                  smtp_desegment && pinfo->can_desegment);
+                                  pinfo->can_desegment);
       if (linelen == -1) {
         if (offset == loffset) {
           /*
@@ -1032,17 +896,8 @@ dissect_smtp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
               (pinfo->num >= session_state->first_auth_frame) &&
               ((session_state->last_auth_frame == 0) || (pinfo->num <= session_state->last_auth_frame))) {
             decrypt = tvb_get_string_enc(pinfo->pool, tvb, loffset, linelen, ENC_ASCII);
-            if ((smtp_auth_parameter_decoding_enabled) &&
-                (strlen(decrypt) > 1) &&
-                (g_base64_decode_inplace(decrypt, &decrypt_len)) &&
-                (decrypt_len > 0)) {
-              decrypt[decrypt_len] = 0;
-              line = decrypt;
-              linelen = (int)decrypt_len;
-            } else {
-              line = tvb_get_ptr(tvb, loffset, linelen);
-              decrypt_len = linelen;
-            }
+            line = tvb_get_ptr(tvb, loffset, linelen);
+            decrypt_len = linelen;
           } else {
             line = tvb_get_ptr(tvb, loffset, linelen);
           }
@@ -1298,10 +1153,6 @@ proto_register_smtp(void)
       { "Password", "smtp.auth.password",
         FT_STRING, BASE_NONE, NULL, 0x0, NULL, HFILL }},
 
-    { &hf_smtp_username_password,
-      { "Username/Password", "smtp.auth.username_password",
-        FT_STRING, BASE_NONE, NULL, 0x0, NULL, HFILL }},
-
     { &hf_smtp_eom,
       { "EOM", "smtp.eom",
         FT_NONE, BASE_NONE, NULL, 0x00, NULL, HFILL } },
@@ -1309,32 +1160,32 @@ proto_register_smtp(void)
     /* Fragment entries */
     { &hf_smtp_data_fragments,
       { "DATA fragments", "smtp.data.fragments",
-        FT_NONE, BASE_NONE, NULL, 0x00, "Message fragments", HFILL } },
+        FT_NONE, BASE_NONE, NULL, 0x00, NULL, HFILL } },
 
     { &hf_smtp_data_fragment,
       { "DATA fragment", "smtp.data.fragment",
-        FT_FRAMENUM, BASE_NONE, NULL, 0x00, "Message fragment", HFILL } },
+        FT_FRAMENUM, BASE_NONE, NULL, 0x00, NULL, HFILL } },
 
     { &hf_smtp_data_fragment_overlap,
       { "DATA fragment overlap", "smtp.data.fragment.overlap", FT_BOOLEAN,
-        BASE_NONE, NULL, 0x0, "Message fragment overlap", HFILL } },
+        BASE_NONE, NULL, 0x0, NULL, HFILL } },
 
     { &hf_smtp_data_fragment_overlap_conflicts,
       { "DATA fragment overlapping with conflicting data",
         "smtp.data.fragment.overlap.conflicts", FT_BOOLEAN, BASE_NONE, NULL,
-        0x0, "Message fragment overlapping with conflicting data", HFILL } },
+        0x0, NULL, HFILL } },
 
     { &hf_smtp_data_fragment_multiple_tails,
       { "DATA has multiple tail fragments", "smtp.data.fragment.multiple_tails",
-        FT_BOOLEAN, BASE_NONE, NULL, 0x0, "Message has multiple tail fragments", HFILL } },
+        FT_BOOLEAN, BASE_NONE, NULL, 0x0, NULL, HFILL } },
 
     { &hf_smtp_data_fragment_too_long_fragment,
       { "DATA fragment too long", "smtp.data.fragment.too_long_fragment",
-        FT_BOOLEAN, BASE_NONE, NULL, 0x0, "Message fragment too long", HFILL } },
+        FT_BOOLEAN, BASE_NONE, NULL, 0x0, NULL, HFILL } },
 
     { &hf_smtp_data_fragment_error,
       { "DATA defragmentation error", "smtp.data.fragment.error",
-        FT_FRAMENUM, BASE_NONE, NULL, 0x00, "Message defragmentation error", HFILL } },
+        FT_FRAMENUM, BASE_NONE, NULL, 0x00, NULL, HFILL } },
 
     { &hf_smtp_data_fragment_count,
       { "DATA fragment count", "smtp.data.fragment.count",
@@ -1342,11 +1193,11 @@ proto_register_smtp(void)
 
     { &hf_smtp_data_reassembled_in,
       { "Reassembled DATA in frame", "smtp.data.reassembled.in",
-        FT_FRAMENUM, BASE_NONE, NULL, 0x00, "This DATA fragment is reassembled in this frame", HFILL } },
+        FT_FRAMENUM, BASE_NONE, NULL, 0x00, NULL, HFILL } },
 
     { &hf_smtp_data_reassembled_length,
       { "Reassembled DATA length", "smtp.data.reassembled.length",
-        FT_UINT32, BASE_DEC, NULL, 0x00, "The total length of the reassembled payload", HFILL } },
+        FT_UINT32, BASE_DEC, NULL, 0x00, NULL, HFILL } },
   };
   static int *ett[] = {
     &ett_smtp,
@@ -1356,7 +1207,6 @@ proto_register_smtp(void)
 
   };
 
-  module_t *smtp_module;
 
   proto_smtp = proto_register_protocol("Simple Mail Transfer Protocol",
                                        "SMTP", "smtp");
@@ -1369,28 +1219,6 @@ proto_register_smtp(void)
   /* Allow dissector to find be found by name. */
   smtp_handle = register_dissector("smtp", dissect_smtp, proto_smtp);
 
-  /* Preferences */
-  smtp_module = prefs_register_protocol(proto_smtp, NULL);
-  prefs_register_bool_preference(smtp_module, "desegment_lines",
-                                 "Reassemble SMTP command and response lines spanning multiple TCP segments",
-                                 "Whether the SMTP dissector should reassemble command and response lines"
-                                 " spanning multiple TCP segments. To use this option, you must also enable "
-                                 "\"Allow subdissectors to reassemble TCP streams\" in the TCP protocol settings.",
-                                 &smtp_desegment);
-
-  prefs_register_bool_preference(smtp_module, "desegment_data",
-                                 "Reassemble SMTP DATA commands spanning multiple TCP segments",
-                                 "Whether the SMTP dissector should reassemble DATA command and lines"
-                                 " spanning multiple TCP segments. To use this option, you must also enable "
-                                 "\"Allow subdissectors to reassemble TCP streams\" in the TCP protocol settings.",
-                                 &smtp_data_desegment);
-
-  prefs_register_bool_preference(smtp_module, "decryption",
-                                 "Decode Base64 encoded AUTH parameters",
-                                 "Whether the SMTP dissector should decode Base64 encoded AUTH parameters",
-                                 &smtp_auth_parameter_decoding_enabled);
-
-  credentials_tap = register_tap("credentials"); /* credentials tap */
 }
 
 /* The registration hand-off routine */
@@ -1412,16 +1240,3 @@ proto_reg_handoff_smtp(void)
   /* find the data-text-lines dissector */
   data_text_lines_handle = find_dissector_add_dependency("data-text-lines", proto_smtp);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 2
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=2 tabstop=8 expandtab:
- * :indentSize=2:tabSize=8:noTabs=true
- */

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 468" width="900" height="468" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.b{font-weight:bold;font-size:12.5px}
+.s{font-size:10px;fill:#5a6472}
+.sm{font-family:monospace;font-size:10px;fill:#5a6472}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.zoneg{fill:#f6f7f8;stroke:#7a8695;stroke-width:1.5;stroke-dasharray:7 4}
+.life{stroke:#9aa3ad;stroke-width:1.2;stroke-dasharray:4 4}
+.arr{stroke:#0f3460;stroke-width:1.8;fill:none;marker-end:url(#a)}
+.ard{stroke:#e94560;stroke-width:2.4;fill:none;marker-end:url(#ar)}
+.act{fill:#dfe8f7;stroke:#0f3460;stroke-width:1}
+</style>
+
+<rect width="900" height="468" fill="#ffffff"/>
+<rect class="box" x="30" y="14" width="200" height="30" rx="5"/>
+<text x="130" y="34" text-anchor="middle" class="b">client, or gui server</text>
+<path class="life" d="M130,44 L130,392"/>
+<rect class="box" x="350" y="14" width="200" height="30" rx="5"/>
+<text x="450" y="34" text-anchor="middle" class="b">cloonix-main-server</text>
+<path class="life" d="M450,44 L450,392"/>
+<rect class="box" x="670" y="14" width="200" height="30" rx="5"/>
+<text x="770" y="34" text-anchor="middle" class="b">cloonix-a2b</text>
+<path class="life" d="M770,44 L770,392"/>
+<rect class="act" x="125" y="56" width="10" height="70"/>
+<text x="145" y="66" class="s" text-anchor="start">cnf cable A2B profile=geo.prof: the file read,</text>
+<text x="145" y="79" class="s" text-anchor="start">its comments cut, 40000 bytes at most</text>
+<path class="arr" d="M135,126 L445,126"/>
+<text x="290" y="118" class="sm" text-anchor="middle">a2b_cnf  cmd: dir=0 profile /home/user/geo.prof\n&lt;text&gt;</text>
+<text x="290" y="142" class="s" text-anchor="middle">in doors frames of 49952 bytes at most, joined by the server</text>
+<rect class="act" x="445" y="126" width="10" height="80"/>
+<text x="462" y="160" class="s" text-anchor="start">profile_check: a name of 160 characters, the text</text>
+<text x="462" y="173" class="s" text-anchor="start">epoch: the clock of the net, started by the first</text>
+<text x="462" y="186" class="s" text-anchor="start">profile while none plays; asked[] keeps the first line</text>
+<path class="arr" d="M455,214 L765,214"/>
+<text x="610" y="206" class="sm" text-anchor="middle">sigdiag  a2b_param_config &lt;llid&gt; &lt;tid&gt; cable</text>
+<text x="610" y="230" class="sm" text-anchor="middle">profile dir=0 epoch=&lt;usec&gt;\n&lt;text&gt;</text>
+<rect class="act" x="765" y="214" width="10" height="100"/>
+<text x="760" y="250" class="s" text-anchor="end">profile_set: every line read;</text>
+<text x="760" y="263" class="s" text-anchor="end">in place, or refused with the</text>
+<text x="760" y="276" class="s" text-anchor="end">line at fault, the one in</text>
+<text x="760" y="289" class="s" text-anchor="end">place kept</text>
+<path class="ard" d="M765,318 L455,318"/>
+<text x="610" y="310" class="sm" text-anchor="middle">a2b_param_config_ok, or _ko &lt;why&gt;</text>
+<rect class="act" x="445" y="318" width="10" height="50"/>
+<text x="462" y="342" class="s" text-anchor="start">ok: profile[dir], the name, for dump commands</text>
+<path class="ard" d="M445,378 L135,378"/>
+<text x="290" y="370" class="sm" text-anchor="middle">status_ok, or status_ko: cnf cable refused: &lt;why&gt;</text>
+<rect class="zoneg" x="20" y="400" width="860" height="58" rx="6"/>
+<text x="34" y="418" class="s" text-anchor="start">the canvas: Profile of Tune a2b, POST /ctl/cnf-a2b-profile {name, dir, file, txt}, the gui server queues a job (JOB_MAX 1000),</text>
+<text x="34" y="431" class="s" text-anchor="start">sends a2b_cnf with the tid TOPO_WEB_TID_A2B, 7; the status_ok or status_ko of that tid goes to every browser of /topo</text>
+<text x="34" y="444" class="s" text-anchor="start">as {&quot;type&quot;:&quot;a2b_answer&quot;,&quot;ok&quot;:1|0,&quot;txt&quot;:...}, shown at the bottom of the panel of that a2b</text>
+</svg>

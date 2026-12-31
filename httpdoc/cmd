@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds the two books where the pages link to them: build_user, build_dev.
+# Builds the three books where the pages link to them: build-user,
+# build-toy, build-dev.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 CFG="${HERE}/../cloonix/cloonix_config.py"
@@ -21,15 +22,33 @@ VERSION_NUM=${VERSION_NUM#*=}
 VERSION_NUM=${VERSION_NUM%-*}
 # the two pages that name the version take the one of the config
 for page in index.html downloads.html; do
-  sed -i -E -e "s/cloonix-(source|targz_store)-[0-9]+/cloonix-\1-${VERSION_NUM}/g" \
+  sed -i -E -e "s/cloonix([-_])(source-)?[0-9]+(-r0|-1|\+|\.tar|<|$)/cloonix\1\2${VERSION_NUM}\3/g" \
             -e "s/(<p class=\"ver\">AGPLv3, version )[0-9]+/\1${VERSION_NUM}/" \
             "${HERE}/${page}"
 done
+# their sizes, in MB, from downloads/ when the files are there
+mb() { echo $(( ($(stat -c %s "$1") + 500000) / 1000000 )); }
+if [ -f "${HERE}/downloads/cloonix-toy.tar.xz" ]; then
+  n=$(mb "${HERE}/downloads/cloonix-toy.tar.xz")
+  sed -i -E -e "s/(one archive of )[0-9]+(&nbsp;MB)/\1${n}\2/" \
+            -e "s/(# )[0-9]+( MB, nothing to install)/\1${n}\2/" \
+            -e "s/(<span class=\"n\">)[0-9]+(<\/span> MB<\/b>the toy)/\1${n}\2/" \
+            "${HERE}/index.html"
+  sed -i -E "s/(<p class=\"size\">)[0-9]+( MB\. cloonix inside its own container)/\1${n}\2/" \
+            "${HERE}/downloads.html"
+fi
+if [ -f "${HERE}/downloads/cloonix-bundle.tar.gz" ]; then
+  n=$(mb "${HERE}/downloads/cloonix-bundle.tar.gz")
+  sed -i -E "s/(<p class=\"size\">)[0-9]+( MB\. The compiled run-time)/\1${n}\2/" \
+            "${HERE}/downloads.html"
+fi
 
 build_book()
 {
   local src="${HERE}/xdoc_$1"
-  local out="${HERE}/build_$1"
+  local out="${HERE}/build-$1"
+  # beside the sources: what a book names from its place is found from here
+  local stage="${HERE}/stage_$1"
   local i
   for i in conf.py $1.rst doc svg ; do
     if [ ! -e "${src}/${i}" ]; then
@@ -38,19 +57,19 @@ build_book()
     fi
   done
   echo "Building ${out} for cloonix ${VERSION_NUM}"
-  rm -rf "${out}"
-  mkdir -p "${out}/stage"
-  cp -rf "${src}/conf.py" "${src}/$1.rst" "${src}/doc" "${src}/svg" "${out}/stage"
-  grep -rl "__LAST__" "${out}/stage" | while read -r f; do
+  rm -rf "${out}" "${stage}"
+  cp -r "${src}" "${stage}"
+  grep -rl "__LAST__" "${stage}" | while read -r f; do
     sed -i "s/__LAST__/${VERSION_NUM}/g" "${f}"
   done
-  sphinx-build -q -W -b html -d "${out}/stage/doctrees" "${out}/stage" "${out}"
+  sphinx-build -q -W -b html -d "${stage}/doctrees" "${stage}" "${out}"
   # the pages link to no search, no sphinx script, no sphinx stylesheet
-  rm -rf "${out}/stage" "${out}/_static" "${out}/_sources" "${out}/search.html" \
+  rm -rf "${stage}" "${out}/_static" "${out}/_sources" "${out}/search.html" \
          "${out}/searchindex.js" "${out}/objects.inv" "${out}/.buildinfo"
 }
 
 build_book user
+build_book toy
 build_book dev
 printf "\n\tDONE, open:\n\n"
 printf "${HERE}/index.html\n\n"

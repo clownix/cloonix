@@ -209,10 +209,10 @@ def main():
 the network is left up. Things to try:
 
   the communities of a route:
-    cloonix cli %s ssh as7675 "vtysh -c 'show bgp ipv4 unicast %s'"
+cloonix cli %s ssh as7675 "vtysh -c 'show bgp ipv4 unicast %s'"
 
   the routes by community:
-    cloonix cli %s ssh as7675 "vtysh -c 'show bgp ipv4 unicast community 7675:80'"
+cloonix cli %s ssh as7675 "vtysh -c 'show bgp ipv4 unicast community 7675:80'"
 """ % (NET, NET10, NET))
 
 main()

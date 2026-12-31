@@ -211,10 +211,10 @@ def main():
 the network is left up. Things to try:
 
   the keys in use:
-    cloonix cli %s ssh r "birdc show protocols all bgp1"
+cloonix cli %s ssh r "birdc show protocols all bgp1"
 
   the %s option on the wire, TCP option kind %d:
-    cloonix cli %s sniff p eth0 --dump "tcp port 179"
+cloonix cli %s sniff p eth0 --dump "tcp port 179"
 """ % (NET, sig, 29 if ao else 19, NET))
 
 main()

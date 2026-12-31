@@ -18,8 +18,6 @@
 #define TOKEN_STAR                            18
 #define TOKEN_RSLASH                          19
 #define TOKEN_PERCENT                         20
-#define TOKEN_UNARY_PLUS                      21
-#define TOKEN_UNARY_MINUS                     22
 #define TOKEN_LPAREN                          23
 #define TOKEN_RPAREN                          24
 #define TOKEN_STRING                          25

@@ -1,4 +1,5 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -11,6 +12,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <mntent.h>
+#include <sys/syscall.h>
+#include <linux/openat2.h>
 
 #include "io_clownix.h"
 #include "file_read_write.h"
@@ -32,7 +35,7 @@ int i_am_inside_cloonix(char *name)
     buf = read_whole_file(get_inside_cloonix_config_path_name(), &len, err);
     if (!buf)
       {
-      KERR("%s", err);
+      KERR("ERROR the cloonix config inside cannot be read: %s", err);
       result = 0;
       }
     else
@@ -63,26 +66,13 @@ char *mydirname(char *path)
   return (pdir);
 }
 
-int is_directory_writable(char *path)
-{
-  int result = 0;
-  struct stat stat_file;
-  if (!stat(path, &stat_file))
-    {
-    if ((stat_file.st_mode & S_IFMT) == S_IFDIR)
-      if (!access(path, W_OK))
-        result = 1;
-    }
-  return result;
-}
-
 char *read_whole_file(char *file_name, int *len, char *err)
 {
   char *buf = NULL;
   int fd, readlen;
   *len = get_file_len(file_name);
   if (*len == -1)
-    sprintf(err, "Cannot get size of file %s\n", file_name);
+    snprintf(err, MAX_PATH_LEN, "Cannot get size of file %s\n", file_name);
   else if (*len)
     {
     fd = open(file_name, O_RDONLY);
@@ -92,7 +82,7 @@ char *read_whole_file(char *file_name, int *len, char *err)
       readlen = read(fd, buf, *len);
       if (readlen != *len)
         {
-        sprintf(err, "Length of file error for file %s\n", file_name);
+        snprintf(err, MAX_PATH_LEN, "Length of file error for file %s\n", file_name);
         clownix_free(buf, __FUNCTION__);
         buf = NULL;
         }
@@ -101,7 +91,7 @@ char *read_whole_file(char *file_name, int *len, char *err)
       close (fd);
       }
     else
-      sprintf(err, "Cannot open file %s\n", file_name);
+      snprintf(err, MAX_PATH_LEN, "Cannot open file %s\n", file_name);
     }
   else
     {
@@ -123,23 +113,23 @@ int write_whole_file(char *file_name, char *buf, int len, char *err)
       {
       writelen = write(fd, buf, len);
       if (writelen != len)
-        sprintf(err, "Something wrong during write of file %s\n", file_name);
+        snprintf(err, MAX_PATH_LEN, "Something wrong during write of file %s\n", file_name);
       else
         result = 0;
       close (fd);
       }
     else
-      sprintf(err, "Cannot open file %s\n", file_name);
+      snprintf(err, MAX_PATH_LEN, "Cannot open file %s\n", file_name);
     }
   else
-    sprintf(err, "File %s already exists, delete it first\n", file_name);
+    snprintf(err, MAX_PATH_LEN, "File %s already exists, delete it first\n", file_name);
   return result;
 }
 
 /* 1 when /proc/cpuinfo carries vmx or svm, the flag kvm needs. */
 int machine_is_kvm_able(void)
 {
-  char line[500];
+  char line[4096];
   int found = 0;
   FILE *fhd = fopen("/proc/cpuinfo", "r");
   if (!fhd)
@@ -161,10 +151,10 @@ int machine_is_kvm_able(void)
 int dev_file_rw_ko(char *dev_file, char *why)
 {
   int fd;
-  if (access(dev_file, R_OK))
+  if (access(dev_file, F_OK))
     strcpy(why, "not found");
   else if (access(dev_file, R_OK|W_OK))
-    strcpy(why, "not writable");
+    strcpy(why, "closed to you");
   else
     {
     fd = open(dev_file, O_RDWR);
@@ -188,36 +178,43 @@ int file_exists(char *path, int mode)
   return result;
 }
 
-/* rm -rf dir. A mount point is emptied and kept (EBUSY on the last rmdir).
-   err, MAX_PATH_LEN, names the first thing that resisted; -1 then.        */
+static int rm_tree_in(int fd, char *err)
+{
+  struct dirent *ent;
+  int result = 0;
+  DIR *in = fdopendir(fd);
+  if (!in)
+    KOUT("ERROR fdopendir: %s", strerror(errno));
+  while ((result == 0) && ((ent = readdir(in)) != NULL))
+    if (strcmp(ent->d_name, ".") && strcmp(ent->d_name, ".."))
+      result = rm_tree_at(fd, ent->d_name, err);
+  closedir(in);
+  return result;
+}
+
+int rm_tree_at(int dir, char *name, char *err)
+{
+  struct open_how how = { .flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW |
+                                   O_CLOEXEC, .resolve = RESOLVE_NO_XDEV };
+  int fd = syscall(SYS_openat2, dir, name, &how, sizeof(how));
+  int is_mount = ((fd < 0) && (errno == EXDEV));
+  if ((fd >= 0) && rm_tree_in(fd, err))
+    return -1;
+  if ((!is_mount) && ((!unlinkat(dir, name, (fd >= 0) ? AT_REMOVEDIR : 0)) ||
+                      (errno == ENOENT)))
+    return 0;
+  snprintf(err, MAX_PATH_LEN, "%.250s could not be deleted: %s\n", name,
+           is_mount ? "a mount" : strerror(errno));
+  return -1;
+}
+
 int rm_tree(char *dir, char *err)
 {
-  int result = 0;
-  char pth[MAX_PATH_LEN+MAX_NAME_LEN];
-  struct stat sb;
-  struct dirent *ent;
-  DIR *dirptr = opendir(dir);
-  if (dirptr)
-    {
-    while ((result == 0) && ((ent = readdir(dirptr)) != NULL))
-      {
-      if ((!strcmp(ent->d_name, ".")) || (!strcmp(ent->d_name, "..")))
-        continue;
-      snprintf(pth, sizeof(pth), "%s/%s", dir, ent->d_name);
-      if ((!lstat(pth, &sb)) && (S_ISDIR(sb.st_mode)))
-        result = rm_tree(pth, err);
-      else if (unlink(pth))
-        {
-        snprintf(err, MAX_PATH_LEN, "File: %.250s could not be deleted\n", pth);
-        result = -1;
-        }
-      }
-    closedir(dirptr);
-    if ((result == 0) && rmdir(dir) && (errno != EBUSY))
-      {
-      snprintf(err, MAX_PATH_LEN, "Dir: %s could not be deleted\n", dir);
-      result = -1;
-      }
-    }
-  return result;
+  int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if ((fd >= 0) && rm_tree_in(fd, err))
+    return -1;
+  if ((fd < 0) || (!rmdir(dir)) || (errno == EBUSY) || (errno == ENOENT))
+    return 0;
+  snprintf(err, MAX_PATH_LEN, "Dir: %.250s could not be deleted\n", dir);
+  return -1;
 }

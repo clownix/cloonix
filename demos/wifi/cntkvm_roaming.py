@@ -42,31 +42,18 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, check_net, choose_rootfs, cli, create, erase_net, hold, in_parallel,
-    place, ssh, step, story, tools_present, wait_answer)
-from wifilib import (
-    address, bssid, create_radio_cnt, create_radio_kvm, hostapd,
-    hwsim_on_host, joins, ping, station, wait_joined, wait_radios,
-    wifi_state)
+    NET, erase_net, failed, guarded, hold, need_host_modules, need_image,
+    put, run, step, story, wait_answer, wait_said)
+from wifilib import hwsim_on_host, wifi_state
 
 HISTORY = """\
-Roaming came with the cells of 802.11 in 1997: a station keeps its
-network by changing access point, the ESS of the standard. 802.11r of 2008
-made the change fast for voice. hostapd and wpa_supplicant, Jouni Malinen
-since 2002, do it here the plain way: lose one access point, find the next
-with the same SSID and key."""
+Roaming came with the first wifi, in 1997: a station keeps its network when it
+changes its access point. 802.11r made it fast for voice in 2008. Here it is
+done the plain way: lose one access point, find the next with the same name
+and key.
+"""
 
-ROOTFS_CHOICES = ("trixie",)
-KVM_ROOTFS = "trixie.qcow2"
-AP1, AP2, STA, SRV = "ap1", "ap2", "sta", "srv"
-ALL = (AP1, AP2, STA, SRV)
-WIRING = {AP1: [(0, "lan1", None)], AP2: [(0, "lan1", None)],
-          STA: [(0, None, None)], SRV: [(0, "lan1", "10.46.0.1/24")]}
-RADIOS = {AP1: 1, AP2: 1, STA: 1}
-LAYOUT = {AP1: (-150, -100), "cell1": (-270, -100), AP2: (150, -100),
-          "cell2": (270, -100), STA: (0, -200), "lan1": (0, 0),
-          SRV: (0, 100)}
-ETHS = {(AP1, "eth0"): 135, (AP2, "eth0"): 225, (SRV, "eth0"): 0}
+HOST_MODULES = ("mac80211_hwsim radios=0", "bridge")
 
 AP_CONF = """interface=wlan0
 bridge=br0
@@ -87,89 +74,138 @@ STA_CONF = """network={
 }
 """
 
-PING_S = 40
-
-def mac(node):
-    return ssh(node, "cat /sys/class/net/wlan0/address").strip()
-
 def main():
     hwsim_on_host()
-    check_net()
-    rootfs = choose_rootfs()
+    need_image("trixie")
+    need_image("trixie.qcow2")
     story(HISTORY)
     story()
     step("erasing the net, then placing the items")
     erase_net()
-    place()
+    run(f"""
+cloonix cli {NET} cnf ap1 x=-150 y=-100
+cloonix cli {NET} cnf cell1 x=-270 y=-100
+cloonix cli {NET} cnf ap2 x=150 y=-100
+cloonix cli {NET} cnf cell2 x=270 y=-100
+cloonix cli {NET} cnf sta x=0 y=-200
+cloonix cli {NET} cnf lan1 x=0 y=0
+cloonix cli {NET} cnf srv x=0 y=100
+cloonix cli {NET} cnf ap1 eth0 angle=135
+cloonix cli {NET} cnf ap2 eth0 angle=225
+cloonix cli {NET} cnf srv eth0 angle=0
+""")
     step("a container access point, a kvm access point, a kvm station")
-    in_parallel(lambda n: create_radio_kvm(n, KVM_ROOTFS), [AP2, STA],
-                "add kvm")
-    create_radio_cnt(AP1, rootfs)
-    create(SRV, rootfs)
-    for n in (AP1, AP2, SRV):
-        cli("plug", n, "eth0", "lan1")
-    for n in ALL:
-        wait_answer(n, 180)
-        wait_radios(n)
-    tools_present(AP1, "iw", "hostapd")
-    step("each access point on a cell of its own, sta on cell1")
-    for n, cell in ((AP1, "cell1"), (AP2, "cell2"), (STA, "cell1")):
-        r = cli("plug", n, "wlan0", cell)
-        if r.returncode:
-            sys.exit("%s would not go on %s: %s"
-                     % (n, cell, (r.stdout + r.stderr).strip()))
-    for n in (AP1, AP2):
-        ssh(n, "ip link add br0 type bridge")
-        ssh(n, "ip link set dev eth0 master br0")
-        ssh(n, "ip link set dev eth0 up")
-        ssh(n, "ip link set dev br0 up")
-        hostapd(n, AP_CONF)
-    address(SRV, "eth0", "10.46.0.1/24")
-    station(STA, STA_CONF)
-    address(STA, "wlan0", "10.46.0.10/24")
-    m1, m2 = mac(AP1), mac(AP2)
-    ok, _ = ping(STA, "10.46.0.1")
+    run(f"""
+cloonix cli {NET} add kvm ap2 ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+cloonix cli {NET} add kvm sta ram=1000 cpu=2 eth=1 trixie.qcow2 wlan=1
+cloonix cli {NET} add cnt ap1 eth=1 trixie wlan=1
+cloonix cli {NET} add cnt srv eth=1 trixie
+cloonix cli {NET} plug ap1 eth0 lan1
+cloonix cli {NET} plug ap2 eth0 lan1
+cloonix cli {NET} plug srv eth0 lan1
+""")
+    wait_answer("ap1", 180)
+    wait_answer("ap2", 180)
+    wait_answer("sta", 180)
+    wait_answer("srv", 180)
+    # the agent of a kvm makes its radios a few seconds after it answers
+    got, _ = wait_said(f'cloonix cli {NET} ssh ap1 "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("ap1 has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
+    got, _ = wait_said(f'cloonix cli {NET} ssh ap2 "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("ap2 has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
+    got, _ = wait_said(f'cloonix cli {NET} ssh sta "test -d /sys/class/net/wlan0 && echo radio"', "radio", 60)
+    if not got:
+        sys.exit("sta has no wlan0 after 60 s: its agent did not make the radios, the reason is in the syslog of the host")
+    need_host_modules("ap1", HOST_MODULES)
+    step("act 1: each access point on a cell of its own, sta on cell1")
+    run(f"""
+cloonix cli {NET} plug ap1 wlan0 cell1
+cloonix cli {NET} plug ap2 wlan0 cell2
+cloonix cli {NET} plug sta wlan0 cell1
+cloonix cli {NET} ssh ap1 "ip link add br0 type bridge"
+cloonix cli {NET} ssh ap1 "ip link set dev eth0 master br0"
+cloonix cli {NET} ssh ap1 "ip link set dev eth0 up"
+cloonix cli {NET} ssh ap1 "ip link set dev br0 up"
+""")
+    put("ap1", "/etc/hostapd.conf", AP_CONF)
+    run(f'cloonix cli {NET} ssh ap1 "hostapd /etc/hostapd.conf </dev/null >/tmp/hostapd.log 2>&1 &"')
+    up, log = wait_said(f'cloonix cli {NET} ssh ap1 "cat /tmp/hostapd.log"',
+                        "AP-ENABLED", 20)
+    if not up:
+        sys.exit("hostapd of ap1 did not come up:\n" + log)
+    run(f"""
+cloonix cli {NET} ssh ap2 "ip link add br0 type bridge"
+cloonix cli {NET} ssh ap2 "ip link set dev eth0 master br0"
+cloonix cli {NET} ssh ap2 "ip link set dev eth0 up"
+cloonix cli {NET} ssh ap2 "ip link set dev br0 up"
+""")
+    put("ap2", "/etc/hostapd.conf", AP_CONF)
+    run(f'cloonix cli {NET} ssh ap2 "hostapd /etc/hostapd.conf </dev/null >/tmp/hostapd.log 2>&1 &"')
+    up, log = wait_said(f'cloonix cli {NET} ssh ap2 "cat /tmp/hostapd.log"',
+                        "AP-ENABLED", 20)
+    if not up:
+        failed("hostapd of ap2 did not come up:\n" + log)
+    run(f'cloonix cli {NET} ssh srv "ip addr add 10.46.0.1/24 dev eth0 && ip link set dev eth0 up"')
+    put("sta", "/etc/wpa_wlan0.conf", STA_CONF)
+    run(f"""
+cloonix cli {NET} ssh sta "ip link set dev wlan0 up"
+cloonix cli {NET} ssh sta "wpa_supplicant -B -i wlan0 -D nl80211 -c /etc/wpa_wlan0.conf -f /tmp/wpa_wlan0.log"
+""")
+    # associated is not joined: CTRL-EVENT-CONNECTED, the keys in place
+    joined, log = wait_said(f'cloonix cli {NET} ssh sta "cat /tmp/wpa_wlan0.log"',
+                            "CTRL-EVENT-CONNECTED", 40)
+    if not joined:
+        failed("sta did not join:\n" + log)
+    run(f'cloonix cli {NET} ssh sta "ip addr add 10.46.0.10/24 dev wlan0 && ip link set dev wlan0 up"')
+    m1 = run(f'cloonix cli {NET} ssh ap1 "cat /sys/class/net/wlan0/address"').stdout.strip()
+    m2 = run(f'cloonix cli {NET} ssh ap2 "cat /sys/class/net/wlan0/address"').stdout.strip()
+    ping = run(f'cloonix cli {NET} ssh sta "ping -c 5 -W 2 10.46.0.1"', check=False)
+    ok = " 0% packet loss" in ping.stdout
+    link = run(f'cloonix cli {NET} ssh sta "iw dev wlan0 link"', check=False).stdout
+    on_ap1 = ("Connected to " + m1) in link
     story()
-    story("  sta joined %s, the container ap1: %s, ping of srv %s"
-          % (bssid(STA), "yes" if bssid(STA) == m1 else "NO",
-             "OK" if ok else "FAILS"))
+    story("  sta joined the container ap1: %s, ping of srv %s"
+          % ("yes" if on_ap1 else "NO", "OK" if ok else "FAILS"))
     story()
     hold()
-    if bssid(STA) != m1 or not ok:
-        wifi_state((AP1, STA))
-        sys.exit("sta is not on ap1 in cell1, or srv is not reached")
-    step("a ping of %d s, five a second; sta moved to cell2 meanwhile"
-         % PING_S)
-    ssh(STA, "ping -i 0.2 -w %d 10.46.0.1 >/tmp/roam.log 2>&1 &" % PING_S)
+    if not (on_ap1 and ok):
+        wifi_state(("ap1", "sta"))
+        failed("sta is not on ap1 in cell1, or srv is not reached")
+    step("act 2: a ping of 40 s, five a second; sta moved to cell2 meanwhile")
+    run(f'cloonix cli {NET} ssh sta "ping -i 0.2 -w 40 10.46.0.1 >/tmp/roam.log 2>&1 &"')
     time.sleep(5)
-    before = joins(STA)
-    cli("plug", STA, "wlan0", "cell2")
-    end = time.time() + 30
-    while time.time() < end and bssid(STA) != m2:
-        time.sleep(1)
-    wait_joined(STA, before, 30)
-    time.sleep(PING_S)
-    out = ssh(STA, "tail -n 3 /tmp/roam.log", check=False)
+    run(f"""
+cloonix cli {NET} ssh sta ": > /tmp/wpa_wlan0.log"
+cloonix cli {NET} plug sta wlan0 cell2
+""")
+    on_ap2, _ = wait_said(f'cloonix cli {NET} ssh sta "iw dev wlan0 link"',
+                          "Connected to " + m2, 30, every=1)
+    wait_said(f'cloonix cli {NET} ssh sta "cat /tmp/wpa_wlan0.log"',
+              "CTRL-EVENT-CONNECTED", 30)
+    time.sleep(40)
+    out = run(f'cloonix cli {NET} ssh sta "tail -n 3 /tmp/roam.log"', check=False).stdout
     sent = got = 0
     for ln in out.splitlines():
         if "packets transmitted" in ln:
             f = ln.replace(",", "").split()
             sent, got = int(f[0]), int(f[3])
     story()
-    story("  sta joined %s, the kvm ap2: %s, same address 10.46.0.10"
-          % (bssid(STA), "yes" if bssid(STA) == m2 else "NO"))
+    story("  sta joined the kvm ap2: %s, same address 10.46.0.10"
+          % ("yes" if on_ap2 else "NO"))
     story("  %d pings sent, %d answered: a gap of about %.1f s"
           % (sent, got, (sent - got) * 0.2))
     story()
     hold()
-    if bssid(STA) != m2 or not sent or got < sent // 2:
-        wifi_state((AP2, STA))
-        sys.exit("sta did not roam to ap2, or lost srv:\n%s" % out)
+    if not on_ap2 or not sent or got < sent // 2:
+        wifi_state(("ap2", "sta"))
+        failed("sta did not roam to ap2, or lost srv:\n%s" % out)
     story("""
 The ping went on across the change: the station kept its address, both
 cells being one lan behind their bridges, and whether an access point is a
 container or a kvm is nothing a station can see.""")
     story("the network is left up. Send sta back to cell1 and watch:")
-    story("    cloonix cli %s plug sta wlan0 cell1" % NET)
+    story(f"cloonix cli {NET} plug sta wlan0 cell1")
 
-main()
+guarded(main, ["ap2", "sta", "ap1", "srv"])

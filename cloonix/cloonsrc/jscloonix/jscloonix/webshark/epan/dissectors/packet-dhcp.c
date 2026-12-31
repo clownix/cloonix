@@ -131,14 +131,11 @@
 
 #include <epan/to_str.h>
 #include <epan/packet.h>
+#include <epan/range.h>
 #include "packet-arp.h"
 #include "packet-dns.h"				/* for get_dns_name() */
-#include <epan/prefs.h>
-#include <epan/tap.h>
-#include <epan/stat_tap_ui.h>
 #include <epan/arptypes.h>
 #include <epan/expert.h>
-#include <epan/uat.h>
 #include <epan/sminmpec.h>
 #include <epan/tfs.h>
 #include <wsutil/str_util.h>
@@ -148,7 +145,6 @@
 void proto_register_dhcp(void);
 void proto_reg_handoff_dhcp(void);
 
-static int dhcp_bootp_tap;
 static int proto_dhcp;
 static int hf_dhcp_type;
 static int hf_dhcp_hw_type;
@@ -538,7 +534,6 @@ static int hf_dhcp_option_isns_heartbeat_originator_addr;
 static int hf_dhcp_option_isns_primary_server_addr;
 static int hf_dhcp_option_isns_secondary_server_addr_list;
 
-static int hf_dhcp_option_novell_dss_string;			/* 85 */
 static int hf_dhcp_option_novell_dss_ip;				/* 85 */
 static int hf_dhcp_option_novell_ds_tree_name;			/* 86 */
 static int hf_dhcp_option_novell_ds_context;			/* 87 */
@@ -701,7 +696,6 @@ static int ett_dhcp_option125_suboption;
 static int ett_dhcp_option125_tr111_suboption;
 static int ett_dhcp_option125_cl_suboption;
 static int ett_dhcp_option242_suboption;
-static int ett_dhcp_fqdn;
 static int ett_dhcp_fqdn_flags;
 static int ett_dhcp_filename_option;
 static int ett_dhcp_server_hostname;
@@ -911,7 +905,6 @@ static const value_string rfc3825_error_types[] = {
 };
 
 
-
 /* Civic Address What field (RFC 4776) */
 static const value_string civic_address_what_values[] = {
 	{ 0,	"Location of the DHCP server" },
@@ -1028,26 +1021,14 @@ static const value_string o43pxeclient_boot_menu_types[] = {
 	{  0, NULL },
 };
 
-static bool novell_string;
 
 static int dhcp_uuid_endian = ENC_LITTLE_ENDIAN;
 
-static const enum_val_t dhcp_uuid_endian_vals[] = {
-	{ "LE", "Little Endian",	ENC_LITTLE_ENDIAN},
-	{ "BE",	"Big Endian", ENC_BIG_ENDIAN },
-	{ NULL, NULL, 0 }
-};
 
 #define DHCP_SECS_ENDIAN_AUTODETECT -1
 
 static int dhcp_secs_endian = DHCP_SECS_ENDIAN_AUTODETECT;
 
-static const enum_val_t dhcp_secs_endian_vals[] = {
-	{ "Autodetect", "Autodetect", DHCP_SECS_ENDIAN_AUTODETECT},
-	{ "LE", "Little Endian", ENC_LITTLE_ENDIAN},
-	{ "BE", "Big Endian", ENC_BIG_ENDIAN },
-	{ NULL, NULL, 0 }
-};
 
 #define DHCP_UDP_PORT_RANGE  "67-68,4011"
 #define PROXYDHCP_UDP_PORT   4011
@@ -1158,7 +1139,6 @@ static const true_false_string flag_set_broadcast = {
 	"Unicast"
 };
 
-#define BOOTP_MAX_NO_CHAR 64
 
 /* PacketCable/DOCSIS definitions */
 #define PACKETCABLE_MTA_CAP10 "pktc1.0:"
@@ -1172,12 +1152,6 @@ static const true_false_string flag_set_broadcast = {
 #define PACKETCABLE_CCC_DRAFT5	 2
 #define PACKETCABLE_CCC_RFC_3495 3
 
-static const enum_val_t pkt_ccc_protocol_versions[] = {
-	{ "ccc_i05",	 "PKT-SP-PROV-I05-021127", PACKETCABLE_CCC_I05 },
-	{ "ccc_draft_5", "IETF Draft 5",	   PACKETCABLE_CCC_DRAFT5 },
-	{ "rfc_3495",	 "RFC 3495",		   PACKETCABLE_CCC_RFC_3495 },
-	{ NULL, NULL, 0 }
-};
 
 #define APPLE_BSDP_SERVER "AAPLBSDPC"
 #define APPLE_BSDP_CLIENT "AAPLBSDPC/"
@@ -1187,7 +1161,6 @@ static const enum_val_t pkt_ccc_protocol_versions[] = {
 #define AEROHIVE_VCID "AEROHIVE"
 
 static int pkt_ccc_protocol_version = PACKETCABLE_CCC_RFC_3495;
-static unsigned pkt_ccc_option = 122;
 
 static void dissect_docsis_cm_cap(packet_info *pinfo, proto_tree *v_tree, tvbuff_t *tvb,
 				  int voff, int len, bool opt125);
@@ -1715,53 +1688,6 @@ dhcp_time_in_u_secs_fmt(char *s, uint32_t v)
 		snprintf(s, ITEM_LABEL_LENGTH, "infinity (%d)", v);
 	}
 }
-
-/*-------------------------------------
- * UAT for BOOTP
- *-------------------------------------
- */
-/* UAT entry structure. */
-typedef struct {
-	unsigned  opt;
-	char *text;
-	enum field_type ftype;
-
-} uat_dhcp_record_t;
-
-static uat_dhcp_record_t *uat_dhcp_records;
-static uat_t *dhcp_uat;
-static unsigned num_dhcp_records_uat;
-static wmem_list_t *saved_uat_opts; /* List of previous options from UAT to "free" from dissection */
-
-static void* uat_dhcp_record_copy_cb(void* n, const void* o, size_t siz ) {
-	uat_dhcp_record_t* new_record = (uat_dhcp_record_t *)n;
-	const uat_dhcp_record_t* old_record = (const uat_dhcp_record_t *)o;
-
-	new_record->text = g_strdup(old_record->text);
-
-	return new_record;
-}
-
-static bool uat_dhcp_record_update_cb(void* r, char** err) {
-	uat_dhcp_record_t* rec = (uat_dhcp_record_t *)r;
-
-	if ((rec->opt == 0) || (rec->opt >=DHCP_OPT_NUM-1)) {
-		*err = ws_strdup_printf("Option must be between 1 and %d", DHCP_OPT_NUM-2);
-		return false;
-	}
-	return true;
-}
-
-static void uat_dhcp_record_free_cb(void*r) {
-	uat_dhcp_record_t* rec = (uat_dhcp_record_t *)r;
-
-	g_free(rec->text);
-}
-
-UAT_DEC_CB_DEF(uat_dhcp_records, opt, uat_dhcp_record_t)
-UAT_CSTRING_CB_DEF(uat_dhcp_records, text, uat_dhcp_record_t)
-UAT_VS_DEF(uat_dhcp_records, ftype, uat_dhcp_record_t, enum field_type, special, "string")
-
 
 static const struct opt_info* dhcp_get_opt(unsigned int idx)
 {
@@ -2613,19 +2539,15 @@ dissect_dhcpopt_novell_servers(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tr
 
 	/* Option 85 can be sent as a string */
 	/* Added by Greg Morris (gmorris[AT]novell.com) */
-	if (novell_string) {
-		proto_tree_add_item(tree, hf_dhcp_option_novell_dss_string, tvb, offset, tvb_reported_length(tvb), ENC_ASCII);
-	} else {
-		/* IP addresses */
-		while (tvb_reported_length_remaining(tvb, offset) >= 4) {
+	/* IP addresses */
+	while (tvb_reported_length_remaining(tvb, offset) >= 4) {
 
-			proto_tree_add_item(tree, hf_dhcp_option_novell_dss_ip, tvb, offset, 4, ENC_BIG_ENDIAN);
-			offset += 4;
-		}
+		proto_tree_add_item(tree, hf_dhcp_option_novell_dss_ip, tvb, offset, 4, ENC_BIG_ENDIAN);
+		offset += 4;
+	}
 
-		if (tvb_reported_length_remaining(tvb, offset) > 0) {
-			expert_add_info_format(pinfo, tree, &ei_dhcp_bad_length, "Option length isn't a multiple of 4");
-		}
+	if (tvb_reported_length_remaining(tvb, offset) > 0) {
+		expert_add_info_format(pinfo, tree, &ei_dhcp_bad_length, "Option length isn't a multiple of 4");
 	}
 
 	return tvb_captured_length(tvb);
@@ -7136,8 +7058,6 @@ static const value_string op_vals[] = {
 };
 
 
-
-
 static char *
 get_ether_name(const uint8_t *addr)
 {
@@ -7274,7 +7194,6 @@ dissect_dhcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
 
 		col_add_fstr(pinfo->cinfo, COL_INFO, "%sDHCP %-8s - Transaction ID 0x%x",
 			     isProxyDhcp ? "proxy" : "", dhcp_type, tvb_get_ntohl(tvb, 4));
-		tap_queue_packet( dhcp_bootp_tap, pinfo, dhcp_type);
 	}
 
 	/*
@@ -7423,125 +7342,8 @@ dissect_dhcp(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void* data )
 static void
 dhcp_init_protocol(void)
 {
-	unsigned i;
-
 	/* first copy default_dhcp_opt[] to dhcp_opt[].  This resets all values to default */
 	memcpy(dhcp_opt, default_dhcp_opt, sizeof(dhcp_opt));
-
-	if ((num_dhcp_records_uat > 0) && (saved_uat_opts == NULL))
-	{
-		saved_uat_opts = wmem_list_new(NULL);
-	}
-
-	/* Now apply the custom options */
-	for (i = 0; i < num_dhcp_records_uat; i++)
-	{
-		dhcp_opt[uat_dhcp_records[i].opt].text = wmem_strdup(wmem_file_scope(), uat_dhcp_records[i].text);
-		dhcp_opt[uat_dhcp_records[i].opt].ftype = uat_dhcp_records[i].ftype;
-		dhcp_opt[uat_dhcp_records[i].opt].phf = NULL;
-
-		/* Apply the custom option to the dissection table*/
-		dissector_change_uint("dhcp.option", uat_dhcp_records[i].opt, dhcpopt_basic_handle);
-
-		/* Save the option so it can be cleared later */
-		wmem_list_append(saved_uat_opts, GUINT_TO_POINTER(uat_dhcp_records[i].opt));
-	}
-}
-
-static void
-dhcp_clear_uat_dhcpopt(void *data, void *user_data )
-{
-	dissector_reset_uint("dhcp.option", GPOINTER_TO_UINT(data));
-}
-
-static void
-dhcp_cleanup_protocol(void)
-{
-	if (saved_uat_opts != NULL) {
-		wmem_list_foreach(saved_uat_opts, dhcp_clear_uat_dhcpopt,
-		    NULL);
-
-		wmem_destroy_list(saved_uat_opts);
-		saved_uat_opts = NULL;
-	}
-}
-
-
-/* TAP STAT INFO */
-typedef enum
-{
-	MESSAGE_TYPE_COLUMN = 0,
-	PACKET_COLUMN
-} dhcp_stat_columns;
-
-static stat_tap_table_item dhcp_stat_fields[] = {{TABLE_ITEM_STRING, TAP_ALIGN_LEFT, "DHCP Message Type", "%-25s"}, {TABLE_ITEM_UINT, TAP_ALIGN_RIGHT, "Packets", "%d"}};
-
-static void dhcp_stat_init(stat_tap_table_ui* new_stat)
-{
-	const char *table_name = "DHCP Statistics";
-	int num_fields = array_length(dhcp_stat_fields);
-	stat_tap_table *table;
-	int i = 0;
-	stat_tap_table_item_type items[array_length(dhcp_stat_fields)];
-
-	table = stat_tap_find_table(new_stat, table_name);
-	if (table) {
-		if (new_stat->stat_tap_reset_table_cb) {
-			new_stat->stat_tap_reset_table_cb(table);
-		}
-		return;
-	}
-
-	table = stat_tap_init_table(table_name, num_fields, 0, NULL);
-	stat_tap_add_table(new_stat, table);
-
-	memset(items, 0x0, sizeof(items));
-	/* Add a row for each value type */
-	while (opt53_text[i].strptr)
-	{
-		items[MESSAGE_TYPE_COLUMN].type = TABLE_ITEM_STRING;
-		items[MESSAGE_TYPE_COLUMN].value.string_value = opt53_text[i].strptr;
-		items[PACKET_COLUMN].type = TABLE_ITEM_UINT;
-		items[PACKET_COLUMN].value.uint_value = 0;
-
-		stat_tap_init_table_row(table, i, num_fields, items);
-		i++;
-	}
-}
-
-static tap_packet_status
-dhcp_stat_packet(void *tapdata, packet_info *pinfo , epan_dissect_t *edt , const void *data, tap_flags_t flags )
-{
-	stat_data_t* stat_data = (stat_data_t*)tapdata;
-	const char* value = (const char*)data;
-	stat_tap_table* table;
-	stat_tap_table_item_type* msg_data;
-	int idx;
-
-	idx = str_to_val_idx(value, opt53_text);
-	if (idx < 0)
-		return TAP_PACKET_DONT_REDRAW;
-
-	table = g_array_index(stat_data->stat_tap_data->tables, stat_tap_table*, 0);
-	msg_data = stat_tap_get_field_data(table, idx, PACKET_COLUMN);
-	msg_data->value.uint_value++;
-	stat_tap_set_field_data(table, idx, PACKET_COLUMN, msg_data);
-
-	return TAP_PACKET_REDRAW;
-}
-
-static void
-dhcp_stat_reset(stat_tap_table* table)
-{
-	unsigned element;
-	stat_tap_table_item_type* item_data;
-
-	for (element = 0; element < table->num_elements; element++)
-	{
-		item_data = stat_tap_get_field_data(table, element, PACKET_COLUMN);
-		item_data->value.uint_value = 0;
-		stat_tap_set_field_data(table, element, PACKET_COLUMN, item_data);
-	}
 }
 
 void
@@ -7671,22 +7473,22 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_fqdn_s,
 		  { "Server", "dhcp.fqdn.s",
 			FT_BOOLEAN, 8, TFS(&tfs_server_client), F_FQDN_S,
-		    "If true, server should do DDNS update", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_fqdn_o,
 		  { "Server overrides", "dhcp.fqdn.o",
 		    FT_BOOLEAN, 8, TFS(&tfs_fqdn_o), F_FQDN_O,
-		    "If true, server insists on doing DDNS update", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_fqdn_e,
 		  { "Encoding", "dhcp.fqdn.e",
 		    FT_BOOLEAN, 8, TFS(&tfs_fqdn_e), F_FQDN_E,
-		    "If true, name is binary encoded", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_fqdn_n,
 		  { "Server DDNS", "dhcp.fqdn.n",
 		    FT_BOOLEAN, 8, TFS(&tfs_fqdn_n), F_FQDN_N,
-		    "If true, server should not do any DDNS updates", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_fqdn_flags,
 		  { "Flags", "dhcp.fqdn.flags",
@@ -7701,27 +7503,27 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_fqdn_rcode1,
 		  { "A-RR result", "dhcp.fqdn.rcode1",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Result code of A-RR update", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_fqdn_rcode2,
 		  { "PTR-RR result", "dhcp.fqdn.rcode2",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Result code of PTR-RR update", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_fqdn_name,
 		  { "Client name", "dhcp.fqdn.name",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Name to register via DDNS", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_fqdn_asciiname,
 		  { "Client name", "dhcp.fqdn.name",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Name to register via DDNS", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_pkt_mta_cap_len,
 		  { "MTA DC Length", "dhcp.vendor.pktc.mta_cap_len",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "PacketCable MTA Device Capabilities Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_pkt_mta_cap_type,
 		  { "Type", "dhcp.vendor.pktc.mta_cap_type",
@@ -7836,12 +7638,12 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_docsis_cm_cap_len,
 		  { "CM DC Length", "dhcp.vendor.docsis.cm_cap_len",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "DOCSIS Cable Modem Device Capabilities Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_docsis_cm_cap_type,
 		  { "CM DC Type", "dhcp.docsis_cm_cap_type",
 		    FT_UINT16, BASE_DEC, VALS(docsis_cm_cap_type_vals), 0x0,
-		    "Docsis Cable Modem Device Capability type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_docsis_cm_cap_ranging_hold_off_cm,
 		  { "CM", "dhcp.docsis_cm_cap.ranging_hold_off.cm",
@@ -8023,7 +7825,7 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_client_identifier_uuid,
 		  { "Client Identifier (UUID)", "dhcp.client_id.uuid",
 		    FT_GUID, BASE_NONE, NULL, 0x0,
-		    "Client Machine Identifier (UUID)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_client_hardware_address,
 		  { "Client hardware address", "dhcp.client_hardware_address",
@@ -8043,12 +7845,12 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_client_identifier_duid_llt_hw_type,
 		  { "Hardware type", "dhcp.client_id.duid_llt_hw_type",
 		    FT_UINT16, BASE_DEC, VALS(arp_hrd_vals), 0x0,
-		    "Client Identifier DUID LLT Hardware type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_client_identifier_duid_ll_hw_type,
 		  { "Hardware type", "dhcp.client_id.duid_ll_hw_type",
 		    FT_UINT16, BASE_DEC, VALS(arp_hrd_vals), 0x0,
-		    "Client Identifier DUID LL Hardware type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_client_identifier_time,
 		  { "Time", "dhcp.client_id.time",
@@ -8070,6 +7872,11 @@ proto_register_dhcp(void)
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
 		    NULL, HFILL }},
 
+		{ &hf_dhcp_client_identifier_enterprise_num,
+		  { "Enterprise-number", "dhcp.client_id.enterprise_num",
+		    FT_UINT32, BASE_DEC, NULL, 0x0,
+		    NULL, HFILL }},
+
 		{ &hf_dhcp_client_identifier_type,
 		  { "Type", "dhcp.client_id.type",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
@@ -8083,354 +7890,354 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option_type,
 		  { "Option", "dhcp.option.type",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "DHCP/BOOTP option type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_length,
 		  { "Length", "dhcp.option.length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "DHCP/BOOTP option length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_suboption_length,
 		  { "Length", "dhcp.option.suboption_length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Suboption length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value,
 		  { "Value", "dhcp.option.value",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_8,
 		  { "Value", "dhcp.option.value.uint",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "8-bit DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_16,
 		  { "Value", "dhcp.option.value.uint",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "16-bit DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_u32,
 		  { "Value", "dhcp.option.value.uint",
 		    FT_UINT32, BASE_HEX, NULL, 0x0,
-		    "32-bit DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_s_secs,
 		  { "Value", "dhcp.option.value.secs",
 		    FT_INT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_s_secs_fmt), 0x0,
-		    "32-bit DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_u_secs,
 		  { "Value", "dhcp.option.value.usecs",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "32-bit DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_stringz,
 		  { "Value", "dhcp.option.value.string",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Z-String DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_ip_address,
 		  { "Value", "dhcp.option.value.address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "IP address DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_value_boolean,
 		  { "Value", "dhcp.option.value.bool",
 		    FT_BOOLEAN, BASE_NONE, NULL, 0x00,
-		    "Boolean DHCP/BOOTP option value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_padding,
 		  { "Padding", "dhcp.option.padding",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 0: Padding", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_subnet_mask,
 		  { "Subnet Mask", "dhcp.option.subnet_mask",
 		    FT_IPv4, BASE_NETMASK, NULL, 0x00,
-		    "Option 1: Subnet Mask", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_time_offset,
 		  { "Time Offset", "dhcp.option.time_offset",
 		    FT_INT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_s_secs_fmt), 0x0,
-		    "Option 2: Time Offset", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_router,
 		  { "Router", "dhcp.option.router",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 3: Router", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_time_server,
 		  { "Time Server", "dhcp.option.time_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 4: Time Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_name_server,
 		  { "Name Server", "dhcp.option.name_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 5: Name Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_domain_name_server,
 		  { "Domain Name Server", "dhcp.option.domain_name_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 6: Domain Name Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_log_server,
 		  { "Log Server", "dhcp.option.log_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 7: Log Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_quotes_server,
 		  { "Quotes Server", "dhcp.option.quotes_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 8: Quotes Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_lpr_server,
 		  { "LPR Server", "dhcp.option.lpr_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 9: LPR Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_impress_server,
 		  { "Impress Server", "dhcp.option.impress_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 10: Impress Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_resource_location_server,
 		  { "Resource Location Server", "dhcp.option.resource_location_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 11: Resource Location Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_hostname,
 		  { "Host Name", "dhcp.option.hostname",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 12: Host Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_boot_file_size,
 		  { "Boot File Size", "dhcp.option.boot_file_size",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 13: Boot File Size", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_merit_dump_file,
 		  { "Merit Dump File", "dhcp.option.merit_dump_file",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 14: Merit Dump File", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_domain_name,
 		  { "Domain Name", "dhcp.option.domain_name",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 15: Domain Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_swap_server,
 		  { "Swap Server", "dhcp.option.swap_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 16: Swap Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_root_path,
 		  { "Root Path", "dhcp.option.root_path",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 17: Root Path", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_extension_path,
 		  { "Extensions Path", "dhcp.option.extension_path",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 18: Extensions Path", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_ip_forwarding,
 		  { "IP Forwarding", "dhcp.option.ip_forwarding",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_enabled_disabled), 0x00,
-		    "Option 19: IP Forwarding", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_policy_filter_ip,
 		  { "IP Address", "dhcp.option.policy_filter.ip",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 21: IP address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_policy_filter_subnet_mask,
 		  { "Subnet Mask", "dhcp.option.policy_filter.subnet_mask",
 		    FT_IPv4, BASE_NETMASK, NULL, 0x00,
-		    "Option 21: Subnet Mask", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_non_local_source_routing,
 		  { "Non-Local Source Routing", "dhcp.option.non_local_source_routing",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_enabled_disabled), 0x00,
-		    "Option 20: Non-Local Source Routing", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_max_datagram_reassembly_size,
 		  { "Maximum Datagram Reassembly Size", "dhcp.option.max_datagram_reassembly_size",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 22: Maximum Datagram Reassembly Size", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_default_ip_ttl,
 		  { "Default IP Time-to-Live", "dhcp.option.default_ip_ttl",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 23: Default IP Time-to-Live", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_path_mtu_aging_timeout,
 		  { "Path MTU Aging Timeout", "dhcp.option.path_mtu_aging_timeout",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 24: Path MTU Aging Timeout", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_path_mtu_plateau_table_item,
 		  { "Path MTU Plateau Table Item", "dhcp.option.path_mtu_plateau_table_item",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 25: Path MTU Plateau Table Item", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_interface_mtu,
 		  { "Interface MTU", "dhcp.option.interface_mtu",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 26: Interface MTU", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_all_subnets_are_local,
 		  { "All Subnets are Local", "dhcp.option.all_subnets_are_local",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_yes_no), 0x00,
-		    "Option 27: All Subnets are Local", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_broadcast_address,
 		  { "Broadcast Address", "dhcp.option.broadcast_address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 28: Broadcast Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_perform_mask_discovery,
 		  { "Perform Mask Discovery", "dhcp.option.perform_mask_discovery",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_enabled_disabled), 0x00,
-		    "Option 29: Perform Mask Discovery", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_mask_supplier,
 		  { "Mask Supplier", "dhcp.option.mask_supplier",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_yes_no), 0x00,
-		    "Option 30: Mask Supplier", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_perform_router_discover,
 		  { "Perform Router Discover", "dhcp.option.perform_router_discover",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_enabled_disabled), 0x00,
-		    "Option 31: Perform Router Discover", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_router_solicitation_address,
 		  { "Router Solicitation Address", "dhcp.option.router_solicitation_address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 32: Router Solicitation Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_static_route_ip,
 		  { "Destination IP Address", "dhcp.option.static_route.ip",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 33: Destination IP address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_static_route_router,
 		  { "Destination Router", "dhcp.option.static_route.router",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 33: Destination Router", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_trailer_encapsulation,
 		  { "Trailer Encapsulation", "dhcp.option.trailer_encapsulation",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_enabled_disabled), 0x00,
-		    "Option 34: Trailer Encapsulation", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_arp_cache_timeout,
 		  { "ARP Cache Timeout", "dhcp.option.arp_cache_timeout",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 35: ARP Cache Timeout", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_ethernet_encapsulation,
 		  { "Ethernet Encapsulation", "dhcp.option.ethernet_encapsulation",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_enabled_disabled), 0x00,
-		    "Option 36: Ethernet Encapsulation", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_tcp_default_ttl,
 		  { "TCP Default TTL", "dhcp.option.tcp_default_ttl",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 37: TCP Default TTL", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_tcp_keepalive_interval,
 		  { "TCP Keepalive Interval", "dhcp.option.tcp_keepalive_interval",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 38: TCP Keepalive Interval", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_tcp_keepalive_garbage,
 		  { "TCP Keepalive Garbage", "dhcp.option.tcp_keepalive_garbage",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_enabled_disabled), 0x00,
-		    "Option 39: TCP Keepalive Garbage", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_nis_domain,
 		  { "Network Information Service Domain", "dhcp.option.nis_domain",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 40: Network Information Service Domain", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_nis_server,
 		  { "Network Information Service Server", "dhcp.option.nis_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 41: Network Information Service Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_ntp_server,
 		  { "Network Time Protocol Server", "dhcp.option.ntp_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 42: Network Time Protocol Server", HFILL }},
+		    NULL, HFILL }},
 
 
 		{ &hf_dhcp_option43_value,
 		  { "Value", "dhcp.option.vendor.value",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43: Suboption value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_value_8,
 		  { "Value", "dhcp.option.vendor.value.uint",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43: Suboption 8-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_value_32,
 		  { "Value", "dhcp.option.vendor.value.uint",
 		    FT_UINT32, BASE_DEC, NULL, 0x0,
-		    "Option 43: Suboption 32-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_value_stringz,
 		  { "Value", "dhcp.option.vendor.value.string",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43: Suboption Z-String value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_value_ip_address,
 		  { "Value", "dhcp.option.vendor.value.address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 43: Suboption IP address", HFILL }},
+		    NULL, HFILL }},
 
 
 		{ &hf_dhcp_option43_pxeclient_suboption,
 		  { "Option 43 Suboption", "dhcp.option.vendor.pxeclient.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option43_pxeclient_suboption_vals), 0x0,
-		    "Option 43:PXE Client Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_padding,
 		  { "Padding", "dhcp.option.vendor.pxeclient.padding",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:PXE Client 0 Padding", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_mtftp_ip,
 		  { "mtftp IP", "dhcp.option.vendor.pxeclient.mtftp_ip",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 43:PXE Client 1 mtftp IP", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_mtftp_client_port,
 		  { "mtftp client port", "dhcp.option.vendor.pxeclient.mtftp_client_port",
 		    FT_UINT16, BASE_DEC, NULL, 0x00,
-		    "Option 43:PXE Client 2 mtftp client port", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_mtftp_server_port,
 		  { "mtftp server port", "dhcp.option.vendor.pxeclient.mtftp_server_port",
 		    FT_UINT16, BASE_DEC, NULL, 0x00,
-		    "Option 43:PXE Client 3 mtftp server port", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_mtftp_timeout,
 		  { "mtftp timeout", "dhcp.option.vendor.pxeclient.mtftp_timeout",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:PXE Client 4 mtftp timeout", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_mtftp_delay,
 		  { "mtftp delay", "dhcp.option.vendor.pxeclient.mtftp_delay",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:PXE Client 5 mtftp delay", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_discovery_control,
 		  { "discovery control", "dhcp.option.vendor.pxeclient.discovery_control",
 		    FT_UINT8, BASE_HEX, NULL, 0x0,
-		    "Option 43:PXE Client 6 discovery control", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_discovery_control_bc,
 		  { "Disable Broadcast", "dhcp.option.vendor.pxeclient.discovery_control.broadcast",
@@ -8455,12 +8262,12 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option43_pxeclient_multicast_address,
 		  { "multicast address", "dhcp.option.vendor.pxeclient.multicast_address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 43:PXE Client 7 multicast address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_boot_servers,
 		  { "boot servers", "dhcp.option.vendor.pxeclient.boot_servers",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 8 boot servers", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_boot_server_type,
 		  { "Type", "dhcp.option.vendor.pxeclient.boot_servers.type",
@@ -8480,7 +8287,7 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option43_pxeclient_boot_menu,
 		  { "boot menu", "dhcp.option.vendor.pxeclient.boot_menu",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 9 boot menu", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_boot_menu_type,
 		  { "Type", "dhcp.option.vendor.pxeclient.boot_menu.type",
@@ -8500,7 +8307,7 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option43_pxeclient_menu_prompt,
 		  { "menu prompt", "dhcp.option.vendor.pxeclient.menu_prompt",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 10 menu prompt", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_menu_prompt_timeout,
 		  { "Timeout", "dhcp.option.vendor.pxeclient.menu_prompt.timeout",
@@ -8515,17 +8322,17 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option43_pxeclient_multicast_address_alloc,
 		  { "multicast address alloc", "dhcp.option.vendor.pxeclient.multicast_address_alloc",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 11 multicast address alloc", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_credential_types,
 		  { "credential types", "dhcp.option.vendor.pxeclient.credential_types",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 12 credential types", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_boot_item,
 		  { "boot item", "dhcp.option.vendor.pxeclient.boot_item",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 71 boot item", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_boot_item_type,
 		  { "Type", "dhcp.option.vendor.pxeclient.boot_item.type",
@@ -8540,54 +8347,54 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option43_pxeclient_lcm_server,
 		  { "LCM Server Name", "dhcp.option.vendor.pxeclient.lcm_server",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 179 LCM Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_lcm_domain,
 		  { "LCM Domain", "dhcp.option.vendor.pxeclient.lcm_domain",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 180 LCM Domain", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_lcm_nic_option,
 		  { "LCM NIC option", "dhcp.option.vendor.pxeclient.lcm_nic_option",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 181 LCM NIC Option", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_lcm_workgroup,
 		  { "LCM Workgroup", "dhcp.option.vendor.pxeclient.lcm_workgroup",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 190 LCM Workgroup", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_discovery,
 		  { "Discovery", "dhcp.option.vendor.pxeclient.discovery",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_yes_no), 0x0,
-		    "Option 43:PXE Client 191 Discovery", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_configured,
 		  { "Configured", "dhcp.option.vendor.pxeclient.configured",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_yes_no), 0x0,
-		    "Option 43:PXE Client 192 Configured", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_lcm_version,
 		  { "LCM Version", "dhcp.option.vendor.pxeclient.lcm_version",
 		    FT_UINT32, BASE_DEC, NULL, 0x0,
-		    "Option 43:PXE Client 193 LCM Version", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_lcm_serial,
 		  { "LCM Serial Number", "dhcp.option.vendor.pxeclient.lcm_serial",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:PXE Client 194 LCM Serial Number", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_pxeclient_end,
 		  { "PXE Client End", "dhcp.option.vendor.pxeclient.end",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:PXE Client 255 End", HFILL }},
+		    NULL, HFILL }},
 
 
 	       /* AEROHIVE (Extremenetworks) vendor suboptions */
 	       { &hf_dhcp_option43_aerohive_suboption,
 		 { "Option 43 Suboption", "dhcp.option.vendor.aerohive.suboption",
 		   FT_UINT8, BASE_DEC, VALS(option43_aerohive_suboption_vals), 0x0,
-		   "Option 43:AEROHIVE Suboption", HFILL }},
+		   NULL, HFILL }},
 
 		{ &hf_dhcp_option43_aerohive_unknown,
 		  { "Unknown", "dhcp.option.vendor.aerohive.unknown",
@@ -8597,194 +8404,194 @@ proto_register_dhcp(void)
 	       { &hf_dhcp_option43_aerohive_xiqhostname,
 		 { "HM FQDN", "dhcp.option.vendor.aerohive.xiqhostname",
 		   FT_STRING, BASE_NONE, NULL, 0x0,
-		   "Hive Manager NG FQDN", HFILL }},
+		   NULL, HFILL }},
 
 	       { &hf_dhcp_option43_aerohive_xiqipaddress,
 		 { "HM IP", "dhcp.option.vendor.aerohive.xiqipaddress",
 		   FT_IPv4, BASE_NONE, NULL, 0x0,
-		   "Hive Manager NG IP address", HFILL }},
+		   NULL, HFILL }},
 
 
 		{ &hf_dhcp_option43_cl_suboption,
 		  { "Option 43 Suboption", "dhcp.option.vendor.cl.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option43_cl_suboption_vals), 0x0,
-		    "Option 43:CL Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_padding,
 		  { "Padding", "dhcp.option.vendor.cl.padding",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:CL 0 Padding", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_suboption_request_list,
 		  { "Suboption Request List", "dhcp.option.vendor.cl.suboption_request_list",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 1 Suboption Request List", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_device_type,
 		  { "Device Type", "dhcp.option.vendor.cl.device_type",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 2 Device Type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_esafe_type,
 		  { "eSAFE Types", "dhcp.option.vendor.cl.esafe_type",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 3 eSAFE Types", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_serial_number,
 		  { "Serial Number", "dhcp.option.vendor.cl.serial_number",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 4 Serial Number", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_hardware_version,
 		  { "Hardware Version", "dhcp.option.vendor.cl.hardware_version",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 5 Hardware Version", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_software_version,
 		  { "Software Version", "dhcp.option.vendor.cl.software_version",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 6 Software Version", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_boot_rom_version,
 		  { "Boot ROM version", "dhcp.option.vendor.cl.boot_rom_version",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 7 Boot ROM version", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_oui_string,
 		  { "Organizationally Unique Identifier", "dhcp.option.vendor.cl.oui_string",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 8 Organizationally Unique Identifier", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_oui_bytes,
 		  { "Organizationally Unique Identifier", "dhcp.option.vendor.cl.oui_bytes",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 8 Organizationally Unique Identifier", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_model_number,
 		  { "Model Number", "dhcp.option.vendor.cl.model_number",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 9 Model Number", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_vendor_name10,
 		  { "Vendor Name", "dhcp.option.vendor.cl.vendor_name10",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 10 Vendor Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_address_realm,
 		  { "Address Realm", "dhcp.option.vendor.cl.address_realm",
 		    FT_UINT8, BASE_DEC, VALS(cablehome_subopt11_vals), 0x0,
-		    "Option 43:CL 11 Address Realm", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_cm_ps_system_desc,
 		  { "CM/PS System Description", "dhcp.option.vendor.cl.cm_ps_system_desc",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 12 CM/PS System Description", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_cm_ps_firmware_revision,
 		  { "CM/PS Firmware Revision", "dhcp.option.vendor.cl.cm_ps_firmware_revision",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 13 CM/PS Firmware Revision", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_firewall_policy_file_version,
 		  { "Firewall Policy File Version", "dhcp.option.vendor.cl.firewall_policy_file_version",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 14 Firewall Policy File Version", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_esafe_config_file_devices,
 		  { "eSafe Config File Devices", "dhcp.option.vendor.cl.esafe_config_file_devices",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 15 eSafe Config File Devices", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_video_security_tape,
 		  { "Video Security Type", "dhcp.option.vendor.cl.video_security_tape",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 18 Video Security Type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_mta_mac_address,
 		  { "MTA MAC Address", "dhcp.option.vendor.cl.mta_mac_address",
 		    FT_ETHER, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 31 MTA MAC Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_correlation_ID,
 		  { "Correlation ID", "dhcp.option.vendor.cl.correlation_ID",
 		    FT_UINT32, BASE_DEC, NULL, 0x0,
-		    "Option 43: CL 32 Correlation ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_vendor_name51,
 		  { "Vendor Name", "dhcp.option.vendor.cl.vendor_name51",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 51 Vendor Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_cablecard_capability,
 		  { "CableCARD Capability", "dhcp.option.vendor.cl.cablecard_capability",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 52 CableCARD Capability", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_device_id_ca,
 		  { "Device Identification (CA)", "dhcp.option.vendor.cl.device_id_ca",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 53 Device Identification (CA)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_device_id_x509,
 		  { "Device Identification (X.509)", "dhcp.option.vendor.cl.device_id_x509",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 43:CL 54 Device Identification (X.509)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cl_end,
 		  { "CL End", "dhcp.option.vendor.cl.end",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:CL 255 End", HFILL }},
+		    NULL, HFILL }},
 
 
 		{ &hf_dhcp_option43_alcatel_suboption,
 		  { "Option 43 Suboption", "dhcp.option.vendor.alu.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option43_alcatel_suboption_vals), 0x0,
-		    "Option 43:Alcatel Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_alcatel_padding,
 		  { "Padding", "dhcp.option.vendor.alu.padding",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:Alcatel 0 Padding", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_alcatel_vlan_id,
 		  { "Voice VLAN ID", "dhcp.option.vendor.alu.vid",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 43:Alcatel 58 Voice VLAN ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_alcatel_tftp1,
 		  { "Spatial Redundancy TFTP1", "dhcp.option.vendor.alu.tftp1",
 		    FT_IPv4, BASE_NONE, NULL, 0x0,
-		    "Option 43:Alcatel 64 Spatial Redundancy TFTP1", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_alcatel_tftp2,
 		  { "Spatial Redundancy TFTP2", "dhcp.option.vendor.alu.tftp2",
 		    FT_IPv4, BASE_NONE, NULL, 0x0,
-		    "Option 43:Alcatel 65 Spatial Redundancy TFTP2", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_alcatel_app_type,
 		  { "Application Type", "dhcp.option.vendor.alu.app_type",
 		    FT_UINT8, BASE_DEC, VALS(option43_alcatel_app_type_vals), 0x0,
-		    "Option 43:Alcatel 66 Application Type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_alcatel_sip_url,
 		  { "SIP URL", "dhcp.option.vendor.alu.sip_url",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 43:Alcatel 67 SIP URL", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_alcatel_end,
 		  { "Alcatel End", "dhcp.option.vendor.alu.end",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 43:Alcatel 255 End", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_arubaap_controllerip,
 		  { "Aruba Controller IP", "dhcp.option.vendor.arubaap.controllerip",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Address IP of Aruba controller", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_arubaiap,
 		  { "Aruba Instant AP", "dhcp.option.vendor.arubaiap",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "nameorg,amp-ip-address,password", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_arubaiap_nameorg,
 		  { "Name Organisation", "dhcp.option.vendor.arubaiap.name_org",
@@ -8794,18 +8601,18 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option43_arubaiap_ampip,
 		  { "AMP IP Address", "dhcp.option.vendor.arubaiap.amp_ip",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Address IP of Airwave server (AMP)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_arubaiap_password,
 		  { "Password", "dhcp.option.vendor.arubaiap.password",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Password for Instant AP Airwave server (AMP)", HFILL }},
+		    NULL, HFILL }},
 
 
 		{ &hf_dhcp_option43_bsdp_suboption,
 		  { "Option 43 Suboption", "dhcp.option.vendor.bsdp.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option43_cl_suboption_vals), 0x0,
-		    "Option 43:BSDP Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_bsdp_message_type,
 		  { "Message Type", "dhcp.option.vendor.bsdp.message_type",
@@ -8890,17 +8697,17 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option43_bsdp_boot_image_attribute_install,
 		  { "Install", "dhcp.option.vendor.bsdp.boot_image.attribute.install",
 		    FT_UINT16, BASE_HEX, VALS(o43_bsdp_boot_image_install_vals), 0x8000,
-		    "Boot Image Attribute Install", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_bsdp_boot_image_attribute_kind,
 		  { "Kind", "dhcp.option.vendor.bsdp.boot_image.attribute.kind",
 		    FT_UINT16, BASE_HEX, VALS(o43_bsdp_boot_image_kind_vals), 0x7f00,
-		    "Boot Image Attribute Kind", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_bsdp_boot_image_attribute_reserved,
 		  { "Reserved", "dhcp.option.vendor.bsdp.boot_image.attribute.reserved",
 		    FT_UINT16, BASE_HEX, NULL, 0x00ff,
-		    "Boot Image Attribute Reserved", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_bsdp_message_size,
 		  { "Message Size", "dhcp.option.vendor.bsdp.message_size",
@@ -8911,223 +8718,223 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option_netbios_over_tcpip_name_server,
 		  { "NetBIOS over TCP/IP Name Server", "dhcp.option.netbios_over_tcpip_name_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 44: NetBIOS over TCP/IP Name Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_netbios_over_tcpip_dd_name_server,
 		  { "NetBIOS over TCP/IP Datagram Distribution Name Server", "dhcp.option.netbios_over_tcpip_dd_name_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 45: NetBIOS over TCP/IP Datagram Distribution Name Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_netbios_over_tcpip_node_type,
 		  { "NetBIOS over TCP/IP Node Type", "dhcp.option.netbios_over_tcpip_node_type",
 		    FT_UINT8, BASE_DEC, VALS(dhcp_nbnt_vals), 0x0,
-		    "Option 46: NetBIOS over TCP/IP Node Type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_netbios_over_tcpip_scope,
 		  { "NetBIOS over TCP/IP Scope", "dhcp.option.netbios_over_tcpip_scope",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 47: NetBIOS over TCP/IP Scope", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_xwindows_system_font_server,
 		  { "X Window System Font Server", "dhcp.option.xwindows_system_font_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 48: X Window System Font Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_xwindows_system_display_manager,
 		  { "X Window System Display Manager", "dhcp.option.xwindows_system_display_manager",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 49: X Window System Display Manager", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_requested_ip_address,
 		  { "Requested IP Address", "dhcp.option.requested_ip_address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 50: Requested IP Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_ip_address_lease_time,
 		  { "IP Address Lease Time", "dhcp.option.ip_address_lease_time",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 51: IP Address Lease Time", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_option_overload,
 		  { "Option Overload", "dhcp.option.option_overload",
 		    FT_UINT8, BASE_DEC, VALS(opt_overload_vals), 0x0,
-		    "Option 52: Option Overload", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp,
 		  { "DHCP", "dhcp.option.dhcp",
 		    FT_UINT8, BASE_DEC, VALS(opt53_text), 0x0,
-		    "Option 53: DHCP option", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_server_id,
 		  { "DHCP Server Identifier", "dhcp.option.dhcp_server_id",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 54: DHCP Server Identifier", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_parameter_request_list_item,
 		  { "Parameter Request List Item", "dhcp.option.request_list_item",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 55: Parameter Request List Item", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_message,
 		  { "Message", "dhcp.option.message",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 56: Option message", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_max_message_size,
 		  { "Maximum DHCP Message Size", "dhcp.option.dhcp_max_message_size",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 57: Maximum DHCP Message Size", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_renewal_time_value,
 		  { "Renewal Time Value", "dhcp.option.renewal_time_value",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 58: Renewal Time Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rebinding_time_value,
 		  { "Rebinding Time Value", "dhcp.option.rebinding_time_value",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 59: Rebinding Time Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_vendor_class_id,
 		  { "Vendor class identifier", "dhcp.option.vendor_class_id",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 60: Vendor class identifier", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_vendor_class_data,
 		  { "vendor-class-data", "dhcp.option.vendor_class_data",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 60: Vendor class data", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_novell_netware_ip_domain,
 		  { "Novell/Netware IP domain", "dhcp.option.novell_netware_ip_domain",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 62: Novell/Netware IP domain", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_suboption,
 		  { "Option 63 Suboption", "dhcp.option.novell_options.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option63_suboption_vals), 0x0,
-		    "Option 63: Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_value,
 		  { "Value", "dhcp.option.novell_options.value",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 63: Suboption value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_value_8,
 		  { "Value", "dhcp.option.novell_options.value.uint",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 63: Suboption 8-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_value_ip_address,
 		  { "Value", "dhcp.option.novell_options.value.address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 63: Suboption IP address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_value_boolean,
 		  { "Value", "dhcp.option.novell_options.value.bool",
 		    FT_BOOLEAN, BASE_NONE, NULL, 0x00,
-		    "Option 63: Suboption Boolean value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_broadcast,
 		  { "Broadcast for nearest Netware server", "dhcp.option.novell_options.broadcast",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_yes_no), 0x00,
-		    "Option 63:5 Broadcast for nearest Netware server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_preferred_dss_server,
 		  { "Preferred DSS server", "dhcp.option.novell_options.preferred_dss_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 63:6 Preferred DSS server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_nearest_nwip_server,
 		  { "Nearest NWIP server", "dhcp.option.novell_options.nearest_nwip_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 63:7 Nearest NWIP server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_autoretries,
 		  { "Autoretries", "dhcp.option.novell_options.autoretries",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 63:8 Autoretries", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_autoretry_delay,
 		  { "Autoretry delay, sec",
 		    "dhcp.option.novell_options.autoretry_delay", FT_UINT8, BASE_DEC, NULL,
-		    0x0, "Option 63:9 Autoretry delay, sec", HFILL }},
+		    0x0, NULL, HFILL }},
 
 		{ &hf_dhcp_option63_support_netware_v1_1,
 		  { "Broadcast for nearest Netware server", "dhcp.option.novell_options.support_netware_v1_1",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_yes_no), 0x00,
-		    "Option 63:10 Broadcast for nearest Netware server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option63_primary_dss,
 		  { "Primary DSS", "dhcp.option.novell_options.primary_dss",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 63:11 Primary DSS", HFILL }},
+		    NULL, HFILL }},
 
 
 		{ &hf_dhcp_option_nis_plus_domain,
 		  { "Network Information Service+ Domain", "dhcp.option.nis_plus_domain",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 64: Network Information Service+ Domain", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_nis_plus_server,
 		  { "Network Information Service+ Server", "dhcp.option.nis_plus_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 65: Network Information Service+ Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_tftp_server_name,
 		  { "TFTP Server Name", "dhcp.option.tftp_server_name",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 66: TFTP Server Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bootfile_name,
 		  { "Bootfile name", "dhcp.option.bootfile_name",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 67: Bootfile name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_mobile_ip_home_agent,
 		  { "Mobile IP Home Agent", "dhcp.option.mobile_ip_home_agent",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 68: Mobile IP Home Agent", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_smtp_server,
 		  { "SMTP Server", "dhcp.option.smtp_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 69: SMTP Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_pop3_server,
 		  { "POP3 Server", "dhcp.option.pop3_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 70: POP3 Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_nntp_server,
 		  { "NNTP Server", "dhcp.option.nntp_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 71: NNTP Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_default_www_server,
 		  { "Default WWW Server", "dhcp.option.default_www_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 72: Default WWW Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_default_finger_server,
 		  { "Default Finger Server", "dhcp.option.default_finger_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 73: Default Finger Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_default_irc_server,
 		  { "Default IRC Server", "dhcp.option.default_irc_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 74: Default IRC Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_streettalk_server,
 		  { "StreetTalk Server", "dhcp.option.streettalk_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 75: StreetTalk Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_streettalk_da_server,
 		  { "StreetTalk Directory Assistance Server", "dhcp.option.streettalk_da_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 76: StreetTalk Directory Assistance Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class,
 		  { "Instance of User Class", "dhcp.option.user_class",
@@ -9137,324 +8944,329 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option77_user_class_length,
 		  { "User Class Length", "dhcp.option.user_class.length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Length of User Class Instance", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_data,
 		  { "User Class Data", "dhcp.option.user_class.data",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Data of User Class Instance", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_text,
 		  { "User Class Data (Text)", "dhcp.option.user_class.text",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Text of User Class Instance", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_binary_data_length,
 		  { "User Class Binary Data Length", "dhcp.option.user_class_binary_data_length",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Length of User Class Binary Data (Microsoft)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_binary_data,
 		  { "User Class Binary Data", "dhcp.option.user_class_binary_data",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "User Class Binary Data (Microsoft)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_padding,
 		  { "User Class padding", "dhcp.option.user_class_padding",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "User Class padding (Microsoft)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_name_length,
 		  { "User Class Name Length", "dhcp.option.user_class_name_length",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Length of User Class Name (Microsoft)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_name,
 		  { "User Class Name", "dhcp.option.user_class_name",
 		    FT_STRINGZPAD, BASE_NONE, NULL, 0x0,
-		    "User Class Name (Microsoft)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_description_length,
 		  { "User Class Description Length", "dhcp.option.user_class_description_length",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Length of User Class Description (Microsoft)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option77_user_class_description,
 		  { "User Class Description", "dhcp.option.user_class_description",
 		    FT_STRINGZPAD, BASE_NONE, NULL, 0x0,
-		    "User Class Description (Microsoft)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_slp_directory_agent_value,
 		  { "Value", "dhcp.option.slp_directory_agent.value",
 		    FT_UINT8, BASE_DEC, VALS(slpda_vals), 0x0,
-		    "Option 78: SLPDA Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_slp_directory_agent_slpda_address,
 		  { "IP Address", "dhcp.option.slp_directory_agent.slpda_address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 78: SLPDA Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_slp_service_scope_value,
 		  { "Value", "dhcp.option.slp_service_scope.value",
 		    FT_UINT8, BASE_DEC, VALS(slp_scope_vals), 0x0,
-		    "Option 79: SLP Service Scope Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_slp_service_scope_string,
 		  { "SLP Service Scope", "dhcp.option.slp_service_scope.string",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 79: SLP Service Scope", HFILL }},
+		    NULL, HFILL }},
 
 
 		{ &hf_dhcp_option82_suboption,
 		  { "Option 82 Suboption", "dhcp.option.agent_information_option.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option82_suboption_vals), 0x0,
-		    "Option 82: Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_value,
 		  { "Value", "dhcp.option.agent_information_option.value",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82: Suboption value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_value_8,
 		  { "Value", "dhcp.option.agent_information_option.value.uint",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 82: Suboption 8-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_value_16,
 		  { "Value", "dhcp.option.agent_information_option.value.uint",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 162: Suboption 16-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_value_32,
 		  { "Value", "dhcp.option.agent_information_option.value.uint",
 		    FT_UINT32, BASE_DEC, NULL, 0x0,
-		    "Option 82: Suboption 32-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_value_ip_address,
 		  { "Value", "dhcp.option.agent_information_option.value.address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 82: Suboption IP address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_value_stringz,
 		  { "Value", "dhcp.option.agent_information_option.value.string",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 82: Suboption Z-String value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_padding,
 		  { "Padding", "dhcp.option.agent_information_option.padding",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 82:0 Padding", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_agent_circuit_id,
 		  { "Agent Circuit ID", "dhcp.option.agent_information_option.agent_circuit_id",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82:1 Agent Circuit ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_agent_remote_id,
 		  { "Agent Remote ID", "dhcp.option.agent_information_option.agent_remote_id",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82:2 Agent Remote ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_reserved,
 		  { "Reserved", "dhcp.option.agent_information_option.reserved",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82:3 Reserved", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_docsis_device_class,
 		  { "DOCSIS Device Class", "dhcp.option.agent_information_option.docsis_device_class",
 		    FT_UINT32, BASE_HEX, NULL, 0x0,
-		    "Option 82:4 DOCSIS Device Class", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_link_selection,
 		  { "Link selection", "dhcp.option.agent_information_option.link_selection",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 82:5 Link selection", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_subscriber_id,
 		  { "Subscriber ID", "dhcp.option.agent_information_option.subscriber_id",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 82:6 Subscriber ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_radius_attributes,
 		  { "RADIUS Attributes", "dhcp.option.agent_information_option.radius_attributes",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82:7 RADIUS Attributes", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_authentication,
 		  { "Authentication", "dhcp.option.agent_information_option.authentication",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82:8 Authentication", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi,
 		  { "Vendor-Specific Information", "dhcp.option.agent_information_option.vi",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82:9 Vendor-Specific Information", HFILL }},
+		    NULL, HFILL }},
+
+		{ &hf_dhcp_option82_vi_enterprise,
+		  { "Enterprise", "dhcp.option.agent_information_option.vi.enterprise",
+		    FT_UINT32, BASE_DEC, NULL, 0x0,
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_data_length,
 		  { "Data Length", "dhcp.option.agent_information_option.vi.data_length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 82:9 VI Data Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_option,
 		  { "Option", "dhcp.option.agent_information_option.vi.cl.option",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 82:9 VI CL Option", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_option_length,
 		  { "Option Length", "dhcp.option.agent_information_option.vi.cl.option_length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 82:9 VI CL Option Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_tag,
 		  { "Tag", "dhcp.option.agent_information_option.vi.cl.tag",
 		    FT_UINT8, BASE_DEC, VALS(option82_cl_tag_vals), 0x0,
-		    "Option 82:9 VI CL Tag", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_tag_length,
 		  { "Tag Length", "dhcp.option.agent_information_option.vi.cl.tag_length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 82:9 VI CL Tag Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_docsis_version,
 		  { "DOCSIS Version Number", "dhcp.option.agent_information_option.vi.cl.docsis_version",
 		    FT_UINT16, BASE_HEX, NULL, 0x0,
-		    "Option 82:9 VI CL DOCSIS Version Number", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_dpoe_system_version,
 		  { "DPoE System Version Number", "dhcp.option.agent_information_option.vi.cl.dpoe_system_version",
 		    FT_UINT16, BASE_HEX, NULL, 0x0,
-		    "Option 82:9 VI CL DPoE System Version Number", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_dpoe_system_pbb_service,
 		  { "DPoE System PBB Service", "dhcp.option.agent_information_option.vi.cl.dpoe_system_pbb_service",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 82:9 VI CL DPoE System PBB Service", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_service_class_name,
 		  { "Service Class Name", "dhcp.option.agent_information_option.vi.cl.service_class_name",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 82:9 VI CL Service Class Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_mso_defined_text,
 		  { "MSO Defined Text", "dhcp.option.agent_information_option.vi.cl.mso_defined_text",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 82:9 VI CL MSO Defined Text", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vi_cl_secure_file_transfer_uri,
 		  { "Secure File Transfer URI", "dhcp.option.agent_information_option.vi.cl.secure_file_transfer_uri",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 82:9 VI CL Secure File Transfer URI", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_flags,
 		  { "Flags", "dhcp.option.agent_information_option.flags",
 		    FT_UINT8, BASE_HEX, NULL, 0x0,
-		    "Option 82:10 Flags", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_server_id_override,
 		  { "Server ID Override", "dhcp.option.agent_information_option.server_id_override",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 82:11 Server ID Override", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_relay_agent_id,
 		  { "Relay Agent Identifier", "dhcp.option.agent_information_option.relay_agent_id",
 		    FT_BYTES, BASE_NONE, NULL, 0x00,
-		    "Option 82:12 Relay Agent Identifier", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_att,
 		  { "Access Technology Type", "dhcp.option.agent_information_option.ani_att",
 		    FT_UINT8, BASE_DEC, NULL, 0x00,
-		    "Option 82:13 Access Technology Type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_att_res,
 		  { "Access Technology Type", "dhcp.option.agent_information_option.ani_att.res",
 		    FT_UINT8, BASE_DEC, NULL, 0x00,
-		    "Option 82:13 Access Technology Type Reserved", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_att_att,
 		  { "Access Technology Type", "dhcp.option.agent_information_option.ani_att.att",
 		    FT_UINT8, BASE_DEC, NULL, 0x00,
-		    "Option 82:13 Access Technology Type Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_network_name,
 		  { "Access Network Name", "dhcp.option.agent_information_option.ani_network_name",
 		    FT_STRING, BASE_NONE, NULL, 0x00,
-		    "Option 82:14 Access Network Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_ap_name,
 		  { "Access Point Name", "dhcp.option.agent_information_option.ani_ap_name",
 		    FT_STRING, BASE_NONE, NULL, 0x00,
-		    "Option 82:15 Access Point Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_ap_bssid,
 		  { "Access Point BSSID", "dhcp.option.agent_information_option.ani_ap_bssid",
 		    FT_ETHER, BASE_NONE, NULL, 0x0,
-		    "Option 82:16 Access Point BSSID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_operator_id,
 		  { "Access Network Operator ID", "dhcp.option.agent_information_option.ani_operator_id",
 		    FT_BYTES, BASE_NONE, NULL, 0x00,
-		    "Option 82:17 Access Network Operator ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_ani_operator_realm,
 		  { "Access Network Operator Realm", "dhcp.option.agent_information_option.ani_operator_realm",
 		    FT_STRING, BASE_NONE, NULL, 0x00,
-		    "Option 82:18 Access Network Operator Realm", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_option_source_port,
 		  { "Source Port", "dhcp.option.agent_information_option.source_port",
 		    FT_NONE, BASE_NONE, NULL, 0x00,
-		    "Option 82:19 Source Port", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_link_selection_cisco,
 		  { "Link selection (Cisco proprietary)", "dhcp.option.agent_information_option.link_selection_cisco",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 82:150 Link selection (Cisco proprietary)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vrf_name_vpn_id,
 		  { "VRF name/VPN ID", "dhcp.option.agent_information_option.vrf_name.vpn_id",
 		    FT_BYTES, BASE_NONE, NULL, 0x00,
-		    "Option 82:151 VRF name/VPN ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vrf_name_global,
 		  { "Global, default VPN", "dhcp.option.agent_information_option.vrf_name.global",
 		    FT_UINT8, BASE_DEC, NULL, 0x00,
-		    "Option 82:151 Global, default VPN", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vrf_name,
 		  { "VRF name", "dhcp.option.agent_information_option.vrf_name",
 		    FT_STRING, BASE_NONE, NULL, 0x00,
-		    "Option 82:151 VRF name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vrf_name_vpn_id_oui,
 		  { "VRF name/VPN ID OUI", "dhcp.option.agent_information_option.vrf_name.vpn_id.oui",
 		    FT_UINT24, BASE_HEX, NULL, 0x00,
-		    "Option 82:151 VRF name/VPN ID OUI", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_vrf_name_vpn_id_index,
 		  { "VRF name/VPN ID Index", "dhcp.option.agent_information_option.vrf_name.vpn_id.index",
 		    FT_UINT32, BASE_HEX, NULL, 0x00,
-		    "Option 82:151 VRF name/VPN ID Index", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option82_server_id_override_cisco,
 		  { "Server ID Override (Cisco proprietary)", "dhcp.option.agent_information_option.server_id_override_cisco",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 82:152 Server ID Override (Cisco proprietary)", HFILL }},
+		    NULL, HFILL }},
 
 
 		{ &hf_dhcp_option_isns_functions,
 		  { "iSNS Functions", "dhcp.option.isns.functions",
 		    FT_UINT16, BASE_HEX, NULL, 0x00,
-		    "iSNS: the functions supported by the iSNS servers", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_functions_enabled,
 		  { "Function Fields Enabled", "dhcp.option.isns.functions.enabled",
 		    FT_BOOLEAN, 16, TFS(&tfs_yes_no), F_ISNS_FUNCTIONS_ENABLED,
-		    "If set to zero, then the contents of all other iSNS Function fields MUST be ignored", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_functions_dd_authorization,
 		  { "Discovery Domain based Authorization", "dhcp.option.isns.functions.dd_base_authorization",
 		    FT_BOOLEAN, 16, TFS(&tfs_isns_function_dd_based_auth), F_ISNS_FUNCTIONS_DD_AUTH,
-		    "If set to zero, then access authorization must be explicitly performed by each device", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_functions_sec_policy_distibution,
 		  { "Security Policy Distribution", "dhcp.option.isns.functions.sec_policy_distribution",
@@ -9469,12 +9281,12 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option_isns_discovery_domain_access,
 		  { "Discovery Domain Access flags", "dhcp.option.isns.discovery_domain_access",
 		    FT_UINT16, BASE_HEX, NULL, 0x00,
-		    "iSNS: the types of iSNS clients that are allowed to modify Discovery Domains", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_discovery_domain_access_enabled,
 		  { "Discovery Domain Enabled", "dhcp.option.isns.discovery_domain_access.enabled",
 		    FT_BOOLEAN, 16, TFS(&tfs_yes_no), F_ISNS_DD_ACCESS_ENABLED,
-		    "If set to zero, then the contents of the remainder of this field MUST be ignored", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_discovery_domain_access_control_node,
 		  { "Control Node", "dhcp.option.isns.discovery_domain_access_control.node",
@@ -9509,7 +9321,7 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option_isns_administrative_flags,
 		  { "Administrative Flags", "dhcp.option.isns.administrative_flags",
 		    FT_UINT16, BASE_HEX, NULL, 0x00,
-		    "iSNS: administrative settings for the iSNS servers discovered through the DHCP query", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_administrative_flags_enabled,
 		  { "Administrative Flags Enabled", "dhcp.option.isns.administrative_flags.enabled",
@@ -9539,7 +9351,7 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option_isns_server_security_bitmap,
 		  { "iSNS Server Security Bitmap", "dhcp.option.isns.server_security_bitmap",
 		    FT_UINT32, BASE_HEX, NULL, 0x00,
-		    "iSNS: server security settings", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_server_security_bitmap_enabled,
 		  { "Server Security Bitmap Enabled", "dhcp.option.isns.server_security_bitmap.enabled",
@@ -9584,583 +9396,588 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option_isns_primary_server_addr,
 		  { "Primary Server Address", "dhcp.option.isns.primary_server_addr",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "iSNS: IP address of the primary server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_heartbeat_originator_addr,
 		  { "Heartbeat Originator Address", "dhcp.option.isns.heartbeat_originator_addr",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "iSNS: IP address from which the iSNS heartbeat originates", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_isns_secondary_server_addr_list,
 		  { "Secondary Server Address", "dhcp.option.isns.secondary_server_addr",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "iSNS: a list of IP addresses of the secondary iSNS servers", HFILL }},
+		    NULL, HFILL }},
 
-
-		{ &hf_dhcp_option_novell_dss_string,
-		  { "Novell Directory Services Servers String", "dhcp.option.novell_dss.string",
-		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 85: Novell Directory Services Servers String", HFILL }},
 
 		{ &hf_dhcp_option_novell_dss_ip,
 		  { "IP Address", "dhcp.option.novell_dss.ip",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 85: Novell Directory Services Servers IP Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_novell_ds_tree_name,
 		  { "Novell Directory Services Tree Name", "dhcp.option.novell_ds_tree_name",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 86: Novell Directory Services Tree Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_novell_ds_context,
 		  { "Novell Directory Services Context", "dhcp.option.novell_ds_context",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 87: Novell Directory Services Context", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_protocol,
 		  { "Protocol", "dhcp.option.dhcp_authentication.protocol",
 		    FT_UINT8, BASE_DEC, VALS(authen_protocol_vals), 0x0,
-		    "Option 90: Authentication Protocol", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_alg_delay,
 		  { "Delay Algorithm", "dhcp.option.dhcp_authentication.alg_delay",
 		    FT_UINT8, BASE_DEC, VALS(authen_da_algo_vals), 0x0,
-		    "Option 90: Delayed Authentication Algorithm", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_algorithm,
 		  { "Algorithm", "dhcp.option.dhcp_authentication.algorithm",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 90: Authentication Algorithm", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_rdm,
 		  { "Replay Detection Method", "dhcp.option.dhcp_authentication.rdm",
 		    FT_UINT8, BASE_DEC, VALS(authen_rdm_vals), 0x0,
-		    "Option 90: Replay Detection Method", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_rdm_replay_detection,
 		  { "RDM Replay Detection Value", "dhcp.option.dhcp_authentication.rdm_replay_detection",
 		    FT_UINT64, BASE_HEX, NULL, 0x0,
-		    "Option 90: RDM Replay Detection Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_rdm_rdv,
 		  { "Replay Detection Value", "dhcp.option.dhcp_authentication.rdm_rdv",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 90: Replay Detection Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_secret_id,
 		  { "Secret ID", "dhcp.option.dhcp_authentication.secret_id",
 		    FT_UINT32, BASE_HEX, NULL, 0x0,
-		    "Option 90: Secret ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_hmac_md5_hash,
 		  { "HMAC MD5 Hash", "dhcp.option.dhcp_authentication.hmac_md5_hash",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 90: HMAC MD5 Hash", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_authentication_information,
 		  { "Authentication Information", "dhcp.option.dhcp_authentication.information",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 90: Authentication Information", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_client_last_transaction_time,
 		  { "Client last transaction time", "dhcp.option.client_last_transaction_time",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 91: Client last transaction time", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_associated_ip_option,
 		  { "Associated IP option", "dhcp.option.associated_ip_option",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 92: Associated IP option", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_client_system_architecture,
 		  { "Client System Architecture", "dhcp.option.client_system_architecture",
 		    FT_UINT16, BASE_DEC, VALS(dhcp_client_arch), 0x0,
-		    "Option 93: Client System Architecture", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_client_network_id_major_ver,
 		  { "Major Version", "dhcp.client_network_id_major",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 94: Major Version", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_client_network_id_minor_ver,
 		  { "Minor Version", "dhcp.client_network_id_minor",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 94: Minor Version", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_civic_location_what,
 		  { "What", "dhcp.option.civic_location.what",
 		    FT_UINT8, BASE_DEC, VALS(civic_address_what_values), 0x0,
-		    "Option 99: What", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_civic_location_country,
 		  { "Country", "dhcp.option.civic_location.country",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 99: Country", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_civic_location_ca_type,
 		  { "CA Type", "dhcp.option.civic_location.ca_type",
 		    FT_UINT8, BASE_DEC, VALS(civic_address_type_values), 0x0,
-		    "Option 99: CA Type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_civic_location_ca_length,
 		  { "CA Length", "dhcp.option.civic_location.ca_length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 99: CA Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_civic_location_ca_value,
 		  { "CA Value", "dhcp.option.civic_location.ca_value",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 99: CA Value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_tz_pcode,
 		  { "TZ PCode", "dhcp.option.tz_pcode",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 100: TZ PCode", HFILL  }},
+		    NULL, HFILL  }},
 
 		{ &hf_dhcp_option_tz_tcode,
 		  { "TZ TCode", "dhcp.option.tz_tcode",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 101: TZ TCode", HFILL  }},
+		    NULL, HFILL  }},
 
 		{ &hf_dhcp_option_ipv6_only_preferred_wait_time,
 		  { "IPv6-Only Preferred wait time", "dhcp.option.ipv6only_preferred_wait_time",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 108: IPv6-Only Preferred wait time", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_netinfo_parent_server_address,
 		  { "NetInfo Parent Server Address", "dhcp.option.netinfo_parent_server_address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 112: NetInfo Parent Server Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_netinfo_parent_server_tag,
 		  { "NetInfo Parent Server Tag", "dhcp.option.netinfo_parent_server_tag",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 113: NetInfo Parent Server Tag", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_auto_configuration,
 		  { "DHCP Auto-Configuration", "dhcp.option.dhcp_auto_configuration",
 		    FT_UINT8, BASE_DEC, VALS(dhcp_autoconfig), 0x0,
-		    "Option 116: DHCP Auto-Configuration", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_name_service_search_option,
 		  { "Name Service", "dhcp.option.dhcp_name_service_search_option",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 117: Name Service", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_dns_domain_search_list_rfc_3396_detected,
 		  { "Encoding Long Options detected (RFC 3396)", "dhcp.option.dhcp_dns_domain_search_list_rfc_3396_detected",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 119: Encoding Long Options detected (RFC 3396)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_dns_domain_search_list_refer_last_option,
 		  { "For the data, please refer to last option 119", "dhcp.option.dhcp_dns_domain_search_list_refer_last_option",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 119: For the data, please refer to last option 119", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dhcp_dns_domain_search_list_fqdn,
 		  { "FQDN", "dhcp.option.dhcp_dns_domain_search_list_fqdn",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 119: FQDN", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_sip_server_rfc_3396_detected,
 		  { "Encoding Long Options detected (RFC 3396)", "dhcp.option.sip_server.rfc_3396_detected",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 120: Encoding Long Options detected (RFC 3396)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_sip_server_refer_last_option,
 		  { "For the data, please refer to last option 120", "dhcp.option.sip_server.refer_last_option",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 120: For the data, please refer to last option 120", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_sip_server_enc,
 		  { "SIP Server Encoding", "dhcp.option.sip_server.encoding",
 		    FT_UINT8, BASE_DEC, VALS(sip_server_enc_vals), 0x0,
-		    "Option 120: SIP Server encoding", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_sip_server_name,
 		  { "SIP Server Name", "dhcp.option.sip_server.name",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 120: SIP Server Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_sip_server_address,
 		  { "SIP Server Address", "dhcp.option.sip_server.address",
 		    FT_IPv4, BASE_NONE, NULL, 0x0,
-		    "Option 120: SIP Server Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_classless_static_route,
 		  { "Subnet/MaskWidth-Router", "dhcp.option.classless_static_route",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 121: Subnet/MaskWidth-Router", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_error,
 		  { "Error", "dhcp.option.rfc3825.error",
 		    FT_UINT8, BASE_DEC, VALS(rfc3825_error_types), 0x0,
-		    "Option 123: Error", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_latitude,
 		  { "Latitude", "dhcp.option.rfc3825.latitude",
 		    FT_DOUBLE, BASE_NONE, NULL, 0x0,
-		    "Option 123: Latitude", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_longitude,
 		  { "Longitude", "dhcp.option.rfc3825.longitude",
 		    FT_DOUBLE, BASE_NONE, NULL, 0x0,
-		    "Option 123: Longitude", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_latitude_res,
 		  { "Latitude resolution", "dhcp.option.rfc3825.latitude_res",
 		    FT_DOUBLE, BASE_NONE, NULL, 0x0,
-		    "Option 123: Latitude resolution", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_longitude_res,
 		  { "Longitude resolution", "dhcp.option.rfc3825.longitude_res",
 		    FT_DOUBLE, BASE_NONE, NULL, 0x0,
-		    "Option 123: Longitude resolution", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_altitude,
 		  { "Altitude", "dhcp.option.rfc3825.altitude",
 		    FT_DOUBLE, BASE_NONE, NULL, 0x0,
-		    "Option 123: Altitude", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_altitude_res,
 		  { "Altitude resolution", "dhcp.option.rfc3825.altitude_res",
 		    FT_DOUBLE, BASE_NONE, NULL, 0x0,
-		    "Option 123: Altitude resolution", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_altitude_type,
 		  { "Altitude type", "dhcp.option.rfc3825.altitude_type",
 		    FT_UINT8, BASE_DEC, VALS(altitude_type_values), 0x0,
-		    "Option 123: Altitude type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rfc3825_map_datum,
 		  { "Map Datum", "dhcp.option.rfc3825.map_datum",
 		    FT_UINT8, BASE_DEC, VALS(map_datum_type_values), 0x0,
-		    "Option 123: Map Datum", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_cl_dss_id_option,
 		  { "DSS_ID Type", "dhcp.option.cl_dss_id.option",
 		    FT_UINT8, BASE_DEC, VALS(cl_dss_id_type_vals), 0x0,
-		    "Option 123:CL DSS_ID Type", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_cl_dss_id_len,
 		  { "DSS_ID Length", "dhcp.option.cl_dss_id.len",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 123:CL DSS_ID Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_cl_dss_id,
 		  { "Country", "dhcp.option.cl_dss_id",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 123:CL DSS_ID", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_vi_class_cl_address_mode,
 		  { "CableLab Address Mode", "dhcp.option.vi_class.cl_address_mode",
 		    FT_UINT8, BASE_DEC, VALS(cablelab_ipaddr_mode_vals), 0x0,
-		    "Option 124: CableLab Address Mode", HFILL }},
+		    NULL, HFILL }},
+
+		{ &hf_dhcp_option_vi_class_enterprise,
+		  { "Enterprise", "dhcp.option.vi_class.enterprise",
+		    FT_UINT32, BASE_DEC, NULL, 0x0,
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_vi_class_data_length,
 		  { "Length", "dhcp.option.vi_class.length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 124: Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_vi_class_data_item_length,
 		  { "Length", "dhcp.option.vi_class.vendor_class_data.item.length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 124: Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_vi_class_data_item_data,
 		  { "Data", "dhcp.option.vi_class.vendor_class_data.item.data",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 124: Data", HFILL }},
+		    NULL, HFILL }},
+
+		{ &hf_dhcp_option125_enterprise,
+		  { "Enterprise", "dhcp.option.vi.enterprise",
+		    FT_UINT32, BASE_DEC, NULL, 0x0,
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_length,
 		  { "Length", "dhcp.option.vi.length",
 		    FT_UINT8, BASE_DEC, NULL, 0x00,
-		    "Option 125: Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_value,
 		  { "Value", "dhcp.option.vi.value",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 125: Suboption value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_value_8,
 		  { "Value", "dhcp.option.vi.value.uint",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 125: Suboption 8-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_value_16,
 		  { "Value", "dhcp.option.vi.value.uint",
 		    FT_UINT16, BASE_DEC, NULL, 0x0,
-		    "Option 125: Suboption 16-bit value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_value_ip_address,
 		  { "Value", "dhcp.option.vi.value.address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 125: Suboption IP address value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_value_stringz,
 		  { "Value", "dhcp.option.vi.value.string",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 125: Suboption Z-String value", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_tr111_suboption,
 		  { "Option 125 Suboption", "dhcp.option.vi.tr111.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option125_tr111_suboption_vals), 0x0,
-		    "Option 125:TR 111 Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_tr111_device_manufacturer_oui,
 		  { "DeviceManufacturerOUI", "dhcp.option.vi.tr111.device_manufacturer_oui",
 		    FT_UINT24, BASE_OUI, NULL, 0x0,
-		    "Option 125:TR 111 1 DeviceManufacturerOUI", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_tr111_device_serial_number,
 		  { "DeviceSerialNumber", "dhcp.option.vi.tr111.device_serial_number",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 125:TR 111 2 DeviceSerialNumber", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_tr111_device_product_class,
 		  { "DeviceProductClass", "dhcp.option.vi.tr111.device_product_class",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 125:TR 111 3 DeviceProductClass", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_tr111_gateway_manufacturer_oui,
 		  { "GatewayManufacturerOUI", "dhcp.option.vi.tr111.gateway_manufacturer_oui",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 125:TR 111 4 GatewayManufacturerOUI", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_tr111_gateway_serial_number,
 		  { "GatewaySerialNumber", "dhcp.option.vi.tr111.gateway_serial_number",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 125:TR 111 5 GatewaySerialNumber", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_tr111_gateway_product_class,
 		  { "GatewayProductClass", "dhcp.option.vi.tr111.gateway_product_class",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 125:TR 111 6 GatewayProductClass", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_cl_suboption,
 		  { "Option 125 Suboption", "dhcp.option.vi.cl.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option125_cl_suboption_vals), 0x0,
-		    "Option 125:CL Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_cl_option_request,
 		  { "Option Request", "dhcp.option.vi.cl.option_request",
 		    FT_BYTES, SEP_SPACE, NULL, 0x0,
-		    "Option 125:CL 1 Option Request", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_cl_tftp_server_addresses,
 		  { "TFTP Server Addresses", "dhcp.option.vi.cl.tftp_server_addresses",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 125:CL 2 TFTP Server Addresses", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_cl_erouter_container_option,
 		  { "eRouter Container Option", "dhcp.option.vi.cl.erouter_container_option",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 125:CL 3 eRouter Container Option", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_cl_mib_environment_indicator_option,
 		  { "MIB Environment Indicator Option", "dhcp.option.vi.cl.mib_environment_indicator_option",
 		    FT_UINT8, BASE_DEC, VALS(pkt_mib_env_ind_opt_vals), 0x0,
-		    "Option 125:CL 4 MIB Environment Indicator Option", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option125_cl_modem_capabilities,
 		  { "Modem Capabilities", "dhcp.option.vi.cl.modem_capabilities",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Option 125:CL 5 Modem Capabilities", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_subnet_selection_option,
 		  { "Subnet Selection Option", "dhcp.option.subnet_selection_option",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 118: Subnet Selection Option", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_pana_agent,
 		  { "PAA IPv4 Address", "dhcp.option.pana_agent",
 		    FT_IPv4, BASE_NONE, NULL, 0x0,
-		    "Protocol for Carrying Authentication for Network Access (PANA) Authentication Agents IPv4 Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_lost_server_domain_name,
 		  { "LoST Server Domain Name", "dhcp.option.lost_server_domain_name",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 137: LoST Server Domain Name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_capwap_access_controller,
 		  { "CAPWAP Access Controllers", "dhcp.option.capwap_access_controller",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 138: CAPWAP Access Controllers", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_andsf_server,
 		  { "ANDSF Server", "dhcp.option.andsf_server",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "ANDSF (Access Network Discovery and Selection Function) Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_forcerenew_nonce_algo,
 		  { "Algorithm", "dhcp.option.forcerenew_nonce.algorithm",
 		    FT_UINT8, BASE_DEC, VALS(forcerenew_nonce_algo_vals), 0x00,
-		    "Forcenew Nonce Algorithm", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rdnss_reserved,
 		  { "Reserved", "dhcp.option.rdnss.reserved",
 		    FT_UINT8, BASE_HEX, NULL, 0xfc,
-		    "RDNSS Reserved", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rdnss_pref,
 		  { "Preference", "dhcp.option.rdnss.preference",
 		    FT_UINT8, BASE_DEC, VALS(rdnss_pref_vals), 0x03,
-		    "RDNSS (Recursive DNS Server) Preference", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rdnss_prim_dns_server,
 		  { "Primary DNS", "dhcp.option.rdnss.primary_dns",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "RDNSS Primary DNS-recursive-name-server's IPv4 address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rdnss_sec_dns_server,
 		  { "Secondary DNS", "dhcp.option.rdnss.secondary_dns",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "RDNSS Secondary DNS-recursive-name-server's IPv4 address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_rdnss_domain,
 		  { "Domains and networks", "dhcp.option.rdnss.domain",
 		    FT_STRING, BASE_NONE, NULL, 0x00,
-		    "RDNSS Domains and networks", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dots_ri,
 		  { "DOTS Reference Identifier", "dhcp.option.dots.ri",
 		    FT_STRING, BASE_NONE, NULL, 0x00,
-		    "Peer DOTS Agent name", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_dots_address,
 		  { "DOTS Address", "dhcp.option.dots.address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Peer DOTS Agent Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_tftp_server_address,
 		  { "TFTP Server Address", "dhcp.option.tftp_server_address",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 150: TFTP Server Address", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_status_code,
 		  { "Status Code", "dhcp.option.bulk_lease.status_code",
 		    FT_UINT8, BASE_DEC, VALS(bulk_lease_dhcp_status_code_vals), 0x00,
-		    "DHCPv4 Bulk Leasequery Status Code", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_status_message,
 		  { "Status Code Message", "dhcp.option.bulk_lease.status_code_message",
 		    FT_STRING, BASE_NONE, NULL, 0x00,
-		    "DHCPv4 Bulk Leasequery Status Code Message", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_base_time,
 		  { "Base Time", "dhcp.option.bulk_lease.base_time",
 		    FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x00,
-		    "DHCPv4 Bulk Leasequery Base Time", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_start_time_of_state,
 		  { "Start Time Of State", "dhcp.option.bulk_lease.start_time_of_state",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "DHCPv4 Bulk Leasequery Start Time Of State", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_query_start,
 		  { "Query Start Time", "dhcp.option.bulk_lease.query_start_time",
 		    FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x00,
-		    "DHCPv4 Bulk Leasequery Query Start Time", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_query_end,
 		  { "Query End Time", "dhcp.option.bulk_lease.query_end_time",
 		    FT_ABSOLUTE_TIME, ABSOLUTE_TIME_LOCAL, NULL, 0x00,
-		    "DHCPv4 Bulk Leasequery Query End Time", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_dhcp_state,
 		  { "Dhcp State", "dhcp.option.bulk_lease.dhcp_state",
 		    FT_UINT8, BASE_DEC, VALS(bulk_lease_dhcp_state_vals), 0x00,
-		    "DHCPv4 Bulk Leasequery Dhcp State", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_bulk_lease_data_source,
 		  { "Data Source", "dhcp.option.bulk_lease.data_source",
 		    FT_BOOLEAN, BASE_NONE, TFS(&tfs_bulk_lease_data_source), 0x00,
-		    "DHCPv4 Bulk Leasequery Data Source", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_pcp_list_length,
 		  { "List-Length", "dhcp.option.pcp.list_length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Port Control Protocol (PCP) List Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_pcp_server,
 		  { "PCP Server", "dhcp.option.pcp.server",
 		    FT_IPv4, BASE_NONE, NULL, 0x0,
-		    "Port Control Protocol (PCP) Server", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_portparams_offset,
 		  { "Offset", "dhcp.option.portparams.offset",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Port Set ID (PSID) offset", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_portparams_psid_length,
 		  { "PSID-Length", "dhcp.option.portparams.psid_length",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Port Set ID (PSID) Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_portparams_psid,
 		  { "PSID", "dhcp.option.portparams.psid",
 		    FT_BYTES, BASE_NONE, NULL, 0x0,
-		    "Port Set ID (PSID)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_mudurl,
 		  { "MUDURL", "dhcp.option.mudurl",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 161: MUDURL", HFILL  }},
+		    NULL, HFILL  }},
 
 		{ &hf_dhcp_option_pxe_config_file,
 		  { "PXELINUX configuration file", "dhcp.option.pxe_config_file",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 209: PXE Configuration File", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_pxe_path_prefix,
 		  { "PXELINUX path prefix", "dhcp.option.pxe_path_prefix",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "Option 210: PXE Path Prefix", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_pxe_reboot_time,
 		  { "PXELINUX Reboot Time", "dhcp.option.pxe_reboot_time",
 		    FT_UINT32, BASE_CUSTOM, CF_FUNC(dhcp_time_in_u_secs_fmt), 0x0,
-		    "Option 211: PXE Reboot Time", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_captive_portal,
 		  { "Captive Portal", "dhcp.option.captive_portal",
 		    FT_STRING, BASE_NONE, NULL, 0x0,
-		    "The contact URI for the captive portal that the user should connect to", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_6RD_ipv4_mask_len,
 		  { "6RD IPv4 Mask Length", "dhcp.option.6RD.ipv4_mask_len",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 212: 6RD IPv4 Mask Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_6RD_prefix_len,
 		  { "6RD Prefix Length", "dhcp.option.6RD.prefix_len",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 212: 6RD Prefix Length", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_6RD_prefix,
 		  { "6RD Prefix", "dhcp.option.6RD.prefix",
 		    FT_IPv6, BASE_NONE, NULL, 0x00,
-		    "Option 212: 6RD Prefix", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_6RD_border_relay_ip,
 		  { "Border Relay IP", "dhcp.option.6RD.border_relay_ip",
 		    FT_IPv4, BASE_NONE, NULL, 0x00,
-		    "Option 212: Border Relay IP", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_private_proxy_autodiscovery,
 		  { "Private/Proxy autodiscovery", "dhcp.option.private_proxy_autodiscovery",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 252: Private/Proxy autodiscovery", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_end,
 		  { "Option End", "dhcp.option.end",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 255: End", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option_end_overload,
 		  { "Option End (Overload)", "dhcp.option.end",
 		    FT_UINT8, BASE_DEC, NULL, 0x0,
-		    "Option 255: End (Overload)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_vendor_unknown_suboption,
 		  { "Option 125 Suboption", "dhcp.vendor.suboption",
@@ -10225,103 +10042,103 @@ proto_register_dhcp(void)
 		{ &hf_dhcp_option242_avaya,
 		  { "Private/Avaya IP Telephone",  "dhcp.option.vendor.avaya",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: Private/Avaya IP Telephone", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_tlssrvr,
 		  { "TLSSRVR",  "dhcp.option.vendor.avaya.tlssrvr",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: TLSSRVR (HTTPS server(s) to download configuration)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_httpsrvr,
 		  { "HTTPSRVR",  "dhcp.option.vendor.avaya.httpsrvr",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: HTTPSRVR (HTTP server(s) to download configuration)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_httpdir,
 		  { "HTTPDIR",  "dhcp.option.vendor.avaya.httpdir",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: HTTPDIR (Path to configuration files)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_static,
 		  { "STATIC",  "dhcp.option.vendor.avaya.static",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: STATIC (Static programming override flag)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_mcipadd,
 		  { "MCIPADD",  "dhcp.option.vendor.avaya.mcipadd",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: MCIPADD (List of CM server(s))", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_dot1x,
 		  { "DOT1X",  "dhcp.option.vendor.avaya.dot1x",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: DOT1X (802.1X Supplicant operation mode)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_icmpdu,
 		  { "ICMPDU",  "dhcp.option.vendor.avaya.icmpdu",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: ICMPDU (ICMP Destination Unreachable processing)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_icmpred,
 		  { "ICMPRED",  "dhcp.option.vendor.avaya.icmpred",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: ICMPRED (ICMP Redirect handling)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_l2q,
 		  { "L2Q",  "dhcp.option.vendor.avaya.l2q",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: L2Q (Controls 802.1Q tagging)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_l2qvlan,
 		  { "L2QVLAN",  "dhcp.option.vendor.avaya.l2qvlan",
 		    FT_INT32, BASE_DEC, NULL, 0x0,
-		    "Option 242: L2QVLAN (VLAN ID)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_loglocal,
 		  { "LOGLOCAL",  "dhcp.option.vendor.avaya.loglocal",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: LOGLOCAL (Log level)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_phy1stat,
 		  { "PHY1STAT",  "dhcp.option.vendor.avaya.phy1stat",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: PHY1STAT (Interface configuration)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_phy2stat,
 		  { "PHY2STAT",  "dhcp.option.vendor.avaya.phy2stat",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: PHY2STAT (Interface configuration)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_procpswd,
 		  { "PROCPSWD",  "dhcp.option.vendor.avaya.procpswd",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: PROCPSWD (Security string used to access local procedures)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_procstat,
 		  { "PROCSTAT",  "dhcp.option.vendor.avaya.procstat",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: PROCSTAT (Local (dialpad) Administrative access)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_snmpadd,
 		  { "SNMPADD",  "dhcp.option.vendor.avaya.snmpadd",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: SNMPADD (Allowable source IP Address(es) for SNMP queries)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_snmpstring,
 		  { "SNMPSTRING",  "dhcp.option.vendor.avaya.snmpstring",
 		    FT_STRINGZ, BASE_NONE, NULL, 0x0,
-		    "Option 242: SNMPSTRING (SNMP community string)", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option242_avaya_vlantest,
 		  { "VLANTEST",  "dhcp.option.vendor.avaya.vlantest",
 		    FT_INT32, BASE_DEC, NULL, 0x0,
-		    "Option 242: VLANTEST (Timeout in seconds)", HFILL }},
+		    NULL, HFILL }},
 
 		/* Cisco vendor suboptions */
 		{ &hf_dhcp_option43_cisco_suboption,
 		  { "Option 43 Suboption", "dhcp.option.vendor.cisco.suboption",
 		    FT_UINT8, BASE_DEC, VALS(option43_cisco_suboption_vals), 0x0,
-		    "Option 43:Cisco Suboption", HFILL }},
+		    NULL, HFILL }},
 
 		{ &hf_dhcp_option43_cisco_unknown,
 		  { "Unknown", "dhcp.option.vendor.cisco.unknown",
@@ -10389,12 +10206,6 @@ proto_register_dhcp(void)
 		    NULL, HFILL }},
 	};
 
-	static uat_field_t dhcp_uat_flds[] = {
-		UAT_FLD_DEC(uat_dhcp_records, opt, "Option number", "Custom Option Number"),
-		UAT_FLD_CSTRING(uat_dhcp_records, text, "Option Name", "Custom Option Name"),
-		UAT_FLD_VS(uat_dhcp_records, ftype, "Option type", dhcp_custom_type_vals, "Option datatype"),
-		UAT_END_FIELDS
-	};
 
 	static int *ett[] = {
 		&ett_dhcp,
@@ -10412,7 +10223,6 @@ proto_register_dhcp(void)
 		&ett_dhcp_option125_tr111_suboption,
 		&ett_dhcp_option125_cl_suboption,
 		&ett_dhcp_option242_suboption,
-		&ett_dhcp_fqdn,
 		&ett_dhcp_filename_option,
 		&ett_dhcp_server_hostname,
 		&ett_dhcp_fqdn_flags,
@@ -10459,34 +10269,13 @@ proto_register_dhcp(void)
 		{ &ei_dhcp_option93_client_arch_ambiguous, { "dhcp.option.client_architecture.ambiguous", PI_PROTOCOL, PI_WARN, "Client Architecture ID may be ambiguous", EXPFILL }},
 	};
 
-	static tap_param dhcp_stat_params[] = {
-		{ PARAM_FILTER, "filter", "Filter", NULL, true }
-	};
 
-	static stat_tap_table_ui dhcp_stat_table = {
-		REGISTER_PACKET_STAT_GROUP_UNSORTED,
-		"DHCP (BOOTP) Statistics",
-		"dhcp",
-		"dhcp,stat",
-		dhcp_stat_init,
-		dhcp_stat_packet,
-		dhcp_stat_reset,
-		NULL,
-		NULL,
-		array_length(dhcp_stat_fields), dhcp_stat_fields,
-		array_length(dhcp_stat_params), dhcp_stat_params,
-		NULL,
-		0
-	};
-
-	module_t *dhcp_module;
 	expert_module_t* expert_dhcp;
 
 	proto_dhcp = proto_register_protocol("Dynamic Host Configuration Protocol", "DHCP/BOOTP", "dhcp");
 	proto_register_field_array(proto_dhcp, hf, array_length(hf));
 	proto_register_alias(proto_dhcp, "bootp");
 	proto_register_subtree_array(ett, array_length(ett));
-	dhcp_bootp_tap = register_tap("dhcp");
 
 	expert_dhcp = expert_register_protocol(proto_dhcp);
 	expert_register_field_array(expert_dhcp, ei, array_length(ei));
@@ -10499,69 +10288,10 @@ proto_register_dhcp(void)
 
 	/* register init/cleanup routine to handle the custom dhcp options */
 	register_init_routine(&dhcp_init_protocol);
-	register_cleanup_routine(&dhcp_cleanup_protocol);
 
 	/* Allow dissector to find be found by name. */
 	dhcp_handle = register_dissector("dhcp", dissect_dhcp, proto_dhcp);
 
-	dhcp_module = prefs_register_protocol(proto_dhcp, NULL);
-
-	prefs_register_bool_preference(dhcp_module, "novellserverstring",
-				       "Decode Option 85 as String",
-				       "Novell Servers option 85 can be configured as a string instead of address",
-				       &novell_string);
-
-	prefs_register_enum_preference(dhcp_module, "pkt.ccc.protocol_version",
-				       "PacketCable CCC protocol version",
-				       "The PacketCable CCC protocol version",
-				       &pkt_ccc_protocol_version,
-				       pkt_ccc_protocol_versions,
-				       false);
-
-	prefs_register_uint_preference(dhcp_module, "pkt.ccc.option",
-				       "PacketCable CCC option",
-				       "Option Number for PacketCable CableLabs Client Configuration",
-				       10,
-				       &pkt_ccc_option);
-
-	prefs_register_enum_preference(dhcp_module, "uuid.endian",
-				       "Endianness of UUID",
-				       "Endianness applied to UUID fields",
-				       &dhcp_uuid_endian,
-				       dhcp_uuid_endian_vals,
-				       false);
-
-	prefs_register_enum_preference(dhcp_module, "secs.endian",
-				       "Endianness of seconds elapsed field",
-				       "Endianness applied to seconds elapsed field",
-				       &dhcp_secs_endian,
-				       dhcp_secs_endian_vals,
-				       false);
-
-	prefs_register_obsolete_preference(dhcp_module, "displayasstring");
-
-	dhcp_uat = uat_new("Custom DHCP/BootP Options (Excl. suboptions)",
-			sizeof(uat_dhcp_record_t), /* record size	     */
-			"custom_bootp",		   /* filename		     */
-			true,			   /* from_profile	     */
-			&uat_dhcp_records,	   /* data_ptr		     */
-			&num_dhcp_records_uat,	   /* numitems_ptr	     */
-			UAT_AFFECTS_DISSECTION,	   /* affects dissection of packets, but not set of named fields */
-			NULL,			   /* help		     */
-			uat_dhcp_record_copy_cb,   /* copy callback	     */
-			uat_dhcp_record_update_cb, /* update callback	     */
-			uat_dhcp_record_free_cb,   /* free callback	     */
-			NULL,			   /* post update callback   */
-			NULL,			   /* reset callback	 */
-			dhcp_uat_flds);		   /* UAT field definitions  */
-
-	prefs_register_uat_preference(dhcp_module,
-				      "custom_dhcp_table",
-				      "Custom DHCP/BootP Options (Excl. suboptions)",
-				      "Custom DHCP/BootP Options (Excl. suboptions)",
-				      dhcp_uat);
-
-	register_stat_tap_table_ui(&dhcp_stat_table);
 }
 
 void
@@ -10646,16 +10376,3 @@ proto_reg_handoff_dhcp(void)
 	dissector_add_uint("dhcp.enterprise", 4491, create_dissector_handle( dissect_vendor_cl_suboption, proto_dhcp ));
 	dissector_add_uint("dhcp.enterprise", 3561, create_dissector_handle( dissect_vendor_tr111_suboption, proto_dhcp ));
 }
-
-/*
- * Editor modelines  -	https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

@@ -35,9 +35,9 @@ THE PACKET TO CATCH
   none does: the drop happens between the two cables.
 
 Important
-  The guide warns that offloads break this mode: cloonix makes the eths of a
-  container with no checksum or segmentation offload, each frame finished
-  and within the mtu, as on a cable.
+  The guide warns that offloads break this mode: cloonix gives an eth of a
+  container each frame with its checksum finished and within the mtu, as on
+  a cable.
 """
 import os
 import sys
@@ -146,10 +146,10 @@ def main():
 the network is left up. Things to try:
 
   the drops in eve.json:
-    cloonix cli %s ssh sen "grep blocked /var/log/suricata/eve.json"
+cloonix cli %s ssh sen "grep blocked /var/log/suricata/eve.json"
 
   the counters of the two interfaces:
-    cloonix cli %s ssh sen "grep -i capture /var/log/suricata/stats.log | tail"
+cloonix cli %s ssh sen "grep -i capture /var/log/suricata/stats.log | tail"
 """ % (NET, NET))
 
 main()

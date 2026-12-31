@@ -1,0 +1,4 @@
+# needs.mqtt_trixie - what satellite/sensors.py takes from mqtt_trixie
+# besides the commands it runs (mosquitto, mosquitto_pub, mosquitto_sub,
+# timeout), read by lib/special_needs.py: nothing else, the broker reads the
+# configuration the demo writes.

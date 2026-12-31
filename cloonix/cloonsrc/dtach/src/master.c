@@ -5,8 +5,6 @@ struct pty
 {
 	int fd;
 	pid_t pid;
-	/* old and new, compared */
-	struct termios term;
 	struct winsize ws;
 };
 
@@ -16,12 +14,19 @@ struct client
 	struct client **pprev;
 	int fd;
 	int attached;
-	/* Whether this client already received the buffer being sent. */
-	int got_this;
+	/* bytes it could not take, told in its next write */
+	unsigned long long lost;
 };
 
 static struct client *clients;
 static struct pty the_pty;
+
+/* the last bytes of the console, in <sockname>.tail at most every second */
+#define TAIL_LEN 2048
+static unsigned char tail[TAIL_LEN];
+static size_t tail_end, tail_len;
+static int tail_dirty;
+static time_t tail_said;
 
 static void
 unlink_socket(void)
@@ -62,11 +67,10 @@ static int
 init_pty(char **argv, int statusfd)
 {
 	/* the original terminal settings; the attacher sends the window size */
-	the_pty.term = orig_term;
 	memset(&the_pty.ws, 0, sizeof(struct winsize));
 
 	if (!dont_have_tty)
-		the_pty.pid = forkpty(&the_pty.fd, NULL, &the_pty.term, NULL);
+		the_pty.pid = forkpty(&the_pty.fd, NULL, &orig_term, NULL);
 	else
 		the_pty.pid = forkpty(&the_pty.fd, NULL, NULL, NULL);
 	if (the_pty.pid < 0)
@@ -89,6 +93,33 @@ init_pty(char **argv, int statusfd)
 	return 0;
 }
 
+/* The name may still be held by a master that ends: 2 s for it. One killed
+   left it, and nobody listens there. */
+static int
+bind_name(int s, struct sockaddr_un *name)
+{
+	int i, c;
+
+	for (i = 0; i < 100; i++)
+	{
+		if (!bind(s, (struct sockaddr*)name, sizeof(*name)))
+			return 0;
+		if (errno != EADDRINUSE)
+			return -1;
+		c = socket(PF_UNIX, SOCK_STREAM, 0);
+		if (c >= 0)
+		{
+			if (connect(c, (struct sockaddr*)name, sizeof(*name)) &&
+			    errno == ECONNREFUSED)
+				unlink(name->sun_path);
+			close(c);
+		}
+		usleep(20000);
+	}
+	errno = EADDRINUSE;
+	return -1;
+}
+
 static int
 create_socket(char *name)
 {
@@ -106,7 +137,7 @@ create_socket(char *name)
 		return -1;
 	sockun.sun_family = AF_UNIX;
 	strcpy(sockun.sun_path, name);
-	if (bind(s, (struct sockaddr*)&sockun, sizeof(sockun)) < 0)
+	if (bind_name(s, &sockun))
 	{
 		close(s);
 		return -1;
@@ -147,82 +178,120 @@ update_socket_modes(int exec)
 		chmod(sockname, newmode);
 }
 
+static void
+tail_add(unsigned char *buf, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i < len; i++)
+	{
+		tail[tail_end] = buf[i];
+		tail_end = (tail_end + 1) % TAIL_LEN;
+	}
+	tail_len = (tail_len + len > TAIL_LEN) ? TAIL_LEN : tail_len + len;
+	tail_dirty = 1;
+}
+
+/* rewritten whole, renamed into place: a reader never sees half of it */
+static void
+tail_write(void)
+{
+	char path[PATH_MAX], tmp[PATH_MAX];
+	size_t start = (tail_end + TAIL_LEN - tail_len) % TAIL_LEN;
+	size_t first = (start + tail_len > TAIL_LEN) ? TAIL_LEN - start : tail_len;
+	int fd;
+
+	tail_dirty = 0;
+	tail_said = time(NULL);
+	if ((snprintf(path, sizeof(path), "%s.tail", sockname) >= (int) sizeof(path)) ||
+	    (snprintf(tmp, sizeof(tmp), "%s.tail.tmp", sockname) >= (int) sizeof(tmp)))
+		return;
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return;
+	if ((write(fd, tail + start, first) != (ssize_t) first) ||
+	    (write(fd, tail, tail_len - first) != (ssize_t) (tail_len - first)))
+	{
+		close(fd);
+		unlink(tmp);
+		return;
+	}
+	close(fd);
+	if (rename(tmp, path))
+		unlink(tmp);
+}
+
+/* at exit: the last lines before the guest went, a panic among them */
+static void
+tail_flush(void)
+{
+	if (tail_dirty)
+		tail_write();
+}
+
+/* What the client takes now, its loss told first: the pty is never left
+   unread for a client that does not read, the guest never waits on it. */
+static void
+client_send(struct client *p, unsigned char *buf, ssize_t len)
+{
+	unsigned char out[BUFSIZE + 128];
+	ssize_t n, done = 0, head = 0;
+
+	if (p->lost)
+		head = snprintf((char *) out, 128, "\r\n[dtach: %llu bytes of the "
+		                "console lost, this console did not read them]\r\n",
+		                p->lost);
+	memcpy(out + head, buf, len);
+	while (done < head + len)
+	{
+		n = write(p->fd, out + done, head + len - done);
+		if (n > 0)
+			done += n;
+		else if (n < 0 && errno == EINTR)
+			continue;
+		else
+			break;
+	}
+	if (done < head)
+		p->lost += len;
+	else
+		p->lost = head + len - done;
+}
+
+/* What the pty does not take yet; the clients are not read meanwhile, it
+   is: a program that waits for its output to be read would never read. */
+static unsigned char late[BUFSIZE];
+static ssize_t late_len, late_done;
+
+static void
+late_write(void)
+{
+	ssize_t n = write(the_pty.fd, late + late_done, late_len - late_done);
+
+	if (n > 0)
+		late_done += n;
+	else if (n < 0 && errno != EAGAIN && errno != EINTR)
+		late_done = late_len;
+}
+
 /* pty output to the attached clients; the pty gone, exit. */
 static void
-pty_activity(int s)
+pty_activity(void)
 {
 	unsigned char buf[BUFSIZE];
 	ssize_t len;
 	struct client *p;
-	fd_set readfds, writefds;
-	int highest_fd, nclients;
 
 	len = read(the_pty.fd, buf, sizeof(buf));
 
+	if (len < 0 && (errno == EAGAIN || errno == EINTR))
+		return;
 	if (len <= 0)
 		exit(1);
-
-	if (tcgetattr(the_pty.fd, &the_pty.term) < 0)
-		exit(1);
-
-top:
-	/* Wait for a writable client, or a new one on the control socket. */
-	FD_ZERO(&readfds);
-	FD_ZERO(&writefds);
-	FD_SET(s, &readfds);
-	highest_fd = s;
-	for (p = clients, nclients = 0; p; p = p->next)
-	{
-		if (!p->attached)
-			continue;
-		FD_SET(p->fd, &writefds);
-		if (p->fd > highest_fd)
-			highest_fd = p->fd;
-		nclients++;
-	}
-	if (nclients == 0)
-		return;
-	if (select(highest_fd + 1, &readfds, &writefds, NULL, NULL) < 0)
-		return;
-
-	for (p = clients, nclients = 0; p; p = p->next)
-	{
-		ssize_t written;
-
-		if (!FD_ISSET(p->fd, &writefds))
-			continue;
-		/* Already served this buffer in an earlier round: skip, or output doubles. */
-		if (p->got_this)
-			continue;
-
-		written = 0;
-		while (written < len)
-		{
-			ssize_t n = write(p->fd, buf + written, len - written);
-
-			if (n > 0)
-			{
-				written += n;
-				continue;
-			}
-			else if (n < 0 && errno == EINTR)
-				continue;
-			else if (n < 0 && errno != EAGAIN)
-				nclients = -1;
-			break;
-		}
-		if (nclients != -1 && written == len)
-		{
-			p->got_this = 1;
-			nclients++;
-		}
-	}
-
-	if (!FD_ISSET(s, &readfds) && nclients == 0)
-		goto top;
-
+	tail_add(buf, len);
 	for (p = clients; p; p = p->next)
-		p->got_this = 0;
+		if (p->attached)
+			client_send(p, buf, len);
 }
 
 static void
@@ -234,16 +303,21 @@ control_activity(int s)
 	fd = accept(s, NULL, NULL);
 	if (fd < 0)
 		return;
-	else if (setnonblocking(fd) < 0)
+	else if (fd >= FD_SETSIZE || setnonblocking(fd) < 0)
 	{
 		close(fd);
 		return;
 	}
 
 	p = malloc(sizeof(struct client));
+	if (!p)
+	{
+		close(fd);
+		return;
+	}
 	p->fd = fd;
 	p->attached = 0;
-	p->got_this = 0;
+	p->lost = 0;
 	p->pprev = &clients;
 	p->next = *(p->pprev);
 	if (p->next)
@@ -279,35 +353,22 @@ client_activity(struct client *p)
 	if (pkt.type == MSG_PUSH)
 	{
 		if (pkt.len <= sizeof(pkt.u.buf))
-			write(the_pty.fd, pkt.u.buf, pkt.len);
+		{
+			memcpy(late, pkt.u.buf, pkt.len);
+			late_len = pkt.len;
+			late_done = 0;
+			late_write();
+		}
 	}
 
 	else if (pkt.type == MSG_ATTACH)
 		p->attached = 1;
-	else if (pkt.type == MSG_DETACH)
-		p->attached = 0;
 
-	/* Window size change request, without a forced redraw. */
+	/* Window size, at attach and on resize. */
 	else if (pkt.type == MSG_WINCH)
 	{
 		the_pty.ws = pkt.u.ws;
 		ioctl(the_pty.fd, TIOCSWINSZ, &the_pty.ws);
-	}
-
-	/* Redraw on attach. Only the ctrl-L method is left, so pkt.len, which
-	** used to choose between three, is not read. */
-	else if (pkt.type == MSG_REDRAW)
-	{
-		char c = '\f';
-
-		the_pty.ws = pkt.u.ws;
-		ioctl(the_pty.fd, TIOCSWINSZ, &the_pty.ws);
-
-		/* Send a ^L only if the program is in no-echo and
-		** character-at-a-time mode. */
-		if (((the_pty.term.c_lflag & (ECHO|ICANON)) == 0) &&
-		    (the_pty.term.c_cc[VMIN] == 1))
-			write(the_pty.fd, &c, 1);
 	}
 }
 
@@ -316,7 +377,7 @@ static void
 master_process(int s, char **argv, int statusfd)
 {
 	struct client *p, *next;
-	fd_set readfds;
+	fd_set readfds, writefds;
 	int highest_fd;
 	int nullfd;
 
@@ -325,6 +386,7 @@ master_process(int s, char **argv, int statusfd)
 	setsid();
 
 	atexit(unlink_socket);
+	atexit(tail_flush);
 
 	signal(SIGCHLD, die);
 	if (init_pty(argv, statusfd) < 0)
@@ -338,6 +400,7 @@ master_process(int s, char **argv, int statusfd)
 		exit(1);
 	}
 
+	setnonblocking(the_pty.fd);
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGXFSZ, SIG_IGN);
 	signal(SIGHUP, SIG_IGN);
@@ -357,11 +420,18 @@ master_process(int s, char **argv, int statusfd)
 	if (nullfd > 2)
 		close(nullfd);
 
+	/* emptied: a tail of a guest gone before, of the same name, is not this one */
+	tail_write();
+
 	while (1)
 	{
 		int new_has_attached_client = 0;
+		struct timeval tv = {1, 0};
 
 		FD_ZERO(&readfds);
+		FD_ZERO(&writefds);
+		if (late_done < late_len)
+			FD_SET(the_pty.fd, &writefds);
 		FD_SET(s, &readfds);
 		highest_fd = s;
 
@@ -371,7 +441,8 @@ master_process(int s, char **argv, int statusfd)
 
 		for (p = clients; p; p = p->next)
 		{
-			FD_SET(p->fd, &readfds);
+			if (late_done == late_len)
+				FD_SET(p->fd, &readfds);
 			if (p->fd > highest_fd)
 				highest_fd = p->fd;
 
@@ -385,23 +456,28 @@ master_process(int s, char **argv, int statusfd)
 			has_attached_client = new_has_attached_client;
 		}
 
-		if (select(highest_fd + 1, &readfds, NULL, NULL, NULL) < 0)
+		if (select(highest_fd + 1, &readfds, &writefds, NULL,
+		           tail_dirty ? &tv : NULL) < 0)
 		{
 			if (errno == EINTR || errno == EAGAIN)
 				continue;
 			exit(1);
 		}
+		if (tail_dirty && (time(NULL) != tail_said))
+			tail_write();
 
 		if (FD_ISSET(s, &readfds))
 			control_activity(s);
+		if (FD_ISSET(the_pty.fd, &writefds))
+			late_write();
 		for (p = clients; p; p = next)
 		{
 			next = p->next;
-			if (FD_ISSET(p->fd, &readfds))
+			if (FD_ISSET(p->fd, &readfds) && late_done == late_len)
 				client_activity(p);
 		}
 		if (FD_ISSET(the_pty.fd, &readfds))
-			pty_activity(s);
+			pty_activity();
 	}
 }
 

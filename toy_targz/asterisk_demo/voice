@@ -1,18 +1,53 @@
-# voice - the narration of asterisk_demo, one line per demo: a general summary
-# of its goal. Appended to demos/voice by create_asterisk_toy_targz.sh; the
-# clips are asterisk_demo/audio/<demo>.ogg, made by asterisk_demo/audio/make_voice.py.
+# voice - the narration of asterisk_demo, as demos/voice: one line per demo, a
+# general summary of its goal, then "<demo> act <n> <phrase>" for a main act.
+# Appended to demos/voice by create_asterisk_toy_targz.sh; the clips are
+# asterisk_demo/audio/<demo>.ogg and <demo>.act<n>.ogg, made by
+# debug/demo_voice.py ../toy_targz/asterisk_demo/voice
 
 asterisk_demo/hello_world.py          Hello world. A phone registers with its password, dials one hundred, and Asterisk plays a greeting.
+asterisk_demo/hello_world.py          act 1  The phone registers. Asterisk challenges it, and the phone answers with a digest of its password, never the password itself.
+asterisk_demo/hello_world.py          act 2  The phone dials one hundred. Asterisk answers, plays the greeting into the call, and hangs up.
 asterisk_demo/secure_calling.py       Secure calling. T L S hides the signalling, S R T P the voice, and a clear call is refused.
+asterisk_demo/secure_calling.py       act 1  Both phones register over TLS: the signalling on the wire is no longer readable.
+asterisk_demo/secure_calling.py       act 2  A call with S R T P. The voice is encrypted too, with a key carried inside the TLS signalling.
+asterisk_demo/secure_calling.py       act 3  A phone offers clear voice. This endpoint requires encryption, so Asterisk refuses the call.
 asterisk_demo/nat.py                  A phone behind NAT. One way audio first, then symmetric R T P brings the voice back.
+asterisk_demo/nat.py                  act 1  The phone sits behind a router that masquerades it. Registration still works: Asterisk answers to the address the requests come from.
+asterisk_demo/nat.py                  act 2  A call. The phone announces its private address for the voice, Asterisk sends its voice there, and it never arrives. One way audio, the classic trouble of voice over I P.
+asterisk_demo/nat.py                  act 3  Symmetric R T P: Asterisk sends the voice back to where the voice comes from, the router, and the phone hears.
 asterisk_demo/voicemail.py            Voicemail. A message left on no answer, a waiting lamp, a password typed as D T M F.
+asterisk_demo/voicemail.py            act 1  Nobody answers within eight seconds. The call goes to the mailbox, and the caller leaves a message.
+asterisk_demo/voicemail.py            act 2  Asterisk tells the phone that a message waits: the lamp of a desk phone.
+asterisk_demo/voicemail.py            act 3  The caller dials the mailbox and types the password as D T M F tones. The mailbox announces one new message.
 asterisk_demo/confbridge.py           A conference bridge. Eight phones, eight tones, all found again in the recording.
+asterisk_demo/confbridge.py           act 1  Eight phones dial the conference, each one sending its own tone as its voice.
+asterisk_demo/confbridge.py           act 2  The conference is recorded. The recording, analysed frequency by frequency, holds the eight tones at once: the bridge mixed them.
 asterisk_demo/queues.py               A call queue. Four callers, two agents, and the queue in between.
+asterisk_demo/queues.py               act 1  Four callers at once, and two agents. Two calls are answered, the two others wait in the queue, with music.
+asterisk_demo/queues.py               act 2  As each agent becomes free, the next caller is answered. All four calls are served in turn.
 asterisk_demo/transfers.py            Transfer and parking. A blind transfer by feature code, a call parked and taken back.
+asterisk_demo/transfers.py            act 1  During a call, a feature code typed on the keypad sends the other party to a third phone: a blind transfer.
+asterisk_demo/transfers.py            act 2  Another code parks the call on a numbered slot. A different phone dials that slot, and takes the call.
 asterisk_demo/iax2.py                 I A X 2. Two sites, one trunk, signalling and voice in a single port.
+asterisk_demo/iax2.py                 act 1  Two sites, two switches, joined by an I A X 2 trunk. Each phone registers with its own switch.
+asterisk_demo/iax2.py                 act 2  A call from one site to the other. Between the switches, signalling and voice share one single UDP port: no separate voice stream to open in a firewall.
 asterisk_demo/paging.py               Paging. One voice sent once, to every phone of the network, by multicast.
+asterisk_demo/paging.py               act 1  Three listeners join a multicast group.
+asterisk_demo/paging.py               act 2  The caller dials the paging number and speaks. One stream is sent once, and reaches every listener.
 asterisk_demo/ami.py                  The manager interface. A program logs in, places a call, and reads its events.
+asterisk_demo/ami.py                  act 1  A manager user is defined, and two phones that answer by themselves.
+asterisk_demo/ami.py                  act 2  A program logs in to the manager port and asks for a call between the two phones. It then reads the events: the call set up, the two phones in one bridge.
 asterisk_demo/codecs.py               Codecs. One call in two codecs, and the bytes each one costs on the wire.
+asterisk_demo/codecs.py               act 1  A wideband phone calls a phone of the classic telephone network. Asterisk translates between the two codecs; on the wire, the size of each packet tells the codec.
+asterisk_demo/codecs.py               act 2  A G S M phone, the codec of second generation mobiles. Its voice is five times smaller, but the headers keep their size, and become most of the cost.
 asterisk_demo/voice_quality.py        Voice quality. Loss and jitter measured by R T C P, jitter absorbed by a buffer.
+asterisk_demo/voice_quality.py        act 1  A clean call to the echo test: the voice comes back every twenty milliseconds.
+asterisk_demo/voice_quality.py        act 2  Five percent of the voice lost on the way. The R T C P reports count the lost packets.
+asterisk_demo/voice_quality.py        act 3  One hundred milliseconds of jitter. The switch measures it, and the echo comes back irregular.
+asterisk_demo/voice_quality.py        act 4  The same jitter, through a jitter buffer. The echo comes back regular again: the buffer absorbed the jitter, at the cost of a little delay.
 asterisk_demo/load.py                 Load test. Three hundred calls with voice, sixty at once, through the switch.
+asterisk_demo/load.py                 act 1  Ten new calls a second, up to sixty at once, each one carrying voice, through the switch.
+asterisk_demo/load.py                 act 2  At full load the switch counts its channels. At the end, three hundred calls succeeded, and none failed.
 asterisk_demo/load_balancing.py       Load balancing. A Kamailio proxy spreads the calls, one switch dies, no call is lost.
+asterisk_demo/load_balancing.py       act 1  A Kamailio proxy in front of three switches, each one watched by the proxy.
+asterisk_demo/load_balancing.py       act 2  Sixty calls, spread in turn. One switch is stopped in the middle: its calls end normally, the new ones go to the others, and no call is lost.

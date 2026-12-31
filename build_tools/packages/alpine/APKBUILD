@@ -1,0 +1,25 @@
+# Authors: Vincent Perrier and Claude.ai
+pkgname=cloonix
+pkgver=102
+pkgrel=0
+pkgdesc="Virtual networks of containers and machines on one Linux host"
+url="https://clownix.net"
+arch="x86_64"
+license="AGPL-3.0-or-later AND GPL-2.0-or-later AND MPL-2.0 AND MIT"
+depends="python3"
+makedepends="linux-headers openssl-dev
+	musl-utils coreutils xorriso pkgconf $depends"
+install="$pkgname.pre-install $pkgname.post-install $pkgname.pre-upgrade
+	$pkgname.post-upgrade $pkgname.pre-deinstall"
+subpackages="$pkgname-doc"
+options="!check suid"
+source="https://clownix.net/downloads/cloonix-source-$pkgver.tar.gz"
+builddir="$srcdir/cloonix-source-$pkgver"
+
+build() {
+	:
+}
+
+package() {
+	build_tools/packages/native.sh "$pkgdir"
+}

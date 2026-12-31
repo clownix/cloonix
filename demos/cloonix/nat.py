@@ -7,23 +7,23 @@ Three containers, two lans, one nat::
 
     inside1 ---- lanA ---- gw ---- lanB ---- [nat] ---- the real internet
    10.1.0.10            10.1.0.1        10.117.0.10
-                                        10.117.0.1 = passt
+                                        10.117.0.1 = the host
 
-A cloonix network is isolated and the nat is the way out. One nat serves
-one guest, so gw is the only machine passt addresses, and inside1 gets out
-only by being routed through gw.
+A cloonix network is isolated and the nat is the way out. Its dhcp gives
+one address, gw takes it, and inside1, on another lan, gets out by being
+routed through gw.
 
   ACT 1  add the nat, cable it, and watch the guest get an address from a
          dhcp server that is not in the topology. The demo carries its own
          dhcp client, so the offer can be printed field by field.
   ACT 2  reach outside: a name resolved through the host resolver, a fetch,
-         and a ping -- the three things passt carries. Skipped with a word
+         and a ping -- the three things a nat carries. Skipped with a word
          if this machine has no internet.
   ACT 3  the loopback mapping. The demo starts a server on 127.0.0.1 of the
          HOST and fetches it from inside the guest at 10.117.0.1. That is
          what makes a local debian mirror usable from a container.
-  ACT 4  the second guest, routed and masqueraded through the first: what a
-         single-guest nat does and does not give a network behind it.
+  ACT 4  the second guest, routed then masqueraded through the first: what
+         the nat gives a network behind its guest.
   ACT 5  a published port, which is docker's -p. A server in the guest is
          knocked on from the HOST -- the one direction a nat refuses until
          it is asked -- then cnf publishes it, the same knock is answered,
@@ -60,12 +60,10 @@ Important
   nftables for the masquerade of ACT 4.
   ACT 3 needs no internet: its server runs on 127.0.0.1 of this machine.
   For several guests, several nats, or one guest routing the others, as
-  here.
+  here, or their addresses given by hand in 10.117.0.0/24.
 """
 import os
-import shlex
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -78,27 +76,17 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, CLOONIX, answers, capturable, check_net, erase_net, parse_bytes_line,
-    place, put, reached, run, show, ssh, step, story, wait_exists, unavailable,
-    guarded)
+    NET, erase_net, failed, guarded, need_image, put, reached, run,
+    sniffed, step, story, wait_answer)
 
-# nft_trixie: python3 (the demo's own dhcp client), curl and nftables.
-ROOTFS_CHOICES = ("nft_trixie",)
+NAT_NFT = """table ip nat {
+ chain post {
+  type nat hook postrouting priority 100;
+  ip saddr 10.1.0.0/24 masquerade
+ }
+}
+"""
 
-IN1, GW = "inside1", "gw"
-ALL = (IN1, GW)
-NAT = "nat1"
-LAN_A, LAN_B = "lanA", "lanB"
-
-IN1_ADDR = "10.1.0.10"
-GW_INSIDE = "10.1.0.1"
-
-PASST_GW = "10.117.0.1"
-PASST_GUEST = "10.117.0.10"
-
-OUTSIDE_NAME = "deb.debian.org"
-OUTSIDE_ADDR = "9.9.9.9"
-PING_NAME = "google.com"
 
 def pause(what):
     """Stop until a key comes, where somebody can press one.
@@ -114,40 +102,6 @@ def pause(what):
         print("    press Enter here to go on")
         sys.stdin.readline()
     print()
-
-def choose_rootfs():
-    said = ""
-    for cand in ROOTFS_CHOICES:
-        r = run("cloonix cli %s add cnt probe_nat eth=1 %s" % (NET, cand))
-        ok = (r.returncode == 0) and wait_exists("probe_nat", 20)
-        run("cloonix --wait 0.3 cli %s del probe_nat" % NET)
-        if ok:
-            return cand
-        said = (r.stdout + r.stderr).strip() or "nothing"
-    unavailable("the server would not start a container on %s.\n"
-             "  it said: %s\n"
-             "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "nft_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
-             "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_nft_trixie.sh"
-             % (" or ".join(ROOTFS_CHOICES), said))
-
-def create(name, rootfs, eths):
-    last = ""
-    for _ in range(6):
-        r = run("cloonix cli %s add cnt %s %s %s"
-            % (NET, name, "eth=%d" % eths, rootfs))
-        last = (r.stdout + r.stderr).strip()
-        if r.returncode == 0 and wait_exists(name):
-            return
-        if r.returncode == 0:
-            last = "the add was taken and %s never appeared" % name
-        time.sleep(2)
-    raise RuntimeError("%s was never created. The server said: %s"
-                       % (name, last or "nothing at all"))
 
 DHCP_CLIENT = '''import socket, struct, sys, random, time
 
@@ -264,14 +218,6 @@ print("ACK router " + dotted(opts.get(3, b"")))
 print("ACK dns " + dotted(opts.get(6, b"")))
 '''
 
-def run_dhcp(node):
-    put(node, "/tmp/dhcp.py", DHCP_CLIENT)
-    out = ssh(node, "python3 -m py_compile /tmp/dhcp.py 2>&1", check=False)
-    if out.strip():
-        raise RuntimeError("the dhcp client did not survive being written:"
-                           "\n%s" % out)
-    return ssh(node, "python3 /tmp/dhcp.py 2>&1", check=False)
-
 def lease_of(said):
     got = {}
     for line in said.split("\n"):
@@ -311,55 +257,10 @@ def dhcp_kind(data):
         i += 2 + size
     return None
 
-class Tap:
-    def __init__(self, node, num, filt=""):
-        self.live = False
-        self.lock = threading.Lock()
-        self.frames = []
-        capturable(node, num)
-        line = ("cloonix cli %s sniff %s eth%d --bytes %s"
-                % (NET, node, num, filt)).rstrip()
-        show(line)
-        self.proc = subprocess.Popen(CLOONIX + shlex.split(line)[1:],
-                                     stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE, text=True,
-                                     bufsize=1)
-        self.ready_evt = threading.Event()
-        threading.Thread(target=self._drain, daemon=True).start()
-
-    def _drain(self):
-        for line in self.proc.stdout:
-            line = line.rstrip("\n")
-            if line.startswith("# waiting"):
-                self.live = True
-                self.ready_evt.set()
-                continue
-            if not line.startswith("pkt "):
-                continue
-            pkt = parse_bytes_line(line)
-            if pkt:
-                with self.lock:
-                    if len(self.frames) < 40:
-                        self.frames.append(pkt["data"])
-        self.ready_evt.set()
-
-    def ready(self, timeout=15):
-        self.ready_evt.wait(timeout)
-        return self.live
-
-    def stop(self):
-        self.proc.terminate()
-        try:
-            self.proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-
 # ACT 3 -- something on the loopback of the host, to be fetched from inside
 
 MARK = "THIS-CAME-FROM-THE-HOST-LOOPBACK"
-GUEST_MARK = "THIS-CAME-FROM-INSIDE-THE-GUEST"
 
-GUEST_PORT = 80
 
 GUEST_SERVER = '''import http.server, socketserver
 class H(http.server.BaseHTTPRequestHandler):
@@ -416,101 +317,95 @@ def host_loopback_server():
     """A server on 127.0.0.1 of the machine running this demo.
 
     Bound to the loopback and nowhere else on purpose: if the guest can
-    reach it, the only path is the mapping passt makes, because there is
+    reach it, the only path is the mapping the nat makes, because there is
     no other route to 127.0.0.1 of this machine from anywhere.
     """
     srv = HTTPServer(("127.0.0.1", 0), Quiet)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, srv.server_address[1]
 
-LAYOUT = {
-    IN1: (-500, 0),
-    LAN_A: (-250, 0),
-    GW: (0, 0),
-    LAN_B: (250, 0),
-    NAT: (500, 0),
-}
-
-ETHS = {
-    (IN1, "eth0"): 90,
-    (GW, "eth0"): 270,
-    (GW, "eth1"): 90,
-}
 
 CARD = r"""
     inside1 ---- lanA ---- gw ---- lanB ---- [nat] ---- the real internet
    10.1.0.10            10.1.0.1        10.117.0.10
-                                        10.117.0.1 = passt
+                                        10.117.0.1 = the host
 
-  A cloonix network is isolated; the nat is the way out. One nat serves
-  one guest, so the guest on lanB is the only one addressed by passt, and
-  inside1 reaches the outside only by routing through gw.
+  A cloonix network is isolated; the nat is the way out. Its dhcp gives
+  one address, the guest on lanB takes it, and inside1 reaches the
+  outside by routing through gw.
 """
 
 def main():
-    step("checking the server")
-    check_net()
-
-    step("looking for the image")
-    rootfs = choose_rootfs()
-    erase_net()
-    place()
+    step("checking the net and the image")
+    # nft_trixie: python3 (the demo's own dhcp client), curl and nftables
+    need_image("nft_trixie")
     story(CARD)
-    story("  image: %s" % rootfs)
 
-    step("creating the two containers")
-    create(GW, rootfs, 2)
-    create(IN1, rootfs, 1)
-    run("cloonix cli %s plug %s eth0 %s" % (NET, GW, LAN_A))
-    run("cloonix cli %s plug %s eth0 %s" % (NET, IN1, LAN_A))
-    for name in ALL:
-        end = time.time() + 90
-        while time.time() < end and not answers(name):
-            time.sleep(2)
-        if not answers(name):
-            raise RuntimeError("%s never answered ssh" % name)
-    ssh(GW, "ip addr add %s/24 dev eth0" % GW_INSIDE)
-    ssh(GW, "ip link set dev eth0 up")
-    ssh(GW, "ip link set dev eth1 up")
-    ssh(IN1, "ip addr add %s/24 dev eth0" % IN1_ADDR)
-    ssh(IN1, "ip link set dev eth0 up")
-    ssh(IN1, "ip route add default via %s" % GW_INSIDE)
+    step("erasing the net, then placing the items")
+    erase_net()
+    run(f"""
+cloonix cli {NET} cnf inside1 x=-500 y=0
+cloonix cli {NET} cnf lanA x=-250 y=0
+cloonix cli {NET} cnf gw x=0 y=0
+cloonix cli {NET} cnf lanB x=250 y=0
+cloonix cli {NET} cnf nat1 x=500 y=0
+cloonix cli {NET} cnf inside1 eth0 angle=90
+cloonix cli {NET} cnf gw eth0 angle=270
+cloonix cli {NET} cnf gw eth1 angle=90
+""")
+
+    step("the two containers")
+    run(f"""
+cloonix cli {NET} add cnt gw eth=2 nft_trixie
+cloonix cli {NET} add cnt inside1 eth=1 nft_trixie
+cloonix cli {NET} plug gw eth0 lanA
+cloonix cli {NET} plug inside1 eth0 lanA
+""")
+    wait_answer("inside1")
+    wait_answer("gw")
+    run(f"""
+cloonix cli {NET} ssh gw "ip addr add 10.1.0.1/24 dev eth0"
+cloonix cli {NET} ssh gw "ip link set dev eth0 up"
+cloonix cli {NET} ssh gw "ip link set dev eth1 up"
+cloonix cli {NET} ssh inside1 "ip addr add 10.1.0.10/24 dev eth0"
+cloonix cli {NET} ssh inside1 "ip link set dev eth0 up"
+cloonix cli {NET} ssh inside1 "ip route add default via 10.1.0.1"
+""")
 
     step("ACT 1: the nat, and an address from a server that is not here")
     story()
-    r = run("cloonix cli %s add nat %s" % (NET, NAT))
-    if r.returncode or not wait_exists(NAT, 20):
-        sys.exit("the server would not add a nat: %s"
-                 % ((r.stdout + r.stderr).strip() or "it said nothing"))
-    run("cloonix cli %s plug %s %s" % (NET, NAT, LAN_B))
-    run("cloonix cli %s plug %s eth1 %s" % (NET, GW, LAN_B))
+    run(f"""
+cloonix cli {NET} add nat nat1
+cloonix cli {NET} plug nat1 lanB
+cloonix cli {NET} plug gw eth1 lanB
+""")
     time.sleep(3)
-    story("    the nat is on %s, and so is eth1 of %s." % (LAN_B, GW))
+    story('    the nat is on lanB, and so is eth1 of gw.')
     story("    Nothing in this topology serves dhcp. There is no dhcp")
     story("    server container, and nothing was configured to answer.")
     story()
 
-    tap = Tap(GW, 1, "udp port 67 or udp port 68")
-    if not tap.ready():
-        story("    (could not sniff %s eth1; the exchange will not be shown)"
-              % GW)
+    # the demo's own dhcp client, python3 in gw, the exchange captured
+    put("gw", "/tmp/dhcp.py", DHCP_CLIENT)
+    out = run(f'cloonix cli {NET} ssh gw "python3 -m py_compile /tmp/dhcp.py 2>&1"', check=False).stdout
+    if out.strip():
+        failed("the dhcp client did not survive being written:\n%s" % out)
+    run(f"cloonix cli {NET} cnf gw eth1 sniff=on")
+    got = sniffed(f"cloonix cli {NET} sniff gw eth1 --bytes udp port 67 or udp port 68",
+                  lambda: run(f'cloonix cli {NET} ssh gw "python3 /tmp/dhcp.py 2>&1"', check=False).stdout,
+                  settle=1.5)
+    if got is None:
+        story('    (could not sniff gw eth1; the exchange will not be shown)')
+        said = run(f'cloonix cli {NET} ssh gw "python3 /tmp/dhcp.py 2>&1"', check=False).stdout
+        frames = []
     else:
-        time.sleep(1.0)
-    said = run_dhcp(GW)
-    time.sleep(1.5)
-    frames = []
-    if tap.live:
-        with tap.lock:
-            frames = list(tap.frames)
-        tap.stop()
+        said, frames = got["out"], got["frames"]
 
     story("    the exchange, caught on the wire:")
-    kinds = [dhcp_kind(f) for f in frames]
-    kinds = [k for k in kinds if k]
-    if kinds:
-        for k in kinds[:8]:
-            story("      %s" % k)
-    else:
+    kinds = [k for k in (dhcp_kind(f) for f in frames) if k]
+    for k in kinds[:8]:
+        story("      %s" % k)
+    if not kinds:
         story("      (nothing caught)")
     story()
     story("    what the client got:")
@@ -523,43 +418,40 @@ def main():
     got_dns = lease.get("ack_dns") or lease.get("offer_dns", "")
     ok_dhcp = bool(got_addr)
     if ok_dhcp:
-        ssh(GW, "ip addr add %s/24 dev eth1" % got_addr, check=False)
+        run(f'cloonix cli {NET} ssh gw "ip addr add {got_addr}/24 dev eth1"', check=False)
         if got_router:
-            ssh(GW, "ip route add default via %s" % got_router, check=False)
+            run(f'cloonix cli {NET} ssh gw "ip route add default via {got_router}"', check=False)
         if got_dns:
-            ssh(GW, "printf 'nameserver %s\\n' > /etc/resolv.conf"
-                    % got_dns, check=False)
-        story("    %s is now %s, gateway %s, resolver %s."
-              % (GW, got_addr, got_router or "?", got_dns or "?"))
-        if got_addr != PASST_GUEST:
-            story("    (the documented address is %s; this run got %s)"
-                  % (PASST_GUEST, got_addr))
+            run(rf"""
+cloonix cli {NET} ssh gw "printf 'nameserver {got_dns}\n' > /etc/resolv.conf"
+""", check=False)
+        story("    gw is now %s, gateway %s, resolver %s."
+              % (got_addr, got_router or "?", got_dns or "?"))
+        if got_addr != "10.117.0.10":
+            story("    (the documented address is 10.117.0.10; this run got %s)"
+                  % got_addr)
     else:
-        story("    No offer came back. passt answers dhcp itself, so no")
+        story("    No offer came back. The nat answers dhcp itself, so no")
         story("    offer means the nat is not talking to this lan --")
-        story("    check that %s is cabled to %s." % (NAT, LAN_B))
+        story('    check that nat1 is cabled to lanB.')
     story()
-    story("    passt is a process on the HOST, unprivileged, holding the")
-    story("    real sockets. It answered that request itself. There is no")
+    story("    The nat answered that request itself. Its sockets are those")
+    story("    of a process of the HOST with no privilege. There is no")
     story("    dhcp server anywhere in the topology and there never was.")
     story()
 
     step("ACT 2: outside, if this machine has an outside")
     story()
-    ping_out = ssh(GW, "ping -c 5 -W 3 %s >/dev/null 2>&1 && echo yes"
-                       % OUTSIDE_ADDR, check=False).strip()
-    ping_name = ssh(GW, "ping -c 5 -W 3 %s 2>&1 | tail -2" % PING_NAME,
-                    check=False).strip()
-    resolved = ssh(GW, "getent hosts %s 2>/dev/null | head -1"
-                       % OUTSIDE_NAME, check=False).strip()
-    fetched = ssh(GW, "curl -sS -m 8 -o /dev/null -w %%{http_code} "
-                      "http://%s/ 2>&1" % OUTSIDE_NAME, check=False).strip()
-    story("      icmp to %-16s %s" % (OUTSIDE_ADDR,
+    ping_out = run(f'cloonix cli {NET} ssh gw "ping -c 5 -W 3 9.9.9.9 >/dev/null 2>&1 && echo yes"', check=False).stdout.strip()
+    ping_name = run(f'cloonix cli {NET} ssh gw "ping -c 5 -W 3 google.com 2>&1 | tail -2"', check=False).stdout.strip()
+    resolved = run(f'cloonix cli {NET} ssh gw "getent hosts deb.debian.org 2>/dev/null | head -1"', check=False).stdout.strip()
+    fetched = run(f'cloonix cli {NET} ssh gw "curl -sS -m 8 -o /dev/null -w %{{http_code}} http://deb.debian.org/ 2>&1"', check=False).stdout.strip()
+    story("      icmp to %-16s %s" % ("9.9.9.9",
                                       "reaches" if ping_out else "no reply"))
-    story("      ping %-19s %s" % (PING_NAME, ping_name.replace("\n", "\n" + " " * 31)
+    story("      ping %-19s %s" % ("google.com", ping_name.replace("\n", "\n" + " " * 31)
                                    or "nothing"))
-    story("      name %-19s %s" % (OUTSIDE_NAME, resolved or "not resolved"))
-    story("      http %-19s %s" % (OUTSIDE_NAME, fetched or "nothing"))
+    story("      name %-19s %s" % ("deb.debian.org", resolved or "not resolved"))
+    story("      http %-19s %s" % ("deb.debian.org", fetched or "nothing"))
     story()
     if ping_out or resolved or reached(ping_name):
         story("    Outbound tcp, udp and icmp, v4 and v6. There is no")
@@ -579,11 +471,10 @@ def main():
     story("    machine it is running on. Bound to the loopback and nowhere")
     story("    else, so nothing on any network can reach it.")
     story()
-    said = ssh(GW, "curl -sS -m 8 http://%s:%d/ 2>&1" % (PASST_GW, port),
-               check=False).strip()
-    story("    the guest asked %s:%d and got:" % (PASST_GW, port))
+    said = run(f'cloonix cli {NET} ssh gw "curl -sS -m 8 http://10.117.0.1:{port}/ 2>&1"', check=False).stdout.strip()
+    story("    the guest asked %s:%d and got:" % ("10.117.0.1", port))
     story("      %s" % (said or "(nothing)"))
-    ok_loop = MARK in said
+    ok_loop = "THIS-CAME-FROM-THE-HOST-LOOPBACK" in said
     story()
     if ok_loop:
         story("    The gateway address of the nat is mapped onto the")
@@ -595,122 +486,111 @@ def main():
         story("    That did not come back, so the mapping did not work on")
         story("    this run. It is what vm_create/*/doitall.sh depends on,")
         story("    so find out why before building images.")
-    srv.shutdown()
     story()
 
     step("ACT 4: the second guest, behind the first")
     story()
-    before = ssh(IN1, "ping -c 1 -W 3 %s >/dev/null 2>&1 && echo yes"
-                      % PASST_GW, check=False).strip()
+    before = run(f'cloonix cli {NET} ssh inside1 "ping -c 1 -W 3 10.117.0.1 >/dev/null 2>&1 && echo yes"', check=False).stdout.strip()
     story("      inside1 -> %s, with gw forwarding nothing: %s"
-          % (PASST_GW, "reaches" if before else "no reply"))
-    ssh(GW, "sysctl -w net.ipv4.ip_forward=1 >/dev/null")
-    routed = ssh(IN1, "ping -c 1 -W 3 %s >/dev/null 2>&1 && echo yes"
-                      % PASST_GW, check=False).strip()
+          % ("10.117.0.1", "reaches" if before else "no reply"))
+    run(f'cloonix cli {NET} ssh gw "sysctl -w net.ipv4.ip_forward=1 >/dev/null"')
+    routed = run(f'cloonix cli {NET} ssh inside1 "ping -c 1 -W 3 10.117.0.1 >/dev/null 2>&1 && echo yes"', check=False).stdout.strip()
     story("      with ip_forward on but no translation:            %s"
           % ("reaches" if routed else "no reply"))
     story()
-    story("    passt knows one address, the one it handed out. A packet")
-    story("    from 10.1.0.10 arrives wearing a source it has never seen")
-    story("    and is not going anywhere.")
+    story("    The nat answers a packet at the mac it came from, gw, and")
+    story("    gw routes the answer to 10.1.0.10. A box that knows its own")
+    story("    lan only would drop it: for such a one gw translates.")
     story()
-    ssh(GW, "printf 'table ip nat {\\n chain post {\\n  type nat hook "
-            "postrouting priority 100;\\n  ip saddr 10.1.0.0/24 masquerade\\n"
-            " }\\n}\\n' > /tmp/nat.nft", check=False)
-    ssh(GW, "nft -f /tmp/nat.nft", check=False)
-    after = ssh(IN1, "ping -c 5 -W 3 %s >/dev/null 2>&1 && echo yes"
-                     % PASST_GW, check=False).strip()
+    put("gw", "/tmp/nat.nft", NAT_NFT)
+    run(f'cloonix cli {NET} ssh gw "nft -f /tmp/nat.nft"', check=False)
+    after = run(f'cloonix cli {NET} ssh inside1 "ping -c 5 -W 3 10.117.0.1 >/dev/null 2>&1 && echo yes"', check=False).stdout.strip()
     story("      with masquerade on gw as well:                    %s"
           % ("reaches" if after else "no reply"))
-    said = ssh(IN1, "curl -sS -m 8 http://%s:%d/ 2>&1" % (PASST_GW, port),
-               check=False).strip()
+    said = run(f'cloonix cli {NET} ssh inside1 "curl -sS -m 8 http://10.117.0.1:{port}/ 2>&1"', check=False).stdout.strip()
+    srv.shutdown()
+    srv.server_close()
+    ok_far = "THIS-CAME-FROM-THE-HOST-LOOPBACK" in said
     story()
     story("    and inside1, two hops from the host, reaching its loopback:")
-    story("      %s" % (said or "(nothing, and the server is stopped now)"))
+    story("      %s" % (said or "(nothing)"))
     story()
-    story("    So one nat serves one guest, and a network behind that guest")
-    story("    needs the guest to translate for it -- which is a second")
-    story("    nat, in software this demo installed, doing the same job as")
-    story("    the one cloonix provides. For several guests out at once,")
-    story("    make several nats instead.")
+    story("    So one nat serves its guest and the networks behind it, seen")
+    story("    under their own addresses, or as gw once gw translates --")
+    story("    which is a second nat, in software this demo installed,")
+    story("    doing the same job as the one cloonix provides.")
     story()
 
     step("ACT 5: a published port, which is docker's -p")
     story()
     host_port = free_host_port()
-    story("    starting a server on port %d INSIDE the guest, and asking"
-          % GUEST_PORT)
+    story("    starting a server on port 80 INSIDE the guest, and asking")
     story("    the host for it on port %d." % host_port)
     story()
-    put(GW, "/tmp/guest_page.py",
-        GUEST_SERVER.replace("PORT", str(GUEST_PORT)))
-    out = ssh(GW, "python3 -m py_compile /tmp/guest_page.py 2>&1",
-              check=False)
+    put("gw", "/tmp/guest_page.py", GUEST_SERVER.replace("PORT", "80"))
+    out = run(f'cloonix cli {NET} ssh gw "python3 -m py_compile /tmp/guest_page.py 2>&1"', check=False).stdout
     if out.strip():
-        raise RuntimeError("the guest page server did not survive being "
-                           "written:\n%s" % out)
-    ssh(GW, "pkill -f /tmp/guest_page.py; true", check=False)
-    ssh(GW, "python3 /tmp/guest_page.py </dev/null >/tmp/guest_page.log 2>&1 &")
+        failed("the guest page server did not survive being written:\n%s"
+               % out)
+    run(f'cloonix cli {NET} ssh gw "python3 /tmp/guest_page.py </dev/null >/tmp/guest_page.log 2>&1 &"')
     time.sleep(2)
 
     said = knock(host_port)
     story("      with nothing published:  %s" % said.strip().split("\n")[0])
-    ok_closed = GUEST_MARK not in said
+    ok_closed = "THIS-CAME-FROM-INSIDE-THE-GUEST" not in said
     story()
     story("    now publishing that port on the nat that is already up:")
-    r = run("cloonix cli %s cnf %s publish=%d:%d"
-            % (NET, NAT, host_port, GUEST_PORT))
+    r = run(f'cloonix cli {NET} cnf nat1 publish={host_port}:80', check=False)
     ok_published = (r.returncode == 0)
     if not ok_published:
         story("      the server would not take it: %s"
               % ((r.stdout + r.stderr).strip() or "it said nothing"))
     else:
-        time.sleep(6)
+        time.sleep(1)
         said = knock(host_port)
         story()
-        story("      with %d:%d published: %s"
-              % (host_port, GUEST_PORT, said.strip().split("\n")[-1]))
-        ok_published = GUEST_MARK in said
+        story("      with %d:80 published: %s"
+              % (host_port, said.strip().split("\n")[-1]))
+        ok_published = "THIS-CAME-FROM-INSIDE-THE-GUEST" in said
         if ok_published:
             pause("open http://127.0.0.1:%d/ in a browser now, a new tab "
                   "of this one does: the page comes from the guest"
                   % host_port)
     story()
     story("    Nothing inside the guest changed between the two knocks. The")
-    story("    same server was listening on port %d for both of them. What"
-          % GUEST_PORT)
-    story("    changed is that passt was given -t %d:%d instead of -t none,"
-          % (host_port, GUEST_PORT))
-    story("    so it binds that port on the host and carries what arrives")
-    story("    to the guest.")
+    story("    same server was listening on port 80 for both of them. What")
+    story("    changed is that cloonix holds port %d of the host now, and"
+          % host_port)
+    story("    carries what arrives there to port 80 of the guest.")
     story()
     story("    and taking it away again, which is the same command:")
-    run("cloonix cli %s cnf %s publish=none" % (NET, NAT))
-    time.sleep(6)
+    run(f'cloonix cli {NET} cnf nat1 publish=none', check=False)
+    time.sleep(1)
     said = knock(host_port)
     story()
     story("      with nothing published again: %s"
           % said.strip().split("\n")[0])
-    ok_closed_again = GUEST_MARK not in said
+    ok_closed_again = "THIS-CAME-FROM-INSIDE-THE-GUEST" not in said
     story()
     story("    Each cnf replaces the whole list, so a nat publishes what the")
-    story("    last one said and nothing else. It costs a passt restart --")
-    story("    every connection through the nat is cut, and the guest keeps")
-    story("    its address and notices nothing else. Where that matters,")
-    story("    publish at creation instead:")
-    story("      cloonix cli %s add nat %s publish=8080:80" % (NET, NAT))
+    story("    last one said and nothing else. The connections already")
+    story("    open go on, through a port taken away too, and the guest")
+    story("    notices nothing. The ports can be given at creation:")
+    story(f"cloonix cli {NET} add nat nat1 publish=8080:80")
     story()
 
     bad = []
     if not ok_dhcp:
-        bad.append("no dhcp offer came from passt, so the nat is not"
-                   " reaching %s" % LAN_B)
+        bad.append('no dhcp offer came, so the nat is not reaching lanB')
     if not ok_loop:
         bad.append("the loopback mapping did not answer, and the image"
                    " builders depend on it")
     if not after:
         bad.append("inside1 could not reach the nat even with forwarding"
                    " and masquerade on gw")
+    elif not ok_far:
+        bad.append("inside1, masqueraded by gw, did not get the page of the"
+                   " host loopback")
     if not ok_closed:
         bad.append("the host reached the guest with nothing published, so"
                    " act 5 shows nothing: a nat is egress only until asked")
@@ -720,26 +600,26 @@ def main():
         bad.append("publish=none left the port open, so what a nat"
                    " publishes cannot be taken back")
     if bad:
-        sys.exit("\n" + "\n".join("  " + b for b in bad))
+        failed("\n" + "\n".join("  " + b for b in bad))
 
-    story("""
+    story(f"""
 the network is left up. Things to try:
 
   the dhcp exchange again, with nothing but a subscription:
-    cloonix cli %s sniff gw eth1 --dump udp port 67
+cloonix cli {NET} sniff gw eth1 --dump udp port 67
 
   what leaves the guest, and the single address everything wears:
-    cloonix cli %s sniff gw eth1 --dump
+cloonix cli {NET} sniff gw eth1 --dump
 
   serve something on your own loopback and fetch it from inside:
-    python3 -m http.server 8000 --bind 127.0.0.1
-    cloonix cli %s ssh gw "curl http://%s:8000/"
+python3 -m http.server 8000 --bind 127.0.0.1
+cloonix cli {NET} ssh gw "curl http://10.117.0.1:8000/"
 
   publish a port on the nat that is up, the way docker does, and reach it
   from the host -- then take it back:
-    cloonix cli %s cnf nat1 publish=8080:80 publish=5353:53/udp
-    cloonix cli %s cnf nat1 publish=none
-""" % (NET, NET, NET, PASST_GW, NET, NET))
+cloonix cli {NET} cnf nat1 publish=8080:80 publish=5353:53/udp
+cloonix cli {NET} cnf nat1 publish=none
+""")
 
 if __name__ == "__main__":
-    guarded(main, list(ALL) + [NAT])
+    guarded(main, ["inside1", "gw", "nat1"])

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -13,46 +13,24 @@
 #include <asm/types.h>
 #include <signal.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <linux/sockios.h>
 #include <stddef.h>
 
 #include "io_clownix.h"
 #include "util_sock.h"
-#include "channel.h"
-
-static void nonblock(int fd)
-{
-  int flags = fcntl(fd, F_GETFL, 0);
-  if (flags == -1)
-    KOUT(" ");
-  flags |= O_NONBLOCK|O_NDELAY;
-  if (fcntl(fd, F_SETFL, flags) == -1)
-    KOUT(" ");
-}
-
-static void nonnonblock(int fd)
-{
-  int flags = fcntl(fd, F_GETFL, 0);
-  flags &= ~O_NONBLOCK;
-  flags &= ~O_NDELAY;
-  if (fcntl(fd, F_SETFL, flags) == -1)
-    KOUT(" ");
-}
 
 void nonblock_fd(int fd)
 {
-  nonblock(fd);
+  int flags = fcntl(fd, F_GETFL, 0);
+  if ((flags == -1) || (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1))
+    KOUT("ERROR fcntl O_NONBLOCK of fd %d: %s", fd, strerror(errno));
 }
 
 void nodelay_fd(int fd)
 {
   int nodelay = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (void*) &nodelay, sizeof(int));
-}
-
-void nonnonblock_fd(int fd)
-{
-  nonnonblock(fd);
 }
 
 void util_free_fd(int fd)
@@ -89,9 +67,7 @@ static int unix_sock(char *pname, int off, struct sockaddr_un *addr, int *len)
       (strlen(pname) + off >= sizeof(addr->sun_path)))
     KERR("ERROR unix socket name empty or too long: %s", pname ? pname : "");
   else if ((sock = socket(AF_UNIX, SOCK_STREAM, 0)) < 0)
-    KERR("ERROR socket(AF_UNIX) failed for %s: errno=%d (%s). If this is "
-         "EMFILE(24) the process has run out of file descriptors",
-         pname, errno, strerror(errno));
+    KERR("ERROR socket(AF_UNIX) failed for %s: %s", pname, strerror(errno));
   else
     {
     memset(addr, 0, sizeof(struct sockaddr_un));
@@ -122,7 +98,7 @@ static int timed_connect(int sock, struct sockaddr_un *addr, int len,
   else
     {
     *fd = sock;
-    nonblock(*fd);
+    nonblock_fd(*fd);
     }
   return result;
 }
@@ -135,8 +111,7 @@ static int is_unix_sock(char *pname)
   if ((!pname) || stat(pname, &stat_file))
     {
     if (pname && (errno != ENOENT))
-      KERR("ERROR %s cannot be examined: errno=%d (%s)",
-           pname, errno, strerror(errno));
+      KERR("ERROR %s cannot be examined: %s", pname, strerror(errno));
     }
   else if (!S_ISSOCK(stat_file.st_mode))
     KERR("ERROR %s exists but is not a socket", pname);
@@ -159,8 +134,7 @@ int util_nonblock_client_socket_unix(char *pname, int *fd)
     else
       {
       if ((errno != ECONNREFUSED) && (errno != ENOENT))
-        KERR("ERROR connect to %s failed, errno=%d (%s)",
-             pname, errno, strerror(errno));
+        KERR("ERROR connect to %s failed: %s", pname, strerror(errno));
       close(sock);
       }
     }
@@ -176,7 +150,7 @@ int util_nonblock_client_socket_inet(uint32_t ip, uint16_t port)
   signal(SIGPIPE, SIG_IGN);
   sock = socket (AF_INET,SOCK_STREAM,0);
   if (sock < 0)
-    KOUT(" ");
+    KOUT("ERROR socket: %s", strerror(errno));
   adresse.sin_family = AF_INET;
   adresse.sin_port = htons(port);
   adresse.sin_addr.s_addr = htonl(ip);
@@ -184,7 +158,7 @@ int util_nonblock_client_socket_inet(uint32_t ip, uint16_t port)
   result = connect(sock,(struct sockaddr *) &adresse, sizeof(adresse));
   if (result != -1)
     {
-    KERR("ERROR %X %hu %d %d", ip, port, errno, errno);
+    KERR("ERROR a nonblocking connect to %X:%hu returned at once", ip, port);
     result = -1;
     }
   else
@@ -200,9 +174,10 @@ int util_nonblock_client_socket_inet(uint32_t ip, uint16_t port)
         KERR("ERROR %s %hu Network is unreachable", ip_string, port);
         }
       else
-        KERR("ERROR %s %hu %d", ip_string, port, errno);
+        KERR("ERROR connect to %s:%hu: %s", ip_string, port, strerror(errno));
       if (close(sock))
-        KERR("ERROR %s %hu %d", ip_string, port, errno);
+        KERR("ERROR close after a failed connect to %s:%hu: %s", ip_string,
+             port, strerror(errno));
       result = -1;
       }
     }
@@ -240,123 +215,68 @@ int util_proxy_client_socket_unix(char *pname, int *fd)
   return result;
 }
 
-int util_client_socket_inet(uint32_t ip, uint16_t port, int *fd)
+/* a unix socket bound to pname, what was there erased first: -1 with a KERR */
+static int unix_bound(char *pname, int type)
 {
-  struct sigaction act;
-  struct sigaction oldact;
-  int   sock, result;
-  struct sockaddr_in adresse;
-  *fd = -1;
+  int err, fd;
+  struct sockaddr_un serv;
   signal(SIGPIPE, SIG_IGN);
-  sock = socket (AF_INET,SOCK_STREAM,0);
-  if (sock < 0)
+  if ((!pname) || (strlen(pname) == 0))
     {
-    KERR("ERROR socket(AF_INET) failed: errno=%d (%s). If this is "
-         "EMFILE(24) the process has run out of file descriptors",
-         errno, strerror(errno));
+    KERR("ERROR a unix socket with no path");
     return -1;
     }
-  adresse.sin_family = AF_INET;
-  adresse.sin_port = htons(port);
-  adresse.sin_addr.s_addr = htonl(ip);
-
-  memset(&act, 0, sizeof(act));
-  sigfillset(&act.sa_mask);
-  act.sa_flags = 0;
-  act.sa_handler = tempo_connect;
-  sigaction(SIGALRM, &act, &oldact);
-
-  alarm(5);
-  result = connect(sock,(struct sockaddr *) &adresse, sizeof(adresse));
-  
-  sigaction(SIGALRM, &oldact, NULL);
-  alarm(0);
-
-  if (result == 0)
-    {
-    *fd = sock;
-    nonblock(*fd);
-    nodelay_fd(*fd);
-    }
-  else
-    {
-    close(sock);
-    KERR("ERROR no server listening on port %hu: %s", port, strerror(errno));
-    result = -1;
-    }
-  return result;
+  if (strlen(pname) >= sizeof(serv.sun_path))
+    KOUT("ERROR unix path of %d chars, 107 at most: %s", (int) strlen(pname),
+         pname);
+  fd = socket(AF_UNIX, type, 0);
+  if (fd < 0)
+    KOUT("ERROR socket for %s: %s", pname, strerror(errno));
+  memset(&serv, 0, sizeof(serv));
+  serv.sun_family = AF_UNIX;
+  strcpy(serv.sun_path, pname);
+  unlink(pname);
+  err = bind(fd, (struct sockaddr *) &serv,
+             sizeof(serv.sun_family) + strlen(pname));
+  if ((!err) && (type == SOCK_STREAM))
+    err = listen(fd, 50);
+  if (!err)
+    return fd;
+  KERR("ERROR bind or listen %s: %s", pname, strerror(errno));
+  close(fd);
+  return -1;
 }
 
 int util_socket_listen_unix(char *pname)
 {
-  int ret, fd, len;
-  struct sockaddr_un serv;
-
-  signal(SIGPIPE, SIG_IGN);
-  if ((!pname) || (strlen(pname) == 0))
-    {
-    KERR("ERROR");
-    return -1;
-    }
-  if (strlen(pname) >= 108)
-    KOUT("%d", (int)(strlen(pname)));
-  unlink (pname);
-  fd = socket (AF_UNIX, SOCK_STREAM, 0);
-  if (fd < 0)
-    KOUT("%d %d", fd, errno);
-  memset (&serv, 0, sizeof (struct sockaddr_un));
-  serv.sun_family = AF_UNIX;
-  strncpy (serv.sun_path, pname, strlen(pname));
-  len = sizeof (serv.sun_family) + strlen (serv.sun_path);
-  ret = bind (fd, (struct sockaddr *) &serv, len);
-  if (ret == 0)
-    {
-    ret = listen (fd, 50);
-    if (ret != 0)
-      {
-      close(fd);
-      fd = -1;
-      KERR("ERROR listen %s: %s", pname, strerror(errno));
-      }
-    }
-  else
-    {
-    close(fd);
-    fd = -1;
-    KERR("ERROR bind %s: %s", pname, strerror(errno));
-    }
+  int fd;
+  cloonix_as_caller(1);
+  fd = unix_bound(pname, SOCK_STREAM);
+  cloonix_as_caller(0);
   return fd;
 }
-  
+
 int util_socket_unix_dgram(char *pname)
-{ 
-  int ret, fd, len;
-  struct sockaddr_un serv;
-  signal(SIGPIPE, SIG_IGN);
-  
-  if ((!pname) || (strlen(pname) == 0))
-    {
-    KERR("ERROR");
-    return -1;
-    }
-  if (strlen(pname) >= 108)
-    KOUT("%d", (int)(strlen(pname)));
-  unlink (pname);
-  fd = socket (AF_UNIX, SOCK_DGRAM, 0);
+{
+  return unix_bound(pname, SOCK_DGRAM);
+}
+
+/* 1 when another program has the port */
+int util_port_busy(uint16_t port)
+{
+  struct sockaddr_in addr;
+  int fd, busy, optval = 1;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  addr.sin_port = htons(port);
+  fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0)
-    KOUT("%d %d", fd, errno);
-  memset (&serv, 0, sizeof (struct sockaddr_un));
-  serv.sun_family = AF_UNIX;
-  strncpy (serv.sun_path, pname, strlen(pname));
-  len = sizeof (serv.sun_family) + strlen (serv.sun_path);
-  ret = bind (fd, (struct sockaddr *) &serv, len);
-  if (ret)
-    {
-    close(fd);
-    fd = -1;
-    KERR("ERROR bind failure %s %d", pname, errno);
-    }
-  return fd;
+    KOUT("ERROR socket: %s", strerror(errno));
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+  busy = bind(fd, (struct sockaddr *) &addr, sizeof(addr)) ? 1 : 0;
+  close(fd);
+  return busy;
 }
 
 int util_socket_listen_inet( uint16_t port )
@@ -372,9 +292,9 @@ int util_socket_listen_inet( uint16_t port )
   if ( fd < 0 )
     KOUT("ERROR socket: %s", strerror(errno));
   if (setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&optval,sizeof(optval))<0)
-    KOUT(" ");
+    KOUT("ERROR SO_REUSEADDR: %s", strerror(errno));
   if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (void*) &nodelay, sizeof(int)))
-    KOUT(" ");
+    KOUT("ERROR TCP_NODELAY: %s", strerror(errno));
   if ( bind(fd, &s_addr,sizeof(struct sockaddr_in) ) < 0 )
     {
     KERR("ERROR bind port %hu: %s", port, strerror(errno));
@@ -393,18 +313,48 @@ int util_socket_listen_inet( uint16_t port )
   return(fd);
 }
 
+/* closed for the accept of a connection that has no descriptor: left in its
+   listener, the loop would spin on it; -2: none kept */
+static int g_spare_fd = -2;
+
+void util_fd_limit(void)
+{
+  struct rlimit rl;
+  if (getrlimit(RLIMIT_NOFILE, &rl))
+    KOUT("ERROR getrlimit: %s", strerror(errno));
+  rl.rlim_cur = MAX_SELECT_CHANNELS - 1;
+  if (rl.rlim_cur > rl.rlim_max)
+    rl.rlim_cur = rl.rlim_max;
+  if (setrlimit(RLIMIT_NOFILE, &rl))
+    KERR("WARNING the limit of descriptors stays: %s", strerror(errno));
+  g_spare_fd = -1;
+}
+
 void util_fd_accept(int fd_listen, int *fd, const char *fct)
 {
   struct sockaddr s_addr;
   socklen_t sz = sizeof(s_addr);
+  int refused;
+  if (g_spare_fd == -1)
+    g_spare_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
   *fd = accept( fd_listen, &s_addr, &sz );
   if (*fd >= 0)
     {
-    nonblock(*fd);
+    nonblock_fd(*fd);
     nodelay_fd(*fd);
     }
-  else
-    KOUT(" ");
+  else if ((errno == EMFILE) && (g_spare_fd >= 0))
+    {
+    close(g_spare_fd);
+    refused = accept(fd_listen, NULL, NULL);
+    if (refused >= 0)
+      close(refused);
+    g_spare_fd = -1;
+    KERR("ERROR %s: a connection refused, no descriptor is left", fct);
+    }
+  else if ((errno != EAGAIN) && (errno != EWOULDBLOCK) && (errno != EINTR) &&
+           (errno != ECONNABORTED))
+    KERR("ERROR %s: accept on fd %d: %s", fct, fd_listen, strerror(errno));
 }
 
 void lio_clean_all_llid(void)
@@ -421,24 +371,6 @@ void lio_clean_all_llid(void)
         msg_delete_channel(llid);
       }
     }
-}
-
-char *lio_linear(char *argv[])
-{
-  int i;
-  static char result[3*MAX_PATH_LEN];
-  memset(result, 0, 3*MAX_PATH_LEN);
-  for (i=0;  (argv[i] != NULL); i++)
-    {
-    strcat(result, argv[i]);
-    if (strlen(result) >= 2*MAX_PATH_LEN)
-      {
-      KERR("ERROR command line too long, cut");
-      break;
-      }
-    strcat(result, " ");
-    }
-  return result;
 }
 
 /* Blocking write of the whole buffer, EINTR retried; -1 if the peer went. */

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 230" width="900" height="230" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.w:not([font-size]){paint-order:stroke;stroke:#6666cc;stroke-width:3px;stroke-linejoin:round}
+.w.b{stroke:none}
+.k{fill:#1a1a2e;font-size:11px;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.cab{stroke:#3498db;stroke-width:2.5;fill:none}
+.air{stroke:#e08a1e;stroke-width:2;fill:none;stroke-dasharray:6 4}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+</style>
+<rect width="900" height="230" fill="#ffffff"/>
+<path class="cab" d="M88,60 L230,60"/>
+<path class="cab" d="M358,60 L230,60"/>
+<path class="cab" d="M422,60 L550,60"/>
+<path class="cab" d="M692,60 L550,60"/>
+<path class="cab" d="M230,60 L230,142"/>
+<path class="air" d="M248,160 L470,160"/>
+<path class="air" d="M530,160 L692,78"/>
+<circle cx="70" cy="60" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="70" y="64" text-anchor="middle" class="w">srv</text>
+<circle cx="88" cy="60" r="7" fill="#27ae60" stroke="#54ff54" stroke-width="1.5"/>
+<text x="88" y="63.5" text-anchor="middle" class="w" font-size="9">0</text>
+<text x="70" y="102" text-anchor="middle" class="m">172.17.0.2</text>
+<circle cx="230" cy="60" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="230" y="41" text-anchor="middle" class="m">lan_pdn</text>
+<circle cx="390" cy="60" r="18" fill="#f6e58d" stroke="#8a6d00" stroke-width="2"/>
+<text x="390" y="64" text-anchor="middle" class="k">lte</text>
+<text x="390" y="108" text-anchor="middle" class="m">lte1</text>
+<circle cx="358" cy="60" r="8" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="358" y="63.0" text-anchor="middle" class="w" font-size="8">P1</text>
+<circle cx="422" cy="60" r="8" fill="#8a6d00" stroke="#c8a24a" stroke-width="1.5"/>
+<text x="422" y="63.0" text-anchor="middle" class="w" font-size="8">U1</text>
+<circle cx="550" cy="60" r="14" fill="#555555" stroke="#888888" stroke-width="2"/>
+<text x="550" y="41" text-anchor="middle" class="m">lan_ue1</text>
+<circle cx="710" cy="60" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="713" y="63" text-anchor="middle" class="w" font-size="8">phone</text>
+<circle cx="690" cy="60" r="7" fill="#27ae60" stroke="#54ff54" stroke-width="1.5"/>
+<text x="690" y="63.5" text-anchor="middle" class="w" font-size="9">0</text>
+<text x="760" y="56" class="m">172.16.0.2</text>
+<text x="760" y="72" class="m">192.168.7.10</text>
+<circle cx="230" cy="160" r="18" fill="#6666cc" stroke="#9999ff" stroke-width="2"/>
+<text x="230" y="163.5" text-anchor="middle" class="w" font-size="9">home</text>
+<text x="160" y="134" text-anchor="middle" class="m">172.17.0.3</text>
+<text x="160" y="190" text-anchor="middle" class="m">192.168.7.1</text>
+<circle cx="500" cy="160" r="16" fill="#e08a1e" stroke="#8a4a00" stroke-width="2"/>
+<text x="500" y="196" text-anchor="middle" class="m">cntwifi</text>
+<path class="arr" d="M730,160 L860,160"/>
+<text x="795" y="150" text-anchor="middle" class="s">the phone walks, 18 km/h</text>
+<text x="795" y="180" text-anchor="middle" class="s">ue1 at=phone</text>
+</svg>

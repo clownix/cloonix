@@ -3,7 +3,8 @@
 mounts under the work zone, the netns and the interfaces of the host are
 listed with the net empty, a topology of every kind is built and removed with
 del all, and the four lists are the same again. The fixed tests never checked
-this; soak.py does it at its end.
+this; soak.py does it at its end. In a toy run, which makes no kvm, a cnt
+stands for the kvm.
 """
 import subprocess
 import time
@@ -26,10 +27,8 @@ def state():
         p = line.split()
         if len(p) > 1 and "/cloonix/" in p[1] and ("/%s/" % NET) in p[1]:
             mounts.add(p[1])
-    netns = set(l.split()[0] for l in sh("ip", "netns", "list").splitlines()
-                if l.strip())
-    links = set(l.split(":")[1].strip().split("@")[0]
-                for l in sh("ip", "-o", "link").splitlines())
+    netns = set(ti.netns_list())
+    links = set(os.listdir("/sys/class/net"))
     return procs, mounts, netns, links
 
 
@@ -49,8 +48,12 @@ def sub_host_clean():
     a, b, k, t, n, z = NAMES
     add_cnt(a, "ss")
     add_cnt(b, "s")
-    must(cli("add", "kvm", k, "ram=1024", "cpu=1", "eth=1", KVM_ROOTFS),
-         "add kvm")
+    if KVM_ROOTFS:
+        must(cli("add", "kvm", k, "ram=1024", "cpu=1", "eth=1", KVM_ROOTFS),
+             "add kvm")
+    else:
+        print("      %s is a cnt: %s" % (k, NO_KVM))
+        add_cnt(k, "v")
     must(cli("add", "tap", t), "add tap")
     must(cli("add", "nat", n), "add nat")
     must(cli("add", "a2b", z), "add a2b")
@@ -72,7 +75,7 @@ def sub_host_clean():
     end = time.time() + 60
     left = diff(before, state())
     while time.time() < end and left:
-        time.sleep(3)
+        time.sleep(0.2)
         left = diff(before, state())
     if left:
         raise Fail("after del all the host is not as found:\n  "

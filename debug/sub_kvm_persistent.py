@@ -6,7 +6,9 @@ does.
        same qcow2 (the vm runs on the file itself, no derived file);
        without it the same file gives a fresh overlay: the marker written
        there is gone at the next boot, and the marker the persistent run
-       left is still visible (it is in the file).
+       left is still visible (it is in the file). One cluster of two of
+       that qcow2 is compressed, as in the images the distributions give:
+       read, and written over
   cnt  --persistent: the same with a copy of the image directory; and two
        refusals: a second persistent cnt on the image in use, a mix of
        persistent and not on one image.
@@ -14,7 +16,9 @@ Both run on copies in bulk, the shared images are not written.
 """
 import os
 import shutil
+import struct
 import subprocess
+import zlib
 from sublib import *
 
 PQ = "tisub_persist.qcow2"
@@ -29,6 +33,40 @@ def copy_image(src, dst):
                        capture_output=True, text=True)
     if r.returncode:
         raise Fail("cp %s: %s" % (src, r.stderr.strip()))
+    # on the disk now: the first flush of the guest would wait for all of it
+    fd = os.open(dst, os.O_RDONLY)
+    os.fsync(fd)
+    os.close(fd)
+
+
+def compress_half(path):
+    """one cluster of two compressed where it is, as qemu-img convert -c"""
+    where, packed, nb = 0x00fffffffffffe00, 1 << 62, 0
+    with open(path, "r+b") as f:
+        h = f.read(48)
+        bits, l1_nb = struct.unpack(">I", h[20:24])[0], struct.unpack(">I", h[36:40])[0]
+        f.seek(struct.unpack(">Q", h[40:48])[0])
+        l1 = struct.unpack(">%dQ" % l1_nb, f.read(8 * l1_nb))
+        size = 1 << bits
+        for l2_at in [e & where for e in l1 if e & where]:
+            f.seek(l2_at)
+            l2 = list(struct.unpack(">%dQ" % (size // 8), f.read(size)))
+            for i in range(0, len(l2), 2):
+                at = l2[i] & where
+                if not at or l2[i] & (packed | 1):
+                    continue
+                f.seek(at)
+                z = zlib.compressobj(1, zlib.DEFLATED, -12)
+                z = z.compress(f.read(size)) + z.flush()
+                if len(z) < size:
+                    f.seek(at)
+                    f.write(z)
+                    # the sectors after the first, over the 70 - bits of at
+                    l2[i] = packed | (len(z) - 1) // 512 << (70 - bits) | at
+                    nb += 1
+            f.seek(l2_at)
+            f.write(struct.pack(">%dQ" % (size // 8), *l2))
+    print("      %d clusters of %s compressed" % (nb, os.path.basename(path)))
 
 
 def marker(node):
@@ -36,6 +74,7 @@ def marker(node):
 
 
 def sub_kvm_persistent():
+    need_kvm()
     clean(K, C, C2)
     q = os.path.join(BULK, PQ)
     d = os.path.join(BULK, PD)
@@ -43,6 +82,7 @@ def sub_kvm_persistent():
         if os.path.exists(p):
             shutil.rmtree(p) if os.path.isdir(p) else os.unlink(p)
     copy_image(os.path.join(BULK, KVM_ROOTFS), q)
+    compress_half(q)
     cnt_image_copy(d)
     try:
         kvm(K, "--persistent", rootfs=PQ)

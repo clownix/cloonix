@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 604" width="900" height="604" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+<marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8e44ad"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#ag)}
+.arrp{stroke:#8e44ad;stroke-width:2;fill:none;marker-end:url(#ap)}
+.dash{stroke:#7a8695;stroke-width:1.2;fill:none;stroke-dasharray:4 3}
+</style>
+<rect width="900" height="604" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">The attach: from the first preamble to the address</text>
+<rect class="wbox" x="30" y="36" width="120" height="24" rx="4"/>
+<text x="90" y="52" text-anchor="middle" class="b">UE</text>
+<path class="dash" d="M90,60 L90,590"/>
+<rect class="wbox" x="240" y="36" width="120" height="24" rx="4"/>
+<text x="300" y="52" text-anchor="middle" class="b">eNodeB</text>
+<path class="dash" d="M300,60 L300,590"/>
+<rect class="wbox" x="450" y="36" width="120" height="24" rx="4"/>
+<text x="510" y="52" text-anchor="middle" class="b">MME, HSS</text>
+<path class="dash" d="M510,60 L510,590"/>
+<rect class="wbox" x="630" y="36" width="120" height="24" rx="4"/>
+<text x="690" y="52" text-anchor="middle" class="b">SGW, PGW</text>
+<path class="dash" d="M690,60 L690,590"/>
+<path class="arr" d="M93,88 L297,88"/>
+<text x="195" y="83" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">a preamble, PRACH</text>
+<path class="arr" d="M297,115 L93,115"/>
+<text x="195" y="110" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">random access response: grant, TC-RNTI</text>
+<path class="arrp" d="M93,142 L297,142"/>
+<text x="195" y="137" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">RRC connection request</text>
+<path class="arrp" d="M297,169 L93,169"/>
+<text x="195" y="164" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">RRC connection setup: SRB1</text>
+<path class="arrp" d="M93,196 L297,196"/>
+<text x="195" y="191" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">setup complete + NAS attach request: IMSI</text>
+<path class="arrp" d="M303,223 L507,223"/>
+<text x="405" y="218" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">S1 initial UE message</text>
+<path class="arrp" d="M507,250 L93,250"/>
+<text x="300" y="245" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">NAS authentication request: RAND, AUTN</text>
+<path class="arrp" d="M93,277 L507,277"/>
+<text x="300" y="272" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">NAS authentication response: RES</text>
+<path class="arrp" d="M507,304 L93,304"/>
+<text x="300" y="299" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">NAS security mode command: EIA2, EEA0 or EEA2</text>
+<path class="arrp" d="M93,331 L507,331"/>
+<text x="300" y="326" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">NAS security mode complete</text>
+<path class="arrg" d="M513,358 L687,358"/>
+<text x="600" y="353" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">the default bearer, an address of the pool</text>
+<path class="arrp" d="M507,385 L303,385"/>
+<text x="405" y="380" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">S1 context setup: KeNB, the tunnel, attach accept</text>
+<path class="arrp" d="M297,412 L93,412"/>
+<text x="195" y="407" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">AS security mode command</text>
+<path class="arrp" d="M93,439 L297,439"/>
+<text x="195" y="434" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">AS security mode complete</text>
+<path class="arrp" d="M297,466 L93,466"/>
+<text x="195" y="461" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">RRC reconfiguration: DRB + attach accept</text>
+<path class="arrp" d="M93,493 L297,493"/>
+<text x="195" y="488" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">reconfiguration complete</text>
+<path class="arrp" d="M303,520 L507,520"/>
+<text x="405" y="515" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">S1 context setup response: its TEID</text>
+<path class="arrp" d="M93,547 L507,547"/>
+<text x="300" y="542" text-anchor="middle" class="s" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px">NAS attach complete</text>
+<text x="888" y="92" text-anchor="end" class="s">the radio</text>
+<text x="888" y="146" text-anchor="end" class="s">a connection</text>
+<text x="888" y="254" text-anchor="end" class="s">Milenage: the SIM</text>
+<text x="888" y="281" text-anchor="end" class="s">and the HSS agree</text>
+<text x="888" y="308" text-anchor="end" class="s">the NAS protected</text>
+<text x="888" y="416" text-anchor="end" class="s">the radio protected</text>
+<text x="888" y="470" text-anchor="end" class="s">the address, the GUTI</text>
+</svg>

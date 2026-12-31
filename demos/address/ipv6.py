@@ -47,22 +47,18 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, frr_setup,
-    hold, place, reached, ssh, step, story, tools_present)
+    NET, build, check_net, choose_rootfs, count_on, erase_net, failed,
+    frr_setup, guarded, hold, place, reached, ssh, step, story,
+    tools_present)
 
 HISTORY = """\
-IPv6 was specified in RFC 1883 in 1995 by Steve Deering and Robert Hinden,
-when the end of the 32-bit IPv4 address space was already in sight: 128-bit
-addresses, no broadcast, no arp. Stateless autoconfiguration, RFC 1971 in
-1996 by Susan Thomson and Thomas Narten, now RFC 4862, lets a host build its
-own address from a prefix the router announces, with no server keeping a
-lease. The KAME project in Japan wrote the stack of the BSDs; Pedro Roque
-wrote the first one of linux, and the USAGI project of Hideaki Yoshifuji
-completed it.
+Steve Deering and Robert Hinden wrote IPv6 in 1995, the end of the 32 bit
+addresses in sight: 128 bits, no broadcast, no arp. With autoconfiguration, by
+Susan Thomson and Thomas Narten in 1996, a host makes its own address from the
+prefix that the router announces.
 
-Today: more than forty percent of the traffic reaching Google arrives over
-IPv6, and several mobile networks hand out nothing else. The router side is
-zebra, of frr, the descendant of GNU Zebra written by Kunihiro Ishiguro.
+Today: more than forty percent of the traffic that reaches Google comes over
+IPv6, and several mobile networks give nothing else.
 """
 
 ROOTFS_CHOICES = ("frr_trixie",)
@@ -159,9 +155,9 @@ def main():
                    lambda: frr_setup(R1, [], ZEBRA_CONF), settle=8.0)
     a1, a2 = global_addr(H1), global_addr(H2)
     if not (a1 and a2):
-        sys.exit("a host made no global address: h1=%r h2=%r\n%s"
-                 % (a1, a2, ssh(R1, "vtysh -c 'show interface eth0'",
-                                check=False)))
+        failed("a host made no global address: h1=%r h2=%r\n%s"
+               % (a1, a2, ssh(R1, "vtysh -c 'show interface eth0'",
+                              check=False)))
     if got is not None:
         story("    %d icmp6 packet(s) on r1 eth0 while zebra started:" % got["count"])
         story("    advertisements, and the neighbour solicitations of h1")
@@ -188,20 +184,20 @@ def main():
     story(ssh(H1, "ip -6 neigh show dev eth0", check=False).rstrip())
     story()
     if not ok:
-        sys.exit("h1 did not reach %s" % a2)
+        failed("h1 did not reach %s" % a2)
 
     story("""
 the network is left up. Things to try:
 
   the advertisement, every three seconds:
-    cloonix cli %s sniff r1 eth0 --dump icmp6
+cloonix cli %s sniff r1 eth0 --dump icmp6
 
   what zebra announces on a lan:
-    cloonix cli %s ssh r1 "vtysh -c 'show interface eth0'"
+cloonix cli %s ssh r1 "vtysh -c 'show interface eth0'"
 
   take the address away and watch it come back at the next advertisement:
-    cloonix cli %s ssh h1 "ip -6 addr flush dev eth0 scope global"
-    cloonix cli %s ssh h1 "ip -6 addr show dev eth0"
+cloonix cli %s ssh h1 "ip -6 addr flush dev eth0 scope global"
+cloonix cli %s ssh h1 "ip -6 addr show dev eth0"
 """ % (NET, NET, NET, NET))
 
-main()
+guarded(main, ALL)

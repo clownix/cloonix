@@ -1,0 +1,39 @@
+name: anycast_web
+about: |
+    one address in two places: each client is served by the nearest
+
+    pc1 -- r1 ------ r2 -- pc2
+           |          |
+         paris      tokyo       both are 192.0.2.80
+
+    paris and tokyo have the same address on their lo and announce it by OSPF.
+    r1 and r2 know two ways to it and take the shortest: pc1 gets paris, pc2
+    gets tokyo. A place lost, its clients go to the other: so do the roots of
+    the DNS.
+
+nodes:
+    pc1:   {image: nft_trixie}
+    pc2:   {image: nft_trixie}
+    r1:    {frr: ospfd}
+    r2:    {frr: ospfd}
+    paris: {frr: ospfd, run: python3 -m http.server -d /srv/page 80 >/tmp/log 2>&1 &}
+    tokyo: {frr: ospfd, run: python3 -m http.server -d /srv/page 80 >/tmp/log 2>&1 &}
+
+links:
+    lan1:  [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    lan2:  [pc2 10.0.2.10/24 gw 10.0.2.1, r2 10.0.2.1/24]
+    ocean: [r1 10.0.12.1/30, r2 10.0.12.2/30, delay=40]
+    dc1:   [r1 10.0.31.1/30, paris 10.0.31.2/30]
+    dc2:   [r2 10.0.32.1/30, tokyo 10.0.32.2/30]
+
+tests:
+    - r1   vtysh -c "show ip ospf neighbor" | grep -c Full   within 60   says 2
+    - pc1  curl -sm 2 http://192.0.2.80                      within 30   says "paris"
+    - pc2  curl -sm 2 http://192.0.2.80                      within 30   says "tokyo"
+
+try:
+    "the two ways r1 knows, their costs": ssh r1 vtysh -c "show ip ospf route"
+    "paris lost, how long pc1 waits for tokyo": outage pc1 192.0.2.80 cut paris eth0
+    "paris lost, its page comes from tokyo":
+        - cnf paris eth0 link=down
+        - ssh pc1 curl -s --retry 9 --retry-all-errors -m 2 http://192.0.2.80

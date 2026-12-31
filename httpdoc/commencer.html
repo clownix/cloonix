@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloonix &mdash; commencer</title>
+<meta name="description" content="Un premier réseau en trois étapes avec la toy : un répertoire à extraire, rien à installer, pas de root.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://clownix.net/commencer.html">
+<meta property="og:title" content="Cloonix &mdash; commencer">
+<meta property="og:description" content="Un premier réseau en trois étapes avec la toy : un répertoire à extraire, rien à installer, pas de root.">
+<meta property="og:image" content="https://clownix.net/img/first-network.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="en" href="https://clownix.net/start.html">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/png" href="img/cloonix32.png">
+</head>
+<body>
+
+<header>
+  <nav>
+    <a class="brand" href="index.html"><img src="img/cloonix64.png" width="28" height="28" alt="">cloonix</a>
+    <a href="commencer.html" class="on">Commencer</a>
+    <a href="start.html" hreflang="en">Get started, in English</a>
+    <a href="demos.html" hreflang="en">Demos</a>
+    <a href="downloads.html" hreflang="en">Downloads</a>
+    <a href="build-user/user.html" hreflang="en">Documentation</a>
+  </nav>
+</header>
+
+<section class="wrap top">
+<p class="kicker acc-purple">Commencer</p>
+<h1>D’une archive à un réseau, en trois étapes</h1>
+<p class="lead">Cinq minutes sur n’importe quel linux x86-64, avec la toy&nbsp;: un répertoire à extraire, et cloonix tourne
+sans root. Sur un ordinateur sous Windows, <a href="build-user/doc/cloonix-toy.html#on-a-computer-with-windows" hreflang="en">WSL2</a> a ce que la toy
+demande&nbsp;; les essais de cloonix ne le jouent pas. Seule cette page est en français&nbsp;; les liens mènent à des pages en anglais.
+Un mot inconnu&nbsp;: <a href="build-user/doc/glossary.html" hreflang="en">les mots</a>.</p>
+</section>
+
+<section class="wrap">
+<ol class="steps">
+
+<li class="step acc-blue">
+<h2>Prendre la toy</h2>
+<div class="callout key">
+<p>D’abord, sous debian et ubuntu (<a href="build-user/doc/system.html#what-a-toy-uses" hreflang="en">les autres distributions</a>)&nbsp;:</p>
+<pre><code>sudo apt install python3 wget xz-utils uidmap</code></pre>
+<p>et depuis Ubuntu 24.04, dont le noyau interdit les conteneurs d’un compte ordinaire, jusqu’au prochain démarrage
+(<a href="build-user/doc/system.html#unprivileged-user-namespaces" hreflang="en">pour de bon</a>)&nbsp;:</p>
+<pre><code>sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0</code></pre>
+</div>
+<pre class="term"><code>wget https://clownix.net/downloads/cloonix-toy.tar.xz
+tar xf cloonix-toy.tar.xz
+cd cloonix-toy</code></pre>
+</li>
+
+<li class="step acc-green">
+<h2>Essayer</h2>
+<pre class="term"><code>./bin/cloonix try</code></pre>
+<p>La commande démarre le réseau <i>nemo</i>, y construit deux bureaux reliés par une ligne lente, l’essaie, et ouvre le
+canevas dans le navigateur, sans mot de passe à taper. Par ssh, ou sans bureau graphique, ouvrez l’adresse que donne sa ligne
+<i>The canvas:</i>, avec l’utilisateur et le mot de passe à côté&nbsp;;
+<a href="build-user/doc/configure.html#reach-a-net-from-another-machine" hreflang="en">le pare-feu</a> doit laisser entrer 4444. À la livraison&nbsp;:</p>
+<div class="callout login">
+<div class="login-box">
+  <span>adresse</span><span>utilisateur</span><span>mot de passe</span>
+  <code>https://127.0.0.1:4444</code><code>nemo</code><code>nemoclown</code>
+</div>
+<p>Le navigateur avertit une fois du certificat, fait sur votre machine&nbsp;: <i>Avancé</i>, puis <i>Accepter le risque et
+poursuivre</i> (firefox), ou <i>Paramètres avancés</i>, puis <i>Continuer vers le site</i> (chromium). Le canevas répond aussi aux autres machines, et ce mot de
+passe est public&nbsp;: sur un réseau partagé, <a href="build-user/doc/configure.html#change-a-password" hreflang="en">changez-le</a>
+avant de démarrer.</p>
+</div>
+<img class="fig" src="img/first-network.png" width="1440" height="900" loading="lazy" alt="le canevas après le premier réseau : deux bureaux, un routeur dans chacun, la ligne lente entre eux ; à gauche les lignes tapées, à droite les deux essais qui passent">
+</li>
+
+<li class="step acc-purple">
+<h2>Jouer</h2>
+<p>Un double-clic sur une machine ouvre son shell, sur un point la capture de ses paquets. Un clic droit sur le fond crée
+vos propres machines, un point tiré vers un autre fait un câble. La page propose alors <i>Give addresses</i>, qui donne les
+adresses, puis <b>Reach</b>, qui montre qui répond à qui. Le bouton <b>Demo</b>, <b>Play</b>, donne les réseaux tout
+faits, les exercices et les démonstrations&nbsp;; ils vont chercher l’image qu’il leur faut, <code>trixie</code> pour la plupart.</p>
+<p>Pour apprendre en réparant&nbsp;: douze réseaux en panne, un indice quand on le demande, la même ligne à chaque pas&nbsp;:</p>
+<pre class="term"><code>./bin/cloonix learn</code></pre>
+<div class="callout try">
+<p>La même chose dans un terminal, depuis le répertoire de la toy&nbsp;: une machine, dont l’image <code>trixie</code> est cherchée la première fois, son shell, que <code>exit</code> quitte, puis sa sortie vers internet.</p>
+<pre><code>export PATH=${PWD}/bin:${PATH}
+cloonix cli nemo add cnt c1 eth=1 trixie
+cloonix cli nemo ssh c1</code></pre>
+<pre><code>cloonix cli nemo add nat nat1
+cloonix cli nemo plug nat1 lan1
+cloonix cli nemo plug c1 eth0 lan1
+cloonix cli nemo cnf c1 eth0 ip=dhcp</code></pre>
+</div>
+<p><b>Delete all</b>, en haut, efface le réseau. Cette ligne arrête cloonix, et efface aussi le réseau&nbsp;:</p>
+<pre class="term"><code>./bin/cloonix stop</code></pre>
+<p>Pour garder un réseau, avant l’arrêt, un clic droit sur le fond, <b>Save the lab</b>&nbsp;: son fichier, déposé sur le canevas, puis <b>Apply</b>, le ramène. Le
+lendemain, <code>./bin/cloonix start</code>. Trois lignes
+<a href="build-user/doc/cloonix-toy.html#removing-the-toy" hreflang="en">effacent la toy</a>.</p>
+</li>
+
+</ol>
+<p><a class="btn" href="learn.html" hreflang="en">La suite&nbsp;: le cours, pas à pas</a>
+<a class="btn ghost" href="build-user/doc/first-demo.html" hreflang="en">Le premier réseau, ligne à ligne</a></p>
+</section>
+
+<section class="band">
+<div class="wrap">
+<p class="kicker acc-amber">Ensuite</p>
+<h2>D’autres images, des machines virtuelles, le wifi</h2>
+<p class="sub"><code>cloonix</code> est <code>./bin/cloonix</code>, ou l’<code>export</code> ci-dessus, à taper dans chaque nouveau
+terminal.</p>
+<div class="cols">
+  <div class="card acc-amber">
+    <h3><span class="ico i-disk"></span>Images</h3>
+<pre><code>cloonix get
+cloonix get frr_trixie wg_trixie</code></pre>
+    <p class="note">La liste, puis deux d’entre elles. Un réseau tout fait ou une démonstration va chercher l’image qui lui
+    manque. Toutes&nbsp;: <a href="downloads.html" hreflang="en">Downloads</a>.</p>
+  </div>
+  <div class="card acc-blue">
+    <h3><span class="ico i-vm"></span>Machines virtuelles</h3>
+<pre><code>sudo setfacl -m u:${USER}:rw \
+  /dev/kvm \
+  /dev/vhost-net \
+  /dev/net/tun
+cloonix get trixie.qcow2</code></pre>
+    <p class="note">Votre compte doit lire et écrire trois périphériques&nbsp;: jusqu’au prochain démarrage par cette ligne, ou
+    <a href="build-user/doc/system.html#access-to-the-devices" hreflang="en">pour de bon</a>. Quand <code>/dev/kvm</code>
+    n’existe pas&nbsp;: <a href="build-user/doc/system.html#kvm" hreflang="en">le bios</a>. Puis <i>cloonix/kvm.py</i>, par le
+    bouton <b>Demo</b>.</p>
+  </div>
+  <div class="card acc-green">
+    <h3><span class="ico i-wifi"></span>Wifi des conteneurs</h3>
+<pre><code>sudo modprobe \
+  mac80211_hwsim radios=0</code></pre>
+    <p class="note">Une fois par démarrage. Le wifi des machines virtuelles ne demande rien.</p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="wrap">
+<p class="kicker acc-cyan">Depuis une autre machine</p>
+<h2>Un navigateur, un téléphone</h2>
+<p><code>https://&lt;ip&gt;:4444</code>, avec le même utilisateur et le même mot de passe. <code>ip -4 addr</code>, sur la machine de
+cloonix, donne son adresse. Son pare-feu doit laisser entrer 4444&nbsp;:
+<a href="build-user/doc/configure.html#reach-a-net-from-another-machine" hreflang="en">les lignes</a>. Sur un téléphone, un
+toucher est un clic, deux ouvrent, un doigt maintenu est le bouton droit, un doigt qui bouge déplace. La ligne de
+commande&nbsp;: <a href="build-user/doc/clients.html#another-machine" hreflang="en">Another machine</a>.</p>
+</section>
+
+<section class="band">
+<div class="wrap">
+<p class="kicker acc-red">Quand cela ne marche pas</p>
+<h2>Les messages d’une première fois</h2>
+<table>
+  <tr><th>ce que vous voyez</th><th>sa cause, son remède</th></tr>
+  <tr><td><code>does this host let a user have a user namespace ?</code></td><td>le verrou de la première étape&nbsp;: <a href="build-user/doc/system.html#unprivileged-user-namespaces">deux lignes</a></td></tr>
+  <tr><td><code>cannot reach the cloonix server</code></td><td>le réseau n’est pas démarré&nbsp;: <code>./bin/cloonix start</code></td></tr>
+  <tr><td>Sous Fedora ou Rocky, SELinux refuse quelque chose</td><td>les essais de cloonix se font sans lui&nbsp;: <code>sudo setenforce 0</code> jusqu’au prochain démarrage, ou <a href="build-user/doc/system.html#unprivileged-user-namespaces" hreflang="en">pour de bon</a></td></tr>
+  <tr><td>Le navigateur refuse le certificat sans laisser le choix</td><td>il en garde un ancien&nbsp;: effacez-le dans ses réglages, rechargez, acceptez une fois</td></tr>
+  <tr><td>Une démonstration dit qu’une image n’est pas dans bulk</td><td>elle n’a pas pu la chercher&nbsp;: une fois sur internet, <code>./bin/cloonix get &lt;image&gt;</code></td></tr>
+  <tr><td>La toy ne montre aucune image de <code>/var/lib/cloonix/bulk</code></td><td>ce répertoire a été fait après le premier démarrage de la toy, dont les images sont dans <code>~/cloonix_bulk</code>&nbsp;: déplacez-les là</td></tr>
+</table>
+<p><code>./bin/cloonix check</code> regarde tout ce que votre machine donne, et écrit le remède sous chaque ligne qui n’est pas
+<code>ok</code>. Les autres messages&nbsp;: <a href="build-user/doc/troubleshooting.html" hreflang="en">When something goes wrong</a>. S’il en reste un sans remède,
+<code>./bin/cloonix report</code> écrit un fichier à joindre à <a href="build-user/doc/troubleshooting.html#telling-about-a-problem" hreflang="en">votre question</a>.</p>
+<p>Pour une machine partagée, une installation par root sert à tous les comptes&nbsp;: <a href="downloads.html#packages" hreflang="en">un
+paquet</a> pour debian, ubuntu, fedora, rocky, opensuse, arch et alpine, ou l’archive.</p>
+</div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><a href="build-user/doc/glossary.html" hreflang="en">Les mots de cloonix</a> et
+    <a href="build-user/doc/troubleshooting.html" hreflang="en">Quand quelque chose ne marche pas</a>, en anglais.</p>
+    <p>Cloonix est un logiciel libre, sous licence AGPLv3.
+    <a href="https://github.com/clownix/cloonix">github.com/clownix/cloonix</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

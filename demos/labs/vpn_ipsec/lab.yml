@@ -1,0 +1,36 @@
+name: vpn_ipsec
+about: |
+    two sites joined by a tunnel of IPsec across a provider that reads nothing
+
+    pc1 -- gw1 -- provider -- gw2 -- pc2
+             \================/
+
+    The sites have private addresses, the provider knows none of them. gw1
+    takes a packet for the other site, enciphers it whole, puts it in a packet
+    of its own to gw2, ESP, ip protocol 50. The keys are written in
+    gw1/etc/ipsec.sh, to see each part; IKE, the program of the real ones,
+    changes them each hour.
+
+nodes:
+    pc1:
+    gw1: {run: sh /etc/ipsec.sh}
+    provider: {run: sysctl -qw net.ipv4.ip_forward=1}
+    gw2: {run: sh /etc/ipsec.sh}
+    pc2:
+
+links:
+    site1: [pc1 10.0.1.10/24 gw 10.0.1.1, gw1 10.0.1.1/24]
+    line1: [gw1 198.51.100.2/30 gw 198.51.100.1, provider 198.51.100.1/30]
+    line2: [provider 203.0.113.1/30, gw2 203.0.113.2/30 gw 203.0.113.1]
+    site2: [gw2 10.0.2.1/24, pc2 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - pc1       ping -c 1 -W 1 10.0.2.10       within 20
+    - pc2       ping -c 1 -W 1 10.0.1.10       within 20
+    - provider  ip route get 10.0.2.10         fails
+    - gw1       ip -s xfrm state               says "proto esp"
+
+try:
+    "all that the provider sees of a ping of pc1": sniff provider eth0 --dump ip proto 50
+    "the same ping before it is enciphered": sniff gw1 eth0 --dump icmp
+    "the packets each key has served": ssh gw1 ip -s xfrm state

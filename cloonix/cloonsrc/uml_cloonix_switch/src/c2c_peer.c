@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -13,15 +13,13 @@
 #include "rpc_clownix.h"
 #include "commun_daemon.h"
 #include "cfg_store.h"
-#include "doorways_mngt.h"
-#include "doors_rpc.h"
 #include "doorways_sock.h"
-#include "ovs_c2c.h"
+#include "c2c.h"
 #include "c2c_peer.h"
-#include "uml_clownix_switch.h"
-#include "proxycrun.h"
+#include "proxybox.h"
+#include "event_subscriber.h"
 
-void c2c_state_progress_up(t_ovs_c2c *cur, int state);
+void c2c_state_progress_up(t_c2c *cur, int state);
 
 static int get_new_tid(void)
 {
@@ -34,7 +32,7 @@ static int get_new_tid(void)
 
 static void peer_doorways_client_tx(int llid, int len, char *buf)
 {
-  t_ovs_c2c *cur;
+  t_c2c *cur;
   static const int MAGIC_PREFIX_LEN = 8;
   if (len <= MAGIC_PREFIX_LEN)
     {
@@ -44,30 +42,34 @@ static void peer_doorways_client_tx(int llid, int len, char *buf)
     }
   buf += MAGIC_PREFIX_LEN;
   len -= MAGIC_PREFIX_LEN;
-  cur = ovs_c2c_find_with_pair_llid(llid);
+  cur = c2c_find_with_pair_llid(llid);
   if (!cur)
     KERR("ERROR: no c2c behind llid %d for %d bytes: %.*s", llid,
          len, len, buf);
   else
-    proxycrun_transmit_proxy_data(cur->name, len, buf);
+    proxybox_transmit_proxy_data(cur->name, len, buf);
 }
 
 void peer_doorways_client_tx_status(char *name, int status)
 {
-  t_ovs_c2c *cur = find_c2c(name);
+  t_c2c *cur = c2c_exists(name);
   if (!cur)
     KTRC("%s: a tx status (%d) arrived for a c2c that is gone", name,
          status);
   else
     {
     if (status)
+      {
+      event_trace_fmt(trace_kind_c2c, name, "tcp to the peer failed, "
+                      "status %d", status);
       carefull_destroy_c2c(cur);
+      }
     }
 }
 
 void wrap_proxy_callback_connect(char *name, int pair_llid)
 {
-  t_ovs_c2c *cur = find_c2c(name);
+  t_c2c *cur = c2c_exists(name);
   if (!cur)
     {
     KERR("WARNING c2c %s: proxymous connected it to its peer (llid %d) after "
@@ -75,6 +77,7 @@ void wrap_proxy_callback_connect(char *name, int pair_llid)
     return;
     }
   cur->pair_llid = pair_llid;
+  event_trace_fmt(trace_kind_c2c, name, "tcp to the peer up");
   if (!cur->topo.local_is_master)
     {
     cur->peer_llid = pair_llid;
@@ -84,7 +87,7 @@ void wrap_proxy_callback_connect(char *name, int pair_llid)
     }
 }
 
-void wrap_try_connect_to_peer(t_ovs_c2c *cur)
+void wrap_try_connect_to_peer(t_c2c *cur)
 {
   if (!cur->topo.local_is_master)
     KERR("ERROR c2c %s: a connect to the peer asked of the slave side, "
@@ -94,18 +97,13 @@ void wrap_try_connect_to_peer(t_ovs_c2c *cur)
          "%d, ignored", cur->name, cur->peer_llid);
   else
     {
-    if (cur->peer_listen_llid)
-      {
-      doorways_sock_client_inet_delete(cur->peer_listen_llid);
-      cur->peer_listen_llid = 0;
-      }
     if (cur->topo.tcp_connection_peered || cur->topo.udp_connection_peered)
       KERR("ERROR c2c %s: connecting to the peer again while still marked "
            "peered (tcp %d udp %d)", cur->name,
            cur->topo.tcp_connection_peered, cur->topo.udp_connection_peered);
     cur->ref_tid = get_new_tid();
     c2c_state_progress_up(cur, state_master_try_connect_to_peer);
-    proxycrun_transmit_dist_tcp_ip_port(cur->name, cur->topo.dist_tcp_ip,
+    proxybox_transmit_dist_tcp_ip_port(cur->name, cur->topo.dist_tcp_ip,
                                         cur->topo.dist_tcp_port,
                                         cur->dist_passwd);
     }
@@ -125,7 +123,7 @@ static int pair_peer(int local_is_master, int pair_llid, int peer_llid)
   return llid;
 }
 
-void wrap_send_c2c_peer_create(t_ovs_c2c *cur, int is_ack)
+void wrap_send_c2c_peer_create(t_c2c *cur, int is_ack)
 {
   char *locnet = cfg_get_cloonix_name();
   int llid;
@@ -147,7 +145,7 @@ void wrap_send_c2c_peer_create(t_ovs_c2c *cur, int is_ack)
     }
 }
 
-int wrap_send_c2c_peer_conf(t_ovs_c2c *cur, int is_ack)
+int wrap_send_c2c_peer_conf(t_c2c *cur, int is_ack)
 {
   char *locnet = cfg_get_cloonix_name();
   int llid, result = -1;
@@ -162,7 +160,8 @@ int wrap_send_c2c_peer_conf(t_ovs_c2c *cur, int is_ack)
                          cur->topo.loc_udp_ip, cur->topo.dist_udp_ip,
                          cur->topo.loc_udp_port, cur->topo.dist_udp_port);
       doors_io_basic_tx_set(string_tx);
-      c2c_state_progress_up(cur, state_master_udp_peer_conf_sent);
+      if (!cur->udp_dist_port_chosen)
+        c2c_state_progress_up(cur, state_master_udp_peer_conf_sent);
       }
     else
       {
@@ -177,7 +176,7 @@ int wrap_send_c2c_peer_conf(t_ovs_c2c *cur, int is_ack)
   return result;
 }
 
-void wrap_send_c2c_peer_ping(t_ovs_c2c *cur, int status_peer_ping)
+void wrap_send_c2c_peer_ping(t_c2c *cur, int status_peer_ping)
 {
   int llid;
   llid = pair_peer(cur->topo.local_is_master, cur->pair_llid, cur->peer_llid);

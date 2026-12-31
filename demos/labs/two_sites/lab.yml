@@ -1,0 +1,22 @@
+name: two_sites
+about: two offices joined by a slow line
+
+nodes:
+    pc1:
+    r1: {run: sh /etc/routes.sh}
+    r2: {run: sh /etc/routes.sh}
+    srv:
+
+links:
+    office1: [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    wan:     [r1 10.0.0.1/30, r2 10.0.0.2/30, delay=20 rate=1250]
+    office2: [r2 10.0.2.1/24, srv 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - pc1  ping -c 1 -W 1 10.0.2.10   within 20
+    - r1   ip route                   says "10.0.2.0/24 via 10.0.0.2"
+
+try:
+    "one packet of ten lost on the slow line, on its way there":
+        - cnf wan A2B loss=1000
+        - ssh pc1 ping -c 20 -i 0.2 10.0.2.10

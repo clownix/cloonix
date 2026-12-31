@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+<marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.r{font-size:11px;fill:#e94560}
+.g{font-size:11px;fill:#27ae60}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrr{stroke:#e94560;stroke-width:2;fill:none;marker-end:url(#ar)}
+.arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#ag)}
+.arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ak)}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">A line of cloonix, from the keyboard to its answer</text>
+<rect class="box" x="20" y="50" width="170" height="50" rx="6"/>
+<text x="105" y="72" text-anchor="middle" class="b">a line typed</text>
+<text x="105" y="87" text-anchor="middle" class="s">cloonix cli nemo ...</text>
+<rect class="yel" x="250" y="50" width="180" height="50" rx="6"/>
+<text x="340" y="72" text-anchor="middle" class="b">complete?</text>
+<text x="340" y="87" text-anchor="middle" class="s">every word known</text>
+<path class="arr" d="M190,75 L248,75"/>
+<rect class="grn" x="250" y="140" width="180" height="60" rx="6"/>
+<text x="340" y="161" text-anchor="middle" class="b">a guided prompt</text>
+<text x="340" y="176" text-anchor="middle" class="s">the menu of that place,</text>
+<text x="340" y="189" text-anchor="middle" class="s">an example; tab</text>
+<path class="arrr" d="M340,100 L340,138"/>
+<text x="348" y="124" class="r">no</text>
+<path class="arrg" d="M250,170 C200,170 200,100 248,92"/>
+<rect class="box" x="490" y="50" width="180" height="50" rx="6"/>
+<text x="580" y="72" text-anchor="middle" class="b">the doors port</text>
+<text x="580" y="87" text-anchor="middle" class="s">tls, an hmac</text>
+<path class="arrg" d="M430,75 L488,75"/>
+<text x="458" y="68" text-anchor="middle" class="g">yes</text>
+<rect class="box" x="730" y="50" width="150" height="50" rx="6"/>
+<text x="805" y="72" text-anchor="middle" class="b">the server</text>
+<text x="805" y="87" text-anchor="middle" class="s">does it, then answers</text>
+<path class="arr" d="M670,75 L728,75"/>
+<text x="490" y="136" class="b">the exit code</text>
+<rect class="grn" x="490" y="146" width="390" height="32" rx="6"/>
+<text x="510" y="167" text-anchor="middle" class="big">0</text>
+<text x="530" y="166" class="s">it worked: the requested state is true</text>
+<rect class="acc" x="490" y="184" width="390" height="32" rx="6"/>
+<text x="510" y="205" text-anchor="middle" class="big">1</text>
+<text x="530" y="204" class="s">refused by the server, with the reason</text>
+<rect class="yel" x="490" y="222" width="390" height="32" rx="6"/>
+<text x="510" y="243" text-anchor="middle" class="big">2</text>
+<text x="530" y="242" class="s">never got there: usage, config, connection</text>
+<rect class="gry" x="490" y="260" width="390" height="32" rx="6"/>
+<text x="510" y="281" text-anchor="middle" class="big">3</text>
+<text x="530" y="280" class="s">the client broke; --raw shows the traceback</text>
+<path class="arg" d="M805,100 C805,120 700,130 690,142"/>
+<text x="40" y="240" class="s">no answer within the wait of the verb:</text>
+<text x="40" y="254" class="s">NO ANSWER, never read as a success;</text>
+<text x="40" y="268" class="s">--wait &lt;s&gt; chooses the wait</text>
+</svg>

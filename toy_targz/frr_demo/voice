@@ -1,30 +1,97 @@
-# voice - the narration of frr_demo, one line per demo: a general summary of
-# its goal. Appended to demos/voice by create_frr_toy_targz.sh; the clips are
-# frr_demo/audio/<demo>.ogg, made by frr_demo/audio/make_voice.py.
+# voice - the narration of frr_demo, as demos/voice: one line per demo, a
+# general summary of its goal, then "<demo> act <n> <phrase>" for a main act.
+# Appended to demos/voice by create_frr_toy_targz.sh; the clips are
+# frr_demo/audio/<demo>.ogg and <demo>.act<n>.ogg, made by debug/demo_voice.py
+# ../toy_targz/frr_demo/voice
 
 frr_demo/bgp_conditional_advertisement.py  B G P conditional advertisement. A router announces backup routes only when the default route disappears.
+frr_demo/bgp_conditional_advertisement.py  act 1  The default route is present, so the backup routes are held back from the third router.
+frr_demo/bgp_conditional_advertisement.py  act 2  The default route withdrawn: the backup routes are announced at once.
+frr_demo/bgp_conditional_advertisement.py  act 3  The default route back: the backup routes are withdrawn again.
 frr_demo/bgp_communities_example.py        B G P communities. A customer tags its routes, and its provider sets the preference and filters them by these tags.
+frr_demo/bgp_communities_example.py        act 1  The customer tags its route with a community, and the provider sets its local preference from that tag: the customer chooses.
+frr_demo/bgp_communities_example.py        act 2  The provider accepts only the routes carrying the right tags.
+frr_demo/bgp_communities_example.py        act 3  The reverse filter: the routes carrying one tag are dropped.
 frr_demo/bgp_misc_examples.py              A B G P session to an upstream provider. A prefix list lets only one of two networks go out.
+frr_demo/bgp_misc_examples.py              act 1  The router holds two networks, and a prefix list lets only one go to the provider.
+frr_demo/bgp_misc_examples.py              act 2  The prefix list removed: the provider receives both.
 frr_demo/route_server.py                   A route server at an internet exchange. Three networks exchange their routes through it, and it stays invisible.
+frr_demo/route_server.py                   act 1  Three networks peer only with the route server, yet each learns the routes of the others, with the real next hop. The server never appears in the path.
+frr_demo/route_server.py                   act 2  One network announces a prefix that belongs to another. The import filter of the route server refuses it, and nobody sees it.
 frr_demo/bfd_configuration.py              B F D watches the B G P sessions. When a cable is cut, the session falls within a second.
+frr_demo/bfd_configuration.py              act 1  Three B G P sessions, each one watched by a B F D session.
+frr_demo/bfd_configuration.py              act 2  One cable cut. B F D sees it within a second, and B G P drops that session at once, instead of waiting three minutes for its hold timer.
+frr_demo/bfd_configuration.py              act 3  The cable back: B F D and B G P come up again.
 frr_demo/ospf_sample.py                    O S P F with two areas. The area border router summarises each area, and M D 5 protects the neighbours.
+frr_demo/ospf_sample.py                    act 1  Two adjacencies, each signed with an M D 5 key.
+frr_demo/ospf_sample.py                    act 2  The area border router summarises each area into the other: one short route instead of many. The two hosts reach each other across the areas.
+frr_demo/ospf_sample.py                    act 3  One router given another key. Its hellos are refused, and the adjacency falls.
 frr_demo/ospf6_sample.py                   O S P F for I P v 6. A route map decides which static routes enter the protocol.
+frr_demo/ospf6_sample.py                   act 1  The adjacency comes up. With priority zero, the second router can never be the designated router.
+frr_demo/ospf6_sample.py                   act 2  Two static routes, and the policy lets none of them into O S P F.
+frr_demo/ospf6_sample.py                   act 3  One line added to the prefix list: one static route enters as an external route, with the metric the route map gives. The other stays out.
 frr_demo/isis_examples.py                  I S I S with authenticated hellos. A wrong password brings the adjacency down.
+frr_demo/isis_examples.py                  act 1  The adjacency comes up, with signed hellos, and the hosts reach each other.
+frr_demo/isis_examples.py                  act 2  One router given another password. Its hellos are refused, the adjacency falls, and the path is lost.
+frr_demo/isis_examples.py                  act 3  The right password back, and the adjacency with it.
 frr_demo/isis_vrf_examples.py              I S I S inside a V R F. The routes stay in their own table, apart from the main one.
+frr_demo/isis_vrf_examples.py              act 1  I S I S runs inside a V R F. Its routes land in the table of that V R F, not in the main table, and the hosts reach each other through it.
 frr_demo/openfabric_sample.py              Open Fabric, a three router fabric. When a link is cut, the traffic goes around it.
+frr_demo/openfabric_sample.py              act 1  The fabric comes up, and the loopbacks are reached over the direct link.
+frr_demo/openfabric_sample.py              act 2  The direct link cut: the fabric goes around it, through the third router.
 frr_demo/rip_sample.py                     R I P with a distribute list. A router accepts only the routes it trusts.
+frr_demo/rip_sample.py                     act 1  A distribute list: the router accepts only the routes it trusts, and refuses the other one.
+frr_demo/rip_sample.py                     act 2  The distribute list removed: the refused route comes in.
 frr_demo/ripng_sample.py                   R I P N G for I P v 6. A distribute list controls what a router announces.
+frr_demo/ripng_sample.py                   act 1  A distribute list on the way out: the router announces one route only.
+frr_demo/ripng_sample.py                   act 2  The distribute list removed: its lan is announced too.
 frr_demo/babel_sample.py                   Babel on a wired interface. Two routers find each other and exchange their networks.
+frr_demo/babel_sample.py                   act 1  The two routers hear each other and become Babel neighbours.
+frr_demo/babel_sample.py                   act 2  Each one learns the host lan of the other, and the hosts reach each other.
 frr_demo/eigrp_sample.py                   E I G R P between two routers. Each one learns the network of the other.
+frr_demo/eigrp_sample.py                   act 1  The two routers become E I G R P neighbours.
+frr_demo/eigrp_sample.py                   act 2  Each one learns the host lan of the other, and the hosts reach each other.
 frr_demo/ra_example.py                     I P v 6 router advertisements. The hosts build their own address and find their router.
+frr_demo/ra_example.py                     act 1  No advertisement yet: the hosts have only their link local address.
+frr_demo/ra_example.py                     act 2  The router advertises its prefix. Each host builds its own address from it, and takes the router as its gateway.
+frr_demo/ra_example.py                     act 3  One host pings the address the other built for itself.
 frr_demo/pbr_sample.py                     Policy based routing. Traffic is sent by its source, not only by its destination.
+frr_demo/pbr_sample.py                     act 1  The router has no route to the destination. Only the policy, matching the source address, sends the traffic on.
+frr_demo/pbr_sample.py                     act 2  From another source the policy does not apply, and with no route the ping fails.
 frr_demo/pim_sample.py                     Source specific multicast with P I M. A receiver chooses its source, and the stream reaches it.
+frr_demo/pim_sample.py                     act 1  The two routers become P I M neighbours.
+frr_demo/pim_sample.py                     act 2  The receiver asks for one group from one chosen source. The join travels back towards the source, and the stream comes down to the receiver.
 frr_demo/vrrp_configuring.py               V R R P. Two routers share one gateway address, and the backup takes over when the master fails.
+frr_demo/vrrp_configuring.py               act 1  The router of higher priority is master for both virtual addresses, the other one waits as backup.
+frr_demo/vrrp_configuring.py               act 2  The cable of the master cut. The backup becomes master, and the host still reaches the virtual addresses, at the same virtual mac.
+frr_demo/vrrp_configuring.py               act 3  The cable back: the first router takes over again, with its higher priority.
 frr_demo/evpn_sample.py                    E V P N with V X LAN. One layer 2 network stretches across a routed core.
+frr_demo/evpn_sample.py                    act 1  B G P between the two edges builds the list of who must receive the floods of the virtual network.
+frr_demo/evpn_sample.py                    act 2  The two hosts, in one subnet across a routed core, ping each other. Their mac addresses are learnt as B G P routes, the frames ride V X LAN.
 frr_demo/ldp_sample.py                     L D P and M P L S. The routers forward the packets by labels instead of addresses.
+frr_demo/ldp_sample.py                     act 1  O S P F converges, and the L D P sessions come up, signed with a password.
+frr_demo/ldp_sample.py                     act 2  The routes to the loopbacks carry labels. The first router pushes a label, the next one swaps or pops it: the packets are forwarded by label, not by address.
 frr_demo/isis_sr_examples.py               Segment routing with I S I S. Each router is one label for the whole network, and no L D P is needed.
+frr_demo/isis_sr_examples.py               act 1  I S I S hands out one label per router, the same everywhere. No L D P is needed.
+frr_demo/isis_sr_examples.py               act 2  The traffic to the far router carries its label along the shortest path.
+frr_demo/isis_sr_examples.py               act 3  A link cut: the traffic goes the other way with the very same label. A label names a router, not a path.
 frr_demo/pathd_explicit.py                 Traffic engineering with segment routing. The first router writes the path into the packet as a stack of labels.
+frr_demo/pathd_explicit.py                 act 1  No policy yet: the traffic takes the shortest way.
+frr_demo/pathd_explicit.py                 act 2  The first router writes a longer path into each packet, as a stack of two labels. The routers on the way only pop them.
+frr_demo/pathd_explicit.py                 act 3  The path removed: the traffic is back on the shortest way.
 frr_demo/pathd_pcep.py                     A controller drives the network. The Pola P C E sends the path to the router over P C E P.
+frr_demo/pathd_pcep.py                     act 1  The router connects to the controller. It holds no policy, and the traffic takes the shortest way.
+frr_demo/pathd_pcep.py                     act 2  The controller sends a policy, and the router applies it: the traffic now follows the path the controller chose.
+frr_demo/static_srv6.py                    Traffic engineering with S R v 6. The first router writes the path into the packet as a list of I P v 6 segments.
+frr_demo/static_srv6.py                    act 1  Plain routing: the pings take the short way.
+frr_demo/static_srv6.py                    act 2  The first router writes three segments into each packet, an I P v 6 address per hop to visit. The core follows them, knowing nothing of the path. The replies still take the short way: the source alone chose.
+frr_demo/static_srv6.py                    act 3  The segments removed: the short way again.
 frr_demo/l3vpn_vrfs.py                     A layer 3 V P N over segment routing. Two customers use the same addresses, and each reaches only its own site.
+frr_demo/l3vpn_vrfs.py                     act 1  Two customers use the same addresses. The table of the provider holds both, told apart by a route distinguisher.
+frr_demo/l3vpn_vrfs.py                     act 2  Each customer reaches its own far site, and never the other customer. A packet in the core carries two labels: the way to the far edge, and the customer there.
 frr_demo/l3vpn_srv6.py                     A layer 3 V P N over S R v 6. The core is plain I P v 6, and the far customer is an I P v 6 address.
+frr_demo/l3vpn_srv6.py                     act 1  The V P N routes, each carrying an I P v 6 address that names the customer at its edge.
+frr_demo/l3vpn_srv6.py                     act 2  Each customer reaches its own far site. In the core, its packet is plain I P v 6, sent to that address, the customer packet inside.
 frr_demo/nhrp_example.py                   N H R P, a dynamic V P N. The branch routers register with a hub over G R E tunnels.
+frr_demo/nhrp_example.py                   act 1  The branch routers register with the hub over G R E tunnels: the hub learns their real addresses.
+frr_demo/nhrp_example.py                   act 2  B G P runs over the tunnels, each branch learns the lan of the other, and the two hosts reach each other through the hub.

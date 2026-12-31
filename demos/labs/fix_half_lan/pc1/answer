@@ -1,0 +1,5 @@
+The mask of srv is /25: its network is 10.0.1.128 to 10.0.1.255. The question
+of pc1, 10.0.1.10, arrives, and srv has no route to answer it.
+
+    srv# ip addr del 10.0.1.200/25 dev eth0
+    srv# ip addr add 10.0.1.200/24 dev eth0

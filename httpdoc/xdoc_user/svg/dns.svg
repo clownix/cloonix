@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
+<marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.w{fill:#ffffff;font-size:11px;font-weight:bold}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.g{font-size:11px;fill:#27ae60}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+.arrg{stroke:#27ae60;stroke-width:2;fill:none;marker-end:url(#ag)}
+.arg{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ak)}
+</style>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="450" y="24" text-anchor="middle" class="big">DNS: a name turned into an address</text>
+<rect class="wbox" x="68" y="130" width="44" height="28.6" rx="3"/>
+<rect x="72.4" y="134.4" width="35.2" height="19.8" rx="0" fill="#dce8f7" stroke="none" stroke-width="1.2"/>
+<path d="M61.4,165.2 L68,158.6 L112,158.6 L118.6,165.2 Z" fill="#ffffff" stroke="#0f3460" stroke-width="1.2"/>
+<text x="90" y="190" text-anchor="middle" class="s">a program asks</text>
+<text x="90" y="203" text-anchor="middle" class="s">for clownix.net</text>
+<rect class="wbox" x="280.5" y="110" width="39" height="57.2" rx="2"/>
+<rect x="285.7" y="117.8" width="28.6" height="9.1" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="310.4" cy="122.3" r="2" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="285.7" y="133.4" width="28.6" height="9.1" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="310.4" cy="138" r="2" fill="#27ae60" stroke="none" stroke-width="0"/>
+<rect x="285.7" y="149" width="28.6" height="9.1" rx="0" fill="#dce8f7" stroke="#0f3460" stroke-width="0.8"/>
+<circle cx="310.4" cy="153.6" r="2" fill="#27ae60" stroke="none" stroke-width="0"/>
+<text x="300" y="196" text-anchor="middle" class="b">the resolver</text>
+<text x="300" y="210" text-anchor="middle" class="s">and its cache</text>
+<rect class="box" x="530" y="42" width="180" height="48" rx="6"/>
+<text x="620" y="62" text-anchor="middle" class="m">.</text>
+<text x="620" y="78" text-anchor="middle" class="s">the root</text>
+<rect class="box" x="530" y="132" width="180" height="48" rx="6"/>
+<text x="620" y="152" text-anchor="middle" class="m">net.</text>
+<text x="620" y="168" text-anchor="middle" class="s">a top level domain</text>
+<rect class="box" x="530" y="222" width="180" height="48" rx="6"/>
+<text x="620" y="242" text-anchor="middle" class="m">clownix.net.</text>
+<text x="620" y="258" text-anchor="middle" class="s">the zone of the name</text>
+<path class="arr" d="M118,140 L270,140"/>
+<circle cx="194" cy="128" r="9" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="194" y="132" text-anchor="middle" class="w">1</text>
+<path class="arr" d="M322,120 L528,64"/>
+<path class="arg" d="M528,78 L330,128"/>
+<circle cx="420" cy="80" r="9" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="420" y="84" text-anchor="middle" class="w">2</text>
+<path class="arr" d="M325,140 L528,154"/>
+<path class="arg" d="M528,166 L330,150"/>
+<circle cx="430" cy="138" r="9" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="430" y="142" text-anchor="middle" class="w">3</text>
+<path class="arr" d="M322,160 L528,240"/>
+<path class="arrg" d="M528,256 L324,162"/>
+<circle cx="430" cy="198" r="9" fill="#0f3460" stroke="none" stroke-width="0"/>
+<text x="430" y="202" text-anchor="middle" class="w">4</text>
+<path class="arrg" d="M270,156 L118,156"/>
+<text x="194" y="172" text-anchor="middle" class="g">the address</text>
+<rect class="zone" x="730" y="100" width="150" height="108" rx="6"/>
+<text x="740" y="118" class="s">2, 3: each server</text>
+<text x="740" y="132" class="s">points to the next</text>
+<text x="740" y="146" class="s"></text>
+<text x="740" y="160" class="s">4: the answer, an A</text>
+<text x="740" y="174" class="s">or AAAA record</text>
+<text x="450" y="312" text-anchor="middle" class="s">udp 53 for the questions, tcp 53 for the long answers and the copies of whole zones</text>
+</svg>

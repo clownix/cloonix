@@ -1,8 +1,9 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 void wifi_air_beat(void);
 void wifi_air_snf(int llid, int tid, char *air, int on);
 int wifi_air_snf_names(char names[][MAX_NAME_LEN], int max);
 int wifi_air_snf_on(char *air);
+void wifi_air_snf_done(char *line);
 int wifi_air_is_up(char *air);
 int wifi_air_in_use(char *air);
 int wifi_air_wlan(char *name, int num, int *idx);

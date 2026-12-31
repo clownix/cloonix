@@ -170,10 +170,10 @@ def main():
 the network is left up. Things to try:
 
   the link state database:
-    cloonix cli %s ssh r2 "vtysh -c 'show isis database detail'"
+cloonix cli %s ssh r2 "vtysh -c 'show isis database detail'"
 
   the hellos, signed:
-    cloonix cli %s sniff r1 eth0 --dump "not ip and not ip6 and not arp"
+cloonix cli %s sniff r1 eth0 --dump "not ip and not ip6 and not arp"
 """ % (NET, NET))
 
 main()

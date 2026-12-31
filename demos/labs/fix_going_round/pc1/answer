@@ -1,0 +1,6 @@
+r2 sends what is for 10.0.2.0/24 back to r1, whose route leads to r2: the
+packet goes from one to the other, each takes one off its ttl, and at 0 a
+router throws it away and says so to pc1. Without the ttl it would turn for
+ever. The next router toward srv is r3:
+
+    r2# ip route replace 10.0.2.0/24 via 10.0.23.2

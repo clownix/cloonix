@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -19,11 +19,9 @@
 #include <sys/mman.h>
 
 #include "io_clownix.h"
-#include "rpc_clownix.h"
 #include "cfg_store.h"
 #include "commun_daemon.h"
 #include "system_callers.h"
-#include "event_subscriber.h"
 #include "utils_cmd_line_maker.h"
 #include "file_read_write.h"
 
@@ -39,17 +37,18 @@ int my_mkdir(char *dst_dir, int wr_all)
   if (result)
     {
     if (errno != EEXIST)
-      KERR("ERROR %s, %d", dst_dir, errno);
+      KERR("ERROR mkdir %s: %s", dst_dir, strerror(errno));
     else
       {
       if (stat(dst_dir, &stat_file))
-        KERR("ERROR %s, %d", dst_dir, errno);
+        KERR("ERROR stat %s: %s", dst_dir, strerror(errno));
       else if (!S_ISDIR(stat_file.st_mode))
         {
-        KERR("ERROR %s", dst_dir);
+        KERR("WARNING %s is not a directory, replaced", dst_dir);
         unlink(dst_dir);
-        if (mkdir(dst_dir, 0777))
-          KERR("ERROR %s, %d", dst_dir, errno);
+        result = mkdir(dst_dir, 0777);
+        if (result)
+          KERR("ERROR mkdir %s: %s", dst_dir, strerror(errno));
         }
       else
         result = 0;
@@ -61,115 +60,73 @@ int my_mkdir(char *dst_dir, int wr_all)
 void mk_cnt_dir(void)
 {
   my_mkdir(utils_get_cnt_dir(), 1);
-  my_mkdir(utils_get_mnt_dir(), 1);
 }
 
-void mk_endp_dir(void)
+/* MEM_DIRS emptied in mem, linked from the work dir */
+void mk_mem_dirs(char *mem)
 {
-  my_mkdir(utils_get_run_dir(), 1);
-  my_mkdir(utils_get_crun_dir(), 1);
-  my_mkdir(utils_get_log_dir(), 1);
-  my_mkdir(utils_get_snf_pcap_dir(), 1);
-  my_mkdir(utils_get_c2c_dir(), 1);
-  my_mkdir(utils_get_nat_main_dir(), 1);
-  my_mkdir(utils_get_nat_proxy_dir(), 1);
-  my_mkdir(utils_get_a2b_dir(), 1);
-  my_mkdir(utils_get_run_config_dir(), 1);
-}
-
-void mk_dtach_screen_dir(void)
-{
-  char err[2*MAX_PATH_LEN];
-  if (rm_tree(utils_get_dtach_sock_dir(), err))
-    KERR("ERROR %s", err);
-  my_mkdir(utils_get_dtach_sock_dir(), 1);
-}
-
-void mk_ovs_db_dir(void)
-{
-  char pth[MAX_PATH_LEN+MAX_NAME_LEN];
-  DIR *dirptr;
-  struct dirent *ent;
-  char *ovsdb_dir = utils_get_ovs_dir();
-  if (!access(ovsdb_dir, R_OK))
+  static const char *dirs[] = MEM_DIRS;
+  char err[MAX_PATH_LEN];
+  char dir[MAX_PATH_LEN+MAX_NAME_LEN];
+  char lnk[MAX_PATH_LEN+MAX_NAME_LEN];
+  int i;
+  for (i = 0; dirs[i]; i++)
     {
-    dirptr = opendir(ovsdb_dir);
-    if (dirptr)
+    snprintf(dir, sizeof(dir), "%s/%s", mem, dirs[i]);
+    snprintf(lnk, sizeof(lnk), "%s/%s", cfg_get_root_work(), dirs[i]);
+    if (rm_tree(dir, err))
+      KERR("ERROR %s", err);
+    my_mkdir(dir, strcmp(dirs[i], SOCK_DIR) != 0);
+    if (symlink(dir, lnk))
       {
-      while ((ent = readdir(dirptr)) != NULL)
-        {
-        if (!strcmp(ent->d_name, "."))
-          continue;
-        if (!strcmp(ent->d_name, ".."))
-          continue;
-        if(ent->d_type != DT_DIR)
-          {
-          snprintf(pth,MAX_PATH_LEN+MAX_NAME_LEN,"%s/%s",ovsdb_dir,ent->d_name);
-          pth[MAX_PATH_LEN+MAX_NAME_LEN-1] = 0;
-          if (unlink(pth))
-            KERR("WARNING %s could not be deleted: %s", pth, strerror(errno));
-          }
-        }
-      if (closedir(dirptr))
-        KOUT("%d", errno);
+      printf("\nERROR symlink %s to %s: %s\n\n", lnk, dir, strerror(errno));
+      KOUT("ERROR symlink %s to %s: %s", lnk, dir, strerror(errno));
       }
-   }
-  my_mkdir(ovsdb_dir, 1);
+    }
 }
 
 int mk_machine_dirs(char *name, int vm_id)
 {
   char err[MAX_PRINT_LEN];
-  char path[MAX_PATH_LEN];
-
-  snprintf(path, sizeof(path),"%s", cfg_get_work_vm(vm_id));
-  my_mkdir(path, 0);
-
-  snprintf(path, sizeof(path),"%s/%s", cfg_get_work_vm(vm_id), DIR_CONF);
-  my_mkdir(path, 0);
-
-  my_mkdir(utils_dir_conf_tmp(vm_id), 0);
-  my_mkdir(utils_get_disks_path_name(vm_id), 0);
-
-  snprintf(path, sizeof(path),"%s/%s", cfg_get_work_vm(vm_id),  DIR_UMID);
-  my_mkdir(path, 0);
-
-  snprintf(path, sizeof(path),"%s/%s", cfg_get_work_vm(vm_id),  CLOONIX_FILE_NAME);
+  char conf[MAX_PATH_LEN], umid[MAX_PATH_LEN], path[MAX_PATH_LEN];
+  snprintf(conf, sizeof(conf), "%s/%s", cfg_get_work_vm(vm_id), DIR_CONF);
+  snprintf(umid, sizeof(umid), "%s/%s", cfg_get_work_vm(vm_id), DIR_UMID);
+  if (my_mkdir(cfg_get_work_vm(vm_id), 0) || my_mkdir(conf, 0) ||
+      my_mkdir(utils_dir_conf_tmp(vm_id), 0) ||
+      my_mkdir(utils_get_disks_path_name(vm_id), 0) || my_mkdir(umid, 0))
+    return -1;
+  snprintf(path, sizeof(path), "%s/%s", cfg_get_work_vm(vm_id),
+           CLOONIX_FILE_NAME);
   if (write_whole_file(path, name, strlen(name) + 1, err))
     KERR("%s", err);
   return 0;
 }
 
-int mk_cnt_dirs(char *dir_path, char *name)
+void rm_work_dir(char *dir)
 {
-  int result = 0;
-  char path[MAX_PATH_LEN];
-  snprintf(path, sizeof(path),"%s/%s", dir_path, name);
-  if (my_mkdir(path, 1))
-    {
-    result = -1;
-    KERR("ERROR %s %s", dir_path, name);
-    }
-  return result;
-}
-
-int rm_work_dir(char *dir, char *err)
-{
-  int result = rm_tree(dir, err);
-  if (result)
+  char err[MAX_PATH_LEN];
+  if (rm_tree(dir, err))
     KERR("WARNING %s could not be erased: %s", dir, err);
-  return result;
 }
 
 int rm_machine_dirs(int vm_id, char *err)
 {
-  int result = 0;
+  int i, result = 0;
   char dir[MAX_PATH_LEN];
   char pth[MAX_PATH_LEN+MAX_NAME_LEN];
+  char *sock[4];
   DIR *dirptr;
   struct dirent *ent;
   int maxlenpth = MAX_PATH_LEN+MAX_NAME_LEN;
   strcpy(err, "NO_ERROR\n");
+  sock[0] = utils_get_order_path(vm_id);
+  sock[1] = utils_get_qga_path(vm_id);
+  sock[2] = utils_get_qbackdoor_path(vm_id);
+  sock[3] = utils_get_vnc_path(vm_id);
+  for (i = 0; i < 4; i++)
+    if (unlink(sock[i]) && (errno != ENOENT))
+      KERR("WARNING the socket %s of a removed kvm stays: %s", sock[i],
+           strerror(errno));
   snprintf(dir, sizeof(dir),"%s", cfg_get_work_vm(vm_id));
   dirptr = opendir(dir);
   if (dirptr)
@@ -218,45 +175,19 @@ int rm_machine_dirs(int vm_id, char *err)
         pth[maxlenpth-1] = 0;
         unlink(pth);
         }
-     else if (!strcmp(QMP_UNIX, ent->d_name))
-        {
-        snprintf(pth, maxlenpth, "%s", utils_get_qmp_path(vm_id));
-        pth[maxlenpth-1] = 0;
-        unlink(pth);
-        }
-     else if (!strcmp(QGA_UNIX, ent->d_name))
-        {
-        snprintf(pth, maxlenpth, "%s", utils_get_qga_path(vm_id));
-        pth[maxlenpth-1] = 0;
-        unlink(pth);
-        }
-     else if (!strcmp(QBACKDOOR_UNIX, ent->d_name))
-        {
-        snprintf(pth, maxlenpth, "%s", utils_get_qbackdoor_path(vm_id));
-        pth[maxlenpth-1] = 0;
-        unlink(pth);
-        }
-     else if (!strcmp(VNC_SOCK, ent->d_name))
-        {
-        snprintf(pth, maxlenpth, "%s", utils_get_vnc_path(vm_id));
-        pth[maxlenpth-1] = 0;
-        unlink(pth);
-        }
       else
         {
         snprintf(err, MAX_PATH_LEN, "UNEXPECTED: %s found\n", ent->d_name);
-        err[MAX_PRINT_LEN-1] = 0;
         result = -1;
         }
       }
     if (closedir(dirptr))
-      KOUT("%d", errno);
+      KOUT("ERROR closedir of %s: %s", dir, strerror(errno));
     if (result == 0)
       {
       if (rmdir(dir))
         {
         snprintf(err, MAX_PATH_LEN, "Dir %s could not be deleted\n", dir);
-        err[MAX_PRINT_LEN-1] = 0;
         result = -1;
         }
       }

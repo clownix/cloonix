@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 
 #include <unistd.h>
 #include <stdlib.h>
@@ -7,6 +7,8 @@
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <sys/stat.h>
 #include <signal.h>
 #include <errno.h>
@@ -17,12 +19,15 @@
 #include "msg_layer.h"
 #include "doorways_sock.h"
 #include "util_sock.h"
-#include "chunk.h"
 #include "hmac_cipher.h"
+#include "rx_pktbuf.h"
 
 #define MAX_TOT_LEN_WARNING_DOORWAYS_Q 100000000
 #define MAX_TOT_LEN_DOORWAYS_Q         500000000
 #define MAX_TOT_LEN_DOORWAYS_SOCK_Q     50000000
+
+/* a peer that shows no frame of the password in that time is closed */
+#define FIRST_FRAME_MS 30000
 
 static int g_to_exit;
 
@@ -52,6 +57,10 @@ typedef struct t_llid
   t_doorways_llid cb_llid;
   t_doorways_end cb_end;
   t_doorways_rx cb_rx;
+  /* a peer of the server, 0 once a frame passed the hmac */
+  uint64_t born_ms;
+  /* its frames are not signed, DOORS_UNSIGNED */
+  int bare;
 } t_llid;
 
 static t_llid *g_llid_data[CLOWNIX_MAX_CHANNELS];
@@ -74,7 +83,7 @@ static void fct_10_sec_timeout(void *data)
     g_max_tx_doorway_queue_len_reached = 0;
     }
 
-  clownix_timeout_add(1000, fct_10_sec_timeout, NULL, NULL, NULL);
+  clownix_timeout_every(1000, fct_10_sec_timeout, NULL);
 }
 
 static void fct_stop_writing_timeout(void *data)
@@ -151,7 +160,8 @@ void doorways_sock_address_detect(char *doors_client_addr,
   char doors[MAX_PATH_LEN];
   struct stat stat_file;
   if (strlen(doors_client_addr) >= MAX_PATH_LEN)
-    KOUT("LENGTH Problem");
+    KOUT("ERROR doors address of %d chars, too long",
+         (int) strlen(doors_client_addr));
   memset(doors, 0, MAX_PATH_LEN);
   *ip = 0;
   *port = 0;
@@ -177,7 +187,8 @@ static void clean_llid(int llid)
     {
     g_llid_data[llid] = NULL;
     if (!lid->cb_end)
-      KOUT(" ");
+      KOUT("ERROR llid %d of type %d has no end callback", llid,
+           lid->doors_type);
     lid->cb_end(llid);
     clownix_free(lid, __FUNCTION__);
     }
@@ -201,9 +212,10 @@ static t_llid *alloc_llid(int doors_type, int llid, int fd, char *fct)
   int cidx;
   t_data_channel *dchan;
   if (!doors_type)
-    KOUT("%d %s", llid, fct);
+    KOUT("ERROR %s: llid %d given no doors type", fct, llid);
   if (g_llid_data[llid])
-    KOUT("%d %s %s", llid, g_llid_data[llid]->fct, fct);
+    KOUT("ERROR %s: llid %d already holds a record of %s", fct, llid,
+         g_llid_data[llid]->fct);
   g_llid_data[llid] = (t_llid *) clownix_malloc(sizeof(t_llid), 9);
   memset(g_llid_data[llid], 0, sizeof(t_llid));
   g_llid_data[llid]->doors_type = doors_type;
@@ -216,6 +228,7 @@ static t_llid *alloc_llid(int doors_type, int llid, int fd, char *fct)
   dchan->decoding_state = rx_type_doorways;
   dchan->llid = llid;
   dchan->fd = fd;
+  dchan->is_stream = tx_fd_is_stream(fd);
   return (g_llid_data[llid]);
 }
 
@@ -238,9 +251,10 @@ static int check_hmac_password(int i, char *rx, int len, char *payload)
   return 0;
 }
 
-static void local_header_set_info(char *tx, int llid,
-                                  int len, int type, int val,
-                                  int nb_pkt, char **ntx)
+/* where its hmac goes */
+static int local_header_set_info(char *tx, int llid,
+                                 int len, int type, int val,
+                                 int nb_pkt, char **ntx)
 {
   int idx_hmac, i = 0;
 
@@ -265,7 +279,7 @@ static void local_header_set_info(char *tx, int llid,
   tx[i++] = 0xCA & 0xFF;
 
   *ntx = &(tx[i++]);
-  set_hmac_password(idx_hmac, tx, len, *ntx);
+  return idx_hmac;
 }
 
 static int local_header_get_info(char *rx, int *llid, int *len, int *type,
@@ -281,10 +295,12 @@ static int local_header_get_info(char *rx, int *llid, int *len, int *type,
     {
     *llid = ((rx[i] & 0xFF) << 8) + (rx[i+1] & 0xFF);
     i += 2;
-    *len  = ((rx[i] & 0xFF) << 24) + ((rx[i+1] & 0xFF) << 16);
-    i += 2;
-    *len  += ((rx[i] & 0xFF) << 8) + (rx[i+1] & 0xFF);
-    i += 2;
+    /* past INT_MAX it turns negative, a length the reader refuses */
+    *len = (int) (((uint32_t) (rx[i] & 0xFF) << 24) |
+                  ((uint32_t) (rx[i+1] & 0xFF) << 16) |
+                  ((uint32_t) (rx[i+2] & 0xFF) << 8) |
+                  (uint32_t) (rx[i+3] & 0xFF));
+    i += 4;
     *type = ((rx[i] & 0xFF) << 8) + (rx[i+1] & 0xFF);
     i += 2;
     *val  = ((rx[i] & 0xFF) << 8) + (rx[i+1] & 0xFF);
@@ -314,7 +330,7 @@ static int local_header_get_info(char *rx, int *llid, int *len, int *type,
 
 static void err_listen_cb(int llid, int err, int from)
 {
-  KOUT(" ");
+  KOUT("ERROR doors listener llid %d failed, error %d", llid, err);
 }
 
 static void err_cb(int llid, int err, int from)
@@ -322,8 +338,20 @@ static void err_cb(int llid, int err, int from)
   clean_llid(llid);
 }
 
+static char *peer_of(int fd);
+
+/* A peer gone in the middle of a frame says so. */
+static void cut_frame_said(int llid)
+{
+  t_llid *lid = g_llid_data[llid];
+  if ((lid) && (lid->rx_pktdoors.offset))
+    KERR("WARNING llid %d from %s: gone after %d bytes of a frame not "
+         "complete", llid, peer_of(lid->fd), lid->rx_pktdoors.offset);
+}
+
 static void cli_err_cb(int llid, int err, int from)
 {
+  cut_frame_said(llid);
   clean_llid(llid);
 }
 
@@ -338,32 +366,35 @@ static int tx_cb(int llid, int fd)
   t_data_channel *dchan;
   t_llid *lid = g_llid_data[llid];
   if (!lid)
-    KERR("ERROR");
+    KERR("ERROR a write on llid %d, which has no doors record", llid);
   else
     {
     if (lid->fd != fd)
-      KOUT("%d %d", lid->fd, fd);
+      KOUT("ERROR a write on fd %d for llid %d, whose fd is %d", fd, llid,
+           lid->fd);
     cidx = channel_check_llid(llid, __FUNCTION__);
     if (cidx == 0)
-      KERR("ERROR");
+      KERR("ERROR a write on llid %d, which has no channel", llid);
     else
       {
       dchan = get_dchan(cidx);
       if (dchan->llid !=  llid)
-        KOUT("%d %d %d %d %d", cidx, llid,  fd, dchan->llid, dchan->fd);
+        KOUT("ERROR a write on llid %d fd %d, channel %d holds llid %d fd %d",
+             llid, fd, cidx, dchan->llid, dchan->fd);
       if (dchan->fd !=  fd)
-        KOUT(" ");
+        KOUT("ERROR a write on fd %d for llid %d, whose channel fd is %d", fd,
+             llid, dchan->fd);
       if (channel_get_tx_queue_len(llid))
         {
         if (!dchan->tx)
-          KOUT(" ");
+          KOUT("ERROR llid %d is writable and has no tx", llid);
         do
           {
           if (max_tx_sock_queue_len_reached(llid, cidx, fd))
             result = 0;
           else
             {
-            result = tx_try_send_chunk(dchan, cidx, &correct_send, tx_err_cb);
+            result = tx_try_send(dchan, cidx, &correct_send, tx_err_cb);
             total_correct_send += correct_send;
             }
           } while (result == 1);
@@ -373,46 +404,14 @@ static int tx_cb(int llid, int fd)
   return total_correct_send;
 }
 
-static int rx_pktdoors_fill(int *len, char  *buf, t_rx_pktdoors *rx_pktdoors)
+static void rx_pktdoors_reset(t_rx_pktdoors *rx)
 {
-  int headsize = doorways_header_size();
-  int result, len_chosen, len_desired, len_avail = *len;
-  if (rx_pktdoors->offset < headsize)
-    {
-    len_desired = headsize - rx_pktdoors->offset;
-    if (len_avail >= len_desired)
-      {
-      len_chosen = len_desired;
-      result = 1;
-      }
-    else
-      {
-      len_chosen = len_avail;
-      result = 2;
-      }
-    }
-  else
-    {
-    if (rx_pktdoors->paylen <= 0)
-      KOUT(" ");
-    len_desired = headsize + rx_pktdoors->paylen - rx_pktdoors->offset;
-    if (len_avail >= len_desired)
-      {
-      len_chosen = len_desired;
-      result = 3;
-      }
-    else
-      {
-      len_chosen = len_avail;
-      result = 2;
-      }
-    }
-  if (len_chosen + rx_pktdoors->offset > MAX_DOORWAYS_BUF_LEN)
-    KOUT("%d %d", len_chosen, rx_pktdoors->offset);
-  memcpy(rx_pktdoors->doors_bufraw+rx_pktdoors->offset, buf, len_chosen);
-  rx_pktdoors->offset += len_chosen;
-  *len -= len_chosen;
-  return result;
+  rx->offset = 0;
+  rx->paylen = 0;
+  rx->payload = NULL;
+  rx->tid = 0;
+  rx->head_doors_type = 0;
+  rx->val = 0;
 }
 
 static int rx_pktdoors_get_paylen(t_rx_pktdoors *rx_pktdoors, char *why)
@@ -438,12 +437,7 @@ static int rx_pktdoors_get_paylen(t_rx_pktdoors *rx_pktdoors, char *why)
   if (rx_pktdoors->idx_hmac == -1)
     {
     result = -1;
-    rx_pktdoors->offset = 0;
-    rx_pktdoors->paylen = 0;
-    rx_pktdoors->payload = NULL;
-    rx_pktdoors->tid = 0;
-    rx_pktdoors->head_doors_type = 0;
-    rx_pktdoors->val = 0;
+    rx_pktdoors_reset(rx_pktdoors);
     }
   else
     {
@@ -461,19 +455,29 @@ static int rx_pktdoors_get_paylen(t_rx_pktdoors *rx_pktdoors, char *why)
   return result;
 }
 
+static int asks_unsigned(t_rx_pktdoors *rx)
+{
+  int n = sizeof(DOORS_UNSIGNED) - 1;
+  return ((rx->val == doors_val_init_link) && (rx->paylen > n) &&
+          (!memcmp(rx->payload + rx->paylen - n, DOORS_UNSIGNED, n)));
+}
+
+/* 1 when the frame closed its own connection: lid is freed */
 static int rx_pktdoors_process(t_llid *lid, t_rx_pktdoors *rx_pktdoors,
                                char *why)
 {
   int headsize = doorways_header_size();
-  int result = 0;
+  int llid = lid->llid, result = 0;
   if (!lid->cb_rx)
-    KOUT(" ");
+    KOUT("ERROR llid %d has no rx callback", lid->llid);
   if (rx_pktdoors->idx_hmac != 14)
-    KOUT("%d", rx_pktdoors->idx_hmac);
+    KOUT("ERROR the hmac of a doors frame at %d, 14 expected",
+         rx_pktdoors->idx_hmac);
   if (!rx_pktdoors->payload)
-    KOUT(" ");
+    KOUT("ERROR a doors frame with no payload");
   cipher_change_key(lid->passwd);
-  if (check_hmac_password(rx_pktdoors->idx_hmac, rx_pktdoors->doors_bufraw,
+  if ((!lid->bare) &&
+      check_hmac_password(rx_pktdoors->idx_hmac, rx_pktdoors->doors_bufraw,
                           rx_pktdoors->paylen, rx_pktdoors->payload))
     {
     snprintf(why, MAX_PATH_LEN-1, "a frame failed the hmac, wrong password");
@@ -481,51 +485,70 @@ static int rx_pktdoors_process(t_llid *lid, t_rx_pktdoors *rx_pktdoors,
     }
   else
     {
+    if (lid->born_ms)
+      lid->bare = asks_unsigned(rx_pktdoors);
+    lid->born_ms = 0;
     lid->cb_rx(lid->llid, rx_pktdoors->tid,
                headsize + rx_pktdoors->paylen, rx_pktdoors->doors_bufraw, 
                rx_pktdoors->head_doors_type, rx_pktdoors->val,
                rx_pktdoors->paylen, rx_pktdoors->payload);
+    if (g_llid_data[llid] != lid)
+      return 1;
     }
-  rx_pktdoors->offset = 0;
-  rx_pktdoors->paylen = 0;
-  rx_pktdoors->payload = NULL;
-  rx_pktdoors->tid = 0;
-  rx_pktdoors->head_doors_type = 0;
-  rx_pktdoors->val = 0;
+  rx_pktdoors_reset(rx_pktdoors);
   return result;
 }
 
 static int rx_doorways(t_llid *lid, int len, char *buf, char *why)
 {
-  int result = 0;
-  int res, len_done, len_left_to_do = len;
-  while (len_left_to_do)
+  t_rx_pktdoors *rx = &(lid->rx_pktdoors);
+  int res, in_head, left = len, headsize = doorways_header_size();
+  while (left)
     {
-    len_done = len - len_left_to_do;
-    res = rx_pktdoors_fill(&len_left_to_do, buf + len_done, &(lid->rx_pktdoors));
-    if (res == 1)
-      {
-      if (rx_pktdoors_get_paylen(&(lid->rx_pktdoors), why))
-        {
-        result = -1;
-        break;
-        }
-      }
-    else if (res == 2)
-      {
-      }
-    else if (res == 3)
-      {
-      if(rx_pktdoors_process(lid, &(lid->rx_pktdoors), why))
-        {
-        result = -1;
-        break;
-        }
-      }
-    else
-      KOUT("%d", res);
+    in_head = (rx->offset < headsize);
+    if (!rx_fill(rx->doors_bufraw, headsize + (in_head ? 0 : rx->paylen),
+                 &(rx->offset), buf + len - left, &left))
+      break;
+    res = in_head ? rx_pktdoors_get_paylen(rx, why) :
+                    rx_pktdoors_process(lid, rx, why);
+    if (res)
+      return (res < 0) ? -1 : 0;
     }
-  return result;
+  return 0;
+}
+
+/* "<address>:<port>" of a tcp peer, "a local peer" on a unix socket */
+static char *peer_of(int fd)
+{
+  static char peer[INET6_ADDRSTRLEN + 8];
+  struct sockaddr_storage sa;
+  socklen_t len = sizeof(sa);
+  char host[INET6_ADDRSTRLEN];
+  void *addr = NULL;
+  int port = 0;
+  snprintf(peer, sizeof(peer), "a local peer");
+  if (!getpeername(fd, (struct sockaddr *) &sa, &len))
+    {
+    if (sa.ss_family == AF_INET)
+      {
+      addr = &(((struct sockaddr_in *) &sa)->sin_addr);
+      port = ntohs(((struct sockaddr_in *) &sa)->sin_port);
+      }
+    else if (sa.ss_family == AF_INET6)
+      {
+      addr = &(((struct sockaddr_in6 *) &sa)->sin6_addr);
+      port = ntohs(((struct sockaddr_in6 *) &sa)->sin6_port);
+      }
+    if ((addr) && (inet_ntop(sa.ss_family, addr, host, sizeof(host))))
+      snprintf(peer, sizeof(peer), "%s:%d", host, port);
+    }
+  return peer;
+}
+
+char *doorways_peer(int llid)
+{
+  int fd = get_fd_with_llid(llid);
+  return (fd < 0) ? "a peer gone" : peer_of(fd);
 }
 
 static int rx_cb(int llid, int fd)
@@ -535,15 +558,17 @@ static int rx_cb(int llid, int fd)
   char why[MAX_PATH_LEN];
   t_llid *lid = g_llid_data[llid];
   if (!lid)
-    KERR("ERROR llid %d %d", llid, fd);
+    KERR("ERROR llid %d: data on fd %d of a connection with no record",
+         llid, fd);
   else
     {
     if (lid->fd != fd)
-      KOUT("%d %d", lid->fd, fd);
+      KOUT("ERROR llid %d: data on fd %d, its fd is %d", llid, fd, lid->fd);
     result = util_read(buf, MAX_DOORWAYS_BUF_LEN, fd);
     if (result < 0)
       {
       result = 0;
+      cut_frame_said(llid);
       clean_llid(llid);
       }
     else 
@@ -552,12 +577,25 @@ static int rx_cb(int llid, int fd)
                result);
       if (rx_doorways(lid, result, buf, why))
         {
-        KERR("WARNING llid %d: %s, closed", llid, why);
+        KERR("WARNING llid %d from %s: %s, closed", llid, peer_of(fd), why);
         clean_llid(llid);
         }
       }
     }
   return result;
+}
+
+static void timer_first_frame(void *data)
+{
+  int llid = (int) (unsigned long) data;
+  t_llid *lid = g_llid_data[llid];
+  if (lid && lid->born_ms &&
+      (cloonix_get_msec() - lid->born_ms >= FIRST_FRAME_MS))
+    {
+    KERR("WARNING llid %d from %s: no frame with the password in %d s, "
+         "closed", llid, peer_of(lid->fd), FIRST_FRAME_MS / 1000);
+    clean_llid(llid);
+    }
 }
 
 static int server_new_connect_from_client(int id, int fd)
@@ -571,7 +609,8 @@ static int server_new_connect_from_client(int id, int fd)
   else
     {
     if (listen_lid->fd != fd)
-      KOUT("%d %d", listen_lid->fd, fd);
+      KOUT("ERROR a connection on fd %d of listener llid %d, whose fd is %d",
+           fd, id, listen_lid->fd);
     util_fd_accept(fd, &fd_new, __FUNCTION__);
     if (fd_new > 0)
       {
@@ -579,13 +618,16 @@ static int server_new_connect_from_client(int id, int fd)
       llid = channel_create(fd_new, kind_server_doors, little_name, rx_cb,
                             tx_cb, cli_err_cb);
       if (!llid)
-        KOUT(" ");
+        KOUT("ERROR no channel for the doors connection on llid %d", id);
       lid = alloc_llid(doors_type_server, llid, fd_new, (char *)__FUNCTION__);
       lid->cb_end = listen_lid->cb_end;
       lid->cb_rx = listen_lid->cb_rx;
       strncpy(lid->passwd, listen_lid->passwd, MSG_DIGEST_LEN-1);
       if (!listen_lid->cb_llid)
-        KOUT(" ");
+        KOUT("ERROR doors listener llid %d has no connect callback", id);
+      lid->born_ms = cloonix_get_msec();
+      clownix_timeout_add(FIRST_FRAME_MS / 10 + 10, timer_first_frame,
+                          (void *) (unsigned long) llid, NULL, NULL);
       listen_lid->cb_llid(listen_lid->register_listen_llid, llid);
       }
     }
@@ -606,7 +648,7 @@ static int register_listen_fd(int fd, char *passwd, t_doorways_llid cb_llid,
   llid = channel_create(fd, kind_simple_watch, "doorway_serv",
                         server_new_connect_from_client, NULL, err_listen_cb);
   if (!llid)
-    KOUT("ERROR");
+    KOUT("ERROR no channel for the doors listener of fd %d", fd);
   listen_lid = alloc_llid(doors_type_listen_server, llid, fd, (char *) fct);
   listen_lid->register_listen_llid = llid;
   listen_lid->cb_llid = cb_llid;
@@ -623,13 +665,13 @@ void doorways_sock_server(char *net_name, char *passwd,
   int listen_fd;
   char unix_path[MAX_PATH_LEN];
   if (g_init_done != 777)
-    KOUT(" ");
+    KOUT("ERROR doorways_sock_init was not called");
   memset(unix_path, 0, MAX_PATH_LEN);
   snprintf(unix_path, MAX_PATH_LEN-1, "%s_%s/proxy_pmain.sock",
                                       PROXYSHARE_IN, net_name);
   listen_fd = util_socket_listen_unix(unix_path);
   if (listen_fd < 0)
-    KERR("ERROR");
+    KERR("ERROR no listen on %s: %s", unix_path, strerror(errno));
   else
     register_listen_fd(listen_fd, passwd, cb_llid, cb_end, cb_rx);
 }
@@ -650,13 +692,13 @@ int doorways_sock_client_unix_start(char *sock_path, t_fd_event conn_rx)
 {
   int fd, llid = 0;
   if (g_init_done != 777)
-    KOUT("ERROR");
+    KOUT("ERROR doorways_sock_init was not called");
   if (!util_nonblock_client_socket_unix(sock_path, &fd))
     {
     llid = channel_create(fd, kind_simple_watch_connect, "connect_wait",
                           conn_rx, conn_rx, doorways_connect_error);
     if (!llid)
-      KOUT("ERROR");
+      KOUT("ERROR no channel for the doors client of %s", sock_path);
     }
   return llid;
 }
@@ -665,14 +707,14 @@ int doorways_sock_client_inet_start(uint32_t ip, int port, t_fd_event conn_rx)
 {
   int fd, llid = 0;
   if (g_init_done != 777)
-    KOUT("ERROR");
+    KOUT("ERROR doorways_sock_init was not called");
   fd = util_nonblock_client_socket_inet(ip, port);
   if (fd != -1)
     {
     llid = channel_create(fd, kind_simple_watch_connect, "connect_wait",
                           conn_rx, conn_rx, doorways_connect_error);
     if (!llid)
-      KOUT("ERROR %X %d", ip, port);
+      KOUT("ERROR no channel for the doors client of %X:%d", ip, port);
     }
   return llid;
 }
@@ -700,7 +742,8 @@ int doorways_sock_client_inet_end(int type, int llid, int fd,
   unsigned int len = sizeof(err);
 
   if (!msg_exist_channel(llid))
-    KERR("ERROR %d %d", llid, fd);
+    KERR("ERROR the connect of llid %d (fd %d) ended with no channel", llid,
+         fd);
   else
     {
     channel_delete(llid); 
@@ -711,7 +754,7 @@ int doorways_sock_client_inet_end(int type, int llid, int fd,
         result = channel_create(fd, kind_client, "doorways_cli", rx_cb,
                                 tx_cb, err_cb);
         if (!result)
-          KOUT("ERROR");
+          KOUT("ERROR no channel for the doors client of fd %d", fd);
         lid = alloc_llid(type, result, fd, (char *) __FUNCTION__);
         lid->cb_end = cb_end;
         lid->cb_rx = cb_rx;
@@ -719,13 +762,15 @@ int doorways_sock_client_inet_end(int type, int llid, int fd,
         }
       else
         {
-        KERR("ERROR %d %d", llid, fd);
+        KERR("ERROR the doors client of llid %d did not connect: %s", llid,
+             strerror(err));
         util_free_fd(fd);
         }
       }
     else
       {
-      KERR("ERROR %d %d", llid, fd);
+      KERR("ERROR the doors client of llid %d: SO_ERROR: %s", llid,
+           strerror(errno));
       util_free_fd(fd);
       }
     }
@@ -736,22 +781,22 @@ static void doorways_tx_append(t_llid *lid, int cidx, t_data_channel *dchan,
                                int tid, int type, int val, int len, char *buf)
 {
   char *payload;
-  int headsize = doorways_header_size();
+  int idx_hmac, headsize = doorways_header_size();
   int tot_len = len + headsize;
-  long long *peak_queue_len;
   if (lid->nb_pkt_tx == 0xFFFF) 
     lid->nb_pkt_tx = 1; 
   else
     lid->nb_pkt_tx += 1; 
-  cipher_change_key(lid->passwd);
-  local_header_set_info(buf,tid,len,type,val,lid->nb_pkt_tx,&payload);
+  idx_hmac = local_header_set_info(buf, tid, len, type, val, lid->nb_pkt_tx,
+                                   &payload);
   if (payload != buf + headsize)
-    KOUT("%p %p", payload, buf);
-  dchan->tot_txq_size += tot_len;
-  peak_queue_len = get_peak_queue_len(cidx);
-  if (*peak_queue_len < dchan->tot_txq_size)
-    *peak_queue_len = dchan->tot_txq_size;
-  chain_append_tx(&(dchan->tx), &(dchan->last_tx), tot_len, buf);
+    KOUT("ERROR the payload is not after the doors header");
+  if (!lid->bare)
+    {
+    cipher_change_key(lid->passwd);
+    set_hmac_password(idx_hmac, buf, len, payload);
+    }
+  tx_queue(dchan, tot_len, buf);
 }
 
 static char *convert_and_copy(char *buf, int len)
@@ -831,50 +876,53 @@ int doorways_tx_bufraw(int llid,int tid,int type,int val,int len,char *buf)
   t_data_channel *dchan;
 
   if (g_init_done != 777)
-    KOUT("ERROR");
-  if ((len<0) || (len > 10*MAX_DOORWAYS_BUF_LEN))
-    KOUT("ERROR %d", len);
+    KOUT("ERROR doorways_sock_init was not called");
+  if ((len<0) || (len > MAX_SIZE_BIGGEST_MSG))
+    KOUT("ERROR llid %d: %d bytes to send, %d at most", llid, len,
+         MAX_SIZE_BIGGEST_MSG);
   if (len == 0)
     {
-    KERR("WARNING ZERO LEN");
+    KERR("WARNING llid %d: 0 bytes to send, nothing sent", llid);
     return 0;
     }
   if (!llid) 
-    KOUT("ERROR");
+    KOUT("ERROR %d bytes to send on llid 0", len);
   if (!msg_exist_channel(llid))
     {
-    KERR("WARNING NO EXISTS %d", llid);
+    KERR("WARNING llid %d is gone, %d bytes not sent", llid, len);
     return result;
     }
   fd = get_fd_with_llid(llid);
   if (fd == -1)
-    KOUT("ERROR");
+    KOUT("ERROR llid %d has no fd", llid);
   else
     {
     lid = g_llid_data[llid];
     if (lid == NULL)
       {
-      KERR("WARNING NO EXISTS DATA %d", llid);
+      KERR("WARNING doors data for llid %d: its record is gone", llid);
       }
     else
       {
       if (llid != lid->llid)
-        KOUT("ERROR %d %d", llid, lid->llid);
+        KOUT("ERROR llid %d holds the record of llid %d", llid, lid->llid);
       if (lid->doors_type != doors_type_server) 
         {
         if (lid->doors_type != type)
           {
-          KERR("ERROR %d %d", lid->doors_type, type);
+          KERR("ERROR llid %d of doors type %d sends type %d", llid,
+               lid->doors_type, type);
           }
         }
       cidx = channel_check_llid(llid, __FUNCTION__);
       if (cidx == 0)
-        KERR("ERROR %d %d", lid->doors_type, type);
+        KERR("ERROR llid %d of doors type %d has no channel", llid,
+             lid->doors_type);
       else
         {
         dchan = get_dchan(cidx);
         if (dchan->llid != lid->llid)
-          KOUT("ERROR");
+          KOUT("ERROR llid %d on a channel of llid %d", llid, dchan->llid);
         if (dchan->tot_txq_size >  MAX_TOT_LEN_WARNING_DOORWAYS_Q)
           g_max_tx_doorway_queue_len_reached += 1;
         if (dchan->tot_txq_size <  MAX_TOT_LEN_DOORWAYS_Q)
@@ -884,8 +932,8 @@ int doorways_tx_bufraw(int llid,int tid,int type,int val,int len,char *buf)
           }
         else
           {
-          KERR("ERROR %d %d", (int) dchan->tot_txq_size,
-                              MAX_TOT_LEN_DOORWAYS_Q);
+          KERR("ERROR llid %d: %d bytes queued, %d at most, %d bytes not sent",
+               llid, (int) dchan->tot_txq_size, MAX_TOT_LEN_DOORWAYS_Q, len);
           }
         }
       }
@@ -901,7 +949,7 @@ return doorways_tx_bufraw(llid, tid, type, val, strlen(buf)+1, buf);
 void doors_tx_switch_val_c2c(int llid, int len, char *buf)
 {
   if (doorways_tx_bufraw(llid,0,doors_type_switch,doors_val_c2c,len,buf))
-    KERR("WARNING %s", buf);
+    KERR("WARNING llid %d: a c2c message not sent: %s", llid, buf);
 }
 
 void doorways_clean_llid(int llid)
@@ -917,6 +965,6 @@ void doorways_sock_init(int to_exit)
   memset(g_llid_data, 0, sizeof(t_llid *) * CLOWNIX_MAX_CHANNELS); 
   g_max_tx_sock_queue_len_reached = 0;
   g_max_tx_doorway_queue_len_reached = 0;
-  clownix_timeout_add(1000, fct_10_sec_timeout, NULL, NULL, NULL);
+  clownix_timeout_every(1000, fct_10_sec_timeout, NULL);
 }
 

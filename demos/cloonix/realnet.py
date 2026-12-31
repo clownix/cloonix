@@ -56,7 +56,6 @@ THE PACKET TO CATCH
   The demo counts them itself while cnt1 pings.
 """
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -68,226 +67,23 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    CLOONIX, NET, erase_net, run, show, step, story, unavailable)
+    CLOONIX, NET, capture, erase_net, failed, guarded, need_image, run,
+    show, step, story, unavailable, wait_answer, wait_said, words_of)
 
-INNER = "endu"                       # the net of cloonix_config.py at .175
-USER = "cloonuser"                   # runs the inner net
-KVM_ROOTFS = "python_trixie.qcow2"       # trixie plus python3, for the client
-STATION_ROOTFS = "trixie.qcow2"
-CNT_ROOTFS = "trixie"
-
-IP_ENDU = "192.168.100.175"
-IP_STATION = "192.168.100.238"
-IP_CNT1 = "192.168.100.153"
-
+# what is packed of the cloonix of this host, to run it inside endu
 TREE = ["usr/libexec/cloonix", "usr/bin/cloonix", "usr/share/cloonix/cert"]
-BULK = "/var/lib/cloonix/bulk"
-TAR_TREE = "/tmp/cloonix_tree.tar.gz"
-TAR_BULK = "/tmp/%s.tar.gz" % CNT_ROOTFS
+# installed by a package, its config is there
+if os.path.isdir("/etc/cloonix"):
+    TREE.append("etc/cloonix")
 
-def ssh(node, cmd, check=True):
-    """One shell command inside a guest of the outer net."""
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if check and r.returncode:
-        sys.exit("%s: %s\n  -> %s" % (node, cmd,
-                                       (r.stderr + r.stdout).strip()
-                                       or "no output"))
-    return r
 
-def inner(cmd, check=True):
-    """One cloonix command of the INNER net, typed inside endu.
-
-    Printed as one line to paste on the host: the outer ssh that carries it,
-    the inner command quoted inside it, as it reads from a shell of endu.
-    """
-    print("cloonix cli %s ssh %s '%s'" % (NET, INNER, cmd))
-    r = subprocess.run(CLOONIX + ["cli", NET, "ssh", INNER, cmd],
-                       capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if check and r.returncode:
-        sys.exit("inside %s: %s\n  -> %s" % (INNER, cmd,
-                                              (r.stderr + r.stdout).strip()
-                                              or "no output"))
-    return r
-
-def wait_answer(node, timeout=180):
-    """A kvm answers ssh a while after its creation."""
-    end = time.time() + timeout
-    while time.time() < end:
-        r = subprocess.run(CLOONIX + ["--wait", "3", "cli", NET, "ssh", node,
-                                      "echo yes"],
-                           capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL)
-        if "yes" in r.stdout:
-            return
-        time.sleep(1)
-    sys.exit("%s does not answer" % node)
-
-# ACT 0 what must be there before anything is created
-
-r = run("cloonix cli %s dump commands" % NET)
-if r.returncode:
-    unavailable("no answer from a cloonix net called '%s'.\n"
-             "  the client said: %s\n"
-             "  start it:  cloonix start %s"
-             % (NET, (r.stderr + r.stdout).strip() or "nothing", NET))
-if NET == INNER:
-    sys.exit("the outer net cannot be %s: that name is the inner one" % INNER)
-
-for d in ("/" + TREE[0] + "/cloonfs", "/" + TREE[1], "/" + TREE[2]):
-    if not os.path.exists(d):
-        sys.exit("%s is not here: this demo copies the cloonix installed on "
-                 "this host,\n  so the host needs the bundle install "
-                 "(sudo ./install_cloonfs), not only a client" % d)
-bulk_tgz = os.path.join(BULK, CNT_ROOTFS + ".tar.gz")
-bulk_dir = os.path.join(BULK, CNT_ROOTFS)
-if not (os.path.isfile(bulk_tgz) or os.path.isdir(bulk_dir)):
-    unavailable("no container image %s in %s: fetch it\n"
-             "    cd %s\n"
-             "    wget https://clownix.net/downloads/cnt_bulk/"
-             "%s.tar.gz\n"
-             "  or build it:  cd vm_create/cnt_kvm && ./cnt_trixie.sh"
-             % (CNT_ROOTFS, BULK, BULK, CNT_ROOTFS))
-
-# ACT 1 the two kvm and their lan
-step("ACT 1  two kvm on lan1: %s (will run cloonix) and station" % INNER)
-# Where the canvas draws it, sent before the items exist: x,y is the centre of
-# an item, the eth angle runs clockwise from the top.
-def place(left, right):
-    for line in ("cnf %s x=-250 y=0" % left, "cnf lan1 x=0 y=0",
-                 "cnf %s x=250 y=0" % right,
-                 "cnf %s eth0 angle=90" % left, "cnf %s eth0 angle=270" % right):
-        run("cloonix --wait 0.3 cli %s %s" % (NET, line))
-
-erase_net()
-place(INNER, "station")
-r = run("cloonix cli %s add kvm %s ram=4000 cpu=2 eth=1 %s"
-        % (NET, INNER, KVM_ROOTFS))
-if r.returncode:
-    unavailable("no virtual machine on %s:\n  %s\n  build it: "
-             "cd vm_create/cnt_kvm_demo && ./kvm_python_trixie.sh"
-             % (KVM_ROOTFS, (r.stdout + r.stderr).strip()))
-r = run("cloonix cli %s add kvm station ram=1000 cpu=2 eth=1 %s"
-        % (NET, STATION_ROOTFS))
-if r.returncode:
-    unavailable("no virtual machine on %s:\n  %s\n  build it: "
-             "cd vm_create/cnt_kvm && ./kvm_trixie.sh"
-             % (STATION_ROOTFS, (r.stdout + r.stderr).strip()))
-run("cloonix cli %s plug %s eth0 lan1" % (NET, INNER))
-run("cloonix cli %s plug station eth0 lan1" % NET)
-wait_answer(INNER)
-wait_answer("station")
-
-ssh("station", "ip addr add %s/24 dev eth0" % IP_STATION)
-ssh("station", "ip link set eth0 up")
-
-r = ssh(INNER, "python3 --version", check=False)
-if r.returncode:
-    sys.exit("no python3 in %s: the cloonix client needs it there.\n"
-             "  rebuild %s:  cd vm_create/cnt_kvm_demo && ./kvm_python_trixie.sh"
-             % (INNER, KVM_ROOTFS))
-
-# ACT 2 the cloonix of this host into endu, the bulk image into its bulk
-step("ACT 2  packing %s of this host" % ", ".join("/" + t for t in TREE))
-# tar keeps the suid bit of cloonix-suid-power; scp -r would not, and a tree
-# of thousands of files travels faster as one.
-cmd = ["tar", "czf", TAR_TREE, "-C", "/", "--warning=no-file-changed"]
-cmd += TREE + ["usr/bin/" + f for f in os.listdir("/usr/bin")
-               if f.startswith("cloonix_") and f.endswith(".py")]
-print("tar " + " ".join(cmd[1:]))
-r = subprocess.run(cmd, capture_output=True, text=True)
-if r.returncode:
-    sys.exit("tar of the cloonix tree failed:\n  %s" % r.stderr.strip())
-story("      %d MB" % (os.path.getsize(TAR_TREE) // (1024 * 1024)))
-
-if os.path.isfile(bulk_tgz):
-    bulk_send = bulk_tgz
-else:
-    # Packed from inside a container running the image: in bulk the files belong to subuids.
-    step("packing %s from inside a container running it" % bulk_dir)
-    run("cloonix cli %s add cnt packer eth=1 %s" % (NET, CNT_ROOTFS))
-    wait_answer("packer")
-    ssh("packer", "tar czf /tmp/bulk.tar.gz --one-file-system "
-                  "--warning=no-file-changed --exclude=./tmp/bulk.tar.gz "
-                  "--exclude=./cloonixmnt -C / .")
-    r = run("cloonix cli %s scp packer:/tmp/bulk.tar.gz %s" % (NET, TAR_BULK))
-    if r.returncode:
-        sys.exit("scp of the packed image out of packer failed")
-    run("cloonix --wait 0.3 cli %s del packer" % NET)
-    bulk_send = TAR_BULK
-    story("      %d MB" % (os.path.getsize(TAR_BULK) // (1024 * 1024)))
-
-step("copying both into %s" % INNER)
-for src in (TAR_TREE, bulk_send):
-    line = "cloonix cli %s scp %s %s:/tmp/%s" % (NET, src, INNER,
-                                                os.path.basename(src))
+def scp_live(line):
+    """A scp of a big file, its progress on the screen, not captured."""
     show(line)
-    # Not captured: the progress of a big file is the thing to watch.
-    r = subprocess.run(CLOONIX + shlex.split(line)[1:],
-                       stdin=subprocess.DEVNULL)
-    if r.returncode:
-        sys.exit("scp of %s failed" % src)
+    if subprocess.run(CLOONIX + words_of(line)[1:],
+                      stdin=subprocess.DEVNULL).returncode:
+        sys.exit("refused: %s" % line)
 
-step("installing in %s" % INNER)
-ssh(INNER, "tar xzpf /tmp/%s -C /" % os.path.basename(TAR_TREE))
-ssh(INNER, "chmod u+s /usr/libexec/cloonix/cloonfs/bin/cloonix-suid-power")
-ssh(INNER, "mkdir -p %s && chmod 1777 /var/lib/cloonix && chmod 777 %s"
-    % (BULK, BULK))
-# The tar.gz is the image: the inner server extracts it on first use.
-ssh(INNER, "mv /tmp/%s %s/%s.tar.gz" % (os.path.basename(bulk_send), BULK,
-                                        CNT_ROOTFS))
-# The inner net is run by a user, as on a host: a net run by root has no
-# container.
-ssh(INNER, "id %s >/dev/null 2>&1 || useradd -m %s" % (USER, USER))
-ssh(INNER, "cloonix list")
-
-# ACT 3 the bridge of the recipe, then the inner server
-step("ACT 3  br0 holds eth0 and %s, as the recipe makes it from the cable"
-     % IP_ENDU)
-# The agent of the outer net reaches endu on a virtio channel, not on eth0, so
-# eth0 can be moved into the bridge under the ssh that does it.
-ssh(INNER, "ip link add br0 type bridge")
-ssh(INNER, "ip link set eth0 master br0")
-ssh(INNER, "ip addr flush dev eth0")
-ssh(INNER, "ip addr add %s/24 dev br0" % IP_ENDU)
-ssh(INNER, "ip link set eth0 up")
-ssh(INNER, "ip link set br0 up")
-ssh(INNER, "ip link set br0 type bridge stp_state 0")
-r = ssh(INNER, "ping -c 5 %s" % IP_STATION, check=False)
-if r.returncode:
-    sys.exit("%s does not reach station through br0 before any cloonix is "
-             "started inside:\n%s" % (INNER, r.stdout + r.stderr))
-story("      %s pings station from br0: the outer lan carries the segment"
-      % INNER)
-
-step("cloonix start %s, inside %s, as %s" % (INNER, INNER, USER))
-# The server daemonizes itself, the ssh comes back; its first words go to a
-# file in case it does not come up.
-ssh(INNER, "runuser -u %s -- sh -c 'cloonix start %s > /tmp/net_%s.log "
-           "2>&1 < /dev/null'" % (USER, INNER, INNER))
-end = time.time() + 60
-while True:
-    r = inner("cloonix cli %s dump commands" % INNER, check=False)
-    if not r.returncode:
-        break
-    if time.time() > end:
-        r = ssh(INNER, "cat /tmp/net_%s.log; ip addr show br0" % INNER,
-                check=False)
-        sys.exit("the inner net %s never answered inside %s:\n%s"
-                 % (INNER, INNER, r.stdout + r.stderr))
-    time.sleep(2)
-story("      the inner net answers")
-
-# ACT 4 the recipe
-step("ACT 4  the recipe on the inner net: cnt1 as a station of the segment")
-r = inner("cloonix cli %s add cnt cnt1 eth=1 %s" % (INNER, CNT_ROOTFS),
-          check=False)
-if r.returncode:
-    unavailable("the inner server would not start a container on %s:\n  %s"
-             % (CNT_ROOTFS, (r.stdout + r.stderr).strip()))
 
 def inner_evidence(why):
     """What the inner server said, read inside endu, when it drops something.
@@ -297,96 +93,226 @@ def inner_evidence(why):
     of the inner net.
     """
     print(why, file=sys.stderr)
-    for cmd in ("journalctl -b --no-pager | grep -E 'ERROR|WARNING' | tail -40",
-                "ls -l /var/lib/cloonix/%s/log" % INNER,
-                "grep -n -E 'ERROR|KO|crun' /var/lib/cloonix/%s/log/"
-                "debug_suid_power.log | head -40" % INNER,
-                "cat /var/lib/cloonix/%s/log/debug_crun.log" % INNER,
-                "cloonix cli %s dump pid" % INNER,
-                "mount | grep cgroup; uname -r; ls /var/lib/cloonix/bulk"):
-        r = ssh(INNER, cmd, check=False)
-        print((r.stdout + r.stderr).rstrip(), file=sys.stderr)
+    r = run(f"""
+cloonix cli {NET} ssh endu "journalctl -b --no-pager | grep -E 'ERROR|WARNING' | tail -40"
+cloonix cli {NET} ssh endu "ls -l /var/lib/cloonix/endu/log"
+cloonix cli {NET} ssh endu "grep -n -E 'ERROR|KO' /var/lib/cloonix/endu/log/debug_suid_power.log | head -40"
+cloonix cli {NET} ssh endu "cloonix cli endu dump pid"
+cloonix cli {NET} ssh endu "mount | grep cgroup; uname -r; ls /var/lib/cloonix/bulk"
+""", check=False)
+    print((r.stdout + r.stderr).rstrip(), file=sys.stderr)
     sys.exit(1)
 
-seen = False
-end = time.time() + 30
-while time.time() < end:
-    r = inner("cloonix cli %s dump commands" % INNER, check=False)
-    now = " cnt1 " in r.stdout
-    if now:
-        seen = True
-    elif seen:
-        inner_evidence("cnt1 was created inside %s and then dropped:"
-                       % INNER)
-    time.sleep(1)
-if not seen:
-    inner_evidence("cnt1 never appeared in the list of the inner net:")
 
-inner("cloonix cli %s add tap tap1" % INNER)
-r = inner("cloonix cli %s plug cnt1 eth0 lan1" % INNER, check=False)
+# ACT 0 what must be there before anything is created
+
+r = run(f"cloonix cli {NET} dump commands", check=False)
 if r.returncode:
-    inner_evidence("the inner net refused the lan on cnt1:\n  %s"
-                   % (r.stdout + r.stderr).strip())
-inner("cloonix cli %s plug tap1 lan1" % INNER)
-ssh(INNER, "ip link set tap1 master br0")
-ssh(INNER, "ip link set tap1 up")
+    unavailable("no answer from a cloonix net called '%s'.\n"
+                "  the client said: %s\n"
+                "  start it:\ncloonix start %s"
+                % (NET, (r.stderr + r.stdout).strip() or "nothing", NET))
+# endu is the kvm and the net it runs inside
+if NET == "endu":
+    sys.exit("the outer net cannot be endu: that name is the inner one")
+for d in ("/usr/libexec/cloonix/cloonfs/lib64", "/usr/bin/cloonix",
+          "/usr/share/cloonix/cert"):
+    if not os.path.exists(d):
+        unavailable("%s is not here: this demo copies the cloonix of this host\n"
+                    "  into endu. It must be the one of the site, bundle or\n"
+                    "  package: compiled by a distro, it needs the libraries of it" % d)
 
-end = time.time() + 60
-while True:
-    r = inner('cloonix cli %s ssh cnt1 "echo yes"' % INNER, check=False)
-    if "yes" in r.stdout:
-        break
-    if time.time() > end:
-        sys.exit("cnt1 does not answer inside %s" % INNER)
-    time.sleep(1)
-inner('cloonix cli %s ssh cnt1 "ip addr add %s/24 dev eth0"'
-      % (INNER, IP_CNT1))
-inner('cloonix cli %s ssh cnt1 "ip link set eth0 up"' % INNER)
 
-r = ssh(INNER, "bridge link", check=False)
-story("      bridge link in %s:\n%s" % (INNER, r.stdout))
+def main():
+    # the kvm images of the outer net; the container image of the inner one,
+    # taken from the bulk of this host
+    need_image("python_trixie.qcow2")
+    need_image("trixie.qcow2")
+    need_image("trixie")
+    bulk_tgz = "/var/lib/cloonix/bulk/trixie.tar.gz"
+    bulk_dir = "/var/lib/cloonix/bulk/trixie"
+    if not (os.path.isfile(bulk_tgz) or os.path.isdir(bulk_dir)):
+        unavailable("""no container image trixie in /var/lib/cloonix/bulk: fetch it
+cloonix get trixie
+  or build it:
+cd vm_create/cnt_kvm && ./cnt_trixie.sh""")
 
-# ACT 5 the ping, watched from the outer lan
-step("ACT 5  cnt1 pings station; the outer net sniffs the eth0 of station")
-run("cloonix cli %s cnf station eth0 sniff=on" % NET)
-time.sleep(2)
-line = "cloonix cli %s sniff station eth0 --bytes icmp" % NET
-show(line)
-snf = subprocess.Popen(CLOONIX + shlex.split(line)[1:],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       text=True, bufsize=1)
-time.sleep(2)
+    # ACT 1 the two kvm and their lan
+    step("ACT 1  two kvm on lan1: endu (will run cloonix) and station")
+    erase_net()
+    run(f"""
+cloonix cli {NET} cnf endu x=-250 y=0
+cloonix cli {NET} cnf lan1 x=0 y=0
+cloonix cli {NET} cnf station x=250 y=0
+cloonix cli {NET} cnf endu eth0 angle=90
+cloonix cli {NET} cnf station eth0 angle=270
+""")
+    run(f"""
+cloonix cli {NET} add kvm endu ram=4000 cpu=2 eth=1 python_trixie.qcow2
+cloonix cli {NET} add kvm station ram=1000 cpu=2 eth=1 trixie.qcow2
+cloonix cli {NET} plug endu eth0 lan1
+cloonix cli {NET} plug station eth0 lan1
+""")
+    wait_answer("endu", 180)
+    wait_answer("station", 180)
+    run(f"""
+cloonix cli {NET} ssh station "ip addr add 192.168.100.238/24 dev eth0"
+cloonix cli {NET} ssh station "ip link set eth0 up"
+""")
+    r = run(f'cloonix cli {NET} ssh endu "python3 --version"', check=False)
+    if r.returncode:
+        sys.exit("no python3 in endu: the cloonix client needs it there.\n"
+             "  rebuild python_trixie.qcow2:  cd vm_create/cnt_kvm_demo && ./kvm_python_trixie.sh")
 
-r = inner('cloonix cli %s ssh cnt1 "ping -c 5 %s"' % (INNER, IP_STATION),
-          check=False)
-story(r.stdout)
-ok = r.returncode == 0
+    # ACT 2 the cloonix of this host into endu, the bulk image into its bulk
+    step("ACT 2  packing %s of this host" % ", ".join("/" + t for t in TREE))
+    # tar keeps the suid bit of cloonix-suid-power; scp -r would not, and a tree
+    # of thousands of files travels faster as one
+    cmd = ["tar", "czf", "/tmp/cloonix_tree.tar.gz", "-C", "/", "--warning=no-file-changed"]
+    cmd += TREE + ["usr/bin/" + f for f in os.listdir("/usr/bin")
+                   if f.startswith("cloonix_") and f.endswith(".py")]
+    print("tar " + " ".join(cmd[1:]))
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("tar of the cloonix tree failed:\n  %s" % r.stderr.strip())
+    story("      %d MB" % (os.path.getsize("/tmp/cloonix_tree.tar.gz") // (1024 * 1024)))
 
-time.sleep(2)
-snf.terminate()
-try:
-    out, _ = snf.communicate(timeout=5)
-except subprocess.TimeoutExpired:
-    snf.kill()
-    out, _ = snf.communicate()
-pkts = [l for l in out.splitlines() if l.startswith("pkt ")]
-story("      %d icmp packets seen at the eth0 of station" % len(pkts))
+    if os.path.isfile(bulk_tgz):
+        bulk_send = bulk_tgz
+    else:
+        # packed from inside a container running the image: in bulk the files
+        # belong to subuids
+        step("packing %s from inside a container running it" % bulk_dir)
+        run(f"cloonix cli {NET} add cnt packer eth=1 trixie")
+        wait_answer("packer", 180)
+        run(f"""
+cloonix cli {NET} ssh packer "tar czf /tmp/bulk.tar.gz --one-file-system --warning=no-file-changed --exclude=./tmp/bulk.tar.gz --exclude=./cloonixmnt -C / ."
+cloonix cli {NET} scp packer:/tmp/bulk.tar.gz /tmp/trixie.tar.gz
+cloonix cli {NET} del packer
+""", hang=900)
+        bulk_send = "/tmp/trixie.tar.gz"
+        story("      %d MB" % (os.path.getsize("/tmp/trixie.tar.gz") // (1024 * 1024)))
 
-if not ok:
-    print("the ping failed. Look in this order:", file=sys.stderr)
-    print("  inside %s:  bridge link          tap1 and eth0 both on br0, "
-          "forwarding" % INNER, file=sys.stderr)
-    print("  inside %s:  cloonix cli %s dump ovs-vsctl list-ports _b_lan1"
-          % (INNER, INNER), file=sys.stderr)
-    print("  inside %s:  tcpdump -ni br0" % INNER, file=sys.stderr)
-    print("  station:    tcpdump -ni eth0", file=sys.stderr)
-    sys.exit(1)
+    step("copying both into endu")
+    scp_live(f"cloonix cli {NET} scp /tmp/cloonix_tree.tar.gz endu:/tmp/cloonix_tree.tar.gz")
+    scp_live(f"cloonix cli {NET} scp {bulk_send} endu:/tmp/trixie.tar.gz")
 
-r = ssh("station", "ping -c 5 %s" % IP_CNT1, check=False)
-story(r.stdout)
-story("cnt1, a container of a cloonix running inside %s, is a station of "
-      "the segment:\n  station reaches %s, %s reaches station."
-      % (INNER, IP_CNT1, IP_CNT1))
-story("Inside %s the canvas is https://%s:4494 seen from station, and "
-      "everything\ngoes with the two kvm:" % (INNER, IP_ENDU))
-show("cloonix cli %s del all" % NET)
+    step("installing in endu")
+    # the tar.gz is the image: the inner server extracts it on first use; the
+    # inner net is run by a user, as on a host: a net run by root has no
+    # container
+    run(f"""
+cloonix cli {NET} ssh endu "tar xzpf /tmp/cloonix_tree.tar.gz -C /"
+cloonix cli {NET} ssh endu "chmod u+s /usr/libexec/cloonix/cloonfs/bin/cloonix-suid-power"
+cloonix cli {NET} ssh endu "mkdir -p /var/lib/cloonix/bulk && chmod 1777 /var/lib/cloonix && chmod 777 /var/lib/cloonix/bulk"
+cloonix cli {NET} ssh endu "mv /tmp/trixie.tar.gz /var/lib/cloonix/bulk/trixie.tar.gz"
+cloonix cli {NET} ssh endu "id cloonuser >/dev/null 2>&1 || useradd -m cloonuser"
+cloonix cli {NET} ssh endu "cloonix list"
+""", hang=900)
+
+    # ACT 3 the bridge of the recipe, then the inner server
+    step("ACT 3  br0 holds eth0 and 192.168.100.175, as the recipe makes it from the cable")
+    # the agent of the outer net reaches endu on a virtio channel, not on eth0,
+    # so eth0 can be moved into the bridge under the ssh that does it
+    run(f"""
+cloonix cli {NET} ssh endu "ip link add br0 type bridge"
+cloonix cli {NET} ssh endu "ip link set eth0 master br0"
+cloonix cli {NET} ssh endu "ip addr flush dev eth0"
+cloonix cli {NET} ssh endu "ip addr add 192.168.100.175/24 dev br0"
+cloonix cli {NET} ssh endu "ip link set eth0 up"
+cloonix cli {NET} ssh endu "ip link set br0 up"
+cloonix cli {NET} ssh endu "ip link set br0 type bridge stp_state 0"
+""")
+    r = run(f'cloonix cli {NET} ssh endu "ping -c 5 192.168.100.238"', check=False)
+    if r.returncode:
+        sys.exit("endu does not reach station through br0 before any cloonix is "
+             "started inside:\n%s" % (r.stdout + r.stderr))
+    story("      endu pings station from br0: the outer lan carries the segment")
+
+    step("cloonix start endu, inside endu, as cloonuser")
+    # the server daemonizes itself, the ssh comes back; its first words go to
+    # a file in case it does not come up
+    run(f"""
+cloonix cli {NET} ssh endu "runuser -u cloonuser -- sh -c 'cloonix start endu > /tmp/net_endu.log 2>&1 < /dev/null'"
+""")
+    found, _ = wait_said(f"cloonix cli {NET} ssh endu 'cloonix cli endu dump commands >/dev/null && echo answers'", "answers", 60)
+    if not found:
+        r = run(f'cloonix cli {NET} ssh endu "cat /tmp/net_endu.log; ip addr show br0"', check=False)
+        sys.exit("the inner net endu never answered inside endu:\n%s"
+                 % (r.stdout + r.stderr))
+    story("      the inner net answers")
+
+    # ACT 4 the recipe
+    step("ACT 4  the recipe on the inner net: cnt1 as a station of the segment")
+    r = run(f"cloonix cli {NET} ssh endu 'cloonix cli endu add cnt cnt1 eth=1 trixie'", check=False, hang=900)
+    if r.returncode:
+        unavailable("the inner server would not start a container on trixie:\n  %s"
+                    % (r.stdout + r.stderr).strip())
+    # cnt1 seen in the list, and not dropped from it in the next 30 s
+    seen = False
+    end = time.time() + 30
+    show(f"cloonix cli {NET} ssh endu 'cloonix cli endu dump commands'")
+    while time.time() < end:
+        r = run(f"cloonix cli {NET} ssh endu 'cloonix cli endu dump commands'", check=False, quiet=True)
+        if " cnt1 " in r.stdout:
+            seen = True
+        elif seen:
+            inner_evidence("cnt1 was created inside endu and then dropped:")
+        time.sleep(1)
+    if not seen:
+        inner_evidence("cnt1 never appeared in the list of the inner net:")
+
+    run(f"cloonix cli {NET} ssh endu 'cloonix cli endu add tap tap1'")
+    r = run(f"cloonix cli {NET} ssh endu 'cloonix cli endu plug cnt1 eth0 lan1'", check=False)
+    if r.returncode:
+        inner_evidence("the inner net refused the lan on cnt1:\n  %s"
+                       % (r.stdout + r.stderr).strip())
+    run(f"""
+cloonix cli {NET} ssh endu 'cloonix cli endu plug tap1 lan1'
+cloonix cli {NET} ssh endu "ip link set tap1 master br0"
+cloonix cli {NET} ssh endu "ip link set tap1 up"
+""")
+    found, _ = wait_said(f"""cloonix cli {NET} ssh endu 'cloonix cli endu ssh cnt1 "echo yes"'""", "yes", 60, every=1)
+    if not found:
+        failed("cnt1 does not answer inside endu")
+    run(f"""
+cloonix cli {NET} ssh endu 'cloonix cli endu ssh cnt1 "ip addr add 192.168.100.153/24 dev eth0"'
+cloonix cli {NET} ssh endu 'cloonix cli endu ssh cnt1 "ip link set eth0 up"'
+""")
+    r = run(f'cloonix cli {NET} ssh endu "bridge link"', check=False)
+    story("      bridge link in endu:\n%s" % r.stdout)
+
+    # ACT 5 the ping, watched from the outer lan
+    step("ACT 5  cnt1 pings station; the outer net sniffs the eth0 of station")
+    run(f"cloonix cli {NET} cnf station eth0 sniff=on")
+    time.sleep(2)
+    got = {}
+
+
+    def ping_inside():
+        got["r"] = run(f"""cloonix cli {NET} ssh endu 'cloonix cli endu ssh cnt1 "ping -c 5 192.168.100.238"'""", check=False)
+
+
+    lines, _ = capture(f"cloonix cli {NET} sniff station eth0 --bytes icmp", 2, during=ping_inside)
+    r = got["r"]
+    story(r.stdout)
+    story("      %d icmp packets seen at the eth0 of station"
+          % sum(1 for l in lines if l.startswith("pkt ")))
+    if r.returncode:
+        print("the ping failed. Look in this order:", file=sys.stderr)
+        print("  inside endu:  bridge link          tap1 and eth0 both on br0, forwarding", file=sys.stderr)
+        print("  inside endu:  cloonix cli endu dump lans lan1", file=sys.stderr)
+        print("  inside endu:  tcpdump -ni br0", file=sys.stderr)
+        print("  station:    tcpdump -ni eth0", file=sys.stderr)
+        failed(1)
+
+    r = run(f'cloonix cli {NET} ssh station "ping -c 5 192.168.100.153"', check=False)
+    story(r.stdout)
+    story("""cnt1, a container of a cloonix running inside endu, is a station of the segment:
+  station reaches 192.168.100.153, 192.168.100.153 reaches station.""")
+    story("""Inside endu the canvas is https://192.168.100.175:4494 seen from station, and everything
+goes with the two kvm:""")
+    story(f"cloonix cli {NET} del all")
+
+
+guarded(main, ["endu", "station", "packer", "cnt1"])

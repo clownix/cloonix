@@ -2,32 +2,18 @@
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
 <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e94560"/></marker>
-<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#27ae60"/></marker>
-<marker id="ay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a8695"/></marker>
 </defs>
 <style>
 text{fill:#1a1a2e;font-size:12px}
 .m{font-family:monospace;font-size:11.5px;fill:#0f3460}
-.b{font-weight:bold;font-size:12.5px}
 .s{font-size:10px;fill:#5a6472}
-.sm{font-family:monospace;font-size:10px;fill:#5a6472}
 .box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
 .acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
-.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
-.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
-.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
 .zone{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5;stroke-dasharray:7 4}
 .zoner{fill:#fff5f7;stroke:#e94560;stroke-width:1.5;stroke-dasharray:7 4}
-.zoneg{fill:#f6f7f8;stroke:#7a8695;stroke-width:1.5;stroke-dasharray:7 4}
-.life{stroke:#9aa3ad;stroke-width:1.2;stroke-dasharray:4 4}
-.arr{stroke:#0f3460;stroke-width:1.8;fill:none;marker-end:url(#a)}
 .arr2{stroke:#0f3460;stroke-width:1.8;fill:none;marker-end:url(#a);marker-start:url(#a)}
 .ard{stroke:#e94560;stroke-width:2.4;fill:none;marker-end:url(#ar)}
 .ard2{stroke:#e94560;stroke-width:2.4;fill:none;marker-end:url(#ar);marker-start:url(#ar)}
-.arg{stroke:#27ae60;stroke-width:1.8;fill:none;marker-end:url(#ag)}
-.ary{stroke:#7a8695;stroke-width:1.5;fill:none;stroke-dasharray:5 3;marker-end:url(#ay)}
-.lin{stroke:#0f3460;stroke-width:1.5;fill:none}
-.act{fill:#dfe8f7;stroke:#0f3460;stroke-width:1}
 </style>
 <rect width="900" height="470" fill="#ffffff"/>
 
@@ -52,10 +38,10 @@ text{fill:#1a1a2e;font-size:12px}
 <rect class="box" x="760" y="35" width="120" height="36" rx="6"/>
 <text x="820" y="57" text-anchor="middle" class="m">suid-power</text>
 <rect class="box" x="760" y="85" width="120" height="36" rx="6"/>
-<text x="820" y="107" text-anchor="middle" class="m">ovs-drv</text>
+<text x="820" y="107" text-anchor="middle" class="m">cloonix-lan</text>
 <rect class="box" x="760" y="135" width="120" height="36" rx="6"/>
-<text x="820" y="150" text-anchor="middle" class="m">satellites</text>
-<text x="820" y="164" text-anchor="middle" class="s">snf a2b c2c nat</text>
+<text x="820" y="150" text-anchor="middle" class="m">helpers</text>
+<text x="820" y="164" text-anchor="middle" class="s" style="font-size:9px">snf a2b sat lte c2c nat</text>
 <path class="arr2" d="M145,63 L185,85"/>
 <path class="arr2" d="M145,138 L185,108"/>
 <path class="arr2" d="M335,88 L380,60"/>
@@ -73,19 +59,19 @@ text{fill:#1a1a2e;font-size:12px}
 <rect class="box" x="25" y="330" width="110" height="34" rx="6"/>
 <text x="80" y="351" text-anchor="middle" class="m">cnt eth</text>
 <rect class="acc" x="210" y="295" width="190" height="56" rx="6"/>
-<text x="305" y="320" text-anchor="middle" class="m">cloonix-ovs-vswitchd</text>
+<text x="305" y="320" text-anchor="middle" class="m">bridges of the kernel</text>
 <text x="305" y="334" text-anchor="middle" class="s">one bridge per lan</text>
 <rect class="box" x="480" y="265" width="160" height="34" rx="6"/>
-<text x="560" y="279" text-anchor="middle" class="m">cloonix-ovs-snf</text>
-<text x="560" y="293" text-anchor="middle" class="s">mirror -&gt; pcap</text>
+<text x="560" y="279" text-anchor="middle" class="m">cloonix-snf</text>
+<text x="560" y="293" text-anchor="middle" class="s">port -&gt; pcap</text>
 <rect class="box" x="480" y="310" width="160" height="34" rx="6"/>
-<text x="560" y="324" text-anchor="middle" class="m">cloonix-ovs-a2b</text>
+<text x="560" y="324" text-anchor="middle" class="m">cloonix-a2b</text>
 <text x="560" y="338" text-anchor="middle" class="s">delay, loss, rate</text>
 <rect class="box" x="480" y="355" width="160" height="34" rx="6"/>
-<text x="560" y="369" text-anchor="middle" class="m">cloonix-ovs-nat</text>
-<text x="560" y="383" text-anchor="middle" class="s">-&gt; cloonix-passt</text>
+<text x="560" y="369" text-anchor="middle" class="m">cloonix-nat</text>
+<text x="560" y="383" text-anchor="middle" class="s">-&gt; sockets of the host</text>
 <rect class="box" x="480" y="400" width="160" height="34" rx="6"/>
-<text x="560" y="414" text-anchor="middle" class="m">cloonix-ovs-c2c</text>
+<text x="560" y="414" text-anchor="middle" class="m">cloonix-c2c</text>
 <text x="560" y="428" text-anchor="middle" class="s">-&gt; udp relay</text>
 <rect class="box" x="720" y="265" width="160" height="34" rx="6"/>
 <text x="800" y="286" text-anchor="middle" class="m">client, webshark</text>

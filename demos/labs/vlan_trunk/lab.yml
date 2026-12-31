@@ -1,0 +1,40 @@
+name: vlan_trunk
+about: |
+    two vlans over two switches, a trunk between them, a router on a stick
+
+             rt
+             |
+    blue1 - sw1 ===== sw2 - blue2       vlan 10, 10.0.10.0/24
+    red1  --/   trunk   \-- red2        vlan 20, 10.0.20.0/24
+
+    On the trunk and on the cable of rt each frame carries the number of its
+    vlan. Blue and red share the switches and do not hear each other: from one
+    to the other a packet goes by rt, which has a foot in both.
+
+nodes:
+    sw1: {run: sh /etc/switch.sh}
+    sw2: {run: sh /etc/switch.sh}
+    rt:  {run: sh /etc/router.sh}
+    blue1:
+    red1:
+    blue2:
+    red2:
+
+links:
+    trunk: [sw1, sw2]
+    stick: [sw1, rt]
+    b1:    [sw1, blue1 10.0.10.1/24 gw 10.0.10.254]
+    r1:    [sw1, red1  10.0.20.1/24 gw 10.0.20.254]
+    b2:    [sw2, blue2 10.0.10.2/24 gw 10.0.10.254]
+    r2:    [sw2, red2  10.0.20.2/24 gw 10.0.20.254]
+
+tests:
+    - blue1  ping -c 1 -W 1 10.0.10.2        within 20   says "ttl=64"
+    - red1   ping -c 1 -W 1 10.0.20.2        within 20   says "ttl=64"
+    - blue1  ping -c 1 -W 1 10.0.20.2        within 20   says "ttl=63"
+    - rt     ping -c 1 -W 1 -I eth0.20 10.0.20.2
+
+try:
+    "the vlan of each port, the trunk in both": ssh sw1 bridge vlan show
+    "the frames of the trunk, with their tag": sniff sw1 eth0 --dump vlan
+    "a ping from blue to red passes twice on the stick": sniff rt eth0 --dump vlan and icmp

@@ -1,182 +1,156 @@
-=============================
-Instructions for installation
-=============================
-
-This chapter is **way 1**, the bundle: root once at install time, cloonix in
-*/usr/libexec/cloonix/cloonfs*, run as ordinary processes of the user. **Way
-2**, the toy, needs no root at all: the chapter *Cloonix toy*. Neither needs
-a package installed first.
-
-
+=====================
 Installing the bundle
 =====================
 
-::
+.. container:: inshort l1
+
+   **Level 1, discover.** Cloonix for every user of a machine, installed once
+   as root: the package or the bundle, the guest images, the removal. With no
+   root at all: :doc:`cloonix-toy`.
+
+Two forms of the same installation. Afterwards each user runs his own nets,
+as ordinary processes. The host is an x86-64 machine, with *python3*, 3.9 or later, for the command
+line, and linux 5.19 or later for the containers (*uname -r*).
+
+
+By a package
+============
+
+The bundle in the form each manager knows, with its libraries: one package
+serves every release of a distribution::
+
+    debian, ubuntu   sudo apt install ./cloonix___LAST___amd64.deb
+    fedora, rocky    sudo dnf install --nogpgcheck ./cloonix-__LAST__-1.x86_64.rpm
+    opensuse         sudo zypper install --allow-unsigned-rpm ./cloonix-__LAST__-1.x86_64.rpm
+    arch             sudo pacman -U cloonix-__LAST__-1-x86_64.pkg.tar.xz
+    alpine           sudo apk add --allow-untrusted ./cloonix-__LAST__-r0.apk
+
+They are on https://clownix.net/downloads.html, their sha256 in *SHA256SUMS*. Type the line in the directory where the
+browser has put the file. On any other distribution, take the bundle. Then each user types *cloonix try* (*First run*, below).
+
+A debian installed with a password for root gives *sudo* to nobody: *<user> is not in the sudoers file*, or *sudo: command
+not found*. This line, which asks the password of root, gives it to your account; then log out and in again::
+
+    su - -c "apt install -y sudo && usermod -aG sudo $USER"
+
+* The configuration is */etc/cloonix/cloonix.cfg*. An upgrade keeps it as you
+  changed it.
+* The machine makes its own https certificate at the installation.
+* *Cloonix* is in the menu of the desktop: it opens a terminal on *cloonix try*.
+* On Fedora and Rocky, cloonix is tested without SELinux: :doc:`system` has the line, if it refuses something.
+
+
+By the bundle
+=============
+
+.. image:: /svg/install_bundle.svg
+   :align: center
+   :width: 100%
+
+It carries its own libraries and runs on any distribution::
 
     wget https://clownix.net/downloads/cloonix-bundle.tar.gz
     tar xvf cloonix-bundle.tar.gz
     cd cloonix-bundle
     sudo ./install_cloonfs
 
-What *install_cloonfs* does::
+What it writes::
 
-    nets of the installed cloonix running        refused, with the cloonix stop line
-                                                 of each: they would keep the old binaries
-    rm -f /usr/bin/cloonix*                      no name of an older release survives
+    /usr/bin/cloonix                             the client, a link; every other
+                                                 /usr/bin/cloonix* is erased
     /usr/libexec/cloonix/cloonfs                 binaries, libraries, etc/cloonix.cfg
-    /usr/libexec/cloonix/insider_agents          the three agent discs
-    /usr/libexec/cloonix/startup_bin             the nine shell tools the init of the toy uses
-    /usr/bin/cloonix  /usr/bin/cloonix_*.py      the client and its helpers
-    /usr/bin/cloonix_config.py                   a link to cloonfs/etc/cloonix.cfg
-    /usr/share/cloonix/demos                     sticky, shipped demos owned by root
-    /usr/share/cloonix/pcap                      sticky
-    /usr/share/cloonix/cert                      certificate copied from the tarball
-    /var/lib/cloonix                             created, sticky
-    /var/lib/cloonix/bulk                        created, mode 777
-    chmod u+s cloonix-suid-power                 the one setuid binary
+    /usr/libexec/cloonix/insider_agents          the agent given to each guest
+    /usr/share/cloonix/demos                     the demos
+    /usr/share/cloonix/pcap                      the captures of PcapRec
+    /usr/share/cloonix/cert                      the https certificate, made on this machine
+    /var/lib/cloonix/bulk                        the guest images, writable by all
+    /var/lib/cloonix/<net>                       the work directory of a net
 
-The helpers beside the client: *cloonix_files.py* the two panes,
-*cloonix_demo.py* the demo player, *cloonix_atop.py* the ascii topology,
-*cloonix_completion.py* the words a tab offers, *cloonix_config.py* the nets,
-the server's *cloonix.cfg* itself.
+One binary is setuid root, *cloonix-suid-power*. Every account of the machine
+can start a net, and can read the passwords and the key of the certificate:
+the section *On a machine that others reach* of :doc:`safety` closes that, in
+a few minutes.
 
-Every account of the machine can then start a net; the passwords and the
-certificate key are readable by all. What can be closed, and how, is the
-section *Hardening after the install* of the chapter *Safety and attack
-surface*, each step optional. An existing group named *cloonix* is reported
-by the install: that group is the switch of the gate on
-*cloonix-suid-power*.
-
-A reinstall keeps the installed certificate, since a browser refuses a
-second certificate for a host and port it already trusts. To take the one
-of the tarball anyway::
+A second install keeps the *cloonix.cfg* you changed, adds the nets of the
+new one that it has not, and puts the new one beside,
+*/usr/share/cloonix/cloonix.cfg.shipped*. It keeps the certificate
+too, unless that one ends within 30 days. To make a new one::
 
     sudo CLOONIX_REPLACE_CERT=1 ./install_cloonfs
+
+A directory of your demos that has the name of a shipped one is put aside, and
+the installation says where.
+
+An installation, by either form, and the removal of the package are refused while a net
+runs, and say so. One machine has the package or the bundle: the last installed takes the
+place of the other, with the *cloonix.cfg* that it brings. When you have changed yours, copy it
+before.
 
 
 Guest images
 ============
 
-The installation brings no guest. The server takes them from **bulk**::
+The installation brings no guest. *cloonix get* fetches them into
+*/var/lib/cloonix/bulk*, *.qcow2* for a virtual machine, no suffix for a
+container::
 
-    /var/lib/cloonix/bulk/<name>.qcow2       kvm root file-systems
-    /var/lib/cloonix/bulk/<name>.tar.gz      cnt root file-systems, as downloaded
-    /var/lib/cloonix/bulk/<name>/            cnt root file-systems, extracted
+    cloonix get                                   # the list, * for those bulk has
+    cloonix get trixie.qcow2 trixie frr_trixie
 
-A kvm image, a container image, and the image of the frr demos::
+A download that was cut goes on at the next *get*, and the sha256 is checked.
+*--again* fetches an image anew. The size is on the screen while the image comes; when the disk has not the room, four times
+the download for a *.qcow2*, *get* refuses and says how much it wants. A class room or a machine with no internet takes
+them from a copy of the site, with its directories *cnt_bulk*, *kvm_bulk*,
+*cnt_demo_bulk*, *kvm_demo_bulk* and its *SHA256SUMS*::
 
-    mkdir -p /var/lib/cloonix/bulk
-    cd /var/lib/cloonix/bulk
-    wget https://clownix.net/downloads/kvm_bulk/trixie.qcow2.gz
-    gunzip trixie.qcow2.gz
-    wget https://clownix.net/downloads/cnt_bulk/trixie.tar.gz
-    wget https://clownix.net/downloads/cnt_demo_bulk/frr_trixie.tar.gz
+    export CLOONIX_DOWNLOADS=http://192.168.1.10/downloads
+    export CLOONIX_DOWNLOADS=file:///media/key/downloads
 
-https://clownix.net/downloads.html lists every image, in the four
-directories that *vm_create/allbulk.sh* of the source tree fills::
-
-    downloads/cnt_bulk/<image>.tar.gz         the distributions, as containers
-    downloads/kvm_bulk/<image>.qcow2.gz       the distributions, as machines, and the desktops
-    downloads/cnt_demo_bulk/<image>.tar.gz    one container image per subject of the demos
-    downloads/kvm_demo_bulk/<image>.qcow2.gz  the machine images of the demos
-
-*add cnt ... trixie* takes the directory *trixie* of bulk when there is one,
-*trixie.tar.gz* otherwise: the first container that asks extracts it, once,
-into *trixie_targz*, shared by every net and user of the machine; the wait
-is the extraction. The topology names the image *trixie_targz*. That tree is
-mounted read only for each container and stays what *trixie.tar.gz* holds:
-never edit it. A tar.gz image is never persistent: *--persistent* needs the
-directory form, ``tar xvf trixie.tar.gz`` in bulk, or a copy under another
-name, ``cp -a trixie_targz mytrixie``. Whoever unpacked it, sudo or not, a
-container sees the image with its owner's ids translated into those of the
-user who started the net. The chapter on the guest root file-systems has
-the builders.
-
-A guest on an image absent from bulk is refused; the refusal names the
-builder of *vm_create*, in *cnt_kvm/* or *cnt_kvm_demo/*, and the download::
-
-    REFUSED by the cloonix server at 127.0.0.1:45211
-      asked : add cnt c1 eth=1 wg_trixie
-      reason: wg_trixie is not in /var/lib/cloonix/bulk, as a directory or as
-              wg_trixie.tar.gz: build it with cnt_wg_trixie.sh of vm_create,
-              or take wg_trixie.tar.gz from https://clownix.net/downloads.html
-              and put it there, cloonix extracts it
-
-A demo prints that line first and stops.
+A container image is extracted once, by the first *add* that asks for it, into
+*trixie_targz* beside it: that first *add* takes longer. All the nets share
+that tree, read only. To change an image, or have a container that keeps its
+changes: :doc:`rootfs`.
 
 
 First run
 =========
 
-.. image:: /svg/first_net.svg
-   :align: center
-   :width: 100%
-
-Start the server::
-
-    cloonix start nemo
-
-Open the canvas, on this machine or from another one by its address; the
-browser warns once about the self-signed certificate::
-
-    https://127.0.0.1:4444
-    https://<ip>:4444
-
-The page asks for a user and a password, not secret: they are shipped in the
-configuration, where they can be changed::
-
-    https://127.0.0.1:4444      user  nemo      password  nemoclown
-
-    the file, bundle      /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg
-    the file, toy         <toy directory>/rootfs/cloonix/cloonfs/etc/cloonix.cfg
-
-The user is the name of the net, the password its *cloonix_passwd* in that
-file, the net name followed by *clown*: user *nemo*, password *nemoclown*.
-
-Two machines and a ping::
-
-    cloonix cli nemo add kvm kvm1 ram=1000 cpu=2 eth=1 trixie.qcow2
-    cloonix cli nemo add kvm kvm2 ram=1000 cpu=2 eth=1 trixie.qcow2
-    cloonix cli nemo plug kvm1 eth0 lan1
-    cloonix cli nemo plug kvm2 eth0 lan1
-    cloonix cli nemo ssh kvm1 "ip addr add dev eth0 1.1.1.1/24"
-    cloonix cli nemo ssh kvm1 "ip link set dev eth0 up"
-    cloonix cli nemo ssh kvm2 "ip addr add dev eth0 1.1.1.2/24"
-    cloonix cli nemo ssh kvm2 "ip link set dev eth0 up"
-    cloonix cli nemo ssh kvm1 "ping -c 3 1.1.1.2"
-
-These nine lines, run by a program that waits for the guests and prints
-each line, are the demo *cloonix/kvm.py*; *cloonix/cnt.py* is its twin with
-two containers (chapter *The first network*). A guest answers *ssh* a few
-seconds after its creation; a script waits like this::
-
-    while ! cloonix cli nemo ssh kvm1 "echo" 2>/dev/null; do sleep 1; done
-
-Two containers on a second lan:
-
-.. image:: /svg/cnt_kvm_topo.svg
-   :align: center
-   :width: 100%
-
 ::
 
-    cloonix cli nemo add cnt cnt1 eth=1 trixie
-    cloonix cli nemo add cnt cnt2 eth=1 trixie
-    cloonix cli nemo plug cnt1 eth0 lan2
-    cloonix cli nemo plug cnt2 eth0 lan2
+    cloonix try
 
-Erase every object, the server staying, then stop the server::
+It fetches the image of the first machines after a question, starts the net *nemo*, makes a network, tests it and opens the
+canvas, *https://127.0.0.1:4444*, user *nemo*, password *nemoclown*. The browser warns once about the certificate:
+*Advanced*, then *Proceed* or *Accept the Risk and Continue*. This password is public, and the port open on every address of the
+host; on a shared network, change it before (:doc:`configure`). When *nemo* is taken by another account, *try* says which net
+is yours; for more than five accounts at once, the section *Add a net* of :doc:`configure`. The same by hand::
 
-    cloonix cli nemo del all
-    cloonix stop nemo
+    cloonix get trixie
+    cloonix start nemo
+    cloonix cli nemo apply two_sites --test
+
+*cloonix stop nemo* ends the net and erases its network; after a boot no net runs, *cloonix start nemo* starts it, empty. To
+keep a network, before the stop, then to have it again::
+
+    cloonix cli nemo dump lab mine.yml
+    cloonix cli nemo apply mine.yml
+
+*cloonix check* says what the machine lacks for the virtual machines and the wifi, and the command that gives it. A message
+that you do not understand: :doc:`troubleshooting`. Next: :doc:`first-demo`.
 
 
 Erasing cloonix from the host
 =============================
 
-::
+*cloonix list* names the nets that run: *cloonix stop* them first. The package goes by its manager: *sudo apt remove cloonix*, *dnf remove*,
+*zypper remove*, *pacman -R*, *apk del*. The bundle::
 
     sudo rm -rf /usr/libexec/cloonix
     sudo rm -f /usr/bin/cloonix*
     sudo rm -rf /usr/share/cloonix
-    sudo rm -rf /var/lib/cloonix
+
+Then, for both, the images, the work directories of every user, what is left of the demos and of the configuration, and,
+for each user, the list of the exercises done::
+
+    sudo rm -rf /var/lib/cloonix /usr/share/cloonix /etc/cloonix
+    rm -rf ~/.local/state/cloonix

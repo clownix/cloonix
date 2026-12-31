@@ -28,21 +28,30 @@ WHAT IT ASSERTS, WHICH IS MORE THAN "IT EXITED ZERO"
            because that is a different fact from a failure; the
            HOST_MODULES of the demos absent from the host are loaded by
            modprobe through passwordless sudo first, and a demo whose
-           module stays absent is a SKIP with the modprobe that loads it;
-           so is a demo marked NEEDS_ROOT on a net whose server does not
-           run as root
+           module stays absent is a SKIP with the modprobe that loads it.
+           In a toy run (TESTITALL_TOY) a demo on an image of bulk is a
+           SKIP: those of self_rootfs play, the specialised toys'.
+           Every SKIP is also a CLOONIX-SKIP warning of KERR-MARK in the
+           syslog and a line of /tmp/demo_skips.txt, which the runners
+           empty at their start and print at their end
   during   the output is captured whole, and the run is killed at the
            timeout rather than left to hang the batch
   after    exit code, and the demo's own last words when it failed -- every
            demo here ends by naming what did not hold, and that line is
-           worth more than the code
+           worth more than the code; the log of a demo that did not pass
+           is a line of /tmp/demo_fails.txt, which the runners empty at
+           their start and put whole in the syslog at their end
   after    the net is EMPTY. del all, then a wait until dump commands is clear.
            A demo that leaves a container behind poisons the next one, and
            the failure lands on the innocent demo
+  after    the time of each demo against its last pass in its tree
+           (~/.cache/cloonix/demos_<tree>.hist): half as long again, and
+           30 s more, is said SLOWER in the table
   after    the syslog between the start and the end of that demo. Every
-           KERR is counted and the distinct ones are printed, whether the
-           demo passed or not -- a demo that passes while the switch logs
-           errors is the interesting case, and the one nobody would look for
+           KERR is counted, KERR KILL included, and the distinct ones are
+           printed, whether the demo passed or not -- a demo that passes
+           while the switch logs errors is the interesting case, and the
+           one nobody would look for
 
 WHAT IT IS NOT
 
@@ -64,7 +73,9 @@ import syslog
 import threading
 import sys
 import time
-from testitall import sudo, sudo_ok
+
+import points
+from testitall import sudo, sudo_ok, BULK, RECORDER_LINE, recorders_ask
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -99,6 +110,9 @@ ONLY = [w for w in (opt("--only", "") or "").split(",") if w]
 SKIP = [w for w in (opt("--skip", "") or "").split(",") if w]
 TIMEOUT = int(opt("--timeout", "600"))
 LOGS = opt("--logs", "/tmp/demo_log")
+# every SKIP of a launch, listed by top_testitall.sh at its end
+SKIPS_FILE = "/tmp/demo_skips.txt"
+FAILS_FILE = "/tmp/demo_fails.txt"
 # On a failure, how many lines of the demo's own narration to fold into the
 # main output, so the single results file explains it without the side log.
 LOG_TAIL = int(os.environ.get("DEMO_LOG_TAIL", "70"))
@@ -115,6 +129,11 @@ if not TREE:
             TREE = cand
             break
 TREE = os.path.abspath(TREE) if TREE else None
+# the time of each demo against its last pass in its tree: half as long
+# again, and SLOWER_S seconds more, is said SLOWER; a demo passed is kept
+TIMES = os.path.expanduser("~/.cache/cloonix/demos_%s.hist"
+                           % os.path.basename(TREE or "none"))
+SLOWER_S = 30
 
 CLOONIX = ([sys.executable, os.environ["CLOONIX_CLIENT"]]
            if os.environ.get("CLOONIX_CLIENT") else ["cloonix"])
@@ -147,23 +166,21 @@ def net_up(net=None):
     except subprocess.TimeoutExpired:
         return False
 
-# The nets a demo drives beside NET; started here when they do not answer,
-# and the ones started here are killed at the end.
-EXTRA_NETS = {"cloonix/c2c.py": ("fido", "mito")}
+# A demo with OTHER_NETS runs alone; its nets are started here when they do
+# not answer, and the ones started here are stopped at the end.
 # Alone too: kvm-booting demos (disk shared with the other worker's
 # extractions), kvm wifi demos (100 ms beats starve), the two frr
 # spiders (60 routers each) and stp (a real broadcast storm).
-ALONE = set(EXTRA_NETS) | {"cloonix/phy.py", "cloonix/realnet.py",
-                           "cloonix/kvm.py", "freebsd.py", "windows.py",
-                           "cisco.py", "cloonix/kvmwifi.py",
-                           "cloonix/cntkvmwifi.py",
-                           "wifi/kvm_wpa2.py", "wifi/kvm_open.py",
-                           "wifi/kvm_wpa3.py", "wifi/kvm_bridge.py",
-                           "wifi/kvm_roaming.py", "wifi/kvm_mesh.py",
-                           "wifi/cntkvm_home.py", "wifi/cntkvm_enterprise.py",
-                           "wifi/cntkvm_roaming.py", "wifi/cntkvm_monitor.py",
-                           "routing/frrspider.py", "routing/frrspider_bgp.py",
-                           "switching/stp.py"}
+ALONE = {"cloonix/phy.py", "cloonix/realnet.py",
+         "cloonix/kvm.py", "cloonix/kvmwifi.py",
+         "cloonix/cntkvmwifi.py",
+         "wifi/kvm_wpa2.py", "wifi/kvm_open.py",
+         "wifi/kvm_wpa3.py", "wifi/kvm_bridge.py",
+         "wifi/kvm_roaming.py", "wifi/kvm_mesh.py",
+         "wifi/cntkvm_home.py", "wifi/cntkvm_enterprise.py",
+         "wifi/cntkvm_roaming.py", "wifi/cntkvm_monitor.py",
+         "routing/frrspider.py", "routing/frrspider_bgp.py",
+         "switching/stp.py", "security/ebpf.py"}
 g_started_nets = []
 
 def stale_server(net):
@@ -184,9 +201,9 @@ def stale_server(net):
             return True
     return False
 
-def nets_for(name):
-    """The extra nets of a demo up, or the reason they are not."""
-    for net in EXTRA_NETS.get(name, ()):
+def nets_for(path):
+    """The OTHER_NETS of a demo up, or the reason they are not."""
+    for net in strings_of(path, "OTHER_NETS"):
         if net_up(net) and stale_server(net):
             print("  %s runs the binaries of an earlier install: restarted"
                   % net)
@@ -194,14 +211,14 @@ def nets_for(name):
                            text=True, timeout=60, stdin=subprocess.DEVNULL)
             end = time.time() + 40
             while time.time() < end and net_up(net):
-                time.sleep(1)
+                time.sleep(0.2)
         if net_up(net):
             continue
         subprocess.run(CLOONIX + ["start", net], capture_output=True,
                        text=True, timeout=60, stdin=subprocess.DEVNULL)
         end = time.time() + 30
         while time.time() < end and not net_up(net):
-            time.sleep(1)
+            time.sleep(0.2)
         if not net_up(net):
             return "the net %s would not start" % net
         g_started_nets.append(net)
@@ -238,9 +255,9 @@ def clean_net(timeout=90, net=None):
         if left is None:
             return False, "the net stopped answering while being cleared"
         if not left:
-            time.sleep(2)
+            time.sleep(0.5)
             return True, ""
-        time.sleep(2)
+        time.sleep(0.2)
     return False, "still holding %d object(s) after del all" % len(left or [])
 
 # the demos
@@ -249,17 +266,20 @@ def clean_net(timeout=90, net=None):
 LONG = ("routing/frrmix.py", "routing/frrspider.py",
         "routing/frrspider_bgp.py", "wifi/cnt_wpa2.py", "wifi/cnt_roaming.py",
         "watching/perf.py",
-        "cloonix/phy.py", "cloonix/realnet.py", "freebsd.py", "windows.py",
-        "cisco.py")
+        "cloonix/phy.py", "cloonix/realnet.py")
 
 def demos():
     """Every runnable demo, as (name, path, images it names)."""
     out = []
     for dirpath, dirnames, files in os.walk(TREE):
-        # lib/ holds what the demos share, audio/ the narration of a toy: not demos
+        # lib/ holds what the demos share, audio/ the narration of a toy, a
+        # python package (ovs_demo/osken_book) what a demo copies into a
+        # guest: not demos
         dirnames[:] = [d for d in dirnames
                        if not d.startswith(".") and d != "__pycache__" and
-                       not (dirpath == TREE and d in ("lib", "audio"))]
+                       not (dirpath == TREE and d in ("lib", "audio")) and
+                       not os.path.isfile(os.path.join(dirpath, d,
+                                                       "__init__.py"))]
         rel = os.path.relpath(dirpath, TREE)
         if rel != "." and len(rel.split(os.sep)) > 2:
             continue
@@ -289,23 +309,37 @@ def images_of(path):
     for m in re.finditer(r"^[A-Z_]*_ROOTFS\s*=\s*[\"']([^\"']+)[\"']",
                          text, re.M):
         needed.append(m.group(1))
+    # need_image("...") of a demo written out, one image it needs
+    needed += re.findall(r"\bneed_image\(\s*[\"']([^\"']+)[\"']\s*\)", text)
     return (list(dict.fromkeys(choices)), list(dict.fromkeys(needed)))
 
-def modules_of(path):
-    """The kernel modules the host must have loaded, HOST_MODULES of the
-    demo, read out of its source without running it."""
+def strings_of(path, const):
+    """The strings of a tuple constant of a demo, HOST_MODULES or
+    OTHER_NETS, read out of its source without running it."""
     try:
         with open(path) as f:
             text = f.read()
     except OSError:
         return []
-    m = re.search(r"^HOST_MODULES\s*=\s*\((.*?)\)", text, re.S | re.M)
+    m = re.search(r"^%s\s*=\s*\((.*?)\)" % const, text, re.S | re.M)
     return re.findall(r"[\"']([^\"']+)[\"']", m.group(1)) if m else []
 
+def modules_of(path):
+    """The kernel modules the host must have loaded."""
+    return strings_of(path, "HOST_MODULES")
+
 def host_has_module(mod):
-    """Loaded on the host: /sys/module/<name>, underscores for dashes."""
-    return any(os.path.isdir("/sys/module/" + n)
-               for n in (mod, mod.replace("-", "_")))
+    """Loaded on the host, or built in its kernel: mod is a HOST_MODULES
+    entry, its name first, underscores for dashes."""
+    name = mod.split()[0].replace("-", "_")
+    if os.path.isdir("/sys/module/" + name):
+        return True
+    try:
+        with open("/lib/modules/%s/modules.builtin" % os.uname().release) as f:
+            return any(os.path.basename(l.strip()).replace("-", "_") ==
+                       name + ".ko" for l in f)
+    except OSError:
+        return False
 
 def load_host_modules(found):
     """The HOST_MODULES of the demos to run that the host lacks, loaded by
@@ -319,12 +353,12 @@ def load_host_modules(found):
         print("  not loaded, no passwordless sudo: %s, their demos skipped"
               % " ".join(mods))
         return
-    r = sudo("modprobe", "-a", *mods)
-    left = [m for m in mods if not host_has_module(m)]
-    if left:
-        print("  still not loaded: %s, their demos skipped (%s)"
-              % (" ".join(left), (r.stderr or r.stdout).strip()
-                 or "modprobe exit %d" % r.returncode))
+    for m in mods:
+        r = sudo("modprobe", *m.split())
+        if not host_has_module(m):
+            print("  still not loaded: %s, its demos skipped (%s)"
+                  % (m, (r.stderr or r.stdout).strip()
+                     or "modprobe exit %d" % r.returncode))
 
 def plays_the_packages(path):
     """all.py: PLAYS_THE_PACKAGES = True, every other demo in a row."""
@@ -335,32 +369,6 @@ def plays_the_packages(path):
     except OSError:
         return False
 
-def needs_root(path):
-    """NEEDS_ROOT = True in the demo source: it works on a root net only."""
-    try:
-        with open(path) as f:
-            return re.search(r"^NEEDS_ROOT\s*=\s*True\b", f.read(), re.M) is not None
-    except OSError:
-        return False
-
-def net_runs_as_root(net):
-    """The uid of cloonix-main-server <config> <net>, read in /proc."""
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
-        try:
-            with open("/proc/%s/cmdline" % pid, "rb") as f:
-                argv = f.read().split(b"\0")
-            if (len(argv) > 2 and os.path.basename(argv[0]) ==
-                    b"cloonix-main-server" and argv[2].decode() == net):
-                with open("/proc/%s/status" % pid) as f:
-                    uid = re.search(r"^Uid:\s+(\d+)", f.read(), re.M)
-                return uid is not None and uid.group(1) == "0"
-        except OSError:
-            continue
-    return False
-
-BULK = "/var/lib/cloonix/bulk"
 
 # Not the toy's: toy_targz/toy_drop, the demos the toy leaves out.
 def toy_drop():
@@ -371,13 +379,15 @@ def toy_drop():
                          if l.strip() and not l.startswith("#"))
     except OSError:
         return ()
-# c2c.py needs a third net, fido, which the toy runs do not start.
+# c2c.py needs its OTHER_NETS, which the toy runs do not start.
 TOY_NO = toy_drop() + ("cloonix/c2c.py",)
 # Nor with a single uid mapping (TESTITALL_TOY_SINGLE_IDMAP): setgroups is
 # denied, daemons that drop privileges die.
 TOY_SINGLE_NO = ("address/dns.py", "address/dhcp.py", "services/smtp.py",
                  "services/mqtt.py", "services/proxy.py",
-                 "services/asterisk.py", "cloonix/nginx.py")
+                 "services/asterisk.py", "cloonix/nginx.py",
+                 "housekeeping_demo/lldp_map.py",
+                 "housekeeping_demo/lldp_moved.py")
 
 
 def wanted(name):
@@ -391,17 +401,7 @@ def wanted(name):
     if os.environ.get("TESTITALL_TOY_SINGLE_IDMAP") and name in TOY_SINGLE_NO:
         return False, ("toy: single uid mapping, setgroups denied, its daemon "
                        "cannot drop privileges (see TOY_SINGLE_NO)")
-    # cloonix never loads a module (RHEL has none): cnt radios need it loaded
-    # (sub_cntwifi.py does), kvm radios nothing on the host.
-    if (name in ("cloonix/cntwifi.py", "cloonix/cntkvmwifi.py") or
-            name.startswith("wifi/cnt")) and not hwsim_loaded():
-        return False, ("mac80211_hwsim is not loaded: "
-                       "sudo modprobe mac80211_hwsim radios=0")
     return True, ""
-
-
-def hwsim_loaded():
-    return os.path.isdir("/sys/module/mac80211_hwsim")
 
 IMAGE_OK = {}
 
@@ -424,6 +424,15 @@ def image_probe(image, net):
     if image.endswith(".qcow2"):
         IMAGE_OK[image] = os.path.exists(os.path.join(BULK, image))
         return IMAGE_OK[image]
+    # Absent from bulk: known without an add the server would refuse in a
+    # KERR.
+    r = cli("dump", "images", timeout=60, net=net)
+    names = set(ln.split()[1] for ln in r.stdout.splitlines()
+                if len(ln.split()) >= 2)
+    if (r.returncode == 0) and (image not in names) and \
+       ((image + ".tar.gz") not in names):
+        IMAGE_OK[image] = False
+        return False
     # A tar.gz image is extracted by the server at this first add.
     r = cli("add", "cnt", "probe_demotest", "eth=1", image, timeout=300,
             ack=240, net=net)
@@ -436,7 +445,7 @@ def image_probe(image, net):
             if any(" probe_demotest " in (" " + ln + " ") for ln in left):
                 good = True
                 break
-            time.sleep(1)
+            time.sleep(0.2)
     # A refused add made no object: a del then would only be a refusal more
     # in the syslog.
     if r.returncode == 0:
@@ -445,15 +454,16 @@ def image_probe(image, net):
     return good
 
 def builder_for(image):
-    if image == "c8000v.qcow2":
-        return "vm_create/cisco/doitall.sh --all <the cisco iso>"
+    """How to get image: the hint the server gives for a missing one."""
     if image.endswith(".qcow2"):
-        return "vm_create/cnt_kvm/kvm_%s.sh" % image[:-6]
-    for d in ("cnt_kvm_demo", "cnt_kvm"):
-        p = os.path.join(TREE, "..", "vm_create", d, "cnt_%s.sh" % image)
-        if os.path.exists(p):
-            return "vm_create/%s/cnt_%s.sh" % (d, image)
-    return "vm_create/cnt_kvm_demo/cnt_%s.sh (not in this tree)" % image
+        scripts = [(d, "kvm_%s.sh" % image[:-6])
+                   for d in ("cnt_kvm", "cnt_kvm_demo")]
+    else:
+        scripts = [(d, "cnt_%s.sh" % image) for d in ("cnt_kvm_demo", "cnt_kvm")]
+    for d, sh in scripts:
+        if os.path.exists(os.path.join(HERE, "..", "vm_create", d, sh)):
+            return "build it with ./vm_create/%s/%s" % (d, sh)
+    return "build it with ./vm_create/%s/%s (not in this tree)" % scripts[0]
 
 def kerr_source():
     """Where the KERR lines are read: the syslog file, else the journal (a
@@ -498,7 +508,11 @@ def syslog_since(offset):
         return []
     return raw.decode("utf-8", "replace").split("\n")
 
-KERR = re.compile(r"KERR:\s*(.*)$")
+# "KERR: <text>" of KERR, "KERR KILL <text>" of KOUT; the KERR-RUN lines
+# of run_report.py are the run told again, the TRACE lines of a recorder
+# its context: neither is a KERR
+KERR = re.compile(r"KERR(?::\s*| (?=KILL ))(.*)$")
+REPORT = "KERR-RUN:"
 
 def errors_in(lines, net=None):
     """The distinct KERR lines, with how many times each appeared.
@@ -513,7 +527,7 @@ def errors_in(lines, net=None):
     got = {}
     for line in lines:
         m = KERR.search(line)
-        if not m:
+        if not m or REPORT in line or RECORDER_LINE.search(line.encode()):
             continue
         if others and (net not in line) and any(n in line for n in others):
             continue
@@ -523,7 +537,7 @@ def errors_in(lines, net=None):
     return got
 
 def crashes_in(lines):
-    return [ln.strip() for ln in lines if "CRASH " in ln]
+    return [ln.strip() for ln in lines if "CRASH " in ln and REPORT not in ln]
 
 def run_one(name, path, net=None):
     """One demo, start to finish, with everything worth knowing collected."""
@@ -557,25 +571,45 @@ def run_one(name, path, net=None):
             f.write("\n--- stderr ---\n")
             f.write(err)
 
+    if code:
+        recorders_ask()
     logged = syslog_since(mark)
     return {"name": name, "code": code, "took": took, "log": logfile,
             "timed_out": timed_out, "out": out, "err": err,
             "kerr": errors_in(logged, net), "crash": crashes_in(logged)}
 
 def last_words(got):
-    """What the demo said about its own failure.
+    """What the demo said about its own failures.
 
-    Every demo here ends by naming the claim that did not hold and exits
-    non-zero, some with the state of the guests under it. That is the
-    report; the exit code only says there is one.
+    Every demo here names each claim that did not hold, its step and the
+    last commands given (FAILED in, the demo going on, or STOPPED in), lists
+    them at its end and exits non-zero. That is the report, whole from its
+    first note, 400 lines at most; the exit code only says there is one.
     """
     for text in (got["err"], got["out"]):
         lines = [ln.replace("#story# ", "", 1).rstrip()
                  for ln in (text or "").split("\n")
                  if ln.replace("#story#", "", 1).strip()]
+        first = [k for k, ln in enumerate(lines)
+                 if ln.startswith(("FAILED in ", "STOPPED in "))]
+        if first:
+            return lines[first[0]:][:400]
         if lines:
             return lines[-40:]
     return []
+
+def notes(got):
+    """Each failure the demo noted, (its step, the first line of why), a
+    timed out demo's too: the heads FAILED in and STOPPED in of demolib."""
+    lines = (got["err"] or "").split("\n")
+    out = []
+    for k, ln in enumerate(lines):
+        m = re.match(r"(?:FAILED in (.*), the demo goes on|STOPPED in (.*)):$",
+                     ln)
+        if m:
+            why = lines[k + 1].strip() if k + 1 < len(lines) else ""
+            out.append((m.group(1) or m.group(2), why))
+    return out
 
 def tail_story(got, n):
     """The last n non-empty lines of the demo's own output, the #story#
@@ -589,11 +623,42 @@ def tail_story(got, n):
 g_print_lock = threading.Lock()
 
 def phase(name):
-    """A marker in the syslog: every KERR after it belongs to this demo."""
+    """A marker in the syslog: every KERR after it belongs to this demo; a
+    demo marker ends with "on <net>", the demos of two nets running side by
+    side, and kerr_triage.py gives the KERR of that net to that demo."""
     try:
+        syslog.openlog("KERR-MARK")
         syslog.syslog("CLOONIX-PHASE %s" % name)
     except Exception:
         pass
+
+
+def skipped(name, why, say):
+    """A SKIP: printed, a warning in the syslog, a line in SKIPS_FILE, so the
+    end of a long run still shows every demo it did not play."""
+    say("  SKIP  %-32s %s" % (name, why))
+    try:
+        syslog.openlog("KERR-MARK")
+        syslog.syslog(syslog.LOG_WARNING, "CLOONIX-SKIP %s: %s" % (name, why))
+    except Exception:
+        pass
+    try:
+        with open(SKIPS_FILE, "a") as f:
+            f.write("%-32s %s\n" % (name, why))
+    except OSError as e:
+        say("        (%s not written: %s)" % (SKIPS_FILE, e))
+    return {"name": name, "verdict": "SKIP", "took": 0.0, "kerr": {},
+            "crash": [], "why": why}
+
+
+def listed_fail(got, say):
+    """The log of a demo that did not pass, a line in FAILS_FILE: the
+    runners put it whole in the syslog at their end."""
+    try:
+        with open(FAILS_FILE, "a") as f:
+            f.write("%s\n" % got["log"])
+    except OSError as e:
+        say("        (%s not written: %s)" % (FAILS_FILE, e))
 
 
 def run_demo(name, path, images, net, say):
@@ -601,38 +666,35 @@ def run_demo(name, path, images, net, say):
     want, why = wanted(name)
     if not want:
         if "guest disk" in why or why.startswith("toy:"):
-            say("  SKIP  %-32s %s" % (name, why))
-            return {"name": name, "verdict": "SKIP", "took": 0.0,
-                    "kerr": {}, "crash": [], "why": why}
+            return skipped(name, why, say)
         return None
     choices, needed = images
+    if os.environ.get("TESTITALL_TOY"):
+        bulk = [i for i in needed if i != "self_rootfs"]
+        if choices and "self_rootfs" not in choices:
+            bulk = choices[:1] + bulk
+        if bulk:
+            return skipped(name, "a toy run takes no image of bulk: %s"
+                           % bulk[0], say)
     missing = [i for i in needed if not image_works(i, net)]
     if choices and not any(image_works(i, net) for i in choices):
         missing = choices[:1] + missing
     if missing:
-        say("  SKIP  %-32s no image: %s" % (name, missing[0]))
-        say("        build it:  ./%s" % builder_for(missing[0]))
-        return {"name": name, "verdict": "SKIP", "took": 0.0, "kerr": {},
-                "crash": [], "why": "no %s" % missing[0]}
+        return skipped(name, "no image: %s, %s"
+                       % (missing[0], builder_for(missing[0])), say)
     unloaded = [m for m in modules_of(path) if not host_has_module(m)]
     if unloaded:
-        say("  SKIP  %-32s host module not loaded: %s"
-            % (name, " ".join(unloaded)))
+        got = skipped(name, "host module not loaded: %s"
+                      % " ".join(unloaded), say)
         say("        load it:")
-        say("sudo modprobe %s" % " ".join(unloaded) if len(unloaded) == 1
-            else "sudo modprobe -a %s" % " ".join(unloaded))
-        return {"name": name, "verdict": "SKIP", "took": 0.0, "kerr": {},
-                "crash": [], "why": "module %s" % unloaded[0]}
+        for m in unloaded:
+            say("sudo modprobe %s" % m)
+        return got
     if plays_the_packages(path):
-        say("  SKIP  %-32s plays the others, each tested on its own" % name)
-        return {"name": name, "verdict": "SKIP", "took": 0.0, "kerr": {},
-                "crash": [], "why": "plays the others"}
-    if needs_root(path) and not net_runs_as_root(net):
-        say("  SKIP  %-32s needs a net run as root, %s is not" % (name, net))
-        return {"name": name, "verdict": "SKIP", "took": 0.0, "kerr": {},
-                "crash": [], "why": "net not root"}
-    phase("demo %s" % name)
-    why = nets_for(name)
+        return skipped(name, "plays the others, each tested on its own", say)
+    phase("demo %s on %s" % (name, net))
+    points.check(name, net)
+    why = nets_for(path)
     if why:
         say("  FAIL  %-32s %s" % (name, why))
         return {"name": name, "verdict": "FAIL", "took": 0.0, "kerr": {},
@@ -649,8 +711,13 @@ def run_demo(name, path, images, net, say):
     else:
         say("  %-5s %-32s %5.0fs on %s" % (verdict, name, got["took"], net))
     if verdict != "PASS":
+        # one line a failure, for the summary of the run
+        for where, why in notes(got):
+            say("  NOTE  %-32s %s: %s" % (name, where[:60], why[:160]))
         for line in last_words(got):
-            say("        %s" % line[:100])
+            # a command at the start of its line, to be pasted
+            say(line[:300] if line.startswith("cloonix ") else
+                "        %s" % line[:200])
         say("        full output: %s" % got["log"])
         say("        --- last %d lines of its own log ---" % LOG_TAIL)
         for line in tail_story(got, LOG_TAIL):
@@ -670,19 +737,23 @@ def run_demo(name, path, images, net, say):
         say("        with  cloonix cli %s del all  before the next" % net)
         got["verdict"] = verdict
         got["keep"] = True
+        listed_fail(got, say)
         return got
     cleared, why = clean_net(net=net)
     if not cleared:
         say("        the net would not clear after it: %s" % why)
         verdict = verdict if verdict != "PASS" else "DIRTY"
     got["verdict"] = verdict
+    if verdict != "PASS":
+        listed_fail(got, say)
     return got
 
 def run_all(found):
     """Every demo once, the nets of NETS each taking the next one; the
     ALONE ones after all that, on the first net."""
-    shared = [d for d in found if d[0] not in ALONE]
-    alone = [d for d in found if d[0] in ALONE]
+    alone = [d for d in found
+             if d[0] in ALONE or strings_of(d[1], "OTHER_NETS")]
+    shared = [d for d in found if d not in alone]
     results = []
     lock = threading.Lock()
     stop = []
@@ -715,7 +786,9 @@ def run_all(found):
                 if got.get("keep"):
                     break
         return results
-    threads = [threading.Thread(target=worker, args=(net,)) for net in NETS]
+    # daemons: a ctrl-c ends the run, the workers do not pick another demo
+    threads = [threading.Thread(target=worker, args=(net,), daemon=True)
+               for net in NETS]
     for t in threads:
         t.start()
     for t in threads:
@@ -764,7 +837,7 @@ def main():
         if not net_up(net):
             sys.exit("no answer from a cloonix net called %r.\n"
                      "  A demo drives a net that is already running:\n"
-                     "    cloonix start %s" % (net, net))
+                     "cloonix start %s" % (net, net))
         ok, why = clean_net(net=net)
         if not ok:
             sys.exit("the net %s was not empty at the start and would not "
@@ -780,19 +853,23 @@ def main():
             print("=== round %d of %d ===" % (rnd + 1, REPEAT))
         results += run_all(found)
 
+    before = times_before()
     print()
     print("  %-34s %-8s %7s %8s" % ("demo", "verdict", "seconds", "kerr"))
     print("  " + "-" * 62)
     for got in results:
-        print("  %-34s %-8s %7.0f %8d"
+        print("  %-34s %-8s %7.0f %8d%s"
               % (got["name"], got["verdict"], got["took"],
-                 sum(got.get("kerr", {}).values())))
+                 sum(got.get("kerr", {}).values()), slower(got, before)))
+    times_keep(before, results)
 
     tally = {}
     for got in results:
         tally[got["verdict"]] = tally.get(got["verdict"], 0) + 1
     print()
-    print("  " + "   ".join("%s %d" % (k, v) for k, v in sorted(tally.items())))
+    # named, so that the summary of a run does not take it for a failure
+    print("  verdicts: " + "   ".join("%s %d" % (k, v)
+                                     for k, v in sorted(tally.items())))
 
     noisy = [g for g in results if g.get("kerr")]
     if noisy:
@@ -813,11 +890,46 @@ def main():
         print("  the logs of every run are in %s" % LOGS)
     return 1 if bad else 0
 
+def times_before():
+    before = {}
+    try:
+        with open(TIMES) as f:
+            for line in f:
+                secs, _, name = line.rstrip("\n").partition(" ")
+                if name:
+                    before[name] = float(secs)
+    except (OSError, ValueError):
+        pass
+    return before
+
+def times_keep(before, results):
+    now = dict(before)
+    for got in results:
+        if got["verdict"] == "PASS":
+            now[got["name"]] = got["took"]
+    try:
+        os.makedirs(os.path.dirname(TIMES), exist_ok=True)
+        with open(TIMES + ".new", "w") as f:
+            for name in sorted(now):
+                f.write("%.0f %s\n" % (now[name], name))
+        os.replace(TIMES + ".new", TIMES)
+    except OSError as e:
+        print("  WARNING the demo times not kept in %s: %s" % (TIMES, e))
+
+def slower(got, before):
+    was = before.get(got["name"])
+    if was is None or got["verdict"] != "PASS" or \
+            got["took"] <= was * 1.5 or got["took"] - was < SLOWER_S:
+        return ""
+    return "  SLOWER, %.0fs when it last passed" % was
+
 if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
         print()
-        print("stopped. The net may still be holding what the last demo made:")
-        print("cloonix cli %s del all" % NET)
+        print("stopped. The nets may still be holding what the last demos "
+              "made:")
+        for net in NETS:
+            print("cloonix cli %s del all" % net)
         sys.exit(130)

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -6,10 +6,8 @@
 #include <sys/un.h>
 #include <sys/types.h>
 #include <sys/stat.h>
-#include <dirent.h>
-#include <signal.h>
+#include <sys/socket.h>
 #include <errno.h>
-#include <fcntl.h>
 
 #include "io_clownix.h"
 #include "rpc_clownix.h"
@@ -17,17 +15,9 @@
 #include "llid_traffic.h"
 #include "rx_pktbuf.h"
 #include "llid_backdoor.h"
-#include "dispach.h"
 #include "doorways.h"
 #include "kvmwifi.h"
-
-/* BACKDOOR_TRACE: the per-container backdoor chatter, OFF. */
-#define BACKDOOR_TRACE 0
-#if BACKDOOR_TRACE
-#define BACKDOOR_DBG(format, a...) KERR(format, ## a)
-#else
-#define BACKDOOR_DBG(format, a...) do { } while (0)
-#endif
+#include "kvmbt.h"
 
 enum
 {
@@ -42,212 +32,55 @@ enum
    only of a guest still known this long after it. */
 #define BACKDOOR_CLOSE_GRACE_MS 10000
 
-int sock_nonblock_client_unix(char *pname);
 static void action_bvm_connect_backdoor(t_backdoor_vm *bvm);
-static void timer_bvm_connect_backdoor(void *data);
-static int working_backdoor_llid(t_backdoor_vm *bvm);
 static t_backdoor_vm *g_llid_backdoor[CLOWNIX_MAX_CHANNELS];
-static t_backdoor_vm *head_bvm;
-static int nb_backdoor;
+static t_backdoor_vm *g_head;
 
-static void llid_backdoor_low_tx(int llid, int len, char *buf)
+t_backdoor_vm *llid_backdoor_get_first(void)
 {
-  t_backdoor_vm *bvm = g_llid_backdoor[llid];
-  if (bvm)
-    {
-    if (msg_exist_channel(llid))
-      watch_tx(llid, len, buf);
-    }
-  else
-    KERR("ERROR %d", llid);
+  return g_head;
 }
 
-static t_backdoor_vm *vm_get_with_name(char *name)
+t_backdoor_vm *llid_backdoor_get_bvm(char *name)
 {
-  t_backdoor_vm *bvm = head_bvm;
+  t_backdoor_vm *bvm = g_head;
   while (bvm && (strcmp(bvm->name, name)))
     bvm = bvm->next;
   return bvm;
 }
 
-static t_backdoor_vm *vm_get_with_backdoor_llid(int llid)
+static int linked(t_backdoor_vm *bvm)
 {
-  t_backdoor_vm *bvm = g_llid_backdoor[llid];
-  return bvm;
+  return (bvm->backdoor_llid && msg_exist_channel(bvm->backdoor_llid));
 }
 
-static t_backdoor_vm *check_llid_name(int llid, char *name, const char *fct)
+void llid_backdoor_tx(t_backdoor_vm *bvm, int dido_llid, int type, int val,
+                      const void *data, int len)
 {
-  t_backdoor_vm *bvm = vm_get_with_backdoor_llid(llid);
-  if (bvm)
-    {
-    if (bvm->backdoor_llid != llid)
-      KOUT("ERROR");
-    if (strcmp(bvm->name, name))
-      KOUT("ERROR %s %s %s", bvm->name, name, fct);
-    }
-  return bvm;
-}
-
-static void local_backdoor_tx(t_backdoor_vm *bvm, int dido_llid,
-                              int len, int type, int val, char  *buf)
-{
+  static char buf[MAX_A2D_LEN];
   char *payload;
-  int llid, headsize = sock_header_get_size();
-  if (len > MAX_A2D_LEN - headsize)
-    KOUT("ERROR %d", len);
-  if (bvm->cloonix_up_and_running)
-    {
-    sock_header_set_info(buf, dido_llid, 0, 0, type, val, len, &payload);
-    if (payload != buf + headsize)
-      KOUT("ERROR %p %p", payload, buf);
-    llid = bvm->backdoor_llid;
-    llid_backdoor_low_tx(llid, len + headsize, buf);
-    }
-  else
-    KERR("ERROR %d %s", dido_llid, bvm->name);
+  int head = sock_header_get_size();
+  if (len > MAX_A2D_LEN - head)
+    KOUT("ERROR %s: %d bytes for its agent, %d at most", bvm->name, len,
+         MAX_A2D_LEN - head);
+  if ((!bvm->cloonix_up_and_running) || (!linked(bvm)))
+    return;
+  sock_header_set_info(buf, dido_llid, 0, 0, type, val, len, &payload);
+  memcpy(payload, data, len);
+  watch_tx(bvm->backdoor_llid, head + len, buf);
 }
 
-void llid_backdoor_tx_bvm(t_backdoor_vm *bvm, int len, int type, int val,
-                          char *buf)
+void llid_backdoor_tx_gps_to_agent(char *name, char *txt)
 {
-  if (bvm->cloonix_up_and_running && working_backdoor_llid(bvm))
-    local_backdoor_tx(bvm, 0, len, type, val, buf);
+  t_backdoor_vm *bvm = llid_backdoor_get_bvm(name);
+  if (bvm && txt[0])
+    llid_backdoor_tx(bvm, 0, header_type_ctrl, header_val_gps, txt,
+                     strlen(txt) + 1);
 }
 
-t_backdoor_vm *llid_backdoor_get_bvm(char *name)
+static void tell_switch(t_backdoor_vm *bvm, char *evt)
 {
-  return vm_get_with_name(name);
-}
-
-t_backdoor_vm *llid_backdoor_get_first(void)
-{
-  return head_bvm;
-}
-
-void llid_backdoor_tx(char *name, int llid_backdoor, int dido_llid,
-                      int len, int type, int val, char  *buf)
-{
-  t_backdoor_vm *bvm;
-  char *payload;
-  int  headsize = sock_header_get_size();
-  if (len > MAX_A2D_LEN - headsize)
-    KOUT("ERROR %d", len);
-  bvm = check_llid_name(llid_backdoor, name, __FUNCTION__);
-  if (bvm) 
-    {
-    if (bvm->cloonix_up_and_running)
-      {
-      sock_header_set_info(buf, dido_llid, 0, 0, type, val, len, &payload);
-      if (payload != buf + headsize)
-        KOUT("ERROR %p %p", payload, buf);
-      if (llid_backdoor != bvm->backdoor_llid)
-        KOUT("ERROR  ");
-      llid_backdoor_low_tx(llid_backdoor, len + headsize, buf);
-      }
-    }
-}
-
-void llid_backdoor_tx_reboot_to_agent(char *name)
-{
-  char buf[MAX_A2D_LEN];
-  int  headsize = sock_header_get_size();
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if ((bvm) && (bvm->cloonix_up_and_running))
-    {
-    bvm->reboot_id += 1;
-    snprintf(buf+headsize, MAX_A2D_LEN-headsize-1, LABOOT, bvm->reboot_id);
-    local_backdoor_tx(bvm, 0, strlen(buf+headsize) + 1,
-                      header_type_ctrl, header_val_reboot, buf);
-    }
-}
-
-void llid_backdoor_tx_clip_set_to_agent(char *name, char *txt)
-{
-  char buf[MAX_A2D_LEN];
-  int  headsize = sock_header_get_size();
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if ((bvm) && (bvm->cloonix_up_and_running) && (txt) && (txt[0]))
-    {
-    snprintf(buf+headsize, MAX_A2D_LEN-headsize-1, "%s", txt);
-    local_backdoor_tx(bvm, 0, strlen(buf+headsize) + 1,
-                      header_type_ctrl, header_val_clip_set, buf);
-    }
-}
-
-void llid_backdoor_tx_clip_get_to_agent(char *name)
-{
-  char buf[MAX_A2D_LEN];
-  int  headsize = sock_header_get_size();
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if ((bvm) && (bvm->cloonix_up_and_running))
-    {
-    snprintf(buf+headsize, MAX_A2D_LEN-headsize-1, "%s", CLIPBOARD_GET);
-    local_backdoor_tx(bvm, 0, strlen(buf+headsize) + 1,
-                      header_type_ctrl, header_val_clip_get, buf);
-    }
-}
-
-void llid_backdoor_tx_halt_to_agent(char *name)
-{
-  char buf[MAX_A2D_LEN];
-  int  headsize = sock_header_get_size();
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if ((bvm) && (bvm->cloonix_up_and_running))
-    {
-    bvm->halt_id += 1;
-    snprintf(buf+headsize, MAX_A2D_LEN-headsize-1, LAHALT, bvm->halt_id);
-    local_backdoor_tx(bvm, 0, strlen(buf+headsize) + 1,
-                      header_type_ctrl, header_val_halt, buf);
-    }
-}
-
-static t_llid_dido *bvm_traf_find_llid(t_backdoor_vm *bvm, int dido_llid)
-{
-  t_llid_dido *cur;
-  cur = bvm->llid_dido_traf;
-  while (cur)
-    {
-    if (dido_llid == cur->dido_llid)
-      break;
-    cur = cur->next;
-    }
-  return cur;
-}
-
-static void bvm_traf_add_llid(t_backdoor_vm *bvm, int dido_llid)
-{
-  t_llid_dido *cur;
-  cur = (t_llid_dido *) clownix_malloc(sizeof(t_llid_dido), 9);
-  memset(cur, 0, sizeof(t_llid_dido));
-  cur->dido_llid = dido_llid;
-  if (bvm->llid_dido_traf)
-    bvm->llid_dido_traf->prev = cur;
-  cur->next = bvm->llid_dido_traf;
-  bvm->llid_dido_traf = cur;
-}
-
-static void bvm_traf_del_llid(t_backdoor_vm *bvm, t_llid_dido *cur)
-{
-  if (cur->prev)
-    cur->prev->next = cur->next;
-  if (cur->next)
-    cur->next->prev = cur->prev;
-  if (cur == bvm->llid_dido_traf)
-    bvm->llid_dido_traf = cur->next;
-  clownix_free(cur, __FUNCTION__);
-}
-
-static void llid_setup(t_backdoor_vm *bvm, int llid, int fd)
-{
-  if (g_llid_backdoor[llid])
-    KOUT("ERROR  ");
-  if (bvm->backdoor_llid)
-    KOUT("ERROR  ");
-  bvm->backdoor_llid = llid;
-  bvm->backdoor_fd   = fd;
-  bvm->closed_ms = 0;
-  g_llid_backdoor[llid] = bvm;
+  doors_send_event(get_doorways_llid(), 0, bvm->name, evt);
 }
 
 static void backdoor_closed(t_backdoor_vm *bvm, char *how)
@@ -259,28 +92,16 @@ static void backdoor_closed(t_backdoor_vm *bvm, char *how)
     }
 }
 
-static void llid_dido_traf_end_all(t_backdoor_vm *bvm)
+/* its sessions first, their agent told while it can be */
+static void link_end(t_backdoor_vm *bvm)
 {
-  t_llid_dido *cur, *next;
-  cur = bvm->llid_dido_traf;
-  while(cur)
-    {
-    next = cur->next;
-    llid_traf_delete(cur->dido_llid);
-    cur = next;
-    }
-}
-
-static void llid_unsetup(t_backdoor_vm *bvm)
-{
-  if (g_llid_backdoor[bvm->backdoor_llid] != bvm)
-    KOUT("ERROR  %p %p", g_llid_backdoor[bvm->backdoor_llid], bvm);
-  llid_dido_traf_end_all(bvm);
+  llid_traf_end_of(bvm);
+  if (!bvm->backdoor_llid)
+    return;
   if (msg_exist_channel(bvm->backdoor_llid))
     msg_delete_channel(bvm->backdoor_llid);
   g_llid_backdoor[bvm->backdoor_llid] = NULL;
   bvm->backdoor_llid = 0;
-  bvm->backdoor_fd = 0;
 }
 
 /* A KERR line of the agent, for the syslog of the net: control bytes
@@ -303,549 +124,381 @@ static void guest_kerr(t_backdoor_vm *bvm, int len, char *payload)
     evt[n + i++] = '-';
   evt[n + i] = 0;
   strncat(evt, note, sizeof(evt) - strlen(evt) - 1);
-  doors_send_event(get_doorways_llid(), 0, bvm->name, evt);
+  tell_switch(bvm, evt);
 }
 
-static void rx_from_agent_conclusion_zero_llid(t_backdoor_vm *bvm, 
-                                               int type, int val, 
-                                               int paylen, char *payload)
+/* cs between two looks at the agent of a container just started; one is born
+   in 20 ms: tried at each beat first */
+#define QUICK_BEAT 5
+#define QUICK_MS 10000
+#define BORN_MS 500
+
+static int quick(t_backdoor_vm *bvm)
 {
-  int val_id;
-  if (type == header_type_ctrl) 
+  return ((bvm->quick_ms) && (bvm->ping_status != ping_ok) &&
+          (cloonix_get_msec() - bvm->quick_ms < QUICK_MS));
+}
+
+/* one just born, late on a loaded host, answers a ping before the last */
+static void rx_ping(t_backdoor_vm *bvm, char *payload)
+{
+  int id;
+  if (sscanf(payload, LAPING, &id) != 1)
+    KERR("ERROR %s: a ping answer it cannot read: %.100s", bvm->name,
+         payload);
+  else if ((id == bvm->ping_id) || quick(bvm))
     {
-    switch (val)
+    if (bvm->ping_status != ping_ok)
       {
-      case header_val_ping:
-        if (sscanf(payload, LAPING, &val_id) == 1)
-          {
-          if (val_id == bvm->ping_id)
-            {
-            if (bvm->ping_status != ping_ok)
-              {
-              bvm->ping_status = ping_ok;
-              KTRC("%s: the agent answered ping %d, it is alive",
-                   bvm->name, val_id);
-              doors_send_event(get_doorways_llid(), 0, bvm->name, PING_OK);
-              }
-            bvm->ping_agent_rx += 1;
-            kvmwifi_agent_alive(bvm);
-            }
-          }
-        else
-          KERR("ERROR %s", payload);
-        break;
-
-      case header_val_clip_txt:
-        {
-        char evt[MAX_A2D_LEN];
-        snprintf(evt, sizeof(evt)-1, "%s %s", CLIPBOARD_TXT, payload);
-        doors_send_event(get_doorways_llid(), 0, bvm->name, evt);
-        }
-        break;
-
-      default:
-        KERR("ERROR %d", val);
-        break;
+      bvm->ping_status = ping_ok;
+      bvm->ko_rounds = 0;
+      KTRC("%s: the agent answered ping %d, it is alive", bvm->name, id);
+      tell_switch(bvm, PING_OK);
       }
+    kvmwifi_agent_alive(bvm);
+    kvmbt_agent_alive(bvm);
     }
-  else if (type == header_type_wifi_ctrl)
-    kvmwifi_rx_ctrl(bvm, val, paylen, payload);
-  else if (type == header_type_wifi_frame)
-    kvmwifi_rx_frame(bvm, paylen, payload);
-  else if (type == header_type_kerr)
-    guest_kerr(bvm, paylen, payload);
-  else
-    KERR("ERROR %s sent a frame of type %d that nothing handles", bvm->name, type);
 }
 
-static void rx_from_agent_conclusion(t_backdoor_vm *bvm, 
-                                     int type, int val, int dido_llid,
-                                     int vwifi_base, int vwifi_cid,
-                                     int paylen, char *payload)
+static void rx_ctrl(t_backdoor_vm *bvm, int val, char *payload)
 {
-  bvm->ping_agent_rx += 1;
-
-  if ((dido_llid == 0) && (vwifi_cid == 0))
-    rx_from_agent_conclusion_zero_llid(bvm, type, val, paylen, payload);
-  else if (type == header_type_ctrl) 
+  char evt[512];
+  if (val == header_val_ping)
+    rx_ping(bvm, payload);
+  else if (val == header_val_gps_from)
     {
-    KERR("ERROR %d", val);
+    snprintf(evt, sizeof(evt), "%s%.400s", GPS_FROM, payload);
+    tell_switch(bvm, evt);
     }
   else
-    {
-    llid_traf_tx_to_client(bvm->name, dido_llid, paylen, type, val, payload); 
-    }
+    KERR("ERROR %s: a message of its agent of val %d unknown, dropped",
+         bvm->name, val);
 }
 
 static void backdoor_frame(void *ctx, t_rx_pktbuf *rp)
 {
   t_backdoor_vm *bvm = (t_backdoor_vm *) ctx;
-  rx_from_agent_conclusion(bvm, rp->type, rp->val, rp->dido_llid,
-                           rp->vwifi_base, rp->vwifi_cid,
-                           rp->paylen, rp->payload);
+  int type = rp->type, val = rp->val, len = rp->paylen;
+  char *payload = rp->payload;
+  bvm->ping_agent_rx += 1;
+  if (rp->dido_llid || rp->vwifi_cid)
+    {
+    if (type == header_type_ctrl)
+      KERR("ERROR %s: a ctrl message of val %d on byte pipe %d, dropped",
+           bvm->name, val, rp->dido_llid);
+    else
+      llid_traf_tx_to_client(bvm, rp->dido_llid, len, type, val, payload);
+    }
+  else if (type == header_type_ctrl)
+    rx_ctrl(bvm, val, payload);
+  else if (type == header_type_wifi_ctrl)
+    kvmwifi_rx_ctrl(bvm, val, len, payload);
+  else if (type == header_type_wifi_frame)
+    kvmwifi_rx_frame(bvm, len, payload);
+  else if (type == header_type_bt_ctrl)
+    kvmbt_rx_ctrl(bvm, val, len, payload);
+  else if (type == header_type_bt_frame)
+    kvmbt_rx_frame(bvm, len, payload);
+  else if (type == header_type_kerr)
+    guest_kerr(bvm, len, payload);
+  else
+    KERR("ERROR %s sent a frame of type %d that nothing handles", bvm->name,
+         type);
 }
 
 static void backdoor_desync(void *ctx)
 {
   t_backdoor_vm *bvm = (t_backdoor_vm *) ctx;
   bvm->ping_status = ping_ko;
-  doors_send_event(get_doorways_llid(), 0, bvm->name, PING_KO);
-  KERR("ERROR %s NOT IN SYNC LOST", bvm->name);
+  tell_switch(bvm, PING_KO);
+  KERR("ERROR guest %s: backdoor out of sync, ping lost", bvm->name);
   llid_backdoor_cloonix_down_and_not_running(bvm->name);
 }
 
-static void backdoor_rx(t_backdoor_vm *bvm, int len, char  *buf)
+static void timer_del(long long *abeat, int *ref)
 {
-  rx_pktbuf_feed(&(bvm->rx_pktbuf), len, buf, bvm,
-                 backdoor_frame, backdoor_desync);
+  if (*abeat)
+    clownix_timeout_del(*abeat, *ref, __FILE__, __LINE__);
+  *abeat = 0;
+  *ref = 0;
 }
 
-static void clean_connect_timer(t_backdoor_vm *bvm)
+static void timer_connect(void *data)
 {
-  if (bvm->connect_abs_beat_timer)
-    clownix_timeout_del(bvm->connect_abs_beat_timer, bvm->connect_ref_timer,
-                        __FILE__, __LINE__);
-  bvm->connect_abs_beat_timer = 0;
-  bvm->connect_ref_timer = 0;
-}
-
-static void clean_heartbeat_timer(t_backdoor_vm *bvm)
-{
-  if (bvm->heartbeat_abeat)
-    clownix_timeout_del(bvm->heartbeat_abeat, bvm->heartbeat_ref,
-                        __FILE__, __LINE__);
-  bvm->heartbeat_abeat = 0;
-  bvm->heartbeat_ref = 0;
-}
-
-static void rearm_timer_bvm_connect_backdoor(t_backdoor_vm *bvm)
-{
-  clean_connect_timer(bvm);
-  bvm->connect_count += 1;
-  if (bvm->connect_count < 120)
-    {
-    clean_connect_timer(bvm);
-    clownix_timeout_add(100, timer_bvm_connect_backdoor, (void *) bvm,
-                        &(bvm->connect_abs_beat_timer),
-                        &(bvm->connect_ref_timer));
-    }
-}
-
-static void vm_end_release(t_backdoor_vm *bvm)
-{
-  /* Nominal teardown, not an error: one line per container, 380 in a run. */
-  BACKDOOR_DBG("BACKDOOR RELEASE %s", bvm->name);
-  if (!bvm)
-    KOUT("ERROR");
-  kvmwifi_gone(bvm);
-  if (bvm->backdoor_llid)
-    llid_unsetup(bvm);
-  if (bvm->prev)
-    bvm->prev->next = bvm->next;
-  if (bvm->next)
-    bvm->next->prev = bvm->prev;
-  if (bvm == head_bvm)
-    head_bvm = bvm->next;
-  if (nb_backdoor == 0)
-    KOUT("ERROR");
-  clownix_free(bvm, __FUNCTION__);
-  nb_backdoor--;
-}
-
-void llid_backdoor_cloonix_down_and_not_running(char *name)
-{
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if (bvm)
-    {
-    bvm->cloonix_up_and_running = 0;
-    kvmwifi_agent_down(bvm);
-    /* Backdoor dropped: the agent restarts on the same socket, retry. */
-    if (bvm->backdoor_llid)
-      llid_unsetup(bvm);
-    else
-      llid_dido_traf_end_all(bvm);
-    bvm->connect_count = 0;
-    rearm_timer_bvm_connect_backdoor(bvm);
-    }
-  else
-    KERR("ERROR %s", name);
-}
-
-static void differed_vm_release(t_backdoor_vm *bvm)
-{
-  clean_connect_timer(bvm);
-  clean_heartbeat_timer(bvm);
-  vm_end_release(bvm);
-}   
-
-static t_backdoor_vm *vm_alloc(char *name, char *path)
-{
-  t_backdoor_vm *bvm = NULL;
-  int i;
-  bvm = (t_backdoor_vm *) clownix_malloc(sizeof(t_backdoor_vm), 5);
-  memset(bvm, 0, sizeof(t_backdoor_vm));
-  /* no peers told yet, see kvmwifi.c */
-  for (i = 0; i < MAX_VWIF; i++)
-    bvm->wifi_nb_peers[i] = -1;
-  strncpy(bvm->name, name, MAX_NAME_LEN-1);
-  strncpy(bvm->backdoor, path, MAX_PATH_LEN-1);
-  if (head_bvm)
-    head_bvm->prev = bvm;
-  bvm->next = head_bvm;
-  head_bvm = bvm;
-  nb_backdoor++;
-  kvmwifi_born(bvm);
-  return bvm;
-}
-
-static void vm_err_cb (int llid, int err, int from)
-{
-  t_backdoor_vm *bvm;
-  if (msg_exist_channel(llid))
-    msg_delete_channel(llid);
-  bvm = vm_get_with_backdoor_llid(llid);
-  if (bvm)
-    {
-    char how[MAX_NAME_LEN];
-    if ((err == ECONNRESET) || (err == EPIPE))
-      snprintf(how, MAX_NAME_LEN, "reset, data was in flight");
-    else
-      snprintf(how, MAX_NAME_LEN, "llid %d err=%d from=%d", llid, err, from);
-    backdoor_closed(bvm, how);
-    if ((llid != bvm->backdoor_llid))
-      KERR("ERROR %s: llid %d is not its backdoor llid %d",
-           bvm->name, llid, bvm->backdoor_llid);
-    if (bvm->backdoor_llid)
-      {
-      if (llid != bvm->backdoor_llid)
-        KOUT("ERROR");
-      llid_backdoor_cloonix_down_and_not_running(bvm->name);
-      }
-    }
-  else
-    KERR("WARNING backdoor channel llid %d closed (err=%d from=%d), no vm holds it",
-         llid, err, from);
-}
-
-static int vm_rx_cb(int llid, int fd)
-{
-  int len;
-  char buf[MAX_A2D_LEN];
-  t_backdoor_vm *bvm = vm_get_with_backdoor_llid(llid);
-
-  if (!bvm)
-    {
-    KERR("ERROR");
-    if (msg_exist_channel(llid))
-      msg_delete_channel(llid);
-    return 0;
-    } 
-
-  if (!bvm->cloonix_up_and_running)
-    { 
-    KERR("ERROR %s %d %d", bvm->name, llid, fd);
-    if (msg_exist_channel(llid))
-      msg_delete_channel(llid);
-    return 0;
-    } 
-
-  if (llid != bvm->backdoor_llid)
-    {
-    KERR("ERROR %s %d %d", bvm->name, llid, fd);
-    if (msg_exist_channel(llid))
-      msg_delete_channel(llid);
-    return 0;
-    } 
-
-  len = read (fd, buf, MAX_A2D_LEN);
-  if (len == 0)
-    {
-    if (msg_exist_channel(llid))
-      msg_delete_channel(llid);
-    if (bvm)
-      {
-      backdoor_closed(bvm, "end of stream");
-      llid_backdoor_cloonix_down_and_not_running(bvm->name);
-      }
-    }
-  else if (len < 0)
-    {
-    len = 0;
-    if ((errno != EAGAIN) && (errno != EINTR))
-      {
-      if (errno == ECONNRESET)
-        backdoor_closed(bvm, "reset, data was in flight");
-      else
-        KERR("ERROR %s: reading its backdoor failed: %s", bvm->name,
-             strerror(errno));
-      if (msg_exist_channel(llid))
-        msg_delete_channel(llid);
-      llid_backdoor_cloonix_down_and_not_running(bvm->name);
-      }
-    }
-  else
-    {
-    backdoor_rx(bvm, len, buf);
-    }
-  return len;
-}
-
-static int working_backdoor_llid(t_backdoor_vm *bvm)
-{
-  int result = 0;
-  if (bvm->backdoor_llid)
-    {
-    if (msg_exist_channel(bvm->backdoor_llid))
-      result = 1;
-    }
-  return result;
-}
-
-static void action_ga_heartbeat_on_working_llid(t_backdoor_vm *bvm)
-{
-  char buf[MAX_A2D_LEN];
-  int  headsize = sock_header_get_size();
-  if (!bvm->cloonix_up_and_running)
-    {
-    if (!bvm->said_not_up)
-      {
-      bvm->said_not_up = 1;
-      KERR("WARNING %s: not up and running, no ping is being sent to its "
-           "agent", bvm->name);
-      }
-    }
-  if (bvm->cloonix_up_and_running)
-    {
-    bvm->said_not_up = 0;
-    if (bvm->last_ping_agent_rx == bvm->ping_agent_rx)
-      {
-      bvm->fail_ping_agent_rx += 1;
-      }
-    else
-      bvm->fail_ping_agent_rx = 0;
-    if (bvm->fail_ping_agent_rx > 30)
-      {
-      if (cloonix_get_msec() - bvm->reboot_ms < REBOOT_QUIET_MS)
-        KTRC("%s: the agent is silent after the reboot asked for",
-             bvm->name);
-      else
-        KERR("WARNING %s: %d pings sent to the agent, none answered",
-             bvm->name, bvm->ping_id);
-      bvm->fail_ping_agent_rx = 0;
-      doors_send_event(get_doorways_llid(), 0, bvm->name, PING_KO);
-      bvm->ping_status = ping_ko;
-      }
-    bvm->last_ping_agent_rx = bvm->ping_agent_rx;
-    bvm->ping_id += 1;
-    snprintf(buf+headsize, MAX_A2D_LEN-headsize-1, LAPING, bvm->ping_id);
-    local_backdoor_tx(bvm, 0, strlen(buf+headsize) + 1,
-                      header_type_ctrl, header_val_ping, buf);
-    }
-}
-
-static void timer_ga_heartbeat(void *data)
-{
-  char *name = (char *) data;
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if (bvm)
-    {
-    bvm->heartbeat_abeat = 0;
-    bvm->heartbeat_ref = 0;
-    if ((bvm->closed_ms) &&
-        (cloonix_get_msec() - bvm->closed_ms >= BACKDOOR_CLOSE_GRACE_MS))
-      {
-      if (cloonix_get_msec() - bvm->reboot_ms < REBOOT_QUIET_MS)
-        KTRC("%s: its backdoor closed (%s) after the reboot asked for",
-             bvm->name, bvm->closed_how);
-      else
-        KERR("WARNING %s: its backdoor closed (%s), and %d s later the guest "
-             "is neither deleted nor reconnected", bvm->name, bvm->closed_how,
-             BACKDOOR_CLOSE_GRACE_MS / 1000);
-      bvm->closed_ms = 0;
-      }
-    if (bvm->cloonix_not_yet_connected)
-      {
-      bvm->cloonix_not_yet_connected = 0;
-      action_bvm_connect_backdoor(bvm);
-      }
-    else
-      {
-      if (bvm->cloonix_up_and_running)
-        {
-        if (working_backdoor_llid(bvm))
-          action_ga_heartbeat_on_working_llid(bvm);
-        }
-      }
-    clownix_timeout_add(50, timer_ga_heartbeat, (void *) name,
-                        &(bvm->heartbeat_abeat), &(bvm->heartbeat_ref));
-    }
-  else
-    KERR("ERROR %p", data);
-}
-
-int llid_backdoor_ping_status_is_ok(char *name)
-{
-  int result = 0;
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if ((bvm) && (bvm->ping_status == ping_ok))
-    {
-    if (bvm->ping_agent_rx > 1)
-      result = 1;
-    else
-      KERR("ERROR %s %d", name, bvm->ping_agent_rx);
-    }
-  return result;
-}
-
-static void plug_to_backdoor_llid(t_backdoor_vm *bvm)
-{
-  char nousebuf[MAX_PATH_LEN];
-  int fd, llid, len;
-  fd = sock_nonblock_client_unix(bvm->backdoor);
-  if (fd >= 0)
-    {
-    do
-      {
-      len = read(fd, nousebuf, MAX_PATH_LEN);
-      if (len && (len != -1))
-        KERR("ERROR %d", len);
-      }
-    while (len > 0);
-    llid = msg_watch_fd(fd, vm_rx_cb, vm_err_cb, "cloon");
-    if (llid == 0)
-      KOUT("ERROR");
-    llid_setup(bvm, llid, fd);
-    }
-}
-
-static void action_bvm_connect_backdoor(t_backdoor_vm *bvm)
-{
-  if (!(bvm->backdoor_llid))
-    plug_to_backdoor_llid(bvm);
-  if (!(working_backdoor_llid(bvm)))
-    {
-    rearm_timer_bvm_connect_backdoor(bvm);
-    doors_send_event(get_doorways_llid(), 0, bvm->name, BACKDOOR_DISCONNECTED);
-    }
-  else
-    {
-    doors_send_event(get_doorways_llid(), 0, bvm->name, BACKDOOR_CONNECTED);
-    }
-}
-
-static void timer_bvm_connect_backdoor(void *data)
-{ 
   t_backdoor_vm *bvm = (t_backdoor_vm *) data;
-  if (!bvm)
-    KOUT("ERROR");
   bvm->connect_abs_beat_timer = 0;
   bvm->connect_ref_timer = 0;
   action_bvm_connect_backdoor(bvm);
 }
 
-int llid_backdoor_get_info(char *name, int *llid_backdoor)
+/* each second, each 10 s past CONNECT_MANY tries */
+#define CONNECT_MANY 120
+static void connect_again(t_backdoor_vm *bvm)
 {
-  int result = -1;
-  t_backdoor_vm *bvm = vm_get_with_name(name);
+  int beat = (bvm->connect_count < CONNECT_MANY) ? 100 : 1000;
+  if (quick(bvm))
+    beat = (cloonix_get_msec() - bvm->quick_ms < BORN_MS) ? 1 : QUICK_BEAT;
+  timer_del(&(bvm->connect_abs_beat_timer), &(bvm->connect_ref_timer));
+  if ((!quick(bvm)) && (++(bvm->connect_count) == CONNECT_MANY))
+    KERR("WARNING %s: nothing listens on its backdoor %s after %d tries",
+         bvm->name, bvm->backdoor, CONNECT_MANY);
+  clownix_timeout_add(beat, timer_connect, (void *) bvm,
+                      &(bvm->connect_abs_beat_timer),
+                      &(bvm->connect_ref_timer));
+}
+
+/* the agent restarts on the same socket: tried again */
+static void link_down(t_backdoor_vm *bvm)
+{
+  bvm->cloonix_up_and_running = 0;
+  kvmwifi_agent_down(bvm);
+  kvmbt_agent_down(bvm);
+  link_end(bvm);
+  bvm->connect_count = 0;
+  connect_again(bvm);
+}
+
+void llid_backdoor_cloonix_down_and_not_running(char *name)
+{
+  t_backdoor_vm *bvm = llid_backdoor_get_bvm(name);
   if (bvm)
-    {
-    result = -2;
-    if (working_backdoor_llid(bvm))
-      {
-      *llid_backdoor = bvm->backdoor_llid;
-      result = 0;
-      }
-    }
-  return result;
+    link_down(bvm);
+  else
+    KERR("ERROR %s: down and not running, but no guest of that name here",
+         name);
 }
 
-void llid_backdoor_add_traf(char *name, int llid_backdoor, int dido_llid)
+static void vm_err_cb(int llid, int err, int from)
 {
-  t_backdoor_vm *bvm;
-  t_llid_dido *cur;
-  if (llid_backdoor)
+  t_backdoor_vm *bvm = g_llid_backdoor[llid];
+  char how[MAX_NAME_LEN];
+  if (msg_exist_channel(llid))
+    msg_delete_channel(llid);
+  if (!bvm)
     {
-    bvm = check_llid_name(llid_backdoor, name, __FUNCTION__);
-    if (!bvm)
-      KERR("ERROR");
-    else
-      {
-      cur = bvm_traf_find_llid(bvm, dido_llid);
-      if (cur)
-        KOUT("ERROR");
-      bvm_traf_add_llid(bvm, dido_llid);
-      }
+    KERR("WARNING backdoor channel llid %d closed (err=%d from=%d), no vm holds it",
+         llid, err, from);
+    return;
     }
+  if ((err == ECONNRESET) || (err == EPIPE))
+    snprintf(how, MAX_NAME_LEN, "reset, data was in flight");
   else
-    KOUT("ERROR");
+    snprintf(how, MAX_NAME_LEN, "llid %d err=%d from=%d", llid, err, from);
+  backdoor_closed(bvm, how);
+  link_down(bvm);
 }
 
-void llid_backdoor_del_traf(char *name, int llid_backdoor, int dido_llid)
+/* what an agent says, or its end, may come before the server said that it
+   runs */
+static int vm_rx_cb(int llid, int fd)
 {
-  t_backdoor_vm *bvm;
-  t_llid_dido *cur;  
-  if (llid_backdoor)
+  char buf[MAX_A2D_LEN];
+  t_backdoor_vm *bvm = g_llid_backdoor[llid];
+  int len;
+  if (!bvm)
     {
-    bvm = check_llid_name(llid_backdoor, name, __FUNCTION__);
-    if (!bvm)
-      KERR("WARNING %s: session %d ends after its backdoor closed",
-           name, dido_llid);
-    else
-      {
-      cur = bvm_traf_find_llid(bvm, dido_llid);
-      if (!cur)
-        KERR("ERROR %s: session %d is not listed on its backdoor",
-             name, dido_llid);
-      else
-        bvm_traf_del_llid(bvm, cur);
-      }
+    KERR("ERROR data on backdoor llid %d, which has no guest, closed", llid);
+    if (msg_exist_channel(llid))
+      msg_delete_channel(llid);
+    return 0;
     }
+  len = read(fd, buf, MAX_A2D_LEN);
+  if (len > 0)
+    {
+    rx_pktbuf_feed(&(bvm->rx_pktbuf), len, buf, bvm, backdoor_frame,
+                   backdoor_desync);
+    return len;
+    }
+  if ((len < 0) && ((errno == EAGAIN) || (errno == EINTR)))
+    return 0;
+  if (len == 0)
+    backdoor_closed(bvm, "end of stream");
+  else if (errno == ECONNRESET)
+    backdoor_closed(bvm, "reset, data was in flight");
   else
-    KOUT("ERROR");
+    KERR("ERROR %s: reading its backdoor failed: %s", bvm->name,
+         strerror(errno));
+  link_down(bvm);
+  return 0;
+}
+
+static void ping_agent(t_backdoor_vm *bvm)
+{
+  char txt[MAX_NAME_LEN];
+  int len;
+  if (quick(bvm) || (bvm->last_ping_agent_rx != bvm->ping_agent_rx))
+    bvm->fail_ping_agent_rx = 0;
+  else
+    bvm->fail_ping_agent_rx += 1;
+  if (bvm->fail_ping_agent_rx > 30)
+    {
+    bvm->ko_rounds += 1;
+    if (cloonix_get_msec() - bvm->reboot_ms < REBOOT_QUIET_MS)
+      KTRC("%s: the agent is silent after the reboot asked for", bvm->name);
+    else if (!(bvm->ko_rounds & (bvm->ko_rounds - 1)))
+      KERR("WARNING %s: %d pings sent to the agent, none answered, round "
+           "%d of its silence (told at 1, 2, 4, 8...)", bvm->name,
+           bvm->ping_id, bvm->ko_rounds);
+    bvm->fail_ping_agent_rx = 0;
+    tell_switch(bvm, PING_KO);
+    bvm->ping_status = ping_ko;
+    }
+  bvm->last_ping_agent_rx = bvm->ping_agent_rx;
+  len = snprintf(txt, sizeof(txt), LAPING, ++(bvm->ping_id));
+  llid_backdoor_tx(bvm, 0, header_type_ctrl, header_val_ping, txt, len + 1);
+}
+
+static void timer_heartbeat(void *data)
+{
+  t_backdoor_vm *bvm = (t_backdoor_vm *) data;
+  if ((bvm->closed_ms) &&
+      (cloonix_get_msec() - bvm->closed_ms >= BACKDOOR_CLOSE_GRACE_MS))
+    {
+    if (cloonix_get_msec() - bvm->reboot_ms < REBOOT_QUIET_MS)
+      KTRC("%s: its backdoor closed (%s) after the reboot asked for",
+           bvm->name, bvm->closed_how);
+    else
+      KERR("WARNING %s: its backdoor closed (%s), and %d s later the guest "
+           "is neither deleted nor reconnected", bvm->name, bvm->closed_how,
+           BACKDOOR_CLOSE_GRACE_MS / 1000);
+    bvm->closed_ms = 0;
+    }
+  if (bvm->cloonix_not_yet_connected)
+    {
+    bvm->cloonix_not_yet_connected = 0;
+    action_bvm_connect_backdoor(bvm);
+    }
+  else if (bvm->cloonix_up_and_running && linked(bvm))
+    ping_agent(bvm);
+  clownix_timeout_add(quick(bvm) ? QUICK_BEAT : 50, timer_heartbeat,
+                      (void *) bvm, &(bvm->heartbeat_abeat),
+                      &(bvm->heartbeat_ref));
+}
+
+/* a leg to a guest: 0 it can go, -1 no such guest, -2 not reached, -3 its
+   agent does not answer */
+int llid_backdoor_ready(char *name, t_backdoor_vm **bvm)
+{
+  *bvm = llid_backdoor_get_bvm(name);
+  if (!(*bvm))
+    return -1;
+  if (!linked(*bvm))
+    return -2;
+  return ((*bvm)->ping_status == ping_ok) ? 0 : -3;
+}
+
+static int unix_client(char *path)
+{
+  struct sockaddr_un addr = { .sun_family = AF_UNIX };
+  struct stat st;
+  int fd;
+  if (strlen(path) >= sizeof(addr.sun_path))
+    {
+    KERR("ERROR %s is too long for a socket, its guest is not reached", path);
+    return -1;
+    }
+  if (stat(path, &st) || (!S_ISSOCK(st.st_mode)))
+    return -1;
+  strcpy(addr.sun_path, path);
+  fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0);
+  if (fd < 0)
+    KOUT("ERROR socket(AF_UNIX): %s", strerror(errno));
+  if (!connect(fd, (struct sockaddr *) &addr, sizeof(addr)))
+    return fd;
+  close(fd);
+  return -1;
+}
+
+static void plug_to_backdoor(t_backdoor_vm *bvm)
+{
+  char old[MAX_PATH_LEN];
+  int len, llid, fd = unix_client(bvm->backdoor);
+  if (fd < 0)
+    return;
+  while ((len = read(fd, old, MAX_PATH_LEN)) > 0)
+    KERR("ERROR %s: %d stale bytes on its backdoor, dropped", bvm->name, len);
+  llid = msg_watch_fd(fd, vm_rx_cb, vm_err_cb, "cloon");
+  if (llid == 0)
+    KOUT("ERROR %s: its backdoor cannot be watched", bvm->name);
+  if (g_llid_backdoor[llid])
+    KOUT("ERROR guest %s: backdoor llid %d taken already", bvm->name, llid);
+  g_llid_backdoor[llid] = bvm;
+  bvm->backdoor_llid = llid;
+  bvm->closed_ms = 0;
+  /* half a frame of the connection before is not the start of this one */
+  rx_pktbuf_reset(&(bvm->rx_pktbuf));
+}
+
+static void action_bvm_connect_backdoor(t_backdoor_vm *bvm)
+{
+  if (!bvm->backdoor_llid)
+    plug_to_backdoor(bvm);
+  if (!linked(bvm))
+    connect_again(bvm);
+  if (linked(bvm) || (!quick(bvm)))
+    tell_switch(bvm, linked(bvm) ? BACKDOOR_CONNECTED :
+                BACKDOOR_DISCONNECTED);
 }
 
 void llid_backdoor_begin_unix(char *name, char *path)
 {
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  char *vmname;
-  if (!bvm)
-    {
-    bvm = vm_alloc(name, path);
-    vmname = (char *) clownix_malloc(MAX_NAME_LEN, 8);
-    memset(vmname, 0, MAX_NAME_LEN);
-    strncpy(vmname, name, MAX_NAME_LEN-1);
-    bvm->cloonix_not_yet_connected = 1;
-    clownix_timeout_add(300, timer_ga_heartbeat, (void *) vmname,
-                        &(bvm->heartbeat_abeat), &(bvm->heartbeat_ref));
-    }
+  t_backdoor_vm *bvm = llid_backdoor_get_bvm(name);
+  int i;
+  if (bvm)
+    return;
+  bvm = (t_backdoor_vm *) clownix_malloc(sizeof(t_backdoor_vm), 5);
+  memset(bvm, 0, sizeof(t_backdoor_vm));
+  /* no peers told yet, see kvmwifi.c */
+  for (i = 0; i < MAX_VWIF; i++)
+    bvm->wifi_peers_len[i] = -1;
+  strncpy(bvm->name, name, MAX_NAME_LEN-1);
+  strncpy(bvm->backdoor, path, MAX_PATH_LEN-1);
+  if (g_head)
+    g_head->prev = bvm;
+  bvm->next = g_head;
+  g_head = bvm;
+  kvmwifi_born(bvm);
+  bvm->cloonix_not_yet_connected = 1;
+  /* the sock of a cnt_<name> dir */
+  if (strstr(path, "/cnt_"))
+    bvm->quick_ms = cloonix_get_msec();
+  clownix_timeout_add(2, timer_heartbeat, (void *) bvm,
+                      &(bvm->heartbeat_abeat), &(bvm->heartbeat_ref));
 }
 
 void llid_backdoor_end_unix(char *name)
 {
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if (bvm)
-    {
-    differed_vm_release(bvm);
-    }
+  t_backdoor_vm *bvm = llid_backdoor_get_bvm(name);
+  if (!bvm)
+    return;
+  timer_del(&(bvm->connect_abs_beat_timer), &(bvm->connect_ref_timer));
+  timer_del(&(bvm->heartbeat_abeat), &(bvm->heartbeat_ref));
+  KTRC("%s: its backdoor released", bvm->name);
+  kvmwifi_gone(bvm);
+  kvmbt_gone(bvm);
+  link_end(bvm);
+  if (bvm->prev)
+    bvm->prev->next = bvm->next;
+  else
+    g_head = bvm->next;
+  if (bvm->next)
+    bvm->next->prev = bvm->prev;
+  clownix_free(bvm, __FUNCTION__);
 }
 
 void llid_backdoor_cloonix_up_vport_and_running(char *name)
 {
-  t_backdoor_vm *bvm = vm_get_with_name(name);
-  if (bvm)
-    bvm->cloonix_up_and_running = 1;
+  t_backdoor_vm *bvm = llid_backdoor_get_bvm(name);
+  if (!bvm)
+    return;
+  bvm->cloonix_up_and_running = 1;
+  if ((bvm->ping_status != ping_ok) && linked(bvm))
+    ping_agent(bvm);
 }
 
 void llid_backdoor_reboot_announced(char *name)
 {
-  t_backdoor_vm *bvm = vm_get_with_name(name);
+  t_backdoor_vm *bvm = llid_backdoor_get_bvm(name);
   if (bvm)
     bvm->reboot_ms = cloonix_get_msec();
 }
-
-void llid_backdoor_init(void)
-{
-  head_bvm = NULL;
-  nb_backdoor = 0;
-}
-

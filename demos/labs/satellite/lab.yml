@@ -1,0 +1,38 @@
+name: satellite
+about: |
+    a base and two vehicles over one satellite, star then mesh
+
+                sat1, 35786 km up
+              /       |        \
+          base      veh1      veh2
+
+    One hop up and down is a quarter of a second. In a star veh1 speaks to
+    veh2 through the gateway of the base: two hops each way, a second for a
+    ping. In a mesh the satellite sends the burst of veh1 straight down.
+
+items:
+    sat1: sat gateways=1 terminals=2
+
+nodes:
+    base:
+    veh1:
+    veh2:
+
+links:
+    lan_gw:  [base 10.0.0.1/24, sat1 gw1]
+    lan_st1: [veh1 10.0.0.11/24, sat1 st1]
+    lan_st2: [veh2 10.0.0.12/24, sat1 st2]
+
+tests:
+    - veh1  ping -c 1 -W 4 10.0.0.1    within 40   says "time=[56]\d\d"
+    - veh1  ping -c 1 -W 4 10.0.0.12   within 20   says "time=(9|1[012])\d\d"
+
+try:
+    "a mesh, half a second and no more":
+        - cnf sat1 topology=mesh
+        - ssh veh1 ping -c 4 10.0.0.12
+    "rain over veh2, 8 dB: its modcod goes down, the pings go on":
+        - cnf sat1 st2 fade_down=8
+        - ssh veh2 ping -c 4 10.0.0.1
+        - cnf sat1 show
+    "the frames of the sky, DVB-S2 down, DVB-RCS2 up": sniff sat1 --dump

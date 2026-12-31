@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3460"/></marker>
+</defs>
+<style>
+text{fill:#1a1a2e;font-size:12px}
+.m{font-family:monospace;font-size:11.5px;fill:#0f3460}
+.ms{font-family:monospace;font-size:10.5px;fill:#0f3460}
+.s{font-size:10px;fill:#5a6472}
+.b{font-size:12px;font-weight:bold;fill:#0f3460}
+.big{font-size:15px;font-weight:bold;fill:#0f3460}
+.box{fill:#f7f8fa;stroke:#0f3460;stroke-width:1.5}
+.wbox{fill:#ffffff;stroke:#0f3460;stroke-width:1.2}
+.acc{fill:#fdeef1;stroke:#e94560;stroke-width:1.5}
+.gry{fill:#f2f3f5;stroke:#7a8695;stroke-width:1.5}
+.grn{fill:#eef8f1;stroke:#27ae60;stroke-width:1.5}
+.yel{fill:#fdf6e3;stroke:#c8a24a;stroke-width:1.5}
+.blu{fill:#eef4ff;stroke:#5a7fbf;stroke-width:1.5}
+.pur{fill:#f5eefa;stroke:#8e44ad;stroke-width:1.5}
+.arr{stroke:#0f3460;stroke-width:2;fill:none;marker-end:url(#a)}
+</style>
+<rect width="900" height="400" fill="#ffffff"/>
+<text x="450" y="22" text-anchor="middle" class="big">One demo file, six places it reaches</text>
+<rect class="box" x="20" y="44" width="280" height="340" rx="8"/>
+<text x="36" y="64" class="m">demos/&lt;area&gt;/&lt;demo&gt;.py</text>
+<rect class="yel" x="36" y="76" width="248" height="42" rx="6"/>
+<text x="48" y="94" class="ms">docstring</text>
+<text x="48" y="109" class="s">summary line, ascii art, acts</text>
+<rect class="gry" x="36" y="126" width="248" height="42" rx="6"/>
+<text x="48" y="144" class="ms">ROOTFS_CHOICES</text>
+<text x="48" y="159" class="s">the images it needs</text>
+<rect class="acc" x="36" y="176" width="248" height="42" rx="6"/>
+<text x="48" y="194" class="ms">HISTORY</text>
+<text x="48" y="209" class="s">the protocol and its author</text>
+<rect class="blu" x="36" y="226" width="248" height="42" rx="6"/>
+<text x="48" y="244" class="ms">LAYOUT ETHS WIRING</text>
+<text x="48" y="259" class="s">places, angles, cables</text>
+<rect class="grn" x="36" y="276" width="248" height="42" rx="6"/>
+<text x="48" y="294" class="ms">main(): show()</text>
+<text x="48" y="309" class="s">every cloonix command</text>
+<rect class="pur" x="36" y="326" width="248" height="42" rx="6"/>
+<text x="48" y="344" class="ms">main(): story()</text>
+<text x="48" y="359" class="s">the steps, what each proved</text>
+<rect class="wbox" x="560" y="77" width="320" height="42" rx="6"/>
+<text x="574" y="95" class="b">cloonix cli nemo demo</text>
+<text x="574" y="110" class="s">the list; the About view of the panel</text>
+<path class="arr" d="M286,97 L558,97"/>
+<rect class="wbox" x="560" y="127" width="320" height="42" rx="6"/>
+<text x="574" y="145" class="b">a missing image</text>
+<text x="574" y="160" class="s">named, with its download</text>
+<path class="arr" d="M286,147 L558,147"/>
+<rect class="wbox" x="560" y="177" width="320" height="42" rx="6"/>
+<text x="574" y="195" class="b">the user book</text>
+<text x="574" y="210" class="s">the head of its section</text>
+<path class="arr" d="M286,197 L558,197"/>
+<rect class="wbox" x="560" y="227" width="320" height="42" rx="6"/>
+<text x="574" y="245" class="b">the canvas, the book figure</text>
+<text x="574" y="260" class="s">x= y= angle=, demo_svg.py</text>
+<path class="arr" d="M286,247 L558,247"/>
+<rect class="wbox" x="560" y="277" width="320" height="42" rx="6"/>
+<text x="574" y="295" class="b">terminal, Demo log</text>
+<text x="574" y="310" class="s">lines to paste</text>
+<path class="arr" d="M286,297 L558,297"/>
+<rect class="wbox" x="560" y="327" width="320" height="42" rx="6"/>
+<text x="574" y="345" class="b">Comments panel</text>
+<text x="574" y="360" class="s">the steps; the voice from demos/voice</text>
+<path class="arr" d="M286,347 L558,347"/>
+<text x="420" y="392" text-anchor="middle" class="s">debug/check_demos.py checks each arrow without a server</text>
+</svg>

@@ -154,10 +154,10 @@ def main():
 the network is left up. Things to try:
 
   the topology OpenFabric computed:
-    cloonix cli %s ssh r2 "vtysh -c 'show openfabric topology'"
+cloonix cli %s ssh r2 "vtysh -c 'show openfabric topology'"
 
   the link state database:
-    cloonix cli %s ssh r2 "vtysh -c 'show openfabric database'"
+cloonix cli %s ssh r2 "vtysh -c 'show openfabric database'"
 """ % (NET, NET))
 
 main()

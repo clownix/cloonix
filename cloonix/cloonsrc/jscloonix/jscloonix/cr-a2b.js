@@ -1,201 +1,135 @@
-// Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later
+// cr-a2b.js — the panel of an a2b: the sliders and the profile of each way.
+// Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later
 
-(function () {
-  "use strict";
+"use strict";
 
-  var CMDS = [
-    { cmd:"loss",     label:"Loss",     min:0, max:10000, step:10,  unit:"/10000",
-      help:"Packet loss. 0 = none, 10000 = everything dropped." },
-    { cmd:"delay",    label:"Delay",    min:0, max:2000,  step:5,   unit:"ms",
-      help:"One-way delay added to every packet." },
-    { cmd:"rate",     label:"Rate",     min:0, max:100000,step:100, unit:"ko/s",
-      help:"Throughput cap in kilo-octets/s. 0 = unlimited." },
-    { cmd:"silentms", label:"Silent",   min:0, max:2000,  step:10,  unit:"ms",
-      help:"Bursts: the wire closed for this long, then open for as long. 0 = steady." },
-    { cmd:"jitter",   label:"Jitter",   min:0, max:1000,  step:5,   unit:"ms",
-      help:"Random extra delay per packet, from 0 to this, order kept. 0 = none." },
-  ];
+// key of cnf, name, max, step, unit, what it does
+const A2B_KEYS = [
+  ["loss", "Loss", 10000, 10, "%",
+   "Packet loss. On the command line loss=100 is 1 %."],
+  ["delay", "Delay", 2000, 5, "ms", "One-way delay added to every packet."],
+  ["rate", "Rate", 100000, 100, "kB/s",
+   "Throughput cap in kilobytes/s. 0 = unlimited."],
+  ["silentms", "Silent", 2000, 10, "ms",
+   "The wire closed for this long, then open for as long. 0 = steady."],
+  ["jitter", "Jitter", 1000, 5, "ms",
+   "Random extra delay per packet, from 0 to this, order kept. 0 = none."],
+  ["reorder", "Reorder", 1, 1, "",
+   "1: with a Jitter, a packet may arrive before one sent earlier. 0 = order kept."],
+  ["burstms", "Loss bursts", 2000, 10, "ms",
+   "Mean length of a loss burst; Loss is then the share of time lost. 0 = single losses."],
+  ["framems", "Frame", 200, 1, "ms",
+   "Packets leave at the start of a frame of this length. 0 = no frames."],
+  ["damams", "Request", 1000, 10, "ms",
+   "An idle direction waits this long for its grant, as a DAMA return. 0 = none."],
+];
+// A profile: comments cut, lines kept, so the a2b counts lines as the file.
+const PROFILE_MAX = 40000;
 
-  // One panel per a2b name; re-opening focuses the existing one.
-  var g_a2b_panels = {};
+const g_a2b_panels = {};         // name -> its window
 
-  // Coalesced sender: one POST in flight per (name,dir,cmd), the latest value
-  // fired when it returns.
-  var g_inflight = {};   // key -> true while a POST is outstanding
-  var g_pending  = {};   // key -> latest value waiting to be sent
+// One POST in flight per key, the latest value fired when it returns.
+const g_a2b_sent = {};           // "name dir cmd" -> { val: to send, busy }
+function a2bSend(name, dir, cmd, val) {
+  const key = `${name} ${dir} ${cmd}`;
+  const one = g_a2b_sent[key] = g_a2b_sent[key] || {};
+  one.val = val;
+  if (one.busy) return;
+  const next = () => {
+    one.busy = one.val !== null;
+    if (!one.busy) return;
+    const body = { name, dir, cmd, val: one.val };
+    one.val = null;
+    itemPost("/ctl/cnf-a2b", body, t => a2bSaid(name, false, t)).then(next);
+  };
+  next();
+}
 
-  function sendKey(name, dir, cmd) { return name + "|" + dir + "|" + cmd; }
+function a2bSaid(name, ok, txt) {
+  const p = g_a2b_panels[name];
+  if (p) itemSaid(p.said, ok, txt);
+}
 
-  function flush(name, dir, cmd) {
-    var key = sendKey(name, dir, cmd);
-    if (g_inflight[key]) return;            // a send is running; value stashed
-    if (!(key in g_pending)) return;        // nothing to send
-    var val = g_pending[key];
-    delete g_pending[key];
-    g_inflight[key] = true;
-    fetch("/ctl/cnf-a2b", {
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ name:name, dir:dir, cmd:cmd, val:val })
-    })
-    .then(function (r) {
-      if (!r.ok) r.text().then(function (t) {
-        console.error("cnf-a2b error:", t); });
-    })
-    .catch(function (e) { console.error("cnf-a2b network error:", e); })
-    .then(function () {                      // finally: send the latest stash
-      g_inflight[key] = false;
-      flush(name, dir, cmd);
+// What the server said of a cnf sent by a panel: ok carries the name,
+// a refusal "cnf <name> ...".
+function a2bAnswer(ok, txt) {
+  a2bSaid(ok ? txt : txt.split(" ")[1], ok, txt);
+}
+
+// The profile of a way: a file of the browser, or off.
+function a2bProfile(name, dir) {
+  const row = el("div", ".row two"), now = el("span", "flex:1;", "none");
+  // txt last: read after the rest
+  const send = more => itemPost("/ctl/cnf-a2b-profile",
+    Object.assign({ name, dir }, more), t => a2bSaid(name, false, t));
+  row.show = v => { now.textContent = v; };
+  row.off = () => { row.show("none"); send({ off: 1 }); };
+  row.append(now, fileButton("File", PROFILE_MAX, f => {
+    row.show(f.name);
+    send({ file: f.name, txt: f.txt });
+  }, t => a2bSaid(name, false, t), txt => txt.replace(/[ \t\r]*(#.*)?$/gm, "")),
+    pageButton("Off", "", row.off));
+  return row;
+}
+
+// A line a setting, a slider and its value for each way: { grid, shown: a way
+// -> key -> shows a value the a2b has, off(): no profile }.
+function a2bGrid(name) {
+  const grid = el("div", ".ways"), shown = [{}, {}];
+  grid.append(el("i"), el("b", ".two", "A to B"), el("b", ".two", "B to A"));
+  A2B_KEYS.forEach(([cmd, label, max, step, unit, help]) => {
+    const said = v => `${unit === "%" ? v / 100 : v} ${unit}`;
+    grid.appendChild(el("b", "", label));
+    shown.forEach((keys, dir) => {
+      const one = slider(0, max, step, v => { a2bSend(name, dir, cmd, v); return said(v); });
+      keys[cmd] = v => one.show(v, said(v));
+      keys[cmd](0);
+      grid.append(one.bar, one.said);
     });
-  }
+    grid.appendChild(el("small", "", help));
+  });
+  const files = [a2bProfile(name, 0), a2bProfile(name, 1)];
+  files.forEach((one, dir) => { shown[dir].profile = one.show; });
+  grid.append(el("b", "", "Profile"), ...files,
+              el("small", "", "A file of <seconds> <setting>=<value> lines, in a loop."));
+  return { grid, shown, off: () => files.forEach(one => one.off()) };
+}
 
-  function sendA2b(name, dir, cmd, val) {
-    var key = sendKey(name, dir, cmd);
-    g_pending[key] = val|0;
-    flush(name, dir, cmd);
-  }
-
-  function mkBtn(text, onClick) {
-    var b = document.createElement("button");
-    b.textContent = text;
-    b.style.cssText =
-      "flex:1;padding:5px 0;background:#0f3460;color:#e6edf3;border:1px solid #1f4287;" +
-      "border-radius:4px;cursor:pointer;font:inherit;";
-    b.addEventListener("click", onClick);
-    return b;
-  }
-
-  function makeDraggable(panel, handle) {
-    var sx = 0, sy = 0, ox = 0, oy = 0, drag = false;
-    handle.addEventListener("mousedown", function (e) {
-      drag = true; sx = e.clientX; sy = e.clientY;
-      var rc = panel.getBoundingClientRect();
-      ox = rc.left; oy = rc.top;
-      panel.style.right = "auto";
-      panel.style.left = ox + "px";
-      panel.style.top  = oy + "px";
-      e.preventDefault();
+// the settings the a2b has, read in dump commands: the sliders on them
+function a2bRead(name, shown) {
+  fetch("/ctl/commands", { cache: "no-store" }).then(r => r.text().then(t => {
+    if (!r.ok) throw new Error(t);
+    t.split("\n").forEach(l => {
+      const m = /^cloonix cli \S+ cnf (\S+) (A2B|B2A) (\w+)=(.*)$/.exec(l);
+      const show = m && m[1] === name && shown[m[2] === "A2B" ? 0 : 1][m[3]];
+      if (show) show(m[4]);
     });
-    window.addEventListener("mousemove", function (e) {
-      if (!drag) return;
-      panel.style.left = (ox + e.clientX - sx) + "px";
-      panel.style.top  = (oy + e.clientY - sy) + "px";
-    });
-    window.addEventListener("mouseup", function () { drag = false; });
-  }
+  })).catch(e => a2bSaid(name, false, "settings not read: " + e.message));
+}
 
-  // Build the four-slider column for one direction.
-  function buildDirColumn(name, dir) {
-    var col = document.createElement("div");
-    col.style.cssText = "flex:1;min-width:0;";
-
-    var hd = document.createElement("div");
-    hd.textContent = dir ? "B to A" : "A to B";
-    hd.style.cssText =
-      "font-weight:600;color:#7fb2ff;margin:0 0 8px;padding-bottom:4px;" +
-      "border-bottom:1px solid #1f4287;";
-    col.appendChild(hd);
-
-    CMDS.forEach(function (def) {
-      var row = document.createElement("div");
-      row.style.cssText = "margin-bottom:11px;";
-
-      var top = document.createElement("div");
-      top.style.cssText =
-        "display:flex;justify-content:space-between;align-items:baseline;";
-      var lab = document.createElement("label");
-      lab.textContent = def.label;
-      lab.style.cssText = "font-weight:500;";
-      var valEl = document.createElement("span");
-      valEl.style.cssText =
-        "font-variant-numeric:tabular-nums;color:#7fb2ff;font-size:11px;";
-      valEl.textContent = "0 " + def.unit;
-      top.appendChild(lab); top.appendChild(valEl);
-      row.appendChild(top);
-
-      var sl = document.createElement("input");
-      sl.type = "range";
-      sl.min = def.min; sl.max = def.max; sl.step = def.step;
-      sl.value = 0;
-      sl.style.cssText = "width:100%;margin:4px 0 2px;accent-color:#3498db;";
-      sl.addEventListener("input", function () {
-        var v = +sl.value;
-        valEl.textContent = v + " " + def.unit;
-        sendA2b(name, dir, def.cmd, v);
-      });
-      row.appendChild(sl);
-
-      var hlp = document.createElement("div");
-      hlp.textContent = def.help;
-      hlp.style.cssText = "color:#8aa0c0;font-size:10px;line-height:1.3;";
-      row.appendChild(hlp);
-
-      col.appendChild(row);
-    });
-
-    return col;
-  }
-
-  function closeA2bPanel(name) {
-    var p = g_a2b_panels[name];
-    if (p && p.parentElement) p.parentElement.removeChild(p);
+// one a name: that open comes to the front
+function openA2bPanel(name) {
+  let p = g_a2b_panels[name];
+  if (p) { document.body.appendChild(p); return; }
+  let timer = null;
+  p = itemWindow("a2b — " + name, 540, () => {
+    clearInterval(timer);
     delete g_a2b_panels[name];
-  }
-
-  function openA2bPanel(name) {
-    if (g_a2b_panels[name]) {                 // already open — bring to front
-      g_a2b_panels[name].style.zIndex = 10000;
-      return;
-    }
-    var p = document.createElement("div");
-    p.id = "a2b-panel-" + name;
-    p.style.cssText =
-      "position:fixed;top:60px;right:16px;width:420px;z-index:9999;" +
-      "background:#0b1f3a;color:#e6edf3;border:1px solid #1f4287;border-radius:8px;" +
-      "box-shadow:0 8px 28px rgba(0,0,0,.55);font:12px/1.4 system-ui,sans-serif;" +
-      "user-select:none;";
-
-    // header (draggable)
-    var hd = document.createElement("div");
-    hd.style.cssText =
-      "display:flex;align-items:center;justify-content:space-between;" +
-      "padding:8px 10px;background:#0f3460;border-radius:8px 8px 0 0;cursor:move;";
-    hd.innerHTML = "<span style='font-weight:600'>\u21c4 a2b shaping \u2014 " +
-                   name + "</span>";
-    var x = document.createElement("span");
-    x.textContent = "\u2715";
-    x.style.cssText = "cursor:pointer;padding:0 4px;opacity:.8;";
-    x.addEventListener("click", function () { closeA2bPanel(name); });
-    hd.appendChild(x);
-    p.appendChild(hd);
-    makeDraggable(p, hd);
-
-    // body: two direction columns side by side
-    var body = document.createElement("div");
-    body.style.cssText =
-      "display:flex;gap:16px;padding:12px;max-height:70vh;overflow:auto;";
-    body.appendChild(buildDirColumn(name, 0));
-    body.appendChild(buildDirColumn(name, 1));
-    p.appendChild(body);
-
-    // footer: reset both directions to zero
-    var foot = document.createElement("div");
-    foot.style.cssText =
-      "display:flex;gap:8px;padding:10px 12px;border-top:1px solid #1f4287;";
-    var resetBtn = mkBtn("Reset all", function () {
-      // Zero every slider and push the zeros to the a2b process.
-      p.querySelectorAll("input[type=range]").forEach(function (sl) {
-        sl.value = 0;
-        sl.dispatchEvent(new Event("input"));
-      });
+  });
+  p.id = "a2b-panel-" + name;
+  const { grid, shown, off } = a2bGrid(name), foot = el("div", ".foot");
+  p.said = el("span", "flex:1;color:var(--soft);overflow:hidden;" +
+                      "text-overflow:ellipsis;white-space:nowrap;");
+  p.said.title = "the last answer of the a2b";
+  foot.append(pageButton("Reset all", "", () => {
+    p.querySelectorAll("input[type=range]").forEach(bar => {
+      bar.value = 0;
+      bar.dispatchEvent(new Event("input"));
     });
-    foot.appendChild(resetBtn);
-    p.appendChild(foot);
-
-    document.body.appendChild(p);
-    g_a2b_panels[name] = p;
-  }
-
-  // Expose to the context menu (cr-topo-menu.js).
-  window.openA2bPanel  = openA2bPanel;
-  window.closeA2bPanel = closeA2bPanel;
-})();
+    off();
+  }), p.said);
+  p.append(grid, foot);
+  g_a2b_panels[name] = p;
+  a2bRead(name, shown);
+  timer = setInterval(() => { if (itemGone(name, "a2b")) p.close(); }, 2000);
+}

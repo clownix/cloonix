@@ -3,19 +3,24 @@ if [ $UID != 0 ]; then
   printf "\n\tERROR: root privileges needed.\n\n"
   exit 1
 fi
+umask 022
+cd "$(dirname "$0")" || exit 1
+if [ "$(uname -m)" != x86_64 ]; then
+  printf "\n\tERROR: cloonix wants x86-64, this machine is $(uname -m)\n\n"
+  exit 1
+fi
 if [ ! -e cloonfs/etc/cloonix.cfg ]; then
   echo NOT FOUND:
   echo cloonfs/etc/cloonix.cfg
-  exit
+  exit 1
 fi
 # A net of the installed cloonix keeps running its binaries once they are
 # replaced: stopped first. The toys run their own.
 running=""
-for pid in $(pgrep -f "cloonix-main-server" 2>/dev/null); do
-  case "$(readlink /proc/${pid}/exe 2>/dev/null)" in
-    /usr/libexec/cloonix/*)
-      running="${running} $(tr '\0' ' ' < /proc/${pid}/cmdline | awk '{print $NF}')"
-      ;;
+for exe in /proc/[0-9]*/exe; do
+  case "$(readlink ${exe} 2>/dev/null)" in
+    /usr/libexec/cloonix/cloonfs/bin/cloonix-main-server*)
+      running="${running} $(tr '\0' '\n' < ${exe%exe}cmdline | tail -n 1)" ;;
   esac
 done
 if [ -n "${running}" ]; then
@@ -27,18 +32,75 @@ if [ -n "${running}" ]; then
   echo
   exit 1
 fi
+# The package of this distro has its files at the same place: it goes first,
+# its config stays in /etc/cloonix.
+if [ -d /usr/libexec/cloonix/setup ]; then
+  echo "  the package cloonix is installed, removed for this bundle"
+  for i in "dpkg -r" "rpm -e" "pacman -R --noconfirm" "apk del"; do
+    command -v ${i%% *} >/dev/null && ${i} cloonix && break
+  done
+fi
+# The demos the former version shipped go with it, not those of the users.
+(cd /usr/libexec/cloonix/cloonfs/share/cloonix/demos 2>/dev/null && find . -type f) | \
+  (cd /usr/share/cloonix/demos 2>/dev/null && xargs -r rm -f)
+# A cfg the user changed, his passwords, his nets, outlives the install.
+CFG=/usr/libexec/cloonix/cloonfs/etc/cloonix.cfg
+KEEP=/usr/share/cloonix/cloonix.cfg
+mkdir -p /usr/share/cloonix
+rm -f ${KEEP}.old
+# one is there already after an install that did not end: his still
+[ ! -s ${KEEP}.his ] && [ -s ${CFG} ] && [ ! -L ${CFG} ] && cp -f ${CFG} ${KEEP}.his
 rm -rf /usr/libexec/cloonix
 # Every /usr/bin/cloonix* goes, not just the names this version uses.
 rm -f  /usr/bin/cloonix*
 mkdir -p /usr/libexec/cloonix
-for i in "cloonfs" "startup_bin" "insider_agents"; do
-  cp -rf ${i} /usr/libexec/cloonix
+for i in "cloonfs" "insider_agents"; do
+  if ! cp -rf ${i} /usr/libexec/cloonix; then
+    echo "ERROR ${i} not copied in /usr/libexec/cloonix: cloonix is not installed"
+    exit 1
+  fi
 done
 chown -R root:root /usr/libexec/cloonix
-cp -vf /usr/libexec/cloonix/cloonfs/bin/cloonix /usr/bin
-cp -vf /usr/libexec/cloonix/cloonfs/bin/cloonix_*.py /usr/bin
-chmod 755 /usr/bin/cloonix /usr/bin/cloonix_*.py
-ln -sf /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg /usr/bin/cloonix_config.py
+same_cfg() {
+  [ "$(grep -v ^CLOONIX_VERSION= "$1")" = "$(grep -v ^CLOONIX_VERSION= "$2")" ]
+}
+# the config $1 with the nets of $2 that it has not, put last: the rank of a
+# net is its place
+with_nets() {
+  awk 'FNR == 1 { nb++ }
+       nb == 1 { if ($1 == "CLOONIX_NET:") has[$2] = 1; next }
+       nb == 2 { if ($1 == "CLOONIX_NET:") on = !($2 in has)
+                 if (on) add = add $0 "\n"
+                 if (on && ($1 == "}")) { add = add "\n"; on = 0 }
+                 next }
+       /^"""/ { printf "%s", add; add = "" }
+       { print }
+       END { printf "%s", add }' $1 $2 $1
+}
+[ -s ${KEEP}.his ] && mv -f ${KEEP}.his ${KEEP}.old
+if [ ! -s ${KEEP}.old ] || same_cfg ${KEEP}.old ${CFG}; then
+  rm -f ${KEEP}.old
+elif [ ! -s ${KEEP}.shipped ]; then
+  # which one shipped it is not known: this version's, the other beside
+  echo "  cloonix.cfg is the one of this version, that of before is there:"
+  echo "  ${KEEP}.old"
+elif same_cfg ${KEEP}.old ${KEEP}.shipped; then
+  rm -f ${KEEP}.old
+else
+  echo "  cloonix.cfg was changed here, it is kept: ${CFG}"
+  echo "  the one of this version: ${KEEP}.shipped"
+  KEPT=yes
+fi
+cp -f ${CFG} ${KEEP}.shipped
+chmod 644 ${KEEP}.shipped
+if [ -n "${KEPT}" ]; then
+  with_nets ${KEEP}.old ${KEEP}.shipped | \
+    sed "s/^CLOONIX_VERSION=.*/$(grep ^CLOONIX_VERSION= ${KEEP}.shipped)/" > ${CFG}
+  added=$(grep "^CLOONIX_NET:" ${CFG} | grep -vxFf ${KEEP}.old | cut -d" " -f2)
+  [ -z "${added}" ] || echo "  nets of this version added to it:" ${added}
+  rm -f ${KEEP}.old
+fi
+ln -sfv /usr/libexec/cloonix/cloonfs/bin/cloonix /usr/bin/cloonix
 rm -f /usr/share/bash-completion/completions/cloonix
 rm -f /etc/bash_completion.d/cloonix
 chmod -R 755 /usr/libexec/cloonix/
@@ -56,33 +118,40 @@ if getent group cloonix >/dev/null; then
     fi
   fi
 fi
-mkdir -p /usr/share/cloonix/cert
-if [ -s /usr/share/cloonix/cert/cloonix_cert.pem ] && \
-   [ -s /usr/share/cloonix/cert/cloonix_key.pem ] && \
-   [ "${CLOONIX_REPLACE_CERT}" != "1" ]; then
-  echo "  keeping the certificate already in /usr/share/cloonix/cert"
-  echo "  so browsers that accepted it do not have to be told again"
-  echo "  (sudo CLOONIX_REPLACE_CERT=1 ./install_cloonfs to take this"
-  echo "   tarball's certificate instead)"
-elif [ -s ./cert/cloonix_cert.pem ] && [ -s ./cert/cloonix_key.pem ]; then
-  cp -f ./cert/cloonix_cert.pem /usr/share/cloonix/cert
-  cp -f ./cert/cloonix_key.pem  /usr/share/cloonix/cert
-  echo "  certificate installed from the tarball: /usr/share/cloonix/cert"
-  echo "  replace it with your own if this is not a private machine"
-else
-  echo "  WARNING no certificate in this tarball and none installed,"
-  echo "          https will not be served. To make one:"
-  echo "          /usr/libexec/cloonix/cloonfs/bin/make_cloonix_cert \\"
-  echo "                                       /usr/share/cloonix/cert"
+# The certificate of this machine, made once, so that a browser that accepted
+# it does not ask again; browsers refuse it past its end: 30 days before, a
+# new one.
+CERT=/usr/share/cloonix/cert
+if [ -s ${CERT}/cloonix_cert.pem ] && command -v openssl >/dev/null && \
+   ! openssl x509 -checkend 2592000 -noout -in ${CERT}/cloonix_cert.pem >/dev/null 2>&1; then
+  echo "  the certificate of ${CERT} ends within 30 days, a new one"
+  CLOONIX_REPLACE_CERT=1
 fi
-chmod 755 /usr/share/cloonix/cert
-if [ -s /usr/share/cloonix/cert/cloonix_key.pem ]; then
-  chmod 644 /usr/share/cloonix/cert/cloonix_key.pem
-  chmod 644 /usr/share/cloonix/cert/cloonix_cert.pem
+if [ "${CLOONIX_REPLACE_CERT}" = "1" ]; then
+  rm -f ${CERT}/cloonix_cert.pem ${CERT}/cloonix_key.pem
+elif [ -s ${CERT}/cloonix_cert.pem ] && [ -s ${CERT}/cloonix_key.pem ]; then
+  echo "  keeping the certificate of ${CERT}, for a new one:"
+  echo "sudo CLOONIX_REPLACE_CERT=1 ./install_cloonfs"
+fi
+if /usr/libexec/cloonix/cloonfs/bin/make_cloonix_cert ${CERT}; then
+  chmod 755 ${CERT}
+  chmod 644 ${CERT}/cloonix_cert.pem ${CERT}/cloonix_key.pem
+else
+  echo "  WARNING no certificate in ${CERT}: each net makes its own at its start"
 fi
 mkdir -p /usr/share/cloonix/demos
 mkdir -p /usr/share/cloonix/pcap
 if [ -d /usr/libexec/cloonix/cloonfs/share/cloonix/demos ]; then
+  # anybody writes there: what a user has under a name of ours is put aside,
+  # root would write through his links
+  for i in $(ls /usr/libexec/cloonix/cloonfs/share/cloonix/demos); do
+    j="/usr/share/cloonix/demos/${i}"
+    if [ -L "${j}" ] || { [ -e "${j}" ] && [ ! -O "${j}" ]; }; then
+      aside=$(mktemp -d /usr/share/cloonix/demos_aside_XXXXXX) && \
+        chmod 755 ${aside} && mv "${j}" ${aside} && \
+        echo "  ${j} was of a user, it is in ${aside}"
+    fi
+  done
   cp -rf /usr/libexec/cloonix/cloonfs/share/cloonix/demos/. \
          /usr/share/cloonix/demos/ 2>/dev/null
 fi
@@ -104,10 +173,14 @@ if [ -d /usr/libexec/cloonix/cloonfs/share/cloonix/demos ]; then
 fi
 # cloonix-suid-power is the only setuid-root binary.
 chmod u+s /usr/libexec/cloonix/cloonfs/bin/cloonix-suid-power
-chmod 644 /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg \
-          /usr/bin/cloonix_config.py
+chmod 644 /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg
+# The client compiled once, not at each command: half of its time. Not its
+# config, which holds the passwords.
+python3 -m compileall -q -x cloonix_config \
+        /usr/libexec/cloonix/cloonfs/bin/cloonix_*.py || \
+  echo "  WARNING the client is not compiled: slower, nothing else"
 if grep -q "clown$" /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg; then
   echo "  the cloonix_passwd of the nets are the ones shipped in the tarball:"
   echo "  change them in /usr/libexec/cloonix/cloonfs/etc/cloonix.cfg before"
-  echo "  opening a port to others (/usr/bin/cloonix_config.py is that file)"
+  echo "  opening a port to others"
 fi

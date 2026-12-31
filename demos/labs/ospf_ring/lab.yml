@@ -1,0 +1,36 @@
+name: ospf_ring
+about: |
+    four routers in a ring, OSPF takes the other way round when a cable is cut
+
+    pc1 -- r1 -- r2 -- r3 -- pc3
+             \-- r4 --/
+
+    The way by r2 costs 30, the one by r4 120. The cable of r1 to r2 pulled
+    out, r1 tells the others and the packets go by r4.
+
+nodes:
+    pc1:
+    pc3:
+    r1: {frr: ospfd}
+    r2: {frr: ospfd}
+    r3: {frr: ospfd}
+    r4: {frr: ospfd}
+
+links:
+    lan1: [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    r1r2: [r1 10.0.12.1/30, r2 10.0.12.2/30]
+    r2r3: [r2 10.0.23.1/30, r3 10.0.23.2/30]
+    r3r4: [r3 10.0.34.1/30, r4 10.0.34.2/30]
+    r4r1: [r4 10.0.41.1/30, r1 10.0.41.2/30]
+    lan3: [r3 10.0.3.1/24, pc3 10.0.3.10/24 gw 10.0.3.1]
+
+tests:
+    - r1   vtysh -c "show ip ospf neighbor" | grep -c Full   within 60   says 2
+    - r3   vtysh -c "show ip ospf neighbor" | grep -c Full   within 60   says 2
+    - r1   ip route get 10.0.3.10                            within 30   says "via 10.0.12.2"
+    - pc1  ping -c 1 -W 1 10.0.3.10                          within 30
+
+try:
+    "what the routers say to each other": sniff r1 eth1 --dump ip proto 89
+    "the ways r1 knows": ssh r1 vtysh -c "show ip ospf route"
+    "how long the cut lasts, a cable of the way taken pulled out": outage pc1 10.0.3.10 cut r1 eth1

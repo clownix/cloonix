@@ -13,9 +13,6 @@
 
 #include "grammar.h"
 
-#ifdef _MSC_VER
-#pragma warning(disable:4671)
-#endif
 
 static stnode_t *
 new_reference(dfsyntax_t *dfs, stnode_t *node);
@@ -57,8 +54,6 @@ DIAG_OFF_LEMON()
 #define TOKEN_STAR                           18
 #define TOKEN_RSLASH                         19
 #define TOKEN_PERCENT                        20
-#define TOKEN_UNARY_PLUS                     21
-#define TOKEN_UNARY_MINUS                    22
 #define TOKEN_LPAREN                         23
 #define TOKEN_RPAREN                         24
 #define TOKEN_STRING                         25
@@ -154,7 +149,6 @@ typedef union {
 #endif
 #define DfilterARG_SDECL dfsyntax_t *dfs;
 #define DfilterARG_PDECL ,dfsyntax_t *dfs
-#define DfilterARG_PARAM ,dfs
 #define DfilterARG_FETCH dfsyntax_t *dfs=yypParser->dfs;
 #define DfilterARG_STORE yypParser->dfs=dfs;
 #define DfilterCTX_SDECL
@@ -374,10 +368,6 @@ static const YYACTIONTYPE yy_default[] = {
  /*    50 */   180,  180,  180,  233,  232,  189,  211,  180,  180,  199,
  /*    60 */   197,
 };
-#ifdef YYFALLBACK
-static const YYCODETYPE yyFallback[] = {
-};
-#endif /* YYFALLBACK */
 
 /* The following structure represents a single element of the
 ** parser's stack.  Information stored includes:
@@ -408,12 +398,7 @@ typedef struct yyStackEntry yyStackEntry;
 ** the following structure */
 struct yyParser {
   yyStackEntry *yytos;          /* Pointer to top element of the stack */
-#ifdef YYTRACKMAXSTACKDEPTH
-  int yyhwm;                    /* High-water mark of the stack */
-#endif
-#ifndef YYNOERRORRECOVERY
   int yyerrcnt;                 /* Shifts left before out of the error */
-#endif
   DfilterARG_SDECL                /* A place to hold %extra_argument */
   DfilterCTX_SDECL                /* A place to hold %extra_context */
 #if YYSTACKDEPTH<=0
@@ -428,13 +413,10 @@ struct yyParser {
 typedef struct yyParser yyParser;
 
 #include <assert.h>
-#ifndef NDEBUG
 #include <stdio.h>
 static FILE *yyTraceFILE = 0;
 static char *yyTracePrompt = 0;
-#endif /* NDEBUG */
 
-#if defined(YYCOVERAGE) || !defined(NDEBUG)
 /* For tracing shifts, the names of all terminals and nonterminals
 ** are required.  The following table supplies these names */
 static const char *const yyTokenName[] = {
@@ -505,9 +487,7 @@ static const char *const yyTokenName[] = {
   /*   64 */ "relation_test",
   /*   65 */ "set",
 };
-#endif /* defined(YYCOVERAGE) || !defined(NDEBUG) */
 
-#ifndef NDEBUG
 /* For tracing reduce actions, the names of all rules are required.
 */
 static const char *const yyRuleName[] = {
@@ -580,7 +560,6 @@ static const char *const yyRuleName[] = {
  /*  66 */ "func_params_list ::= arithmetic_expr",
  /*  67 */ "func_params_list ::= func_params_list COMMA arithmetic_expr",
 };
-#endif /* NDEBUG */
 
 
 #if YYSTACKDEPTH<=0
@@ -604,12 +583,10 @@ static int yyGrowStack(yyParser *p){
   if( pNew ){
     p->yystack = pNew;
     p->yytos = &p->yystack[idx];
-#ifndef NDEBUG
     if( yyTraceFILE ){
       fprintf(yyTraceFILE,"%sStack grows from %d to %d entries.\n",
               yyTracePrompt, p->yystksz, newSize);
     }
-#endif
     p->yystksz = newSize;
   }
   return pNew==0;
@@ -630,9 +607,6 @@ static int yyGrowStack(yyParser *p){
 void DfilterInit(void *yypRawParser DfilterCTX_PDECL){
   yyParser *yypParser = (yyParser*)yypRawParser;
   DfilterCTX_STORE
-#ifdef YYTRACKMAXSTACKDEPTH
-  yypParser->yyhwm = 0;
-#endif
 #if YYSTACKDEPTH<=0
   yypParser->yytos = NULL;
   yypParser->yystack = NULL;
@@ -642,9 +616,7 @@ void DfilterInit(void *yypRawParser DfilterCTX_PDECL){
     yypParser->yystksz = 1;
   }
 #endif
-#ifndef YYNOERRORRECOVERY
   yypParser->yyerrcnt = -1;
-#endif
   yypParser->yytos = yypParser->yystack;
   yypParser->yystack[0].stateno = 0;
   yypParser->yystack[0].major = 0;
@@ -653,7 +625,6 @@ void DfilterInit(void *yypRawParser DfilterCTX_PDECL){
 #endif
 }
 
-#ifndef Dfilter_ENGINEALWAYSONSTACK
 /*
 ** This function allocates a new parser.
 ** The only argument is a pointer to a function which works like
@@ -675,7 +646,6 @@ void *DfilterAlloc(void *(*mallocProc)(YYMALLOCARGTYPE) DfilterCTX_PDECL){
   }
   return (void*)yypParser;
 }
-#endif /* Dfilter_ENGINEALWAYSONSTACK */
 
 
 /* The following function deletes the "minor type" or semantic value
@@ -810,13 +780,11 @@ static void yy_pop_parser_stack(yyParser *pParser){
   assert( pParser->yytos!=0 );
   assert( pParser->yytos > pParser->yystack );
   yytos = pParser->yytos--;
-#ifndef NDEBUG
   if( yyTraceFILE ){
     fprintf(yyTraceFILE,"%sPopping %s\n",
       yyTracePrompt,
       yyTokenName[yytos->major]);
   }
-#endif
   yy_destructor(pParser, yytos->major, &yytos->minor);
 }
 
@@ -831,7 +799,6 @@ void DfilterFinalize(void *p){
 #endif
 }
 
-#ifndef Dfilter_ENGINEALWAYSONSTACK
 /*
 ** Deallocate and destroy a parser.  Destructors are called for
 ** all stack elements before shutting the parser down.
@@ -844,32 +811,20 @@ void DfilterFree(
   void *p,                    /* The parser to be deleted */
   void (*freeProc)(void*)     /* Function used to reclaim memory */
 ){
-#ifndef YYPARSEFREENEVERNULL
   if( p==0 ) return;
-#endif
   DfilterFinalize(p);
   (*freeProc)(p);
 }
-#endif /* Dfilter_ENGINEALWAYSONSTACK */
 
 /*
 ** Return the peak depth of the stack for a parser.
 */
-#ifdef YYTRACKMAXSTACKDEPTH
-int DfilterStackPeak(void *p){
-  yyParser *pParser = (yyParser*)p;
-  return pParser->yyhwm;
-}
-#endif
 
 /* This array of booleans keeps track of the parser statement
 ** coverage.  The element yycoverage[X][Y] is set when the parser
 ** is in state X and has a lookahead token Y.  In a well-tested
 ** systems, every element of this matrix should end up being set.
 */
-#if defined(YYCOVERAGE)
-static unsigned char yycoverage[YYNSTATE][YYNTOKEN];
-#endif
 
 /*
 ** Write into out a description of every state/lookahead combination that
@@ -879,25 +834,6 @@ static unsigned char yycoverage[YYNSTATE][YYNTOKEN];
 **
 ** Return the number of missed state/lookahead combinations.
 */
-#if defined(YYCOVERAGE)
-int DfilterCoverage(FILE *out){
-  int stateno, iLookAhead, i;
-  int nMissed = 0;
-  for(stateno=0; stateno<YYNSTATE; stateno++){
-    i = yy_shift_ofst[stateno];
-    for(iLookAhead=0; iLookAhead<YYNTOKEN; iLookAhead++){
-      if( yy_lookahead[i+iLookAhead]!=iLookAhead ) continue;
-      if( yycoverage[stateno][iLookAhead]==0 ) nMissed++;
-      if( out ){
-        fprintf(out,"State %d lookahead %s %s\n", stateno,
-                yyTokenName[iLookAhead],
-                yycoverage[stateno][iLookAhead] ? "ok" : "missed");
-      }
-    }
-  }
-  return nMissed;
-}
-#endif
 
 /*
 ** Find the appropriate action for a parser given the terminal
@@ -911,9 +847,6 @@ static YYACTIONTYPE yy_find_shift_action(
 
   if( stateno>YY_MAX_SHIFT ) return stateno;
   assert( stateno <= YY_SHIFT_COUNT );
-#if defined(YYCOVERAGE)
-  yycoverage[stateno][iLookAhead] = 1;
-#endif
   do{
     i = yy_shift_ofst[stateno];
     assert( i>=0 );
@@ -924,38 +857,6 @@ static YYACTIONTYPE yy_find_shift_action(
     i += iLookAhead;
     assert( i<(int)YY_NLOOKAHEAD );
     if( yy_lookahead[i]!=iLookAhead ){
-#ifdef YYFALLBACK
-      YYCODETYPE iFallback;            /* Fallback token */
-      assert( iLookAhead<sizeof(yyFallback)/sizeof(yyFallback[0]) );
-      iFallback = yyFallback[iLookAhead];
-      if( iFallback!=0 ){
-#ifndef NDEBUG
-        if( yyTraceFILE ){
-          fprintf(yyTraceFILE, "%sFALLBACK %s => %s\n",
-             yyTracePrompt, yyTokenName[iLookAhead], yyTokenName[iFallback]);
-        }
-#endif
-        assert( yyFallback[iFallback]==0 ); /* Fallback loop must terminate */
-        iLookAhead = iFallback;
-        continue;
-      }
-#endif
-#ifdef YYWILDCARD
-      {
-        int j = i - iLookAhead + YYWILDCARD;
-        assert( j<(int)(sizeof(yy_lookahead)/sizeof(yy_lookahead[0])) );
-        if( yy_lookahead[j]==YYWILDCARD && iLookAhead>0 ){
-#ifndef NDEBUG
-          if( yyTraceFILE ){
-            fprintf(yyTraceFILE, "%sWILDCARD %s => %s\n",
-               yyTracePrompt, yyTokenName[iLookAhead],
-               yyTokenName[YYWILDCARD]);
-          }
-#endif /* NDEBUG */
-          return yy_action[j];
-        }
-      }
-#endif /* YYWILDCARD */
       return yy_default[stateno];
     }else{
       assert( i>=0 && i<(int)(sizeof(yy_action)/sizeof(yy_action[0])) );
@@ -973,24 +874,12 @@ static YYACTIONTYPE yy_find_reduce_action(
   YYCODETYPE iLookAhead     /* The look-ahead token */
 ){
   int i;
-#ifdef YYERRORSYMBOL
-  if( stateno>YY_REDUCE_COUNT ){
-    return yy_default[stateno];
-  }
-#else
   assert( stateno<=YY_REDUCE_COUNT );
-#endif
   i = yy_reduce_ofst[stateno];
   assert( iLookAhead!=YYNOCODE );
   i += iLookAhead;
-#ifdef YYERRORSYMBOL
-  if( i<0 || i>=YY_ACTTAB_COUNT || yy_lookahead[i]!=iLookAhead ){
-    return yy_default[stateno];
-  }
-#else
   assert( i>=0 && i<YY_ACTTAB_COUNT );
   assert( yy_lookahead[i]==iLookAhead );
-#endif
   return yy_action[i];
 }
 
@@ -1000,11 +889,9 @@ static YYACTIONTYPE yy_find_reduce_action(
 static void yyStackOverflow(yyParser *yypParser){
    DfilterARG_FETCH
    DfilterCTX_FETCH
-#ifndef NDEBUG
    if( yyTraceFILE ){
      fprintf(yyTraceFILE,"%sStack Overflow!\n",yyTracePrompt);
    }
-#endif
    while( yypParser->yytos>yypParser->yystack ) yy_pop_parser_stack(yypParser);
    /* Here code is inserted which will execute if the parser
    ** stack every overflows */
@@ -1017,7 +904,6 @@ static void yyStackOverflow(yyParser *yypParser){
 /*
 ** Print tracing information for a SHIFT action
 */
-#ifndef NDEBUG
 static void yyTraceShift(yyParser *yypParser, int yyNewState, const char *zTag){
   if( yyTraceFILE ){
     if( yyNewState<YYNSTATE ){
@@ -1031,9 +917,6 @@ static void yyTraceShift(yyParser *yypParser, int yyNewState, const char *zTag){
     }
   }
 }
-#else
-# define yyTraceShift(X,Y,Z)
-#endif
 
 /*
 ** Perform a shift action.
@@ -1046,12 +929,6 @@ static void yy_shift(
 ){
   yyStackEntry *yytos;
   yypParser->yytos++;
-#ifdef YYTRACKMAXSTACKDEPTH
-  if( (int)(yypParser->yytos - yypParser->yystack)>yypParser->yyhwm ){
-    yypParser->yyhwm++;
-    assert( yypParser->yyhwm == (int)(yypParser->yytos - yypParser->yystack) );
-  }
-#endif
 #if YYSTACKDEPTH>0
   if( yypParser->yytos>yypParser->yystackEnd ){
     yypParser->yytos--;
@@ -1729,17 +1606,14 @@ static YYACTIONTYPE yy_reduce(
 /*
 ** The following code executes when the parse fails
 */
-#ifndef YYNOERRORRECOVERY
 static void yy_parse_failed(
   yyParser *yypParser           /* The parser */
 ){
   DfilterARG_FETCH
   DfilterCTX_FETCH
-#ifndef NDEBUG
   if( yyTraceFILE ){
     fprintf(yyTraceFILE,"%sFail!\n",yyTracePrompt);
   }
-#endif
   while( yypParser->yytos>yypParser->yystack ) yy_pop_parser_stack(yypParser);
   /* Here code is inserted which will be executed whenever the
   ** parser fails */
@@ -1748,7 +1622,6 @@ static void yy_parse_failed(
   DfilterARG_STORE /* Suppress warning about unused %extra_argument variable */
   DfilterCTX_STORE
 }
-#endif /* YYNOERRORRECOVERY */
 
 /*
 ** The following code executes when a syntax error first occurs.
@@ -1781,14 +1654,10 @@ static void yy_accept(
 ){
   DfilterARG_FETCH
   DfilterCTX_FETCH
-#ifndef NDEBUG
   if( yyTraceFILE ){
     fprintf(yyTraceFILE,"%sAccept!\n",yyTracePrompt);
   }
-#endif
-#ifndef YYNOERRORRECOVERY
   yypParser->yyerrcnt = -1;
-#endif
   assert( yypParser->yytos==yypParser->yystack );
   /* Here code is inserted which will be executed whenever the
   ** parser accepts */
@@ -1825,23 +1694,15 @@ void Dfilter(
 ){
   YYMINORTYPE yyminorunion;
   YYACTIONTYPE yyact;   /* The parser action. */
-#if !defined(YYERRORSYMBOL) && !defined(YYNOERRORRECOVERY)
   int yyendofinput;     /* True if we are at the end of input */
-#endif
-#ifdef YYERRORSYMBOL
-  int yyerrorhit = 0;   /* True if yymajor has invoked an error */
-#endif
   yyParser *yypParser = (yyParser*)yyp;  /* The parser */
   DfilterCTX_FETCH
   DfilterARG_STORE
 
   assert( yypParser->yytos!=0 );
-#if !defined(YYERRORSYMBOL) && !defined(YYNOERRORRECOVERY)
   yyendofinput = (yymajor==0);
-#endif
 
   yyact = yypParser->yytos->stateno;
-#ifndef NDEBUG
   if( yyTraceFILE ){
     if( yyact < YY_MIN_REDUCE ){
       fprintf(yyTraceFILE,"%sInput '%s' in state %d\n",
@@ -1851,7 +1712,6 @@ void Dfilter(
               yyTracePrompt,yyTokenName[yymajor],yyact-YY_MIN_REDUCE);
     }
   }
-#endif
 
   while(1){ /* Exit by "break" */
     assert( yypParser->yytos>=yypParser->yystack );
@@ -1859,7 +1719,6 @@ void Dfilter(
     yyact = yy_find_shift_action((YYCODETYPE)yymajor,yyact);
     if( yyact >= YY_MIN_REDUCE ){
       unsigned int yyruleno = yyact - YY_MIN_REDUCE; /* Reduce by this rule */
-#ifndef NDEBUG
       assert( yyruleno<(int)(sizeof(yyRuleName)/sizeof(yyRuleName[0])) );
       if( yyTraceFILE ){
         int yysize = yyRuleInfoNRhs[yyruleno];
@@ -1875,19 +1734,11 @@ void Dfilter(
             yyruleno<YYNRULE_WITH_ACTION ? "" : " without external action");
         }
       }
-#endif /* NDEBUG */
 
       /* Check that the stack is large enough to grow by a single entry
       ** if the RHS of the rule is empty.  This ensures that there is room
       ** enough on the stack to push the LHS value */
       if( yyRuleInfoNRhs[yyruleno]==0 ){
-#ifdef YYTRACKMAXSTACKDEPTH
-        if( (int)(yypParser->yytos - yypParser->yystack)>yypParser->yyhwm ){
-          yypParser->yyhwm++;
-          assert( yypParser->yyhwm ==
-                  (int)(yypParser->yytos - yypParser->yystack));
-        }
-#endif
 #if YYSTACKDEPTH>0
         if( yypParser->yytos>=yypParser->yystackEnd ){
           yyStackOverflow(yypParser);
@@ -1905,9 +1756,7 @@ void Dfilter(
       yyact = yy_reduce(yypParser,yyruleno,yymajor,yyminor DfilterCTX_PARAM);
     }else if( yyact <= YY_MAX_SHIFTREDUCE ){
       yy_shift(yypParser,yyact,(YYCODETYPE)yymajor,yyminor);
-#ifndef YYNOERRORRECOVERY
       yypParser->yyerrcnt--;
-#endif
       break;
     }else if( yyact==YY_ACCEPT_ACTION ){
       yypParser->yytos--;
@@ -1916,81 +1765,9 @@ void Dfilter(
     }else{
       assert( yyact == YY_ERROR_ACTION );
       yyminorunion.yy0 = yyminor;
-#ifdef YYERRORSYMBOL
-      int yymx;
-#endif
-#ifndef NDEBUG
       if( yyTraceFILE ){
         fprintf(yyTraceFILE,"%sSyntax Error!\n",yyTracePrompt);
       }
-#endif
-#ifdef YYERRORSYMBOL
-      /* A syntax error has occurred.
-      ** The response to an error depends upon whether or not the
-      ** grammar defines an error token "ERROR".
-      **
-      ** This is what we do if the grammar does define ERROR:
-      **
-      **  * Call the %syntax_error function.
-      **
-      **  * Begin popping the stack until we enter a state where
-      **    it is legal to shift the error symbol, then shift
-      **    the error symbol.
-      **
-      **  * Set the error count to three.
-      **
-      **  * Begin accepting and shifting new tokens.  No new error
-      **    processing will occur until three tokens have been
-      **    shifted successfully.
-      **
-      */
-      if( yypParser->yyerrcnt<0 ){
-        yy_syntax_error(yypParser,yymajor,yyminor);
-      }
-      yymx = yypParser->yytos->major;
-      if( yymx==YYERRORSYMBOL || yyerrorhit ){
-#ifndef NDEBUG
-        if( yyTraceFILE ){
-          fprintf(yyTraceFILE,"%sDiscard input token %s\n",
-             yyTracePrompt,yyTokenName[yymajor]);
-        }
-#endif
-        yy_destructor(yypParser, (YYCODETYPE)yymajor, &yyminorunion);
-        yymajor = YYNOCODE;
-      }else{
-        while( yypParser->yytos > yypParser->yystack ){
-          yyact = yy_find_reduce_action(yypParser->yytos->stateno,
-                                        YYERRORSYMBOL);
-          if( yyact<=YY_MAX_SHIFTREDUCE ) break;
-          yy_pop_parser_stack(yypParser);
-        }
-        if( yypParser->yytos <= yypParser->yystack || yymajor==0 ){
-          yy_destructor(yypParser,(YYCODETYPE)yymajor,&yyminorunion);
-          yy_parse_failed(yypParser);
-#ifndef YYNOERRORRECOVERY
-          yypParser->yyerrcnt = -1;
-#endif
-          yymajor = YYNOCODE;
-        }else if( yymx!=YYERRORSYMBOL ){
-          yy_shift(yypParser,yyact,YYERRORSYMBOL,yyminor);
-        }
-      }
-      yypParser->yyerrcnt = 3;
-      yyerrorhit = 1;
-      if( yymajor==YYNOCODE ) break;
-      yyact = yypParser->yytos->stateno;
-#elif defined(YYNOERRORRECOVERY)
-      /* If the YYNOERRORRECOVERY macro is defined, then do not attempt to
-      ** do any kind of error recovery.  Instead, simply invoke the syntax
-      ** error routine and continue going as if nothing had happened.
-      **
-      ** Applications can set this macro (for example inside %include) if
-      ** they intend to abandon the parse upon the first syntax error seen.
-      */
-      yy_syntax_error(yypParser,yymajor, yyminor);
-      yy_destructor(yypParser,(YYCODETYPE)yymajor,&yyminorunion);
-      break;
-#else  /* YYERRORSYMBOL is not defined */
       /* This is what we do if the grammar does not define ERROR:
       **
       **  * Report an error message, and throw away the input token.
@@ -2007,15 +1784,11 @@ void Dfilter(
       yy_destructor(yypParser,(YYCODETYPE)yymajor,&yyminorunion);
       if( yyendofinput ){
         yy_parse_failed(yypParser);
-#ifndef YYNOERRORRECOVERY
         yypParser->yyerrcnt = -1;
-#endif
       }
       break;
-#endif
     }
   }
-#ifndef NDEBUG
   if( yyTraceFILE ){
     yyStackEntry *i;
     char cDiv = '[';
@@ -2026,23 +1799,9 @@ void Dfilter(
     }
     fprintf(yyTraceFILE,"]\n");
   }
-#endif
   return;
 }
 
-/*
-** Return the fallback token corresponding to canonical token iToken, or
-** 0 if iToken has no fallback.
-*/
-int DfilterFallback(int iToken){
-#ifdef YYFALLBACK
-  assert( iToken<(int)(sizeof(yyFallback)/sizeof(yyFallback[0])) );
-  return yyFallback[iToken];
-#else
-  (void)iToken;
-  return 0;
-#endif
-}
 
 DIAG_ON_LEMON()
 

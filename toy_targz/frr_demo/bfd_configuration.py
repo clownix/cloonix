@@ -171,10 +171,10 @@ def main():
 the network is left up. Things to try:
 
   one BFD session in detail, its timers:
-    cloonix cli %s ssh r "vtysh -c 'show bfd peer 192.168.0.1'"
+cloonix cli %s ssh r "vtysh -c 'show bfd peer 192.168.0.1'"
 
   the counters of the BFD packets:
-    cloonix cli %s ssh r "vtysh -c 'show bfd peers counters'"
+cloonix cli %s ssh r "vtysh -c 'show bfd peers counters'"
 """ % (NET, NET))
 
 main()

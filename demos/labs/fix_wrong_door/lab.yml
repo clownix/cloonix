@@ -1,0 +1,31 @@
+name: fix_wrong_door
+about: |
+    exercise, find the fault: pc1 reaches its office, and nothing beyond
+
+    pc1 --+
+          +-- r1 -- srv
+    pc2 --+
+
+    An office, a router, a server on the other side. pc2 reaches srv; pc1,
+    beside it, reaches pc2 and not srv. Each takes its address and its gateway
+    from its own /etc/net.sh.
+
+nodes:
+    pc1: {run: sh /etc/net.sh}
+    pc2: {run: sh /etc/net.sh}
+    r1:  {run: sysctl -qw net.ipv4.ip_forward=1}
+    srv:
+
+links:
+    office: [pc1, pc2, r1 10.0.1.1/24]
+    lan2:   [r1 10.0.2.1/24, srv 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - pc2  ping -c 1 -W 1 10.0.2.10   within 5
+    - pc1  ping -c 1 -W 1 10.0.1.20   within 5
+    - pc1  ping -c 1 -W 1 10.0.2.10   within 5
+
+try:
+    "to whom pc1 sends what is not for its lan": ssh pc1 ip route
+    "the same in pc2, that goes through": ssh pc2 ip route
+    "the answer, when you have searched": ssh pc1 cat /answer

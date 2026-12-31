@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a_blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b63c6"/></marker>
+<marker id="a_amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b9790a"/></marker>
+<marker id="a_red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d62d45"/></marker>
+<marker id="a_grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#56626f"/></marker>
+</defs>
+<style>
+text{fill:#16202a;font-size:12px}
+.title{font-size:16px;font-weight:bold;fill:#0f3460}
+.b{font-size:13px;font-weight:bold;fill:#16202a}
+.t{font-size:12px;fill:#16202a}
+.s{font-size:11px;fill:#45525f}
+.m{font-family:DejaVu Sans Mono,monospace;font-size:11.5px;fill:#0f3f86}
+</style>
+<text x="450" y="28" text-anchor="middle" class="title">Saying something in the log: four ways, four places</text>
+<rect x="20" y="52" width="170" height="40" rx="20.0" fill="#d62d45"/>
+<text x="105.0" y="76.5" class="m" text-anchor="middle" style="fill:#fff;font-size:12.5px">KOUT</text>
+<text x="206" y="77" class="t" style="font-size:12.5px">the process cannot continue</text>
+<path d="M470,72 L520,72" stroke="#d62d45" stroke-width="2" fill="none" marker-end="url(#a_red)"/>
+<rect x="526" y="52" width="354" height="40" rx="10" fill="#fdeaed" stroke="#d62d45" stroke-width="1.6"/>
+<text x="540" y="77" class="b" style="fill:#a3182c;font-size:11.5px">syslog as KERR KILL, then the exit</text>
+<rect x="20" y="114" width="170" height="40" rx="20.0" fill="#b9790a"/>
+<text x="105.0" y="138.5" class="m" text-anchor="middle" style="fill:#fff;font-size:12.5px">KERR</text>
+<text x="206" y="139" class="t" style="font-size:12.5px">an error, an important warning</text>
+<path d="M470,134 L520,134" stroke="#b9790a" stroke-width="2" fill="none" marker-end="url(#a_amber)"/>
+<rect x="526" y="114" width="354" height="40" rx="10" fill="#fdf3dd" stroke="#b9790a" stroke-width="1.6"/>
+<text x="540" y="139" class="b" style="fill:#7a5006;font-size:11.5px">syslog, through the gate</text>
+<rect x="20" y="176" width="170" height="40" rx="20.0" fill="#56626f"/>
+<text x="105.0" y="200.5" class="m" text-anchor="middle" style="fill:#fff;font-size:12.5px">KTRC</text>
+<text x="206" y="201" class="t" style="font-size:12.5px">a normal event a reader may want</text>
+<path d="M470,196 L520,196" stroke="#56626f" stroke-width="2" fill="none" marker-end="url(#a_grey)"/>
+<rect x="526" y="176" width="354" height="40" rx="10" fill="#eef1f4" stroke="#56626f" stroke-width="1.6"/>
+<text x="540" y="201" class="b" style="fill:#39424c;font-size:11.5px">the recorder</text>
+<rect x="20" y="238" width="170" height="40" rx="20.0" fill="#1b63c6"/>
+<text x="105.0" y="262.5" class="m" text-anchor="middle" style="fill:#fff;font-size:12.5px">event_trace_fmt</text>
+<text x="206" y="263" class="t" style="font-size:12.5px">a step of an object</text>
+<path d="M470,258 L520,258" stroke="#1b63c6" stroke-width="2" fill="none" marker-end="url(#a_blue)"/>
+<rect x="526" y="238" width="354" height="40" rx="10" fill="#e9f1fd" stroke="#1b63c6" stroke-width="1.6"/>
+<text x="540" y="263" class="m" style="fill:#0f3f86;font-size:11.5px">cloonix cli &lt;net&gt; trace &lt;kind&gt;</text>
+<rect x="470" y="298" width="410" height="50" rx="10" fill="#fdf3dd" stroke="#b9790a" stroke-width="1.4"/>
+<g transform="translate(482,311) scale(0.9167)" fill="none" stroke="#b9790a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/></g>
+<text x="512" y="318" class="t" style="font-size:11.5px">the gate of each KERR site: 10 lines per 10 s,</text>
+<text x="512" y="336" class="m" style="font-size:10.4px">[N line(s) of this site not logged]</text>
+<path d="M 880,124 C 905,180 905,250 860,296" stroke="#b9790a" stroke-width="1.6" fill="none" marker-end="url(#a_amber)" stroke-dasharray="6 4"/>
+<text x="20" y="330" class="s">a repeat is never silent</text>
+<text x="20" y="346" class="s">and never a flood</text>
+</svg>

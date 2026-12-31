@@ -85,6 +85,7 @@ with, and what many old ones migrate to, LDP alongside during the move.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("mpls_router", "mpls_iptunnel")
 
 R1, R2, R3, R4 = "r1", "r2", "r3", "r4"
 ALL = (R1, R2, R3, R4)
@@ -181,7 +182,7 @@ def count(node, num, filt, v6=False):
     return got["count"] > 0, got["out"]
 
 def main():
-    opening("mpls_router", "mpls_iptunnel")
+    opening(*HOST_MODULES)
 
     step("act 1: IS-IS comes up and hands out the prefix SIDs")
     in_parallel(configure, list(ALL), "frr start")
@@ -246,13 +247,13 @@ def main():
 the network is left up, the link r1-r2 restored. Things to try:
 
   the prefix SIDs IS-IS carries, in the database of r4:
-    cloonix cli %s ssh r1 "vtysh -c 'show isis database detail r4.00-00'"
+cloonix cli %s ssh r1 "vtysh -c 'show isis database detail r4.00-00'"
 
   the label forwarding table of the kernel of r2:
-    cloonix cli %s ssh r2 "ip -f mpls route show"
+cloonix cli %s ssh r2 "ip -f mpls route show"
 
   the explicit-null labels arriving at r4:
-    cloonix cli %s sniff r4 eth0 --dump "mpls"
+cloonix cli %s sniff r4 eth0 --dump "mpls"
 """ % (NET, NET, NET))
 
 main()

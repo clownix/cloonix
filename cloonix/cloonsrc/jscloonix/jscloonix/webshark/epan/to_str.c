@@ -262,16 +262,6 @@ abs_time_to_str_ex(wmem_allocator_t *scope, const nstime_t *abs_time, field_disp
     return snprint_abs_time_secs(scope, fmt, tmp, buf_nsecs, tzone_sep, tzone_str, flags & ABS_TIME_TO_STR_ADD_DQUOTES);
 }
 
-char *
-abs_time_secs_to_str_ex(wmem_allocator_t *scope, const time_t abs_time_secs, field_display_e fmt,
-                        int flags)
-{
-    nstime_t abs_time;
-
-    nstime_set_unset(&abs_time);
-    abs_time.secs = abs_time_secs;
-    return abs_time_to_str_ex(scope, &abs_time, fmt, flags);
-}
 
 #define	PLURALIZE(n)	(((n) > 1) ? "s" : "")
 #define	COMMA(do_it)	((do_it) ? ", " : "")
@@ -622,37 +612,3 @@ guid_to_str_buf(const e_guid_t *guid, char *buf, int buf_len)
     *tempptr   = '\0';
     return buf;
 }
-
-const char *
-port_type_to_str (port_type type)
-{
-    switch (type) {
-        case PT_NONE:       return "NONE";
-        case PT_SCTP:       return "SCTP";
-        case PT_TCP:        return "TCP";
-        case PT_UDP:        return "UDP";
-        case PT_DCCP:       return "DCCP";
-        case PT_IPX:        return "IPX";
-        case PT_DDP:        return "DDP";
-        case PT_IDP:        return "IDP";
-        case PT_USB:        return "USB";
-        case PT_I2C:        return "I2C";
-        case PT_IBQP:       return "IBQP";
-        case PT_BLUETOOTH:  return "BLUETOOTH";
-        case PT_IWARP_MPA:  return "IWARP_MPA";
-        default:            return "[Unknown]";
-    }
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

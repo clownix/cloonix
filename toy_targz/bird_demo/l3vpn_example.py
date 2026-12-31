@@ -84,6 +84,7 @@ Today: L3VPN is the business VPN most carriers sell.
 
 ROOTFS_CHOICES = ("bird_trixie",)
 TOOL = "birdc"
+HOST_MODULES = ("mpls_router", "mpls_iptunnel", "vrf")
 
 PE1, PE2, H1, H2 = "pe1", "pe2", "h1", "h2"
 ALL = (PE1, PE2, H1, H2)
@@ -192,7 +193,7 @@ def configure(node):
     bird_start(node, pe_conf(node))
 
 def main():
-    opening("mpls_router", "mpls_iptunnel", "vrf")
+    opening(*HOST_MODULES)
 
     step("act 1: iBGP carries the customer lans as vpn4 routes")
     in_parallel(configure, list(PES), "bird start")
@@ -224,10 +225,10 @@ def main():
 the network is left up. Things to try:
 
   the labels BIRD allocated:
-    cloonix cli %s ssh pe2 "birdc show route table mtab"
+cloonix cli %s ssh pe2 "birdc show route table mtab"
 
   the VRF of a PE:
-    cloonix cli %s ssh pe1 "ip route show vrf vrf0"
+cloonix cli %s ssh pe1 "ip route show vrf vrf0"
 """ % (NET, NET))
 
 main()

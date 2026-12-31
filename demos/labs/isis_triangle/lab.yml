@@ -1,0 +1,35 @@
+name: isis_triangle
+about: |
+    three routers in a triangle, IS-IS, the routing protocol that does without IP
+
+              r2
+            /    \
+    pc1 -- r1 -- r3 -- pc3
+
+    A router says who it is by a system id, 0000.0000.0001, and speaks in
+    frames of ethernet with no IP in them. The direct side costs 10, the way
+    by r2 costs 20: the direct side is taken while it is there.
+
+nodes:
+    pc1:
+    pc3:
+    r1: {frr: isisd}
+    r2: {frr: isisd}
+    r3: {frr: isisd}
+
+links:
+    lan1: [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    r1r3: [r1 10.0.13.1/30, r3 10.0.13.2/30]
+    r1r2: [r1 10.0.12.1/30, r2 10.0.12.2/30]
+    r2r3: [r2 10.0.23.1/30, r3 10.0.23.2/30]
+    lan3: [r3 10.0.3.1/24, pc3 10.0.3.10/24 gw 10.0.3.1]
+
+tests:
+    - r1   vtysh -c "show isis neighbor" | grep -c Up   within 60   says 2
+    - r1   ip route get 10.0.3.10                       within 30   says "via 10.0.13.2"
+    - pc1  ping -c 1 -W 1 10.0.3.10                     within 30
+
+try:
+    "the hellos and the link states, which are not IP": sniff r1 eth1 --dump not ip and not ip6 and not arp
+    "what r1 knows of the whole network": ssh r1 vtysh -c "show isis database detail"
+    "the direct side pulled out, the way by r2 taken": outage pc1 10.0.3.10 cut r1 eth1

@@ -1,0 +1,10 @@
+# suid-power makes the namespaces, the interfaces and the cgroups of a net: the
+# one program of cloonix that is root, it runs no shell and drops the rest
+cloonix: elevated-privileges 4755 root/root [usr/libexec/cloonix/cloonfs/bin/cloonix-suid-power]
+# the nets, the images, the demos and the captures of all the users of the host
+cloonix: non-standard-dir-perm 0777 != 0755 [var/lib/cloonix/bulk/]
+cloonix: non-standard-dir-perm 1777 != 0755 [usr/share/cloonix/demos/]
+cloonix: non-standard-dir-perm 1777 != 0755 [usr/share/cloonix/pcap/]
+cloonix: non-standard-dir-perm 1777 != 0755 [var/lib/cloonix/]
+# what goes in a guest, whose libc may be another one
+cloonix: statically-linked-binary [usr/libexec/cloonix/insider_agents/insider_agent_cnt/cloonix-agent]

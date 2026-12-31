@@ -1,0 +1,11 @@
+#!/bin/sh
+# gcc for a bundle that counts what runs: COUNT=1 ./doitall.sh of
+# build_tools/vmbuild puts this directory first in the PATH. Not counted: the
+# engine of webshark, which comes from wireshark, and the agents of the guests,
+# whose files are not of this host.
+case "${PWD}" in
+  */webshark*|*/insider_agents*) exec /usr/bin/gcc "$@" ;;
+  */kvm) set -- "$@" -DCOUNT_KVM ;;
+esac
+exec /usr/bin/gcc "$@" --coverage -fprofile-update=atomic -fno-early-inlining \
+     -include "$(dirname "$0")/count.h"

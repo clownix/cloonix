@@ -1,0 +1,40 @@
+name: spanning_tree
+about: |
+    three switches in a loop, the spanning tree closes one port of it
+
+    pc1 -- sw1 ------ sw3 -- pc3
+             \        /
+              \      x
+               sw2 -- pc2
+
+    A cable more between switches makes a loop, and one broadcast would turn
+    in it for ever. The switches tell each other their priority and their mac:
+    the least, sw1, is the root, each keeps its shortest way to it, and the
+    port of sw3 to sw2 is closed. It opens when a cable of the way is lost.
+
+nodes:
+    sw1: {run: sh /etc/switch.sh 4096}
+    sw2: {run: sh /etc/switch.sh 8192}
+    sw3: {run: sh /etc/switch.sh 32768}
+    pc1:
+    pc2:
+    pc3:
+
+links:
+    s1s3: [sw1, sw3]
+    s1s2: [sw1, sw2]
+    s2s3: [sw2, sw3]
+    p1:   [sw1, pc1 10.0.0.1/24]
+    p2:   [sw2, pc2 10.0.0.2/24]
+    p3:   [sw3, pc3 10.0.0.3/24]
+
+tests:
+    - sw3  bridge link show dev eth1        within 30   says "state blocking"
+    - sw3  bridge link show dev eth0        within 30   says "state forwarding"
+    - pc1  ping -c 1 -W 1 10.0.0.3          within 30
+    - pc2  ping -c 1 -W 1 10.0.0.3          within 30
+
+try:
+    "each port of sw3, open or closed": ssh sw3 bridge link
+    "what the switches tell each other, every second": sniff sw3 eth1 --dump not ip and not ip6 and not arp
+    "the way taken pulled out, the closed port opens": outage pc3 10.0.0.1 cut sw3 eth0

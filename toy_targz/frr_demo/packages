@@ -27,6 +27,7 @@ frr_demo/ldp_sample.py                     ldpd: Sample configuration (modprobe 
 frr_demo/isis_sr_examples.py               isisd: ISIS Configuration Examples, Segment Routing (modprobe mpls_router mpls_iptunnel)
 frr_demo/pathd_explicit.py                 pathd: Explicit Segment Lists (modprobe mpls_router mpls_iptunnel)
 frr_demo/pathd_pcep.py                     pathd: PCEP Support, with the Pola PCE (modprobe mpls_router mpls_iptunnel)
+frr_demo/static_srv6.py                    staticd: SRv6 Route Commands
 frr_demo/l3vpn_vrfs.py                     bgp: L3VPN VRFs, over segment routing (modprobe vrf mpls_router mpls_iptunnel)
 frr_demo/l3vpn_srv6.py                     bgp: L3VPN SRv6 (modprobe vrf, kernel 5.11)
 frr_demo/nhrp_example.py                   nhrpd: Configuration Example (modprobe ip_gre)

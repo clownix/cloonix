@@ -1,0 +1,34 @@
+name: fix_wrong_page
+about: |
+    exercise, find the fault: srv answers the ping, and its page does not come
+
+    pc1 --+
+          +-- sw ---- 5 ms ---- srv
+    pc2 --+
+
+    One lan: sw is a switch, srv is far, in the cellar. srv is up and its
+    server runs, it reads its own page. pc1 pings srv, 10.0.1.20, and is
+    answered; it asks the page and the connection is refused.
+
+defaults: {image: nft_trixie}
+
+nodes:
+    pc1: {run: sh /etc/net.sh}
+    pc2: {run: sh /etc/net.sh}
+    srv: {run: [sh /etc/net.sh, python3 -m http.server -d /srv/page 80 >/tmp/log 2>&1 &]}
+    sw:  {run: sh /etc/switch.sh}
+
+links:
+    p1:    [sw, pc1]
+    p2:    [sw, pc2]
+    cable: [sw, srv, delay=5]
+
+tests:
+    - srv  curl -sm 2 http://10.0.1.20                             within 30   says "the page of srv"
+    - pc1  ping -c 1 -W 1 10.0.1.20                                within 5
+    - pc1  ip neigh flush dev eth0; curl -sm 2 http://10.0.1.20    within 5    says "the page of srv"
+
+try:
+    "who says to have the address": sniff pc1 eth0 --dump arp
+    "the mac pc1 has learnt for it": ssh pc1 ip neigh
+    "the answer, when you have searched": ssh pc1 cat /answer

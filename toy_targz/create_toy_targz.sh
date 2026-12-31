@@ -7,32 +7,41 @@ if [ ! -e ${CLOONIX_CFG} ]; then
   echo ${CLOONIX_CFG}
   exit 1
 fi
+BASE="/var/lib/cloonix/bulk/trixie_base_rootfs.tar.gz"
+if [ ! -s ${BASE} ]; then
+  echo "NOT FOUND: ${BASE}, the root of the toy:"
+  echo "build_tools/vmbuild/rootfs_targz_store.sh makes it, or"
+  echo "wget -P /var/lib/cloonix/bulk https://clownix.net/downloads/trixie_base_rootfs.tar.gz"
+  exit 1
+fi
 NAME="cloonix-toy"
-EXTRACT="/tmp/${NAME}"
-PATCHELF="/usr/libexec/cloonix/cloonfs/bin/cloonix-patchelf"
-CRUN="/usr/libexec/cloonix/cloonfs/bin/cloonix-crun"
+# TOY_TREE: the tree alone, there, for a specialised toy that goes on from it
+EXTRACT="${TOY_TREE:-/tmp/${NAME}}"
+BOX="/usr/libexec/cloonix/cloonfs/bin/cloonix-box"
 PROXY="/usr/libexec/cloonix/cloonfs/bin/cloonix-proxymous"
-PASST="/usr/libexec/cloonix/cloonfs/bin/cloonix-passt"
 LD="/usr/libexec/cloonix/cloonfs/lib64/ld-linux-x86-64.so.2"
-COMMON_LIBS="/usr/libexec/cloonix/cloonfs/lib/x86_64-linux-gnu"
-INIT_CRUN="${HERE}/tools_crun/cloonix-init-starter-crun"
-TEMPLATE="${HERE}/tools_crun/config.json.template"
-SETUP="${HERE}/tools_crun/setup.sh"
+INIT_STARTER="${HERE}/tools_box/cloonix-init-starter"
+TEMPLATE="${HERE}/tools_box/box.cnf.template"
+SETUP="${HERE}/tools_box/setup.sh"
 CLOONIX="${EXTRACT}/rootfs/cloonix"
 CONFIG="${EXTRACT}/config"
 BIN="${EXTRACT}/bin"
-for i in ${CRUN} ${LD} ${PROXY} ${PASST} ${PATCHELF} \
-         ${TEMPLATE} ${INIT_CRUN} ${SETUP} ; do
+ELFSET_C="${HERE}/../build_tools/toolbox/elfset.c"
+ELFSET="${BIN}/cloonix-elfset"
+for i in ${BOX} ${LD} ${PROXY} ${ELFSET_C} \
+         ${TEMPLATE} ${INIT_STARTER} ${SETUP} ; do
   if [ ! -e ${i} ]; then 
     echo ${i} missing 
     exit 1
   fi
 done
-# Libraries of the four host-side binaries, by the cloonfs loader, plus what
-# setup.sh adds to proxymous and patchelf; passt: the nat runs host-side.
-LISTSO="${COMMON_LIBS}/libzstd.so.1 ${COMMON_LIBS}/libz.so.1 \
-        ${COMMON_LIBS}/libcrypto.so.3 ${COMMON_LIBS}/libm.so.6"
-for b in ${CRUN} ${PROXY} ${PASST} ${PATCHELF}; do
+if ! command -v gcc >/dev/null 2>&1; then
+  echo "gcc is missing (package build-essential), it makes ${ELFSET}"
+  exit 1
+fi
+# Libraries of the two host-side binaries, by the cloonfs loader.
+LISTSO=""
+for b in ${BOX} ${PROXY}; do
   OUTSIDE=$(${LD} --list ${b} | awk '$2 == "=>" && $3 !~ /^\/usr\/libexec\/cloonix\/cloonfs\// {print $1, $3}')
   if [ -n "${OUTSIDE}" ]; then
     echo "${b} loads from the host: ${OUTSIDE}"
@@ -52,9 +61,30 @@ if [ -e ${EXTRACT} ]; then
   rm -rf ${EXTRACT}
 fi
 cd ${HERE}
-mkdir -p ${CLOONIX}
-for i in "cloonfs" "insider_agents" "startup_bin"; do
+# the imported root whole, then cloonix as the bundle has it; no -p for the
+# first, nobody else has made it
+mkdir ${EXTRACT}
+mkdir -p ${CLOONIX}/cloonfs
+tar -C ${CLOONIX}/cloonfs -xf ${BASE}
+for i in "cloonfs" "insider_agents"; do
   unshare -rm cp -rf /usr/libexec/cloonix/${i} ${CLOONIX}
+done
+# those of the bundle have only what cloonix calls, iperf3 and hostapd call more
+WHOLE="./lib/x86_64-linux-gnu/libssl.so.3 ./lib/x86_64-linux-gnu/libcrypto.so.3"
+tar -C ${CLOONIX}/cloonfs -xf ${BASE} ${WHOLE} || \
+  echo "WARNING: ${BASE} has not both, those of the bundle stay"
+# with those of the bundle, the licences of the imported root
+LICENCES=${CLOONIX}/cloonfs/share/cloonix/licences
+${HERE}/../build_tools/toolbox/licences.py ${CLOONIX}/cloonfs
+if ! ls ${LICENCES}/coreutils_* >/dev/null 2>&1; then
+  echo "WARNING: no licence of coreutils and others in ${BASE}, an older one:"
+  echo "build_tools/vmbuild/rootfs_targz_store.sh makes it again"
+fi
+# The shell tools of the init of the toy, run before cloonfs is its root:
+# copies of those of cloonfs, pointed below at /cloonix/cloonfs.
+mkdir -p ${CLOONIX}/startup_bin
+for i in "bash" "sleep" "mkdir" "cat" "ln" "mount" "echo" "rm"; do
+  cp -f ${CLOONIX}/cloonfs/bin/${i} ${CLOONIX}/startup_bin
 done
 mkdir -p ${CLOONIX}/cloonfs/share/cloonix/demos
 mkdir -p ${CLOONIX}/cloonfs/share/cloonix/pcap
@@ -74,7 +104,8 @@ done
 DROP=$(grep -v "^#" ${HERE}/toy_drop | awk '{print $1}' | tr '\n' ' ')
 cd ${CLOONIX}/cloonfs/share/cloonix/demos
 for f in ${DROP}; do
-  rm -f "${f}" "${CLOONIX}/cloonfs/bin/jscloonix/audio/${f%.py}.ogg"
+  rm -f "${f}" "${CLOONIX}/cloonfs/bin/jscloonix/audio/${f%.py}".ogg \
+        "${CLOONIX}/cloonfs/bin/jscloonix/audio/${f%.py}".act*.ogg
 done
 awk -v drop="${DROP}" '
   BEGIN { n = split(drop, d, " "); for (i = 1; i <= n; i++) gone[d[i]] = 1 }
@@ -92,8 +123,7 @@ mv -f voice.tmp voice
 chmod 644 packages voice
 cd ${HERE}
 NB_DEMO=$(find ${CLOONIX}/cloonfs/share/cloonix/demos -maxdepth 3 -type f \
-               -not -path "*/demos/lib/*" \
-               \( -name "*.py" -o -name "*.sh" \) 2>/dev/null | wc -l)
+               -not -path "*/demos/lib/*" -name "*.py" | wc -l)
 if [ "${NB_DEMO}" = "0" ]; then
   echo "WARNING: no demo was found in the toy"
 else
@@ -108,14 +138,6 @@ ln -sf ../rootfs/cloonix/cloonfs/etc/cloonix.cfg ${BIN}/cloonix_config.py
 cp -f ${CLOONIX}/cloonfs/bin/make_cloonix_cert ${BIN}/make_cloonix_cert
 chmod 755 ${BIN}/make_cloonix_cert
 mkdir -p ${CONFIG}
-if [ -x ${BIN}/make_cloonix_cert ]; then
-  ${BIN}/make_cloonix_cert ${CONFIG} cloonix-toy
-  if [ ! -s ${CONFIG}/cloonix_cert.pem ]; then
-    echo "WARNING no certificate made, this toy will serve http only"
-  fi
-else
-  echo "WARNING make_cloonix_cert is missing, this toy will serve http only"
-fi
 cat > ${CLOONIX}/cloonfs/bin/cloonix << "EOF"
 #!/bin/sh
 # cloonix, container edition: ssh and start, without python.
@@ -126,7 +148,7 @@ AWK="${CLOONFS}/bin/awk"
 
 # PROXYSHARE_IN of glob_common.h. It is written out here because sh cannot
 # read a C header; if it ever moves, it moves in both places.
-PROXYSHARE="/tmp/cloonix_proxymous"
+PROXYSHARE="/dev/shm/cloonix"
 
 # One field out of the block of one net in the config.
 net_field()
@@ -185,30 +207,30 @@ case "${verb}" in
 esac
 EOF
 chmod 755 ${CLOONIX}/cloonfs/bin/cloonix
-rm -f ${CLOONIX}/cloonfs/bin/cloonix_*.py
-mkdir -p ${CONFIG}
-mkdir -p ${BIN}
+rm -rf ${CLOONIX}/cloonfs/bin/cloonix_*.py ${CLOONIX}/cloonfs/bin/__pycache__
+# the same files as in cloonfs, packed once, and what the whole ones load
+cd ${CLOONIX}/cloonfs
 for i in ${LISTSO}; do
-  cp -f ${i} ${BIN} 
+  cp -f ${i#/usr/libexec/cloonix/cloonfs/} ${BIN}
 done
-for i in ${LD} ${CRUN} ${PROXY} ${PASST} ${PATCHELF} ; do
+for i in $(readelf -d ${WHOLE} | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' | sort -u); do
+  cp -f lib/x86_64-linux-gnu/${i} ${BIN}
+done
+cd ${HERE}
+for i in ${LD} ${BOX} ${PROXY} ; do
   cp -f ${i} ${BIN}
 done
 cp -f  ${SETUP}     ${EXTRACT}
 cp -f  ${TEMPLATE}  ${CONFIG}
-cp -f  ${INIT_CRUN} ${CONFIG}
-${PATCHELF} --force-rpath --set-rpath ./bin                      ${BIN}/cloonix-patchelf
-${PATCHELF} --set-interpreter         ./bin/ld-linux-x86-64.so.2 ${BIN}/cloonix-patchelf
-${PATCHELF} --add-needed              ./bin/libm.so.6            ${BIN}/cloonix-patchelf
+cp -f  ${INIT_STARTER} ${CONFIG}
+# static: setup.sh runs it on the host of the toy
+gcc -O2 -static -s -o ${ELFSET} ${ELFSET_C}
 LDLINUX="/cloonix/cloonfs/lib64/ld-linux-x86-64.so.2"
 RPATH_LIB="/cloonix/cloonfs/lib:/cloonix/cloonfs/lib/x86_64-linux-gnu"
-for i in $(ls ${CLOONIX}/startup_bin) ; do
-  ${PATCHELF} --force-rpath --set-rpath ${RPATH_LIB} ${CLOONIX}/startup_bin/${i} 2>/dev/null
-  ${PATCHELF} --set-interpreter ${LDLINUX} ${CLOONIX}/startup_bin/${i} 2>/dev/null
-done
-set +e
+${ELFSET} ${LDLINUX} ${RPATH_LIB} ${CLOONIX}/startup_bin
 LDLINUX="/lib64/ld-linux-x86-64.so.2"
 RPATH_LIB="/lib:/lib/x86_64-linux-gnu"
+DIRS=""
 for j in "bin" \
          "bin/jscloonix" \
          "sbin" \
@@ -218,14 +240,14 @@ for j in "bin" \
          "lib/x86_64-linux-gnu/rsyslog" \
          "lib/x86_64-linux-gnu/systemd" ; do
   if [ -e ${CLOONIX}/cloonfs/${j} ]; then
-    for i in `find ${CLOONIX}/cloonfs/${j} -maxdepth 1 -type f` ; do
-      ${PATCHELF} --force-rpath --set-rpath ${RPATH_LIB} ${i} 2>/dev/null
-      ${PATCHELF} --set-interpreter ${LDLINUX} ${i} 2>/dev/null
-    done
+    DIRS="${DIRS} ${CLOONIX}/cloonfs/${j}"
   fi
 done
-echo ${EXTRACT}
-set -e
+${ELFSET} ${LDLINUX} ${RPATH_LIB} ${DIRS}
+if [ -n "${TOY_TREE}" ]; then
+  echo END SCRIPT ${TOY_TREE} DONE
+  exit 0
+fi
 . ${HERE}/lib/pack_toy.sh
 pack_toy /tmp ${NAME}
 mv -f /tmp/${NAME}.tar.xz ${HOME}

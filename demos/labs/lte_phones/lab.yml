@@ -1,0 +1,36 @@
+name: lte_phones
+about: |
+    a cell of 4G, two phones, a server
+
+    srv -- core ))) cell ((( phone 1 -- pc1
+                         ((( phone 2 -- pc2
+
+    lte1 is the cell, the phones and the core: a phone attaches, takes its
+    address and carries the packets of the machine behind it, its pc. From
+    pc1 to srv a packet goes up the radio and through the core.
+
+items:
+    lte1: lte enbs=1 pdns=1 ues=2
+
+nodes:
+    srv:
+    pc1:
+    pc2:
+
+links:
+    lan_pdn: [srv 172.17.0.2/24, lte1 pdn1]
+    lan_ue1: [pc1 172.16.0.2/24 gw 172.16.0.1, lte1 ue1]
+    lan_ue2: [pc2 172.16.0.3/24 gw 172.16.0.1, lte1 ue2]
+
+tests:
+    - pc1  ping -c 1 -W 4 172.17.0.2   within 20
+    - pc2  ping -c 1 -W 4 172.17.0.2   within 20
+    - pc1  ping -c 1 -W 4 172.16.0.3   within 20
+
+try:
+    "the attach of the phones, message by message": cnf lte1 show events
+    "the air of the cell": sniff lte1 --dump
+    "phone 1 goes away, 1500 m: a slower code, the pings go on":
+        - cnf lte1 ue1 x=1500 y=0
+        - ssh pc1 ping -c 5 172.17.0.2
+        - cnf lte1 show

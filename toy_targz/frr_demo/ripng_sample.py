@@ -142,10 +142,10 @@ def main():
 the network is left up. Things to try:
 
   the RIPng state and its filters:
-    cloonix cli %s ssh r1 "vtysh -c 'show ipv6 ripng status'"
+cloonix cli %s ssh r1 "vtysh -c 'show ipv6 ripng status'"
 
   the routes RIPng gave the kernel of r2:
-    cloonix cli %s ssh r2 "vtysh -c 'show ipv6 route ripng'"
+cloonix cli %s ssh r2 "vtysh -c 'show ipv6 route ripng'"
 """ % (NET, NET))
 
 main()

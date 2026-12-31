@@ -1,0 +1,43 @@
+# voice - the narration of ovs_demo, as demos/voice: one line per demo, a
+# general summary of its goal, then "<demo> act <n> <phrase>" for a main act.
+# Appended to demos/voice by create_ovs_toy_targz.sh; the clips are
+# ovs_demo/audio/<demo>.ogg and <demo>.act<n>.ogg, made by debug/demo_voice.py
+# ../toy_targz/ovs_demo/voice
+
+ovs_demo/advanced_features.py    Advanced features. A learning switch with V LANs, built table by table, with no controller.
+ovs_demo/advanced_features.py    act 1  Table zero, admission: the frames from a multicast source, or to a reserved address, are dropped.
+ovs_demo/advanced_features.py    act 2  Table one: the trunk takes the tagged frames, an access port takes untagged frames and gives them its V LAN.
+ovs_demo/advanced_features.py    act 3  Tables two and three: the switch learns each source address with its V LAN, and looks up the destination.
+ovs_demo/advanced_features.py    act 4  Table four sends the frame out. Hosts of the same V LAN reach each other, hosts of different V lans do not.
+ovs_demo/conntrack.py            Connection tracking. A connection from the left is let in, a connection from the right is not.
+ovs_demo/conntrack.py            act 1  Every TCP packet goes through the connection tracker. A new connection from the left is committed, and the packets of an established connection pass both ways.
+ovs_demo/conntrack.py            act 2  The left opens a connection: its first packet is new, the rest established, and the connection works.
+ovs_demo/conntrack.py            act 3  The right tries to open one. Its first packet is new, from the wrong side, and no flow lets it through.
+ovs_demo/switching_hub.py        Switching hub. A learning switch written as a controller application.
+ovs_demo/switching_hub.py        act 1  At first the switch holds a single flow: send every frame to the controller.
+ovs_demo/switching_hub.py        act 2  The first ping. The controller learns where each address is, and installs flows: the following frames stay in the switch.
+ovs_demo/switching_hub.py        act 3  Only the first frames of each pair go to the controller.
+ovs_demo/traffic_monitor.py      Traffic monitor. The controller counts every flow and every port of the switch.
+ovs_demo/traffic_monitor.py      act 1  The controller asks the switch for its counters every ten seconds.
+ovs_demo/traffic_monitor.py      act 2  After the pings, the next report counts the packets of each flow and of each port, with no probe on any cable.
+ovs_demo/traffic_monitor.py      act 3  The same counters, read directly on the switch.
+ovs_demo/link_aggregation.py     Link aggregation. Two links make one, and the controller speaks L A C P for the switch.
+ovs_demo/link_aggregation.py     act 1  The host bonds its two links, and speaks L A C P on both.
+ovs_demo/link_aggregation.py     act 2  The switch has no L A C P of its own: the controller answers for it, and the bond forms.
+ovs_demo/link_aggregation.py     act 3  One link cut under a ping. The controller stops hearing L A C P on it, takes it out, and the traffic stays on the other link.
+ovs_demo/spanning_tree.py        Spanning tree. The controller opens the loop of three switches, and closes it again when a link is cut.
+ovs_demo/spanning_tree.py        act 1  The controller computes the spanning tree of three switches in a loop: one port is blocked.
+ovs_demo/spanning_tree.py        act 2  The hosts reach each other, and there is no broadcast storm: the blocked port forwards nothing.
+ovs_demo/spanning_tree.py        act 3  A link cut: the tree is computed again, and the blocked port starts forwarding.
+ovs_demo/firewall.py             Firewall. Each rule of the controller becomes a flow of the switch.
+ovs_demo/firewall.py             act 1  The firewall enabled with no rule: nothing passes.
+ovs_demo/firewall.py             act 2  Two rules allow the pings between two hosts. Each rule becomes a flow of the switch.
+ovs_demo/firewall.py             act 3  All traffic allowed between two other hosts, then the pings denied with a higher priority: the ping fails, a TCP connection works.
+ovs_demo/router.py               Router. Three switches become routers, their routes set by the controller.
+ovs_demo/router.py               act 1  The controller turns each switch into a router, and answers ARP for its addresses.
+ovs_demo/router.py               act 2  The routes: a default gateway at each end, a route to each subnet in the middle.
+ovs_demo/router.py               act 3  The hosts reach each other across the three routers. Each one lowered the time to live, as a real router does.
+ovs_demo/qos.py                  Quality of service. One flow gets a guaranteed rate, the other is capped.
+ovs_demo/qos.py                  act 1  The controller learns where the switch keeps its configuration database.
+ovs_demo/qos.py                  act 2  Two queues on one port, one capped, one guaranteed a rate. A rule sends one UDP flow to the guaranteed queue.
+ovs_demo/qos.py                  act 3  Two flows sent at the same rate: the guaranteed one gets its share, the other one stays under its cap.

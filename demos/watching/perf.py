@@ -18,11 +18,12 @@ each direction on its own; every number below is measured over it.
          the two ends, the baseline.
   ACT 2  100 ms of delay, nothing lost: the throughput collapses all the
          same, the bandwidth-delay product.
-  ACT 3  1 % loss, no delay; then loss and delay together, which lower the
-         throughput far more than each alone, as on a bad real link.
-  ACT 4  a rate limit and two flows at once, and what fair turns out to
-         mean: the sniffer counts what crossed, against what iperf3 says
-         it sent.
+  ACT 3  loss=1, 0.01 % lost, no delay; then loss and delay together,
+         which lower the throughput far more than each alone, as on a bad
+         real link.
+  ACT 4  a rate limit, rate=50, 50 kB/s, and two flows at once, and what
+         fair turns out to mean: the sniffer counts what crossed, against
+         what iperf3 says it sent.
 
 Image: perf_trixie
 Size:  4 containers, 2 lans, 1 a2b
@@ -62,24 +63,20 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, CLOONIX, answers, capturable, check_net, erase_net, in_parallel,
-    place, run, show, step, story, wait_exists, unavailable, guarded)
+    CLOONIX, NET, answers, capturable, check_net, erase_net, failed,
+    guarded, in_parallel, place, run, show, ssh, step, story, unavailable,
+    wait_exists)
 
 ROOTFS_CHOICES = ("perf_trixie",)
 
 HISTORY = """\
-The bandwidth-delay product measured here is the 1988 finding of Van
-Jacobson at Lawrence Berkeley Laboratory, whose congestion control, written
-after the congestion collapses of 1986, ties the throughput of a flow to its
-window and its round trip. iperf began at NLANR around 2003 as a portable
-heir of ttcp of 1984; iperf3 is the 2014 rewrite of the ESnet group at the
-same Berkeley laboratory, by Jon Dugan and Brian Tierney's team. mtr, Matt's
-traceroute, was written by Matt Kimball in 1997 and merged traceroute, of
-Van Jacobson again, with ping into one screen; Roger Wolff maintains it.
+Van Jacobson wrote the congestion control of TCP in 1988, after the collapses
+of 1986: the throughput of a flow is its window divided by its round trip.
+iperf3 is of the ESnet group at Berkeley, 2014; mtr, by Matt Kimball in 1997,
+is traceroute and ping on one screen.
 
-Today: iperf3 and mtr are the first two tools of a network engineer facing a
-slow path, and the bandwidth-delay product is why a single TCP flow across
-an ocean needs large windows.
+Today: they are the first two tools before a slow path, and the reason a TCP
+across an ocean needs large windows.
 """
 
 SND, RCV, P1, P2 = "sender", "receiver", "probe1", "probe2"
@@ -100,55 +97,27 @@ IPERF_PORT = 5201
 IPERF_PORT2 = 5202
 SECONDS = 6
 
-def ssh(node, cmd, check=True, timeout=120):
-    """One shell command inside a guest.
-
-    Its own function rather than a run() line because the command is a
-    single argument with spaces and quotes in it: quoting it into a line
-    and splitting it back would be a way of corrupting it. So the line is
-    printed for reading and pasting, and the argument vector is built
-    straight from cmd.
-    """
-    show('cloonix cli %s ssh %s "%s"' % (NET, node, cmd))
-    try:
-        r = subprocess.run(CLOONIX + ["cli", NET, "ssh", node, cmd],
-                           capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        if check:
-            raise RuntimeError("%s: %s -> took longer than %ds"
-                               % (node, cmd, timeout))
-        return ""
-    if check and r.returncode:
-        raise RuntimeError("%s: %s -> %s"
-                           % (node, cmd,
-                              (r.stderr or r.stdout).strip() or "no output"))
-    return r.stdout
-
 def choose_rootfs():
     said = ""
     for cand in ROOTFS_CHOICES:
-        r = run("cloonix cli %s add cnt probe_perf eth=1 %s" % (NET, cand))
+        r = run("cloonix cli %s add cnt probe_perf eth=1 %s" % (NET, cand), check=False)
         ok = (r.returncode == 0) and wait_exists("probe_perf", 20)
-        run("cloonix --wait 0.3 cli %s del probe_perf" % NET)
+        run("cloonix --wait 0.3 cli %s del probe_perf" % NET, check=False)
         if ok:
             return cand
         said = (r.stdout + r.stderr).strip() or "nothing"
     unavailable("the server would not start a container on %s.\n"
              "  it said: %s\n"
              "  fetch it:\n"
-             "    cd /var/lib/cloonix/bulk\n"
-             "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-             "perf_trixie.tar.gz\n"
-             "    (cloonix extracts it at the first use)\n"
+             "cloonix get perf_trixie\n"
              "  or build it:\n"
-             "    cd vm_create/cnt_kvm_demo && ./cnt_perf_trixie.sh"
+             "cd vm_create/cnt_kvm_demo && ./cnt_perf_trixie.sh"
              % (" or ".join(ROOTFS_CHOICES), said))
 
 def create(name, rootfs):
     last = ""
     for _ in range(6):
-        r = run("cloonix cli %s add cnt %s eth=1 %s" % (NET, name, rootfs))
+        r = run("cloonix cli %s add cnt %s eth=1 %s" % (NET, name, rootfs), check=False)
         last = (r.stdout + r.stderr).strip()
         if r.returncode == 0 and wait_exists(name):
             return
@@ -167,16 +136,13 @@ def address(node):
 
 def tools_present(node, *tools):
     for t in tools:
-        r = run('cloonix cli %s ssh %s "command -v %s"' % (NET, node, t))
+        r = run('cloonix cli %s ssh %s "command -v %s"' % (NET, node, t), check=False)
         if r.returncode:
             unavailable("%s has no %s: this is not the perf image.\n"
                      "  fetch it:\n"
-                     "    cd /var/lib/cloonix/bulk\n"
-                     "    wget https://clownix.net/downloads/cnt_demo_bulk/"
-                     "perf_trixie.tar.gz\n"
-                     "    (cloonix extracts it at the first use)\n"
+                     "cloonix get perf_trixie\n"
                      "  or build it:\n"
-                     "    cd vm_create/cnt_kvm_demo && ./cnt_perf_trixie.sh"
+                     "cd vm_create/cnt_kvm_demo && ./cnt_perf_trixie.sh"
                      % (node, t))
 
 # the cable: the a2b, a wire with loss, delay and rate on it.
@@ -186,7 +152,7 @@ BOTH_WAYS = (0, 1)
 def cable_set(cmd, val):
     for d in BOTH_WAYS:
         r = run("cloonix cli %s cnf %s %s %s=%d"
-            % (NET, CABLE, ("A2B", "B2A")[d], cmd, val))
+            % (NET, CABLE, ("A2B", "B2A")[d], cmd, val), check=False)
         if r.returncode:
             raise RuntimeError("the cable refused %s=%d: %s"
                                % (cmd, val, (r.stdout + r.stderr).strip()))
@@ -195,21 +161,22 @@ def cable_clear():
     for cmd in ("delay", "loss", "rate"):
         cable_set(cmd, 0)
 
+# a2b units: delay in ms, loss in 1/10000, rate in kB/s
 def cable_says(delay=0, loss=0, rate=0):
     bits = []
     bits.append("%d ms delay" % delay if delay else "no delay")
-    bits.append("%d %% loss" % loss if loss else "no loss")
-    bits.append("%d Mbit/s cap" % rate if rate else "no cap")
+    bits.append("%g %% loss" % (loss / 100.0) if loss else "no loss")
+    bits.append("%d kB/s cap" % rate if rate else "no cap")
     return ", ".join(bits)
 
 # iperf3 and mtr
 
 def iperf_server(node, port):
-    ssh(node, "pkill -f 'iperf3 -s -p %d' 2>/dev/null; true" % port,
+    ssh(node, "pkill -f '[i]perf3 -s -p %d' 2>/dev/null; true" % port,
         check=False)
     ssh(node, "iperf3 -s -p %d -D >/dev/null 2>&1" % port, check=False)
     for _ in range(20):
-        if ssh(node, "pgrep -f 'iperf3 -s -p %d' >/dev/null && echo up"
+        if ssh(node, "pgrep -f '[i]perf3 -s -p %d' >/dev/null && echo up"
                      % port, check=False).strip():
             return
         time.sleep(0.5)
@@ -385,16 +352,16 @@ def main():
 
     step("creating the four containers and the cable")
     in_parallel(lambda n: create(n, rootfs), list(ALL), "add cnt")
-    r = run("cloonix cli %s add a2b %s" % (NET, CABLE))
+    r = run("cloonix cli %s add a2b %s" % (NET, CABLE), check=False)
     if r.returncode or not wait_exists(CABLE, 20):
         sys.exit("the server would not add an a2b: %s"
                  % ((r.stdout + r.stderr).strip() or "it said nothing"))
-    run("cloonix cli %s plug %s A %s" % (NET, CABLE, LAN_A))
-    run("cloonix cli %s plug %s B %s" % (NET, CABLE, LAN_B))
+    run("cloonix cli %s plug %s A %s" % (NET, CABLE, LAN_A), check=False)
+    run("cloonix cli %s plug %s B %s" % (NET, CABLE, LAN_B), check=False)
     for node in ALL:
         for num, lan, _ in WIRING[node]:
             run("cloonix cli %s plug %s eth%d %s"
-                % (NET, node, num, lan))
+                % (NET, node, num, lan), check=False)
 
     step("waiting for them to answer")
     for name in ALL:
@@ -419,15 +386,15 @@ def main():
     show_iperf("iperf3, %d seconds" % SECONDS, base)
     story()
     if base["mbits"] is None:
-        sys.exit("the baseline transfer produced no number, so nothing after"
-                 " it can be compared to anything")
+        failed("the baseline transfer produced no number, so nothing after"
+               " it can be compared to anything")
     story("    what mtr says is between the two ends:")
     for line in mtr(P1, RCV_IP)[:6]:
         story("      %s" % line)
     story()
     story("    Two machines, one emulated cable, and no kernel doing any")
     story("    forwarding: the number above is roughly what a memory copy")
-    story("    through openvswitch costs on this machine. It is a ceiling,")
+    story("    through a lan costs on this machine. It is a ceiling,")
     story("    not a prediction about any real network.")
     story()
 
@@ -468,13 +435,13 @@ def main():
     time.sleep(2)
     show_rtt("round trip, 20 pings", rtt(SND, RCV_IP, count=20))
     lossy = iperf_run(SND, RCV_IP)
-    show_iperf("1 %% loss, no delay", lossy)
+    show_iperf("0.01 %% loss, no delay", lossy)
 
     cable_set("delay", 100)
     story("    the cable: %s" % cable_says(delay=100, loss=1))
     time.sleep(2)
     both = iperf_run(SND, RCV_IP)
-    show_iperf("1 %% loss AND 100 ms", both)
+    show_iperf("0.01 %% loss AND 100 ms", both)
     story()
     if lossy["mbits"] and both["mbits"] and slow["mbits"]:
         story("      alone:  delay %.1f   loss %.1f"
@@ -514,7 +481,7 @@ def main():
         with tap.lock:
             counted = (tap.count, tap.bytes)
         tap.stop()
-    show_iperf("one flow, capped at 50", one)
+    show_iperf("one flow, capped at 50 kB/s", one)
     if counted:
         story("      the wire carried            %8d frames, %.1f MB"
               % (counted[0], counted[1] / 1e6))
@@ -575,24 +542,24 @@ def main():
     if lossy["mbits"] is None or both["mbits"] is None:
         bad.append("one of the impaired transfers produced no number")
     if bad:
-        sys.exit("\n" + "\n".join("  " + b for b in bad))
+        failed("\n" + "\n".join("  " + b for b in bad))
 
     story("""
 the network is left up, with the cable clean. Things to try:
 
   set one direction only, and watch an asymmetric path behave:
-    cloonix cli %s cnf cable A2B delay=200
+cloonix cli %s cnf cable A2B delay=200
 
   a subscription running THROUGH a throughput test, which is what the
   server-side filter is for -- this stays readable at full rate:
-    cloonix cli %s sniff sender eth0 --dump icmp
+cloonix cli %s sniff sender eth0 --dump icmp
 
   the same test with a different congestion control on the sender:
-    cloonix cli %s ssh sender "sysctl -w net.ipv4.tcp_congestion_control=reno"
+cloonix cli %s ssh sender "sysctl -w net.ipv4.tcp_congestion_control=reno"
 
   and udp instead of tcp, which does not back off at all and shows what
   the loss is:
-    cloonix cli %s ssh sender "iperf3 -c %s -u -b 100M -t 5"
+cloonix cli %s ssh sender "iperf3 -c %s -u -b 100M -t 5"
 """ % (NET, NET, NET, NET, RCV_IP))
 
 if __name__ == "__main__":

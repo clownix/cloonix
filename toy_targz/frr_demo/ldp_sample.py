@@ -70,6 +70,7 @@ many of them distribute those labels.
 
 ROOTFS_CHOICES = ("frr_trixie",)
 TOOL = "vtysh"
+HOST_MODULES = ("mpls_router", "mpls_iptunnel")
 
 R1, R2, R3 = "r1", "r2", "r3"
 ALL = (R1, R2, R3)
@@ -123,7 +124,7 @@ def operational(node, count):
     return vtysh(node, "show mpls ldp neighbor").count("OPERATIONAL") >= count
 
 def main():
-    opening("mpls_router", "mpls_iptunnel")
+    opening(*HOST_MODULES)
 
     step("act 1: OSPF converges, the LDP sessions come up")
     in_parallel(configure, list(ALL), "frr start")
@@ -160,10 +161,10 @@ def main():
 the network is left up. Things to try:
 
   the labels LDP bound to each prefix:
-    cloonix cli %s ssh r2 "vtysh -c 'show mpls ldp binding'"
+cloonix cli %s ssh r2 "vtysh -c 'show mpls ldp binding'"
 
   the label forwarding table in the kernel:
-    cloonix cli %s ssh r2 "ip -f mpls route show"
+cloonix cli %s ssh r2 "ip -f mpls route show"
 """ % (NET, NET))
 
 main()

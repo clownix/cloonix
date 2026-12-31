@@ -1,0 +1,6 @@
+srv sends packets of 1500 bytes that may not be cut, r2 has 1400 on the tunnel.
+r2 says so to srv by an icmp, destination-unreachable, fragmentation needed,
+and srv then sends smaller ones: the new rule of r2 drops that message. Small
+pages never need it. Not all icmp is ping:
+
+    r2# nft insert rule inet filter output icmp type destination-unreachable accept

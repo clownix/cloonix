@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Peer gone vs process starved: off-cpu time beyond the expected sleep is
    credited to the peer deadline (capped), classed slow/starved/blocked. */
 #ifndef STALL_DETECT_H
@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <time.h>
 #include <sys/resource.h>
+
+#ifndef RUSAGE_THREAD
+#define RUSAGE_THREAD 1
+#endif
 
 #define STALL_FACTOR   3
 #define STALL_EXTRA_MS 1000
@@ -17,14 +21,15 @@ typedef struct t_stall
   long long credit_ms;
   long long credit_cap_ms;
   int period_ms;
-  int nb_stalls;
   long long cpu_ms;
   long nvcsw;
   long nivcsw;
   long majflt;
+  long inblock;
+  long oublock;
   long long stat_ms;
   unsigned long long stat[8];
-  char why[260];
+  char why[400];
 } t_stall;
 
 static inline long long stall_now_ms(void)
@@ -69,25 +74,39 @@ static inline void stall_machine(t_stall *st, int gap, char *out, int max)
   st->stat_ms = now;
 }
 
+/* a fork or a new thread counts from 0 again */
+static inline long long stall_delta(long long now, long long back)
+{
+  return (now >= back) ? (now - back) : now;
+}
+
+/* the calling thread, the loop: other threads do not blur it */
 static inline void stall_usage(t_stall *st, int gap)
 {
   struct timespec ts;
   struct rusage ru;
   long long cpu_ms;
   char machine[180];
-  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
   cpu_ms = (((long long) ts.tv_sec) * 1000) + (ts.tv_nsec / 1000000);
-  getrusage(RUSAGE_SELF, &ru);
+  getrusage(RUSAGE_THREAD, &ru);
   stall_machine(st, gap, machine, sizeof(machine));
   if (gap)
-    snprintf(st->why, sizeof(st->why), "cpu %lld ms, %ld voluntary and %ld "
-             "forced switches, %ld major faults%s", cpu_ms - st->cpu_ms,
-             ru.ru_nvcsw - st->nvcsw, ru.ru_nivcsw - st->nivcsw,
-             ru.ru_majflt - st->majflt, machine);
+    snprintf(st->why, sizeof(st->why), "cpu %lld ms, %lld voluntary and "
+             "%lld forced switches, %lld major faults, %lld KB read from "
+             "disk and %lld KB written%s",
+             stall_delta(cpu_ms, st->cpu_ms),
+             stall_delta(ru.ru_nvcsw, st->nvcsw),
+             stall_delta(ru.ru_nivcsw, st->nivcsw),
+             stall_delta(ru.ru_majflt, st->majflt),
+             stall_delta(ru.ru_inblock, st->inblock) / 2,
+             stall_delta(ru.ru_oublock, st->oublock) / 2, machine);
   st->cpu_ms = cpu_ms;
   st->nvcsw = ru.ru_nvcsw;
   st->nivcsw = ru.ru_nivcsw;
   st->majflt = ru.ru_majflt;
+  st->inblock = ru.ru_inblock;
+  st->oublock = ru.ru_oublock;
 }
 
 static inline char *stall_why(t_stall *st)
@@ -104,7 +123,6 @@ static inline void stall_init(t_stall *st, int period_ms, int limit_ms)
   st->credit_ms = 0;
   st->credit_cap_ms = ((long long) limit_ms) * 3;
   st->period_ms = period_ms;
-  st->nb_stalls = 0;
 }
 
 static inline int stall_beat(t_stall *st)
@@ -123,7 +141,6 @@ static inline int stall_beat(t_stall *st)
   if (delta > late)
     {
     gap = (int) (delta - st->period_ms);
-    st->nb_stalls += 1;
     st->credit_ms += gap;
     if (st->credit_ms > st->credit_cap_ms)
       st->credit_ms = st->credit_cap_ms;
@@ -136,7 +153,6 @@ static inline void stall_answered(t_stall *st)
 {
   st->last_ms = stall_now_ms();
   st->credit_ms = 0;
-  st->nb_stalls = 0;
 }
 
 static inline int stall_credit_ms(t_stall *st)

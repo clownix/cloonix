@@ -1,0 +1,37 @@
+name: dhcp_dns
+about: |
+    machines that know nothing: a box gives them an address, a way out, names
+
+    pc1 --+
+          +-- box -- www
+    pc2 --+
+
+    This file gives no address to pc1 and pc2, but the word dhcp. Each asks
+    the whole lan, and box answers: an address for an hour, itself as gateway
+    and as server of names. pc1 then finds www.lab, and pc2 finds pc1 by its
+    name: box knows to whom it gave each address.
+
+defaults: {image: dhcp_trixie}
+
+nodes:
+    pc1:
+    pc2:
+    box: {run: [sysctl -qw net.ipv4.ip_forward=1, dnsmasq -C /etc/box.conf]}
+    www: {run: python3 -m http.server -d /srv/page 80 >/tmp/log 2>&1 &}
+
+links:
+    home: [pc1 dhcp, pc2 dhcp, box 10.0.1.1/24]
+    out:  [box 10.0.2.1/24, www 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - pc1  ip addr show dev eth0                      within 30   says "inet 10\.0\.1\.1\d\d/24"
+    - pc2  ip route                                   within 30   says "default via 10.0.1.1"
+    - pc1  busybox wget -T 2 -qO- http://www.lab      within 30   says "the page of www"
+    - pc2  ping -c 1 -W 1 pc1.lab                     within 10
+
+try:
+    "the questions and the answers": sniff box eth0 --dump udp port 67 or udp port 68 or udp port 53
+    "pc1 loses its address, then asks again":
+        - cnf pc1 eth0 ip=off
+        - cnf pc1 eth0 ip=dhcp
+    "the addresses that box has given, and to whom": ssh box cat /var/lib/misc/dnsmasq.leases

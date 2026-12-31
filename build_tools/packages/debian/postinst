@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then sh /usr/libexec/cloonix/setup/post.sh; fi
+#DEBHELPER#

@@ -16,9 +16,6 @@
 
 #include "wmem_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @addtogroup wmem
  *  @{
@@ -100,10 +97,6 @@ wmem_strbuf_append_c(wmem_strbuf_t *strbuf, const char c);
 
 
 void
-wmem_strbuf_append_c_count(wmem_strbuf_t *strbuf, const char c, size_t count);
-
-
-void
 wmem_strbuf_append_unichar(wmem_strbuf_t *strbuf, const gunichar c);
 
 #define wmem_strbuf_append_unichar_repl(buf) \
@@ -113,17 +106,8 @@ wmem_strbuf_append_unichar(wmem_strbuf_t *strbuf, const gunichar c);
  * instead for any invalid Unicode codepoints.
  */
 
-void
-wmem_strbuf_append_unichar_validated(wmem_strbuf_t *strbuf, const gunichar c);
-
-
-void
-wmem_strbuf_append_hex(wmem_strbuf_t *strbuf, uint8_t);
 
 /* Returns the number of characters written (4, 6 or 10). */
-
-size_t
-wmem_strbuf_append_hex_unichar(wmem_strbuf_t *strbuf, gunichar);
 
 
 void
@@ -164,31 +148,9 @@ wmem_strbuf_destroy(wmem_strbuf_t *strbuf);
  * (i.e. the first invalid character, or the end of the buffer otherwise).
  */
 
-bool
-wmem_strbuf_utf8_validate(wmem_strbuf_t *strbuf, const char **endptr);
-
-
-void
-wmem_strbuf_utf8_make_valid(wmem_strbuf_t *strbuf);
 
 /**   @}
  *  @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_STRBUF_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

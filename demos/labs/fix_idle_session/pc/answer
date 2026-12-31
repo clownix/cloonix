@@ -1,0 +1,5 @@
+site expects the AS 65011 at 10.0.0.2, isp says in its OPEN that it is 65010:
+site answers by a NOTIFICATION, Bad Peer AS, and closes. The two ends must name
+each other right.
+
+    site# vtysh -c "configure terminal" -c "router bgp 65001" -c "neighbor 10.0.0.2 remote-as 65010"

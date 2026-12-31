@@ -22,7 +22,7 @@ All three consoles use it the same way. The session is created detached:
 
   cloonix-dtach -n <socket> <command...>
 
-for qemu by the main server, and for a container by cloonix-suid-power,
+for a kvm by the main server, and for a container by cloonix-suid-power,
 which is what has the right to enter the namespaces. The gui server then
 attaches to it, unprivileged:
 
@@ -38,7 +38,10 @@ them the master's waitattach and dontfork paths and push_main().
 Options. -E and -z are used. -e is gone: an empty argument to it set the
 detach character to NUL, which a terminal sends for Ctrl-Space, so a
 console detached on a plausible keystroke. -r is gone with the redraw
-methods it selected; only ctrl_l is left, which is the one cloonix used.
+methods it selected, ctrl_l the last of them: the ^L it typed at attach
+reached the serial line of a kvm as a character, so a return at the login
+prompt sent a login name of ^L and the guest asked for its password. An
+attach now sends the window size only; a return gives the prompt again.
 
 Portability. cloonix is Linux only, so autoconf goes with it: no configure,
 no config.h, no Makefile.in. The BROKEN_MASTER arms were for Solaris, and

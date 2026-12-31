@@ -211,10 +211,10 @@ def main():
 the network is left up. Things to try:
 
   the link state database of area 0:
-    cloonix cli %s ssh r2 "birdc show ospf state"
+cloonix cli %s ssh r2 "birdc show ospf state"
 
   the summary LSAs of the ABR:
-    cloonix cli %s ssh r1 "birdc show ospf lsadb"
+cloonix cli %s ssh r1 "birdc show ospf lsadb"
 """ % (NET, NET))
 
 main()

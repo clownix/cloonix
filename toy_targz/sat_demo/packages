@@ -1,0 +1,3 @@
+# packages - the sat_demo part of the Demo picker of the sat toy, appended
+# to demos/packages by create_sat_toy_targz.sh: none, the toy carries demos of
+# the bundle, which come with their own lines.

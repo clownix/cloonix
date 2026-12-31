@@ -293,22 +293,6 @@ dfw_append_mk_value_string(dfwork_t *dfw, stnode_t *node, dfvm_value_t *src)
 	return reg_val;
 }
 
-/* returns register number */
- static dfvm_value_t *
-dfw_append_put_fvalue(dfwork_t *dfw, fvalue_t *fv)
-{
-	dfvm_insn_t		*insn;
-	dfvm_value_t		*reg_val, *val1;
-
-	insn = dfvm_insn_new(DFVM_PUT_FVALUE);
-	val1 = dfvm_value_new_fvalue(fv);
-	insn->arg1 = dfvm_value_ref(val1);
-	reg_val = dfvm_value_new_register(dfw->next_register++);
-	insn->arg2 = dfvm_value_ref(reg_val);
-	dfw_append_insn(dfw, insn);
-
-	return reg_val;
-}
 
 /* returns register number that the length's result will be in. */
 static dfvm_value_t *
@@ -968,16 +952,3 @@ dfw_interesting_fields(dfwork_t *dfw, int *caller_num_fields)
 	*caller_num_fields = num_fields;
 	return hki.fields;
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */

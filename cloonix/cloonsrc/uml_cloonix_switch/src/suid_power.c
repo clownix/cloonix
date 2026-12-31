@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -16,110 +16,46 @@
 #include "pid_clone.h"
 #include "utils_cmd_line_maker.h"
 #include "suid_power.h"
+#include "tool_answer.h"
 #include "event_subscriber.h"
 #include "uml_clownix_switch.h"
 #include "automates.h"
 #include "hop_event.h"
-#include "ovs.h"
 #include "llid_trace.h"
 #include "cnt.h"
-#include "crun.h"
+#include "box.h"
 #include "wifi_air.h"
+#include "map.h"
+#include "lan_dump.h"
+#include "lan_drv.h"
+#include "stall_detect.h"
 
 static int g_nb_pid_resp;
 static int g_nb_pid_resp_warning;
 static int g_llid;
-static int g_first_ever_start;
-static int g_suid_power_root_resp_ok;
+static int g_monitored;
 static int g_suid_power_pid;
+static long long g_born_ms;
+static int g_short_lives;
 static char g_sock_path[MAX_PATH_LEN];
-static char g_bin_suid[MAX_PATH_LEN];
-static char g_bin_dir[MAX_PATH_LEN];
-static char g_root_path[MAX_PATH_LEN];
-static char g_cloonix_net[MAX_NAME_LEN];
-static char g_conf_rank[MAX_NAME_LEN];
 static int g_tab_pid[MAX_VM];
-static t_qemu_vm_end g_qemu_vm_end;
+/* a kill of it asked, not answered */
+static char g_tab_kill[MAX_VM];
+static t_kvm_launch_end g_kvm_launch_end;
 static void suid_power_start(void);
 
 static t_topo_info_phy g_topo_info_phy[MAX_PHY];
 static int g_nb_phy;
 
-static int g_nb_brgs;
-static t_topo_bridges g_brgs[MAX_OVS_BRIDGES];
-
 int get_glob_req_self_destruction(void);
 
 int get_conf_rank(void);
-int get_killing_cloonix(void);
+
+/* a life shorter than that, ms, and those in a row before the net stops */
+#define SHORT_LIFE_MS 5000
+#define SHORT_LIVES_MAX 3
 
 static int g_destroy_req;
-
-static void unformat_bridges(char *msg)
-{
-  int i, j, nb, nb_port;
-  char *ptr = strstr(msg, "<ovs_bridges>");
-  if (!ptr)
-    KERR("ERROR %s", msg);
-  else
-    {
-    if (sscanf(ptr, "<ovs_bridges> %d ", &nb) != 1)
-      KERR("ERROR %s", msg);
-    else
-      {
-      if ((nb < 0) || (nb >= MAX_OVS_BRIDGES))
-        KOUT("%s", msg);
-      g_nb_brgs = nb;
-      for (i=0; i<nb; i++)
-        {
-        ptr = strstr(ptr, "<br>");
-        if (!ptr)
-          KOUT("%s", msg);
-        if (sscanf(ptr, "<br> %63s %d </br>", g_brgs[i].br, &nb_port) != 2)
-          KOUT("%s", msg);
-        g_brgs[i].nb_ports = nb_port;
-        for (j=0; j<nb_port; j++)
-          {
-          ptr = strstr(ptr, "<port>");
-          if (!ptr)
-            KOUT("%s", msg);
-          if (sscanf(ptr, "<port> %63s </port>", g_brgs[i].ports[j]) != 1)
-          KOUT("%s", msg);
-          ptr = strstr(ptr, "</port>");
-          if (!ptr)
-            KOUT("%s", msg);
-          }
-        }
-      }
-    }
-}
-
-static void ovs_topo_arrival(char *msg)
-{
-  int nb_brgs;
-  t_topo_bridges *brgs;
-  char *ptr;
-  if (get_glob_req_self_destruction())
-    return;
-  ptr = strstr(msg, "</ovs_topo_config>");
-  if (!ptr)
-    KERR("ERROR %s", msg);
-  else
-    {  
-    nb_brgs = g_nb_brgs;
-    brgs = (t_topo_bridges *) malloc(MAX_OVS_BRIDGES*sizeof(t_topo_bridges));
-    memcpy(brgs, g_brgs, MAX_OVS_BRIDGES * sizeof(t_topo_bridges));
-    g_nb_brgs = 0;
-    memset(g_brgs, 0, MAX_OVS_BRIDGES * sizeof(t_topo_bridges));
-    unformat_bridges(msg);
-    if ((nb_brgs != g_nb_brgs) ||
-        (memcmp(g_brgs, brgs, MAX_OVS_BRIDGES * sizeof(t_topo_bridges))))
-      {
-      cfg_hysteresis_send_topo_info();
-      }
-    free(brgs);
-    }
-}
 
 static char *linearize(t_vm *vm)
 {
@@ -132,10 +68,11 @@ static char *linearize(t_vm *vm)
   while (argv[argc])
     {
     if (strchr(argv[argc], '"'))
-      KOUT("%s", argv[argc]);
+      KOUT("ERROR suid_power argument with a quote: %s", argv[argc]);
     len += strlen(argv[argc]) + 4;
     if (len + 100 > MAX_PRINT_LEN)
-      KOUT("%d %d %d", argc, len, MAX_PRINT_LEN);
+      KOUT("ERROR suid_power command of %d args, %d bytes: over %d", argc, len,
+           MAX_PRINT_LEN);
     argc++;
     }
   dtach = utils_get_dtach_sock_path(name);
@@ -162,7 +99,7 @@ static void timer_monitoring(void *data)
     return;
     }
 
-  cnt_timer_beat(g_llid);
+  cnt_timer_beat();
   count += 1;
   if (count == 10)
     {
@@ -173,32 +110,15 @@ static void timer_monitoring(void *data)
     g_nb_pid_resp_warning++;
   else
     g_nb_pid_resp_warning = 0;
-  if (g_nb_pid_resp_warning > 100)
-    {
-    /* cleared first: its closure is this restart, not unexpected */
-    int llid = g_llid;
-    KERR("ERROR suid_power pid %d silent for 100 s: killed, started again",
-         g_suid_power_pid);
-    g_llid = 0;
-    if (g_suid_power_pid)
-      kill(g_suid_power_pid, SIGKILL);
-    g_suid_power_pid = 0;
-    if (llid)
-      llid_trace_free(llid, 0, __FUNCTION__);
-    g_nb_pid_resp_warning = 0;
-    suid_power_start();
-    g_first_ever_start = 0;
-    }
-  else
-    {
-    if (g_nb_pid_resp_warning == 100)
-      KERR("WARNING suid_power pid %d has not answered for %d s",
-           g_suid_power_pid, g_nb_pid_resp_warning);
-    if ((g_llid) && (msg_exist_channel(g_llid)))
-      rpct_send_pid_req(g_llid, type_hop_suid_power, "suid_power", 0);
-    old_nb_pid_resp = g_nb_pid_resp;
-    }
-  clownix_timeout_add(100, timer_monitoring, NULL, NULL, NULL);
+  /* waited for: it is root, not to be killed from here, and it cleans the
+     whole net when its link closes */
+  if (g_nb_pid_resp_warning && ((g_nb_pid_resp_warning % 100) == 0))
+    KERR("WARNING suid_power pid %d has not answered for %d s, what is asked "
+         "of the containers waits", g_suid_power_pid, g_nb_pid_resp_warning);
+  if ((g_llid) && (msg_exist_channel(g_llid)))
+    rpct_send_pid_req(g_llid, type_hop_suid_power, "suid_power", 0);
+  old_nb_pid_resp = g_nb_pid_resp;
+  clownix_timeout_every(100, timer_monitoring, NULL);
 }
 
 static void timer_connect(void *data)
@@ -215,15 +135,17 @@ static void timer_connect(void *data)
     count = 0;
     g_suid_power_pid = 0;
     g_llid = llid;
-    llid_trace_alloc(llid, "suid_power", 0, 0, type_llid_trace_endp_suid);
+    llid_trace_alloc(llid);
     rpct_send_pid_req(llid, type_hop_suid_power, "suid_power", 0);
-    clownix_timeout_add(100, timer_monitoring, NULL, NULL, NULL);
+    if (!g_monitored)
+      clownix_timeout_every(100, timer_monitoring, NULL);
+    g_monitored = 1;
     }
   else
     {
     count++;
-    if (count < 100)
-      clownix_timeout_add(50, timer_connect, data, NULL, NULL);
+    if (count < 5000)
+      clownix_timeout_add(1, timer_connect, data, NULL, NULL);
     else
       KOUT("suid_power wait giving up");
     }
@@ -235,23 +157,17 @@ static void end_process(void *unused_data, int status, char *name)
 
 static void suid_power_start(void)
 {
-  char *argv[6];
+  char rank[16];
+  char *argv[6] = { pthexec_cloonfs_suid_power(), cfg_get_cloonix_name(),
+                    cfg_get_root_work(), cfg_get_bin_dir(), rank, NULL };
 
   if (get_glob_req_self_destruction())
     return;
-  if (get_killing_cloonix())
-    return;
-
-  argv[0] = g_bin_suid;
-  argv[1] = g_cloonix_net;
-  argv[2] = g_root_path;
-  argv[3] = g_bin_dir;
-  argv[4] = g_conf_rank;
-  argv[5] = NULL;
-
-  pid_clone_launch(utils_execv, end_process, NULL,
-                 (void *) argv, NULL, NULL, "suid_power", -1, 1);
-  clownix_timeout_add(100, timer_connect, (void *)g_sock_path,NULL,NULL);
+  snprintf(rank, sizeof(rank), "%d", get_conf_rank());
+  g_born_ms = stall_now_ms();
+  pid_clone_launch(utils_execv, end_process, (void *) argv, NULL,
+                   "suid_power");
+  clownix_timeout_add(1, timer_connect, (void *)g_sock_path,NULL,NULL);
 }
 
 void suid_power_pid_resp(int llid, int tid, char *name, int pid)
@@ -261,26 +177,21 @@ void suid_power_pid_resp(int llid, int tid, char *name, int pid)
   if (get_glob_req_self_destruction())
     return;
   if (llid != g_llid)
-    KERR("ERROR %d %d", llid, g_llid);
+    KERR("ERROR suid_power pid on llid %d, its llid is %d", llid, g_llid);
   if ((tid != type_hop_suid_power) || (strcmp(name, "suid_power")))
-    KERR("ERROR %d %d %s", tid, type_hop_suid_power, name);
+    KERR("ERROR suid_power pid of %s hop %d, not suid_power hop %d", name, tid,
+         type_hop_suid_power);
   if ((g_suid_power_pid) && (g_suid_power_pid != pid))
     {
-    KERR("ERROR SUID_POWER PID CHANGE: %d to %d", g_suid_power_pid, pid);
+    KERR("ERROR suid_power pid changed from %d to %d", g_suid_power_pid, pid);
     }
   g_nb_pid_resp++;
-  g_suid_power_pid = pid;
-  if (g_first_ever_start == 0)
+  if (!g_suid_power_pid)
     {
-    g_first_ever_start = 1;
-    if ((g_llid) && (msg_exist_channel(g_llid)))
-      {
-      rpct_send_sigdiag_msg(llid, type_hop_suid_power, msg1);
-      rpct_send_poldiag_msg(g_llid, type_hop_suid_power, msg2);
-      }
-    else
-      KERR("ERROR %d", g_llid);
+    rpct_send_sigdiag_msg(llid, type_hop_suid_power, msg1);
+    rpct_send_poldiag_msg(llid, type_hop_suid_power, msg2);
     }
+  g_suid_power_pid = pid;
 }
 
 int suid_power_diag_llid(int llid)
@@ -294,26 +205,21 @@ int suid_power_diag_llid(int llid)
 void suid_power_poldiag_resp(int llid, int tid, char *line)
 {
   char name[MAX_NAME_LEN];
-  char phy_mac[MAX_NAME_LEN];
   int i, j, prev_nb_phy, nb_phy;
   char *ptr;
   t_topo_info_phy *phy;
 
   if (llid != g_llid)
-    KERR("ERROR %d %d", llid, g_llid);
+    KERR("ERROR suid_power message on llid %d, its llid is %d", llid, g_llid);
   if (tid != type_hop_suid_power)
-    KERR("ERROR %d %d", tid, type_hop_suid_power);
+    KERR("ERROR suid_power message of hop %d, not hop %d", tid,
+         type_hop_suid_power);
 
-  if (!strncmp(line,
-  "<ovs_topo_config>", strlen("<ovs_topo_config>")))
-    {
-    ovs_topo_arrival(line);
-    }
-  else if (sscanf(line,
+  if (sscanf(line,
   "cloonsuid_resp_phy nb_phys=%d", &nb_phy) == 1)
     {
     if (nb_phy > MAX_PHY)
-      KOUT("%d %d", nb_phy, MAX_PHY);
+      KOUT("ERROR suid_power phy list of %d, over %d", nb_phy, MAX_PHY);
     prev_nb_phy = g_nb_phy;
     phy = (t_topo_info_phy *) malloc(prev_nb_phy * sizeof(t_topo_info_phy));
     memcpy(phy, g_topo_info_phy, prev_nb_phy * sizeof(t_topo_info_phy));
@@ -325,15 +231,14 @@ void suid_power_poldiag_resp(int llid, int tid, char *line)
       ptr = strstr(ptr, "phy_name:");
       if (!ptr)
         {
-        KERR("%s", line);
+        KERR("ERROR suid_power phy %d of %d missing: %.100s", i, nb_phy, line);
         break;
         }
-      if (sscanf(ptr, "phy_name:%63s phy_mac:%63s", name, phy_mac) != 2)
-        KERR("%s", line);
+      if (sscanf(ptr, "phy_name:%63s", name) != 1)
+        KERR("ERROR suid_power phy %d unreadable: %.100s", i, ptr);
       else
         {
-        strncpy(g_topo_info_phy[j].name,   name, MAX_NAME_LEN-1);
-        strncpy(g_topo_info_phy[j].phy_mac, phy_mac, MAX_NAME_LEN-1);
+        strncpy(g_topo_info_phy[j].name, name, MAX_NAME_LEN-1);
         j += 1;
         }
       ptr += strlen("phy_name:");
@@ -347,177 +252,109 @@ void suid_power_poldiag_resp(int llid, int tid, char *line)
     free(phy);
     }
   else
-    KERR("ERROR %s", line);
+    KERR("ERROR suid_power message unknown: %.100s", line);
 }
 
-/* The read only ovs passthrough goes through suid_power: the two sockets it
-   needs, ovsdb_server.sock and ovs-vswitchd.ctl, are root's. */
-typedef struct t_ovs_pending
+/* one that starts again knows nothing: the guests that run told to it */
+static void tell_guests(void)
 {
-  int cli_llid;
-  int cli_tid;
-  char tool[MAX_NAME_LEN];
-  t_list_commands *list;
-  int qty;
-  int busy;
-} t_ovs_pending;
-
-static t_ovs_pending g_ovs_pending;
-
-static void ovs_pending_answer(int status)
-{
-  if (!g_ovs_pending.busy)
-    return;
-  if (g_ovs_pending.qty == 0)
-    g_ovs_pending.qty = 1;
-  /* Only if the client is still there. */
-  if (msg_exist_channel(g_ovs_pending.cli_llid))
-    send_ovs_cmd_resp(g_ovs_pending.cli_llid, g_ovs_pending.cli_tid,
-                      g_ovs_pending.tool, status, g_ovs_pending.qty,
-                      g_ovs_pending.list);
-  else
-    KERR("WARNING the client asking for %s left before the answer came, "
-         "%d line(s) dropped", g_ovs_pending.tool, g_ovs_pending.qty);
-  clownix_free(g_ovs_pending.list, __FUNCTION__);
-  memset(&g_ovs_pending, 0, sizeof(t_ovs_pending));
-}
-
-static void timer_ovs_timeout(void *data)
-{
-  long int mark = (long int) data;
-  if ((g_ovs_pending.busy) && (g_ovs_pending.busy == (int) mark) &&
-      (g_ovs_pending.list))
-    {
-    KERR("ERROR suid_power did not answer the ovs read for %s",
-         g_ovs_pending.tool);
-    strncpy(g_ovs_pending.list[0].cmd, "suid_power did not answer",
-            MAX_LIST_COMMANDS_LEN-1);
-    g_ovs_pending.qty = 1;
-    ovs_pending_answer(-1);
-    }
-}
-
-int suid_power_ovs_cmd(int cli_llid, int cli_tid, char *tool, char *args)
-{
-  static int g_mark = 0;
   char req[MAX_PATH_LEN];
-  int alloc_len = MAX_LIST_COMMANDS_QTY * sizeof(t_list_commands);
-  if (g_ovs_pending.busy)
-    return -1;
+  int i, nb;
+  t_vm *vm = cfg_get_first_vm(&nb);
+  for (i = 0; i < nb; i++, vm = vm->next)
+    {
+    snprintf(req, sizeof(req), "cloonsuid_req_known name=%s vm_id=%d pid=%d",
+             vm->kvm.name, vm->kvm.vm_id, g_tab_pid[vm->kvm.vm_id]);
+    suid_power_ask(req);
+    if (g_tab_kill[vm->kvm.vm_id])
+      suid_power_kill_vm(vm->kvm.vm_id);
+    }
+  cnt_tell_all();
+}
+
+int suid_power_comes(void)
+{
+  return ((!g_destroy_req) && (g_short_lives < SHORT_LIVES_MAX));
+}
+
+int suid_power_ask(char *req)
+{
   if ((!g_llid) || (!msg_exist_channel(g_llid)))
-    return -2;
-  g_mark += 1;
-  if (g_mark <= 0)
-    g_mark = 1;
-  memset(&g_ovs_pending, 0, sizeof(t_ovs_pending));
-  g_ovs_pending.list = (t_list_commands *) clownix_malloc(alloc_len, 7);
-  memset(g_ovs_pending.list, 0, alloc_len);
-  g_ovs_pending.cli_llid = cli_llid;
-  g_ovs_pending.cli_tid = cli_tid;
-  strncpy(g_ovs_pending.tool, tool, MAX_NAME_LEN-1);
-  g_ovs_pending.busy = g_mark;
-  memset(req, 0, MAX_PATH_LEN);
-  snprintf(req, MAX_PATH_LEN-1, "cloonsuid_req_ovs tool=%s args:%s",
-           tool, args);
+    return -1;
   rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, req);
-  clownix_timeout_add(1000, timer_ovs_timeout, (void *)(long int) g_mark,
-                      NULL, NULL);
   return 0;
 }
 
 int suid_power_ns_cmd(int cli_llid, int cli_tid, int nb, t_pid_lst *lst)
 {
-  static int g_mark = 0;
   char req[MAX_PATH_LEN];
-  int i, alloc_len = MAX_LIST_COMMANDS_QTY * sizeof(t_list_commands);
-  if (g_ovs_pending.busy)
-    return -1;
+  int i, mark;
   if ((!g_llid) || (!msg_exist_channel(g_llid)))
     return -2;
-  g_mark += 1;
-  if (g_mark <= 0)
-    g_mark = 1;
-  memset(&g_ovs_pending, 0, sizeof(t_ovs_pending));
-  g_ovs_pending.list = (t_list_commands *) clownix_malloc(alloc_len, 7);
-  memset(g_ovs_pending.list, 0, alloc_len);
-  g_ovs_pending.cli_llid = cli_llid;
-  g_ovs_pending.cli_tid = cli_tid;
-  strncpy(g_ovs_pending.tool, "namespaces", MAX_NAME_LEN-1);
-  g_ovs_pending.busy = g_mark;
+  mark = tool_answer_begin(cli_llid, cli_tid, "namespaces");
+  if (!mark)
+    return -1;
   for (i=0; i<nb; i++)
     {
     if (lst[i].pid <= 0)
       continue;
-    memset(req, 0, MAX_PATH_LEN);
-    snprintf(req, MAX_PATH_LEN-1, "cloonsuid_req_ns_pid name=%s pid=%d",
+    snprintf(req, sizeof(req), "cloonsuid_req_ns_pid name=%s pid=%d",
              lst[i].name, lst[i].pid);
     rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, req);
     }
-  memset(req, 0, MAX_PATH_LEN);
-  snprintf(req, MAX_PATH_LEN-1, "cloonsuid_req_ns_go");
+  snprintf(req, sizeof(req), "cloonsuid_req_ns_go mark=%d", mark);
   rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, req);
-  clownix_timeout_add(1000, timer_ovs_timeout, (void *)(long int) g_mark,
-                      NULL, NULL);
   return 0;
 }
 
 void suid_power_sigdiag_resp(int llid, int tid, char *line)
 {
   char name[MAX_NAME_LEN];
-  int  vm_id, pid, status;
+  int  vm_id, pid, mark, at;
 
   if (llid != g_llid)
-    KERR("ERROR %d %d", llid, g_llid);
+    KERR("ERROR suid_power message on llid %d, its llid is %d", llid, g_llid);
   if (tid != type_hop_suid_power)
-    KERR("ERROR %d %d", tid, type_hop_suid_power);
+    KERR("ERROR suid_power message of hop %d, not hop %d", tid,
+         type_hop_suid_power);
 
-  if (!strncmp(line,
-  "cloonsuid_resp_ovs_line ", strlen("cloonsuid_resp_ovs_line ")))
-    {
-    if (g_ovs_pending.busy)
-      {
-      if (g_ovs_pending.qty < MAX_LIST_COMMANDS_QTY)
-        {
-        strncpy(g_ovs_pending.list[g_ovs_pending.qty].cmd,
-                line + strlen("cloonsuid_resp_ovs_line "),
-                MAX_LIST_COMMANDS_LEN-1);
-        g_ovs_pending.qty += 1;
-        }
-      }
-    }
+  if (sscanf(line,
+  "cloonsuid_resp_ns_line mark=%d%n", &mark, &at) == 1)
+    tool_answer_line(mark, line + at + (line[at] == ' '));
   else if (sscanf(line,
-  "cloonsuid_resp_ovs_end status=%d", &status) == 1)
-    {
-    ovs_pending_answer(status);
-    }
+  "cloonsuid_resp_ns_end mark=%d", &mark) == 1)
+    tool_answer_end(mark, 0);
   else if (!strcmp(line,
   "cloonsuid_resp_suidroot_ko"))
-    {
     KERR("ERROR cloonix-suid-power answered %s: it is not suid root", line);
-    g_suid_power_root_resp_ok = 0;
-    }
   else if (!strcmp(line,
   "cloonsuid_resp_suidroot_ok")) 
     {
-    g_suid_power_root_resp_ok = 1;
+    if (lan_drv_ready())
+      tell_guests();
+    else
+      {
+      net_step("suid_power");
+      lan_drv_start();
+      }
     }
   else if (sscanf(line,
   "cloonsuid_resp_launch_vm_ok name=%63s", name) == 1)
     {
-    g_qemu_vm_end(name, 1);
+    g_kvm_launch_end(name, 1);
     }
   else if (sscanf(line,
   "cloonsuid_resp_launch_vm_ko name=%63s", name) == 1)
     {
-    KERR("ERROR suid_power could not launch qemu for %s", name);
-    g_qemu_vm_end(name, 0);
+    KERR("ERROR suid_power could not launch %s", name);
+    g_kvm_launch_end(name, 0);
     }
   else if (sscanf(line,
   "cloonsuid_resp_pid_ok vm_id=%d pid=%d",
            &vm_id, &pid) == 2)
     {
     if ((vm_id < 0) || (vm_id >= MAX_VM))
-      KERR("ERROR %s", line);
+      KERR("ERROR suid_power pid of vm id %d, out of range", vm_id);
     else
       g_tab_pid[vm_id] = pid;
     }
@@ -525,9 +362,9 @@ void suid_power_sigdiag_resp(int llid, int tid, char *line)
   "cloonsuid_resp_pid_ko vm_id=%d", &vm_id) == 1)
     {
     if ((vm_id < 0) || (vm_id >= MAX_VM))
-      KERR("ERROR %s", line);
+      KERR("ERROR suid_power pid failure of vm id %d, out of range", vm_id);
     else
-      g_tab_pid[vm_id] = 0;
+      g_tab_pid[vm_id] = g_tab_kill[vm_id] = 0;
     }
   else if (!strncmp(line,
   "cloonsuid_trace ", strlen("cloonsuid_trace ")))
@@ -541,16 +378,22 @@ void suid_power_sigdiag_resp(int llid, int tid, char *line)
       KERR("ERROR malformed trace from suid_power: %s", line);
     }
   else if (!strncmp(line,
-  "cloonsuid_crun", strlen("cloonsuid_crun")))
-    crun_sigdiag_resp(g_llid, line);
+  "cloonsuid_box", strlen("cloonsuid_box")))
+    box_sigdiag_resp(line);
   else if (!strncmp(line,
   "cloonsuid_air_cnt_resp", strlen("cloonsuid_air_cnt_resp")))
-    crun_sigdiag_resp(g_llid, line);
+    box_sigdiag_resp(line);
   else if (!strncmp(line,
   "cloonsuid_air_kvm_resp", strlen("cloonsuid_air_kvm_resp")))
     wifi_air_kvm_done(line);
+  else if (!strncmp(line, "cloonsuid_air_snf_resp ", 23))
+    wifi_air_snf_done(line);
+  else if ((!strncmp(line, "cloonsuid_air_map_resp ", 23)) ||
+           (!strncmp(line, "cloonsuid_air_env_resp ", 23)) ||
+           (!strncmp(line, "cloonsuid_air_show_resp ", 24)))
+    map_air_resp(line);
   else 
-    KERR("ERROR suid_power: %s %s", g_cloonix_net, line);
+    KERR("ERROR suid_power message unknown: %.100s", line);
 }
 
 int suid_power_get_topo_info_phy(t_topo_info_phy **phy)
@@ -559,87 +402,59 @@ int suid_power_get_topo_info_phy(t_topo_info_phy **phy)
   return g_nb_phy;
 }
 
-int suid_power_info_phy_exists(char *name)
-{
-  int i, result = 0;
-  for (i=0; i<g_nb_phy; i++)
-    {
-    if (!strcmp(g_topo_info_phy[i].name, name))
-      result = 1;
-    }
-  return result;
-}
-
-int suid_power_get_topo_bridges(t_topo_bridges **bridges)
-{
-  *bridges = g_brgs;
-  return g_nb_brgs;
-}
-
 void suid_power_first_start(void)
 {
   suid_power_start();
 }
 
-void suid_power_launch_vm(t_vm *vm, t_qemu_vm_end end)
+void suid_power_launch_vm(t_vm *vm, t_kvm_launch_end end)
 {
   char *msg;
-  g_qemu_vm_end = end;
+  g_kvm_launch_end = end;
   msg = linearize(vm);
   rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, msg);
-}
-
-int suid_power_ready(void)
-{
-  return g_suid_power_root_resp_ok;
 }
 
 void suid_power_spawn(char **argv)
 {
   static char line[MAX_PRINT_LEN];
   int i, ln;
-  if ((!g_llid) || (!msg_exist_channel(g_llid)))
-    {
-    KERR("ERROR suid_power down, cannot start %s", argv[0]?argv[0]:"?");
-    return;
-    }
   ln = snprintf(line, MAX_PRINT_LEN-1, "cloonsuid_req_spawn");
   for (i=0; argv[i]; i++)
     ln += snprintf(line+ln, MAX_PRINT_LEN-1-ln, " %s", argv[i]);
-  rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, line);
+  if (suid_power_ask(line))
+    KERR("ERROR suid_power down, cannot start %s", argv[0]);
 }
 
 int suid_power_get_pid(int vm_id)
 {
   if ((vm_id < 0) || (vm_id >= MAX_VM))
-    KOUT(" ");
+    KOUT("ERROR suid_power pid asked for vm id %d, out of range", vm_id);
   return g_tab_pid[vm_id];
 }
 
 void suid_power_kill_vm(int vm_id)
 {
   char req[MAX_PATH_LEN];
-  if ((g_llid) && (msg_exist_channel(g_llid)))
-    {
-    memset(req, 0, MAX_PATH_LEN);
-    snprintf(req, MAX_PATH_LEN-1, "cloonsuid_req_vm_kill vm_id: %d", vm_id);
-    rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, req);
-    }
+  snprintf(req, sizeof(req), "cloonsuid_req_vm_kill vm_id: %d", vm_id);
+  if (suid_power_ask(req))
+    KERR("ERROR no channel to suid_power, vm %d not killed yet", vm_id);
+  g_tab_kill[vm_id] = suid_power_comes();
+}
+
+int suid_power_vm_gone(int vm_id)
+{
+  return ((!suid_power_get_pid(vm_id)) && (!g_tab_kill[vm_id]));
 }
 
 /* Kill a pid the switch cannot kill itself. */
 void suid_power_kill_pid(int pid)
 {
   char req[MAX_PATH_LEN];
+  snprintf(req, sizeof(req), "cloonsuid_req_pid_kill pid: %d", pid);
   if (pid <= 0)
     KERR("ERROR kill of pid %d asked for", pid);
-  else if ((g_llid) && (msg_exist_channel(g_llid)))
-    {
-    memset(req, 0, MAX_PATH_LEN);
-    snprintf(req, MAX_PATH_LEN-1, "cloonsuid_req_pid_kill pid: %d", pid);
-    rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, req);
-    }
-  else
+  else if (suid_power_ask(req))
     KERR("ERROR no channel to suid_power, pid %d cannot be killed", pid);
 }
 
@@ -652,87 +467,22 @@ void suid_power_llid_closed(int llid, int from_clone)
 {
   if ((!from_clone) && (llid == g_llid))
     {
-    if (g_destroy_req == 0)
-      KERR("ERROR suid_power disconnected unexpectedly, llid %d", llid);
     g_llid = 0;
     if (g_suid_power_pid)
       kill(g_suid_power_pid, SIGKILL);
     g_suid_power_pid = 0;
+    if (g_destroy_req)
+      return;
+    g_short_lives = (stall_now_ms() - g_born_ms < SHORT_LIFE_MS) ?
+                    g_short_lives + 1 : 0;
+    KERR("ERROR suid_power is lost, %s", suid_power_comes() ? "started again, "
+         "the wlan of the containers are gone with it" :
+         "it cannot live: the net stops");
+    if (suid_power_comes())
+      suid_power_start();
+    else
+      recv_kill_uml_clownix(0, 0);
     }
-}
-
-void suid_power_fork_closed(void)
-{
-  if ((g_llid) && (msg_exist_channel(g_llid)))
-    {
-    msg_delete_channel(g_llid);
-    g_llid = 0;
-    }
-}
-
-int suid_power_create_cnt(int cli_llid, int cli_tid, int vm_id,
-                                t_topo_cnt *cnt, char *err)
-{
-  int result = -1;
-  memset(err, 0, MAX_PATH_LEN);
-  if ((g_llid) && (msg_exist_channel(g_llid)))
-    {
-    result = cnt_create(g_llid, cli_llid, cli_tid, vm_id, cnt, err);
-    }
-  else
-    {
-    snprintf(err, MAX_PATH_LEN-1, 
-    "ERROR Bad Connection suid_power, %s create fail", cnt->name);  
-    }
-  return result;
-}
-
-void suid_power_delete_cnt(int cli_llid, int cli_tid, char *name)
-{
-  cnt_delete(g_llid, cli_llid, cli_tid, name);
-}
-
-int suid_power_limit_cnt(int cli_llid, int cli_tid, char *name,
-                         char *cmd, char *err)
-{
-  int result = -1;
-  memset(err, 0, MAX_PATH_LEN);
-  if ((g_llid) && (msg_exist_channel(g_llid)))
-    result = cnt_limit(g_llid, cli_llid, cli_tid, name, cmd, err);
-  else
-    snprintf(err, MAX_PATH_LEN-1,
-             "ERROR Bad Connection suid_power, %s limit fail", name);
-  return result;
-}
-
-int suid_power_air_cnt(int cli_llid, int cli_tid, char *name, int idx,
-                   char *air, char *err)
-{
-  int result = -1;
-  memset(err, 0, MAX_PATH_LEN);
-  if ((g_llid) && (msg_exist_channel(g_llid)))
-    result = cnt_air(g_llid, cli_llid, cli_tid, name, idx, air, err);
-  else
-    snprintf(err, MAX_PATH_LEN-1, "suid_power not reachable, %s air fail",
-             name);
-  return result;
-}
-
-/* a kvm radio: cloonsuid_air_kvm or cloonsuid_air_kvm_del */
-int suid_power_air_req(char *req)
-{
-  int result = -1;
-  if ((g_llid) && (msg_exist_channel(g_llid)))
-    {
-    rpct_send_sigdiag_msg(g_llid, type_hop_suid_power, req);
-    result = 0;
-    }
-  return result;
-}
-
-int suid_power_delete_cnt_all(void)
-{
-  return (cnt_delete_all(g_llid));
 }
 
 static void timer_kill(void *data)
@@ -752,32 +502,6 @@ void suid_power_self_kill(void)
 
 void suid_power_init(void)
 {
-  char *bin_path;
-  char *root_path;
-  char *cloonix_net;
-  memset(g_tab_pid, 0, MAX_VM * sizeof(int));
-  g_destroy_req = 0;
-  g_suid_power_pid = 0;
-  g_nb_pid_resp = 0;
-  g_nb_pid_resp_warning = 0;
-  g_llid = 0;
-  g_first_ever_start = 0;
-  g_suid_power_root_resp_ok = 0;
-  g_nb_phy = 0;
-  sprintf(g_conf_rank, "%d", get_conf_rank());
-  memset(g_topo_info_phy, 0, MAX_PHY * sizeof(t_topo_info_phy));
-  memset(g_root_path, 0, MAX_PATH_LEN);
-  memset(g_bin_suid, 0, MAX_PATH_LEN);
-  memset(g_cloonix_net, 0, MAX_NAME_LEN);
-  memset(g_sock_path, 0, MAX_NAME_LEN);
-  memset(g_bin_dir, 0, MAX_NAME_LEN);
-  root_path = cfg_get_root_work();
-  bin_path = pthexec_cloonfs_suid_power();
-  cloonix_net = cfg_get_cloonix_name();
-  strncpy(g_bin_dir, cfg_get_bin_dir(), MAX_NAME_LEN-1);
-  strncpy(g_cloonix_net, cloonix_net, MAX_NAME_LEN-1);
-  strncpy(g_bin_suid, bin_path, MAX_PATH_LEN-1);
-  strncpy(g_root_path, root_path, MAX_PATH_LEN-1);
-  snprintf(g_sock_path,MAX_PATH_LEN-1,"%s/%s",root_path,SUID_POWER_SOCK_DIR);
+  snprintf(g_sock_path, sizeof(g_sock_path), "%s/%s", cfg_get_root_work(),
+           SUID_POWER_SOCK_DIR);
 }
-

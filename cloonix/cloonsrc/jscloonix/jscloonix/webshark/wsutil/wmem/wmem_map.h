@@ -17,9 +17,6 @@
 #include "wmem_core.h"
 #include "wmem_list.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @addtogroup wmem
  *  @{
@@ -95,8 +92,6 @@ wmem_map_insert(wmem_map_t *map, const void *key, void *value);
  * @return true if the key is in the map, otherwise false.
  */
 
-bool
-wmem_map_contains(wmem_map_t *map, const void *key);
 
 /** Lookup a value in the map.
  *
@@ -118,8 +113,6 @@ wmem_map_lookup(wmem_map_t *map, const void *key);
  * @return true if the key is in the map, otherwise false.
  */
 
-bool
-wmem_map_lookup_extended(wmem_map_t *map, const void *key, const void **orig_key, void **value);
 
 /** Remove a value from the map. If no value is stored at that key, nothing
  * happens.
@@ -150,8 +143,6 @@ wmem_map_steal(wmem_map_t *map, const void *key);
  * @return list of keys in the map
  */
 
-wmem_list_t*
-wmem_map_get_keys(wmem_allocator_t *list_allocator, wmem_map_t *map);
 
 /** Run a function against all key/value pairs in the map. The order
  * of the calls is unpredictable, since it is based on the internal
@@ -162,8 +153,6 @@ wmem_map_get_keys(wmem_allocator_t *list_allocator, wmem_map_t *map);
  * @param user_data user data to pass to the function
  */
 
-void
-wmem_map_foreach(wmem_map_t *map, GHFunc foreach_func, void * user_data);
 
 /** Run a function against all key/value pairs in the map. If the
  * function returns true, then the key/value pair is removed from
@@ -176,8 +165,6 @@ wmem_map_foreach(wmem_map_t *map, GHFunc foreach_func, void * user_data);
  * @return The number of items removed
  */
 
-unsigned
-wmem_map_foreach_remove(wmem_map_t *map, GHRFunc foreach_func, void * user_data);
 
 /** Return the number of elements of the map.
  *
@@ -213,34 +200,14 @@ wmem_str_hash(const void *key);
  * g_int64_hash when the data comes from an untrusted source.
  */
 
-unsigned
-wmem_int64_hash(const void *key);
 
 /** An implementation of GHashFunc using wmem_strong_hash. Prefer this over
  * g_double_hash when the data comes from an untrusted source.
  */
 
-unsigned
-wmem_double_hash(const void *key);
 
 /**   @}
  *  @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_MAP_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

@@ -104,52 +104,9 @@ try_val_to_str(const uint32_t val, const value_string *vs)
     return try_val_to_str_idx(val, vs, &ignore_me);
 }
 
-const char *
-char_val_to_str(char val, const value_string *vs, const char *msg)
-{
-    const char *ret;
-    char buf[7];
-
-    DISSECTOR_ASSERT(msg != NULL);
-
-    ret = try_val_to_str(val, vs);
-    if (ret != NULL)
-        return ret;
-
-    return wmem_strdup_printf(wmem_packet_scope(), "%s: %s",
-            msg, hfinfo_char_value_format_display(BASE_HEX, buf, val));
-}
 
 /* 64-BIT VALUE STRING */
 
-const char *
-val64_to_str(const uint64_t val, const val64_string *vs, const char *fmt)
-{
-    const char *ret;
-
-    DISSECTOR_ASSERT(fmt != NULL);
-
-    ret = try_val64_to_str(val, vs);
-    if (ret != NULL)
-        return ret;
-
-    return wmem_strdup_printf(wmem_packet_scope(), fmt, val);
-}
-
-const char *
-val64_to_str_const(const uint64_t val, const val64_string *vs,
-        const char *unknown_str)
-{
-    const char *ret;
-
-    DISSECTOR_ASSERT(unknown_str != NULL);
-
-    ret = try_val64_to_str(val, vs);
-    if (ret != NULL)
-        return ret;
-
-    return unknown_str;
-}
 
 const char *
 try_val64_to_str_idx(const uint64_t val, const val64_string *vs, int *idx)
@@ -184,42 +141,6 @@ try_val64_to_str(const uint64_t val, const val64_string *vs)
 /* We use the same struct as for regular value strings, but we look up strings
  * and return values instead */
 
-/* Like val_to_str except backwards */
-uint32_t
-str_to_val(const char *val, const value_string *vs, const uint32_t err_val)
-{
-    int i;
-
-    i = str_to_val_idx(val, vs);
-
-    if (i >= 0) {
-        return vs[i].value;
-    }
-
-    return err_val;
-}
-
-/* Find the index of a string in a value_string, or -1 when not present */
-int
-str_to_val_idx(const char *val, const value_string *vs)
-{
-    int i = 0;
-
-    if(vs) {
-
-        while (vs[i].strptr) {
-
-            if (strcmp(vs[i].strptr, val) == 0) {
-                return i;
-            }
-
-            i++;
-        }
-
-    }
-
-    return -1;
-}
 
 /* EXTENDED VALUE STRING */
 
@@ -253,41 +174,6 @@ str_to_val_idx(const char *val, const value_string *vs)
  *       the {0, NULL} entry.
  */
 
-/* Create a value_string_ext given a ptr to a value_string array and the total
- * number of entries. Note that the total number of entries should include the
- * required {0, NULL} terminating entry of the array.
- * Returns a pointer to an epan-scoped'd and initialized value_string_ext
- * struct. */
-value_string_ext *
-value_string_ext_new(const value_string *vs, unsigned vs_tot_num_entries,
-        const char *vs_name)
-{
-    value_string_ext *vse;
-
-    DISSECTOR_ASSERT (vs_name != NULL);
-    DISSECTOR_ASSERT (vs_tot_num_entries > 0);
-    /* Null-terminated value-string ? */
-    DISSECTOR_ASSERT (vs[vs_tot_num_entries-1].strptr == NULL);
-
-    vse                  = wmem_new(wmem_epan_scope(), value_string_ext);
-    vse->_vs_p           = vs;
-    vse->_vs_num_entries = vs_tot_num_entries - 1;
-    /* We set our 'match' function to the init function, which finishes by
-     * setting the match function properly and then calling it. This is a
-     * simple way to do lazy initialization of extended value strings.
-     * The init function also sets up _vs_first_value for us. */
-    vse->_vs_first_value = 0;
-    vse->_vs_match2      = _try_val_to_str_ext_init;
-    vse->_vs_name        = vs_name;
-
-    return vse;
-}
-
-void
-value_string_ext_free(value_string_ext *vse)
-{
-    wmem_free(wmem_epan_scope(), vse);
-}
 
 /* Like try_val_to_str for extended value strings */
 const char *
@@ -304,20 +190,6 @@ try_val_to_str_ext(const uint32_t val, value_string_ext *vse)
     return NULL;
 }
 
-/* Like try_val_to_str_idx for extended value strings */
-const char *
-try_val_to_str_idx_ext(const uint32_t val, value_string_ext *vse, int *idx)
-{
-    if (vse) {
-        const value_string *vs = vse->_vs_match2(val, vse);
-        if (vs) {
-            *idx = (int) (vs - vse->_vs_p);
-            return vs->strptr;
-        }
-    }
-    *idx = -1;
-    return NULL;
-}
 
 /* Like val_to_str for extended value strings */
 const char *
@@ -334,19 +206,6 @@ val_to_str_ext(const uint32_t val, value_string_ext *vse, const char *fmt)
     return wmem_strdup_printf(wmem_packet_scope(), fmt, val);
 }
 
-char *
-val_to_str_ext_wmem(wmem_allocator_t *scope, const uint32_t val, value_string_ext *vse, const char *fmt)
-{
-    const char *ret;
-
-    DISSECTOR_ASSERT(fmt != NULL);
-
-    ret = try_val_to_str_ext(val, vse);
-    if (ret != NULL)
-        return wmem_strdup(scope, ret);
-
-    return wmem_strdup_printf(scope, fmt, val);
-}
 
 /* Like val_to_str_const for extended value strings */
 const char *
@@ -534,41 +393,6 @@ _try_val_to_str_ext_init(const uint32_t val, value_string_ext *vse)
  *       the {0, NULL} entry.
  */
 
-/* Create a val64_string_ext given a ptr to a val64_string array and the total
- * number of entries. Note that the total number of entries should include the
- * required {0, NULL} terminating entry of the array.
- * Returns a pointer to an epan-scoped'd and initialized val64_string_ext
- * struct. */
-val64_string_ext *
-val64_string_ext_new(const val64_string *vs, unsigned vs_tot_num_entries,
-        const char *vs_name)
-{
-    val64_string_ext *vse;
-
-    DISSECTOR_ASSERT (vs_name != NULL);
-    DISSECTOR_ASSERT (vs_tot_num_entries > 0);
-    /* Null-terminated value-string ? */
-    DISSECTOR_ASSERT (vs[vs_tot_num_entries-1].strptr == NULL);
-
-    vse                  = wmem_new(wmem_epan_scope(), val64_string_ext);
-    vse->_vs_p           = vs;
-    vse->_vs_num_entries = vs_tot_num_entries - 1;
-    /* We set our 'match' function to the init function, which finishes by
-     * setting the match function properly and then calling it. This is a
-     * simple way to do lazy initialization of extended value strings.
-     * The init function also sets up _vs_first_value for us. */
-    vse->_vs_first_value = 0;
-    vse->_vs_match2      = _try_val64_to_str_ext_init;
-    vse->_vs_name        = vs_name;
-
-    return vse;
-}
-
-void
-val64_string_ext_free(val64_string_ext *vse)
-{
-    wmem_free(wmem_epan_scope(), vse);
-}
 
 /* Like try_val_to_str for extended value strings */
 const char *
@@ -585,20 +409,6 @@ try_val64_to_str_ext(const uint64_t val, val64_string_ext *vse)
     return NULL;
 }
 
-/* Like try_val_to_str_idx for extended value strings */
-const char *
-try_val64_to_str_idx_ext(const uint64_t val, val64_string_ext *vse, int *idx)
-{
-    if (vse) {
-        const val64_string *vs = vse->_vs_match2(val, vse);
-        if (vs) {
-            *idx = (int) (vs - vse->_vs_p);
-            return vs->strptr;
-        }
-    }
-    *idx = -1;
-    return NULL;
-}
 
 /* Like val_to_str for extended value strings */
 const char *
@@ -615,35 +425,6 @@ val64_to_str_ext(const uint64_t val, val64_string_ext *vse, const char *fmt)
     return wmem_strdup_printf(wmem_packet_scope(), fmt, val);
 }
 
-char *
-val64_to_str_ext_wmem(wmem_allocator_t *scope, const uint64_t val, val64_string_ext *vse, const char *fmt)
-{
-    const char *ret;
-
-    DISSECTOR_ASSERT(fmt != NULL);
-
-    ret = try_val64_to_str_ext(val, vse);
-    if (ret != NULL)
-        return wmem_strdup(scope, ret);
-
-    return wmem_strdup_printf(scope, fmt, val);
-}
-
-/* Like val_to_str_const for extended value strings */
-const char *
-val64_to_str_ext_const(const uint64_t val, val64_string_ext *vse,
-        const char *unknown_str)
-{
-    const char *ret;
-
-    DISSECTOR_ASSERT(unknown_str != NULL);
-
-    ret = try_val64_to_str_ext(val, vse);
-    if (ret != NULL)
-        return ret;
-
-    return unknown_str;
-}
 
 /* Fallback linear matching algorithm for extended value strings */
 static const val64_string *
@@ -926,43 +707,6 @@ try_rval64_to_str(const uint64_t val, const range_string *rs)
 
 /* BYTE BUFFER TO STRING MATCHING */
 
-/* Like val_to_str except for bytes_string */
-const char *
-bytesval_to_str(const uint8_t *val, const size_t val_len, const bytes_string *bs, const char *fmt)
-{
-    const char *ret;
-
-    DISSECTOR_ASSERT(fmt != NULL);
-
-    ret = try_bytesval_to_str(val, val_len, bs);
-    if (ret != NULL)
-        return ret;
-
-    /*
-     * XXX should this use bytes_to_str as format parameter for consistency?
-     * Though for bytes I guess most of the time you want to show "Unknown"
-     * anyway rather than "Unknown (\x13\x37...)"
-     */
-    return wmem_strdup(wmem_packet_scope(), fmt);
-}
-
-/* Like try_val_to_str except for bytes_string */
-const char *
-try_bytesval_to_str(const uint8_t *val, const size_t val_len, const bytes_string *bs)
-{
-    unsigned i = 0;
-
-    if (bs) {
-        while (bs[i].strptr) {
-            if (bs[i].value_length == val_len && !memcmp(bs[i].value, val, val_len)) {
-                return bs[i].strptr;
-            }
-            i++;
-        }
-    }
-
-    return NULL;
-}
 
 /* Like val_to_str, but tries to find a prefix (instead of an exact) match
    of any prefix from the bytes_string array bs against the haystack. */
@@ -1004,70 +748,3 @@ try_bytesprefix_to_str(const uint8_t *haystack, const size_t haystack_len, const
 /* MISC */
 
 /* Functions for use by proto_registrar_dump_values(), see proto.c */
-
-bool
-value_string_ext_validate(const value_string_ext *vse)
-{
-    if (vse == NULL)
-        return false;
-    if ((vse->_vs_match2 != _try_val_to_str_ext_init) &&
-        (vse->_vs_match2 != _try_val_to_str_linear)   &&
-        (vse->_vs_match2 != _try_val_to_str_bsearch)  &&
-        (vse->_vs_match2 != _try_val_to_str_index))
-        return false;
-    return true;
-}
-
-const char *
-value_string_ext_match_type_str(const value_string_ext *vse)
-{
-    if (vse->_vs_match2 == _try_val_to_str_ext_init)
-        return "[Not Initialized]";
-    if (vse->_vs_match2 == _try_val_to_str_linear)
-        return "[Linear Search]";
-    if (vse->_vs_match2 == _try_val_to_str_bsearch)
-        return "[Binary Search]";
-    if (vse->_vs_match2 == _try_val_to_str_index)
-        return "[Direct (indexed) Access]";
-    return "[Invalid]";
-}
-
-bool
-val64_string_ext_validate(const val64_string_ext *vse)
-{
-    if (vse == NULL)
-        return false;
-    if ((vse->_vs_match2 != _try_val64_to_str_ext_init) &&
-        (vse->_vs_match2 != _try_val64_to_str_linear)   &&
-        (vse->_vs_match2 != _try_val64_to_str_bsearch)  &&
-        (vse->_vs_match2 != _try_val64_to_str_index))
-        return false;
-    return true;
-}
-
-const char *
-val64_string_ext_match_type_str(const val64_string_ext *vse)
-{
-    if (vse->_vs_match2 == _try_val64_to_str_ext_init)
-        return "[Not Initialized]";
-    if (vse->_vs_match2 == _try_val64_to_str_linear)
-        return "[Linear Search]";
-    if (vse->_vs_match2 == _try_val64_to_str_bsearch)
-        return "[Binary Search]";
-    if (vse->_vs_match2 == _try_val64_to_str_index)
-        return "[Direct (indexed) Access]";
-    return "[Invalid]";
-}
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

@@ -16,9 +16,6 @@
 
 #include "wmem_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /** @addtogroup wmem
  *  @{
@@ -40,8 +37,6 @@ G_GNUC_MALLOC;
 char *
 wmem_strndup(wmem_allocator_t *allocator, const char *src, const size_t len)
 G_GNUC_MALLOC;
-
-#define ws_strndup(src, len) wmem_strndup(NULL, src, len)
 
 
 char *
@@ -75,21 +70,5 @@ const uint8_t *ws_memmem(const void *haystack, size_t haystack_len,
 /**   @}
  *  @} */
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __WMEM_STRUTL_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

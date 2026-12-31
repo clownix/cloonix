@@ -127,9 +127,6 @@ add_deprecated_token(GPtrArray *deprecated, const char *token);
 void
 add_compile_warning(dfwork_t *dfw, const char *format, ...);
 
-void
-free_deprecated(GPtrArray *deprecated);
-
 
 header_field_info *
 dfilter_resolve_unparsed(const char *name, GPtrArray *deprecated);
@@ -150,10 +147,6 @@ dfilter_fvalue_from_charconst(dfwork_t *dfw, ftenum_t ftype, stnode_t *st);
 void
 dfilter_fvalue_from_number(dfwork_t *dfw, ftenum_t ftype, stnode_t *st);
 
-const char *tokenstr(int token);
-
-df_reference_t *
-reference_new(const field_info *finfo, bool raw);
 
 void
 reference_free(df_reference_t *ref);

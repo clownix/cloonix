@@ -1,4 +1,4 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -11,18 +11,22 @@
 #include <time.h>
 #include <pwd.h>
 #include <dirent.h>
+#include <ctype.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <netinet/in.h>
+#include <stddef.h>
+#include <malloc.h>
 
 #include "io_clownix.h"
+#include "points.h"
+#include "util_sock.h"
 #include "pcap_relay.h"
 #include "rpc_clownix.h"
 #include "doors_rpc.h"
 #include "cfg_store.h"
 #include "heartbeat.h"
 #include "commun_daemon.h"
-#include "machine_create.h"
 #include "event_subscriber.h"
 #include "system_callers.h"
 #include "pid_clone.h"
@@ -34,28 +38,33 @@
 #include "targz.h"
 #include "file_read_write.h"
 #include "utils_cmd_line_maker.h"
-#include "qmp.h"
+#include "kvm_order.h"
 #include "doorways_mngt.h"
 #include "gui_server_mngt.h"
 #include "doorways_sock.h"
 #include "hop_event.h"
 #include "cloonix_conf_info.h"
-#include "qmp_dialog.h"
 #include "qga_dialog.h"
-#include "ovs.h"
-#include "ovs_snf.h"
-#include "ovs_nat_main.h"
-#include "ovs_tap.h"
-#include "ovs_phy.h"
-#include "ovs_a2b.h"
-#include "ovs_c2c.h"
+#include "lan_drv.h"
+#include "kvm.h"
+#include "msg.h"
+#include "snf.h"
+#include "nat.h"
+#include "tap.h"
+#include "phy.h"
+#include "a2b.h"
+#include "map.h"
+#include "sat.h"
+#include "lte.h"
+#include "bt.h"
+#include "c2c.h"
 #include "suid_power.h"
 #include "cnt.h"
 #include "mactopo.h"
-#include "crun.h"
-#include "util_sock.h"
+#include "box.h"
 #include "proxymous.h"
-#include "proxycrun.h"
+#include "proxybox.h"
+#include "ack_pending.h"
 
 static t_topo_clc g_clc;
 static t_cloonix_conf_info *g_cloonix_conf_info;
@@ -65,15 +74,28 @@ static char g_proxymous_dir[MAX_PATH_LEN];
 
 static int g_uml_cloonix_started;
 static int g_cloonix_lock_fd;
-static int g_machine_is_kvm_able;
 static char g_config_path[MAX_PATH_LEN];
 static int g_conf_rank;
-static int g_running_in_crun;
-static char g_main_log[MAX_PATH_LEN];
+static int g_running_in_toy;
+
+/* the end of a start that cannot be: whole for who typed it, its first line
+   for the syslog */
+#define SAY_KOUT(format, a...) \
+  do { char said_[3*MAX_PATH_LEN]; \
+       snprintf(said_, sizeof(said_), format, ## a); \
+       printf("\nERROR %s\n\n", said_); \
+       KOUT("ERROR %.*s", (int) strcspn(said_, "\n"), said_); } while (0)
 
 char *get_proxymous_dir(void)
 {
   return g_proxymous_dir;
+}
+
+static char *lock_path(void)
+{
+  static char path[MAX_PATH_LEN+16];
+  snprintf(path, sizeof(path), "%s/cloonix_lock", g_proxymous_dir);
+  return path;
 }
 
 t_cloonix_conf_info *get_cloonix_conf_info(void)
@@ -81,9 +103,9 @@ t_cloonix_conf_info *get_cloonix_conf_info(void)
   return g_cloonix_conf_info;
 }
 
-int get_running_in_crun(void)
+int get_running_in_toy(void)
 {
-  return g_running_in_crun;
+  return g_running_in_toy;
 }
 
 int get_uml_cloonix_started(void)
@@ -104,7 +126,7 @@ void cloonix_lock_fd_close(void)
 
 static void usage(char *name)
 {
-  KERR("ERROR usage %s", name);
+  KERR("ERROR usage: %s <config file> <net name>", name);
   exit(-1);
 }
 
@@ -114,27 +136,17 @@ static void check_for_another_instance(char *clownlock, int keep_fd)
   struct flock lock;
   fd = open (clownlock, O_WRONLY|O_CREAT, S_IRWXU);
   if (fd < 0)
-    {
-    printf("%s %s %d\n", __FUNCTION__, clownlock, errno);
-    KOUT("%s %d",clownlock, errno);
-    }
+    SAY_KOUT("lock file %s: %s", clownlock, strerror(errno));
   memset (&lock, 0, sizeof(lock));
   lock.l_type = F_WRLCK;
   lock.l_whence = SEEK_SET;
   lock.l_pid = getpid();
   if (fcntl (fd, F_SETLK, &lock) == -1)
     {
-    if (close(fd))
-      {
-      printf("%s %d\n", __FUNCTION__,  errno);
-      KOUT("%d", errno);
-      }
+    close(fd);
     fd = open (clownlock, O_RDONLY);
     if (fd == -1)
-      {
-      printf("%s %s %d\n", __FUNCTION__, clownlock, errno);
-      KOUT("%s %d", clownlock, errno);
-      }
+      SAY_KOUT("lock file %s: %s", clownlock, strerror(errno));
     memset (&lock, 0, sizeof(lock));
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
@@ -143,152 +155,122 @@ static void check_for_another_instance(char *clownlock, int keep_fd)
       lock.l_pid = 0;
       KERR("ERROR fcntl F_GETLK %s: %s", clownlock, strerror(errno));
       }
-    printf ("\ncloonix-main-server (pid=%d) already running, stop it:\n",
-             lock.l_pid);
-    printf("\n\ncloonix stop %s\n\n\n", cfg_get_cloonix_name());
-    KOUT("Another instance with same work directory found");
+    SAY_KOUT("cloonix-main-server (pid=%d) already running\nto stop it:\n"
+             "cloonix stop %s", lock.l_pid, cfg_get_cloonix_name());
     }
   if (!keep_fd)
    {
     lock.l_type = F_UNLCK;
     fcntl (fd, F_SETLK, &lock);
-    if (close (fd))
-      {
-      printf("ERR close %d\n", errno);
-      KOUT("%d", errno);
-      }
+    close(fd);
     }
   else
-    {
-    cfg_set_lock_fd(fd);
     g_cloonix_lock_fd = fd;
-    }
 }
 
 static void mk_and_tst_work_path(void)
 {
   struct stat st;
-  char path1[MAX_PATH_LEN];
-  char path2[MAX_PATH_LEN];
-  char *ptr;
-  char *argv[3];
-  char *net = cfg_get_cloonix_name();
-  memset(argv, 0, 3*sizeof(char *)); 
-  argv[0] = pthexec_cloonfs_suid_power();
-  argv[1] = NULL;
-  if (lio_system(argv))
-    KERR("ERROR %s", pthexec_cloonfs_suid_power());
-  memset(path1, 0, MAX_PATH_LEN);
-  memset(path2, 0, MAX_PATH_LEN);
-  strncpy(path1, cfg_get_root_work(), MAX_PATH_LEN-1); 
-  ptr = strrchr(path1, '/');
-  if (!ptr)
-    {
-    printf("%d Bad work dir in config: %s\n", __LINE__, cfg_get_root_work());
-    KOUT("%s", cfg_get_root_work());
-    }
-  *ptr = 0;
-  strcpy(path2, path1);
-  if (!strlen(path1))
-    {
-    printf("%d Bad work dir in config: %s\n", __LINE__, cfg_get_root_work());
-    KOUT("%s", cfg_get_root_work());
-    }
-  ptr = strrchr(path1, '/');
-  if (!ptr)
-    {
-    printf("%d Bad work dir in config: %s\n", __LINE__,cfg_get_root_work());
-    KOUT("%s", cfg_get_root_work());
-    }
-  *ptr = 0;
-  if (!file_exists(path2, R_OK))
-    {
-    if (!strlen(path1))
-      {
-      printf("%d Bad work dir in config: %s\n",__LINE__,cfg_get_root_work());
-      KOUT("%s", cfg_get_root_work());
-      }
-    if (!file_exists(path1, W_OK))
-      {
-      printf("%d Bad work dir in config: %s\n",__LINE__,cfg_get_root_work());
-      KOUT("%s", cfg_get_root_work());
-      }
-    my_mkdir(path2, 0);
-    }
-  if (!file_exists(path2, W_OK))
-    {
-    printf("%d Bad work dir in config: %s\n", __LINE__, cfg_get_root_work());
-    KOUT("%s", cfg_get_root_work());
-    }
-  my_mkdir(cfg_get_root_work(), 0);
+  char *root = cfg_get_root_work(), *net = cfg_get_cloonix_name();
+  if (my_mkdir(root, 0))
+    SAY_KOUT("%s cannot be made: %s", root, strerror(errno));
   my_mkdir(cfg_get_bulk(), 1);
-  /* Known name in /tmp: 0700 and ours, or another user owns the sockets. */
+  /* Known name in /dev/shm: 0700 and ours, or another user owns the
+     sockets. The lock there, before its dirs are reset: a toy of the same
+     name shares it. */
   snprintf(g_proxymous_dir, MAX_PATH_LEN-1, "%s_%s", PROXYSHARE_IN, net);
   my_mkdir(g_proxymous_dir, 0);
   if ((stat(g_proxymous_dir, &st)) || (st.st_uid != getuid()))
-    {
-    printf("\nERROR %s exists and is not yours\n\n", g_proxymous_dir);
-    KOUT("ERROR %s exists and is not yours", g_proxymous_dir);
-    }
+    SAY_KOUT("%s exists and is not yours", g_proxymous_dir);
+  check_for_another_instance(lock_path(), 0);
+  mk_mem_dirs(g_proxymous_dir);
   mk_cnt_dir();
-  mk_endp_dir();
-  mk_dtach_screen_dir();
-  mk_ovs_db_dir();
-  snprintf(path1, sizeof(path1), "%s/cloonix_lock",  cfg_get_root_work());
-  check_for_another_instance(path1, 0);
-  snprintf(g_main_log, MAX_PATH_LEN-1, "%s/%s",
-           utils_get_log_dir(), DEBUG_LOG_MAIN);
+  my_mkdir(utils_get_nat_proxy_dir(), 1);
 } 
 
 void uml_clownix_switch_error_cb(int llid, int err, int from)
 {
+  recv_held_drop_llid(llid);
   llid_trace_free(llid, 0, __FUNCTION__);
   doorways_err_cb (llid);
+  ack_look_now();
 }
 
-void uml_clownix_switch_rx_cb(int llid, int len, char *buf)
+static void uml_clownix_switch_rx(int llid, int len, char *buf)
 {
   int result;
+  if (recv_hold_during_del_all(llid, len, buf))
+    return;
   result = doors_io_basic_decoder(llid, len, buf);
   if (result == -1)
     result = doors_json_decoder(llid, len, buf);
   if (result == -1)
     result = rpct_decoder(llid, len, buf);
+  /* The ko must leave before the channel: a close here would drop it
+     (msg_delete_channel purges the tx chain), so the client closes. */
   if (result == -1)
     {
-    /* The ko must leave before the channel: a close here would drop it
-       (msg_delete_channel purges the tx chain), so the client closes. */
     KERR("ERROR unknown json message received: %.*s",
          (int) strcspn(buf, "\n"), buf);
     send_status_ko(llid, 0, "unknown message for this server");
     }
-  if (result == -2)
-    {
-    KERR("ERROR bad digest in a message received: %.*s",
-         (int) strcspn(buf, "\n"), buf);
-    llid_trace_free(llid, 0, __FUNCTION__);
-    }
+  else if (result == DECODE_REFUSED)
+    send_status_ko(llid, 0, "a message the server cannot decode");
+}
+
+void uml_clownix_switch_rx_cb(int llid, int len, char *buf)
+{
+  uml_clownix_switch_rx(llid, len, buf);
+  ack_look_now();
 }
 
 static void connect_from_client_unix(int llid, int llid_new)
 {
-  llid_trace_alloc(llid_new,"CLIENT_SRV_UX",0,0, type_llid_trace_client_unix);
+  llid_trace_alloc(llid_new);
   msg_mngt_set_callbacks (llid_new, uml_clownix_switch_error_cb, 
                                     uml_clownix_switch_rx_cb);
 }
 
-static void timer_proxymous_init(void *data)
-{
-  proxymous_init(g_cloonix_conf_info->passwd);
-}
-
 static int passwd_is_shipped_default(char *passwd);
 
-static void timer_everything_is_ready(void *data)
+/* where to go next, each line ready to paste */
+static void say_the_canvas(char *net, int web_port, char *passwd)
 {
-  printf("\n    UML_CLOONIX_SWITCH NOW RUNNING\n\n");
-  if (daemon(0,0))
+  if (web_port)
+    printf("the canvas, in a browser:\nhttps://127.0.0.1:%d   user %s   "
+           "password %s\n\n", web_port, net,
+           passwd_is_shipped_default(passwd) ? passwd :
+           "its cloonix_passwd in cloonix.cfg");
+  printf("a first demo:\ncloonix cli %s demo cloonix/cnt.py\n\n", net);
+}
+
+/* the start of the net, each step since the one before, those made beside
+   each other since their launch: "net:erase" */
+static uint64_t g_step_us;
+void net_step(const char *name)
+{
+  point_note("net", name, point_now() - g_step_us);
+}
+
+static void net_step_next(const char *name)
+{
+  net_step(name);
+  g_step_us = point_now();
+}
+
+static void everything_is_ready(void)
+{
+  char points[MAX_PATH_LEN];
+  net_step_next("programs");
+  printf("\n    %s NOW RUNNING\n\n", cfg_get_cloonix_name());
+  say_the_canvas(cfg_get_cloonix_name(), cfg_get_web_port(),
+                 g_cloonix_conf_info->passwd);
+  if (msg_mngt_daemon())
     KOUT("ERROR daemon %s", strerror(errno));
+  net_step_next("daemon");
+  snprintf(points, sizeof(points), "%s/" LOG_DIR "/server.points",
+           cfg_get_root_work());
+  points_start(points);
   gui_server_init(cfg_get_cloonix_name(), cfg_get_root_work(),
                   cfg_get_web_port(), g_cloonix_conf_info->passwd,
                   g_cloonix_conf_info->doors);
@@ -297,36 +279,21 @@ static void timer_everything_is_ready(void *data)
        cfg_get_version(), cfg_get_server_port(), cfg_get_web_port(),
        passwd_is_shipped_default(g_cloonix_conf_info->passwd) ?
        ", with the shipped cloonix_passwd" : "");
-  proxycrun_transmit_write_start_status_file_ready();
+  proxybox_transmit_write_start_status_file_ready();
 }
 
-static void timer_openvswitch_ok(void *data)
+static void timer_lans_ok(void *data)
 {
-  if (!proxycrun_connect_proxy_ok())
-    {
-    clownix_timeout_add(10, timer_openvswitch_ok, NULL, NULL, NULL);
-    }
-  else if (!get_daemon_done())
-    {
-    clownix_timeout_add(10, timer_openvswitch_ok, NULL, NULL, NULL);
-    }
+  if (proxybox_connect_proxy_ok() && lan_drv_ready())
+    everything_is_ready();
   else
-    {
-    clownix_timeout_add(30, timer_everything_is_ready, NULL, NULL, NULL);
-    }
+    clownix_timeout_add(1, timer_lans_ok, NULL, NULL, NULL);
 }
 
 static void launching(void)
 {
-  char clownlock[MAX_PATH_LEN];
-  char *dtach = utils_get_dtach_bin_path();
   char *net = cfg_get_cloonix_name();
-  if (!file_exists(dtach, X_OK))
-    {
-    printf("\"%s\" not found or not executable\n", dtach);
-    KOUT("\"%s\" not found or not executable\n", dtach);
-    }
-  g_running_in_crun = pthexec_running_in_crun(NULL);
+  g_running_in_toy = pthexec_running_in_toy(NULL);
   printf("\n\n");
   printf("     Version:      %s\n",cfg_get_version());
   printf("     Name:         %s (rank:%d)\n", net, get_conf_rank());
@@ -342,48 +309,40 @@ static void launching(void)
   else
     printf("     Https Port:   none, this net has no canvas\n");
   printf("\n\n\n");
-  if ((strlen(cfg_get_cloonix_name()) == 0) || 
-      (strlen(cfg_get_bin_dir()) == 0)      || 
-      (strlen(cfg_get_root_work()) == 0)    || 
-      (strlen(cfg_get_bulk()) == 0) )
-    {
-    printf("BADCONF\n");
-    KOUT("BADCONF");
-    }
-  ovs_init();
-  crun_init();
-  ovs_snf_init();
-  pcap_relay_init();
-  ovs_nat_main_init();
-  ovs_tap_init();
-  ovs_phy_init();
-  ovs_a2b_init();
-  ovs_c2c_init();
+  msg_init();
+  snf_init();
+  helper_start_beat();
+  map_init();
+  c2c_init();
   doorways_first_start();
-  snprintf(clownlock, sizeof(clownlock), "%s/cloonix_lock", cfg_get_root_work());
-  check_for_another_instance(clownlock, 1);
-  clownix_timeout_add(100, timer_proxymous_init, NULL, NULL, NULL);
-  clownix_timeout_add(10, timer_openvswitch_ok, NULL, NULL, NULL);
+  suid_power_first_start();
+  check_for_another_instance(lock_path(), 1);
+  proxymous_init(g_cloonix_conf_info->passwd);
+  clownix_timeout_add(1, timer_lans_ok, NULL, NULL, NULL);
 }
 
 static t_topo_clc *get_parsed_config(char *name)
 {
   t_topo_clc *conf = NULL;
   t_cloonix_conf_info *cloonix_conf;
+  struct passwd *pw;
   cloonix_conf = cloonix_cnf_info_get(name, &g_conf_rank);
   if (!cloonix_conf)
-    {
-    printf("name:%s not in config file\n", name);
-    KOUT("name:%s not in config file", name);
-    }
+    SAY_KOUT("name:%s not in config file", name);
+  else if (!net_name_is_sane(name))
+    SAY_KOUT("net %s refused: /var/lib/cloonix/%s is its work directory, "
+             "erased at its start and stop; rename it in cloonix.cfg",
+             name, name);
   else
     {
     conf = &g_clc;
     memset(conf, 0, sizeof(t_topo_clc));
     snprintf(conf->version,MAX_NAME_LEN-1,"%s",cloonix_conf_info_get_version());
-    snprintf(conf->username, MAX_NAME_LEN-1, "%s", getenv("USER"));
-    if (strlen(conf->username) == 0)
-      KERR("ERROR USER");
+    pw = getpwuid(getuid());
+    if (pw)
+      snprintf(conf->username, MAX_NAME_LEN, "%s", pw->pw_name);
+    else
+      snprintf(conf->username, MAX_NAME_LEN, "uid%d", getuid());
     snprintf(conf->network, MAX_NAME_LEN, "%s", cloonix_conf->name); 
     conf->network[MAX_NAME_LEN-1] = 0;
     conf->server_port = cloonix_conf->port;
@@ -394,77 +353,45 @@ static t_topo_clc *get_parsed_config(char *name)
   return conf;
 }
 
-static int test_machine_is_kvm_able(void)
-{
-  int found = 0;
-  FILE *fhd;
-  char result[500];
-  fhd = fopen("/proc/cpuinfo", "r");
-  if (fhd)
-    {
-    while(!found)
-      {
-      if (!fgets(result, 500, fhd))
-        break;
-      if (!strncmp(result, "flags", strlen("flags")))
-        found = 1;
-      }
-    fclose(fhd);
-    }
-  if (found)
-    {
-    found = 0;
-    if ((strstr(result, "vmx")) || (strstr(result, "svm")))
-      found = 1;
-    }
-  return found;
-}
-
-static void connect_dummy(int llid, int llid_new)
-{
-  printf("%s %d\n", __FUNCTION__, __LINE__);
-  KOUT(" ");
-}
-
 /* A net killed a second ago still holds the port while it finishes. */
-static void wait_port_free(int port)
+static int wait_port_free(int port, int msecs)
 {
-  struct sockaddr_in addr;
-  int fd, i, busy = 1, optval = 1;
-  memset(&addr, 0, sizeof(addr));
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  addr.sin_port = htons(port);
-  for (i = 0; busy && (i < 40); i++)
+  int i, busy = util_port_busy(port);
+  if (busy)
+    printf("Port: %d is busy, waiting for it\n", port);
+  for (i = 0; busy && (i < msecs); i += 25)
     {
-    fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
-      KOUT("ERROR socket: %s", strerror(errno));
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
-    busy = bind(fd, (struct sockaddr *) &addr, sizeof(addr));
-    close(fd);
-    if (busy)
-      {
-      if (i == 0)
-        printf("Port: %d is busy, waiting for it\n", port);
-      usleep(250000);
-      }
+    usleep(25000);
+    busy = util_port_busy(port);
     }
-  if (i > 1)
+  if (i > 500)
     KERR("WARNING port %d was %s after %d ms", port,
-         busy ? "still in use" : "free", i * 250);
+         busy ? "still in use" : "free", i);
+  return busy;
 }
 
-static int tst_port_is_not_used(int port)
+/* One server of a net, from its start to its end: a second start would erase
+   the directories of the first. The end of one that stops is waited for. */
+static void only_one(char *net)
 {
-  int result = -1;
-  int llid = string_server_inet(port, connect_dummy, "tst");
-  if (msg_exist_channel(llid))
+  struct sockaddr_un addr;
+  int i, len, fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (fd < 0)
+    KOUT("ERROR socket: %s", strerror(errno));
+  memset(&addr, 0, sizeof(addr));
+  addr.sun_family = AF_UNIX;
+  /* an abstract name, gone with the process */
+  len = snprintf(addr.sun_path + 1, sizeof(addr.sun_path) - 1,
+                 "cloonix_server_%s", net);
+  len += 1 + offsetof(struct sockaddr_un, sun_path);
+  for (i = 0; bind(fd, (struct sockaddr *) &addr, len); i++)
     {
-    result = 0;
-    msg_delete_channel(llid);
+    if (i == 0)
+      printf("%s runs or starts already, waiting for its end\n", net);
+    if (i == 400)
+      SAY_KOUT("the server of %s runs already", net);
+    usleep(25000);
     }
-  return result;
 }
 
 int inside_cloonix(char **name)
@@ -475,14 +402,9 @@ int inside_cloonix(char **name)
 
 static int passwd_is_shipped_default(char *passwd)
 {
-  static const char * const shipped[] = {
-    "nemoclown", "mitoclown", "fidoclown",
-    "cucuclown", "loloclown", "enduclown", NULL};
-  int i;
-  for (i=0; shipped[i]; i++)
-    if (!strcmp(passwd, shipped[i]))
-      return 1;
-  return 0;
+  char shipped[MAX_NAME_LEN + 8];
+  snprintf(shipped, sizeof(shipped), "%sclown", cfg_get_cloonix_name());
+  return (!strcmp(passwd, shipped));
 }
 
 static int check_for_work_dir_inexistance(char *net_name)
@@ -498,12 +420,17 @@ static int check_for_work_dir_inexistance(char *net_name)
            pthexec_cloonfs_suid_power(), net_name);
   fp = pthexec_popen(cmd, &child_pid);
   if (fp == NULL)
-    KERR("ERROR %s %d", cmd, errno);
+    KERR("ERROR popen of %s: %s", cmd, strerror(errno));
   else
     {
     memset(line, 0, MAX_PATH_LEN);
+    /* it says something only off the nominal path */
     while (fgets(line, MAX_PATH_LEN-1, fp))
+      {
       printf("\n%s", line);
+      line[strcspn(line, "\n")] = 0;
+      KERR("WARNING suid_power erase_workdir: %s", line);
+      }
     pthexec_pclose(fp, child_pid);
     }
   if (stat(cfg_get_root_work(), &stat_path) == 0)
@@ -511,101 +438,92 @@ static int check_for_work_dir_inexistance(char *net_name)
   return result;
 }
 
-static int get_info_exists(char *binary, char *pattern)
+/* the programs of that net that run, in one walk of /proc, named when asked */
+static int tst_binaries_with_cloonix_name(char *cloonix_name, int say)
 {
-  FILE *fp;
-  char ps_cmd[MAX_PATH_LEN];
-  char line[MAX_PATH_LEN];
-  int child_pid, result = 0;
-  snprintf(ps_cmd, MAX_PATH_LEN-1, "%s axo pid,args", pthexec_ps_bin());
-  fp = pthexec_popen(ps_cmd, &child_pid);
-  if (fp == NULL)
-    KERR("ERROR %s %d", ps_cmd, errno);
-  else
+  char *bin[] = { pthexec_cloonfs_doorways(), pthexec_cloonfs_lan(),
+                  pthexec_cloonfs_suid_power() };
+  char net[MAX_PATH_LEN], path[MAX_NAME_LEN], line[2*MAX_PATH_LEN], *at;
+  struct dirent *ent;
+  int i, fd, len, result = 0;
+  DIR *dir = opendir("/proc");
+  if (!dir)
+    KERR("ERROR opendir of /proc: %s", strerror(errno));
+  snprintf(net, sizeof(net), "/var/lib/cloonix/%s", cloonix_name);
+  while ((dir) && ((ent = readdir(dir)) != NULL))
     {
-    memset(line, 0, MAX_PATH_LEN);
-    while (fgets(line, MAX_PATH_LEN-1, fp))
-      {
-      if ((strstr(line, binary)) &&
-          (strstr(line, pattern)))
+    if (!isdigit(ent->d_name[0]))
+      continue;
+    snprintf(path, sizeof(path), "/proc/%.20s/cmdline", ent->d_name);
+    /* none left: it ended meanwhile */
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    len = (fd >= 0) ? read(fd, line, sizeof(line) - 1) : 0;
+    if (fd >= 0)
+      close(fd);
+    for (i = 0; i < len; i++)
+      if (!line[i])
+        line[i] = ' ';
+    line[(len > 0) ? len : 0] = 0;
+    /* its whole name: nemo is not nemo2 */
+    at = strstr(line, net);
+    if ((!at) || (!strchr(" /", at[strlen(net)])))
+      continue;
+    for (i = 0; i < 3; i++)
+      if (strstr(line, bin[i]))
         {
+        if (say)
+          KERR("ERROR %s still runs from a previous start", bin[i]);
         result = 1;
-        break;
         }
-      }
-    pthexec_pclose(fp, child_pid);
     }
+  if (dir)
+    closedir(dir);
   return result;
 }
 
-static int tst_binaries_with_cloonix_name(char *cloonix_name)
+/* a start typed right after a stop: the last programs of the net end; a
+   doorways whose server was killed at its birth, after 10 s */
+static int binaries_still_run(char *cloonix_name)
 {
-  char pattern1[MAX_PATH_LEN];
-  char *binary;
-  int result = 0;
-  memset(pattern1, 0, MAX_PATH_LEN);
-  snprintf(pattern1, MAX_PATH_LEN-1, "/var/lib/cloonix/%s", cloonix_name);
-  binary = pthexec_cloonfs_doorways(); 
-  if (get_info_exists(binary, pattern1))
+  int i;
+  for (i = 0; i < 600; i++)
     {
-    KERR("ERROR ps exists %s %s", binary, pattern1); 
-    result = 1;
+    if (!tst_binaries_with_cloonix_name(cloonix_name, 0))
+      return 0;
+    if (i == 0)
+      printf("The last programs of %s are ending, waiting for them\n",
+             cloonix_name);
+    usleep(25000);
     }
-  binary = pthexec_cloonfs_ovs_drv(); 
-  if (get_info_exists(binary, pattern1))
-    {
-    KERR("ERROR ps exists %s %s", binary, pattern1); 
-    result = 1;
-    }
-  binary = pthexec_cloonfs_ovs_ovsdb();
-  if (get_info_exists(binary, pattern1))
-    {
-    KERR("ERROR ps exists %s %s", binary, pattern1); 
-    result = 1;
-    }
-  binary = pthexec_cloonfs_ovs_vswitchd();
-  if (get_info_exists(binary, pattern1))
-    {
-    KERR("ERROR ps exists %s %s", binary, pattern1); 
-    result = 1;
-    }
-  binary = pthexec_cloonfs_suid_power();
-  if (get_info_exists(binary, pattern1))
-    {
-    KERR("ERROR ps exists %s %s", binary, pattern1); 
-    result = 1;
-    }
-  return result;
+  return tst_binaries_with_cloonix_name(cloonix_name, 1);
 }
 
 static void helper_check_main_binaries(char *bin)
 {
   if (!file_exists(bin, X_OK))
-    {
-    printf("\n\nFile: \"%s\" not found or not executable\n\n", bin);
-    KOUT("File: \"%s\" not found or not executable", bin);
-    }
+    SAY_KOUT("File: \"%s\" not found or not executable", bin);
+}
+
+/* a copy of the files or a chown takes the setuid bit away */
+static void check_suid_bit(char *bin)
+{
+  struct stat st;
+  if ((getuid() == 0) || stat(bin, &st) ||
+      ((st.st_uid == 0) && (st.st_mode & S_ISUID)))
+    return;
+  SAY_KOUT("%s is not setuid root, no net can start\nto repair it:\n"
+           "sudo chown root:root %s\nsudo chmod 4755 %s", bin, bin, bin);
 }
 
 static void check_main_binaries(void)
 {
-  char *bin;
-  bin = pthexec_crun_bin();
-  helper_check_main_binaries(bin);
-  bin = pthexec_ovsdb_tool_bin();
-  helper_check_main_binaries(bin);
-  bin = pthexec_cloonfs_ovs_vswitchd();
-  helper_check_main_binaries(bin);
-  bin = pthexec_cloonfs_ovs_drv();
-  helper_check_main_binaries(bin);
-  bin = pthexec_cloonfs_ovs_ovsdb();
-  helper_check_main_binaries(bin);
-  bin = pthexec_cloonfs_suid_power();
-  helper_check_main_binaries(bin);
-  bin = pthexec_cloonfs_doorways();
-  helper_check_main_binaries(bin);
-  bin = pthexec_cloonfs_gui_server();
-  helper_check_main_binaries(bin);
+  helper_check_main_binaries(pthexec_box_bin());
+  helper_check_main_binaries(pthexec_dtach_bin());
+  helper_check_main_binaries(pthexec_cloonfs_lan());
+  helper_check_main_binaries(pthexec_cloonfs_suid_power());
+  helper_check_main_binaries(pthexec_cloonfs_doorways());
+  helper_check_main_binaries(pthexec_cloonfs_gui_server());
+  check_suid_bit(pthexec_cloonfs_suid_power());
 }
 
 int main (int argc, char *argv[])
@@ -616,62 +534,62 @@ int main (int argc, char *argv[])
   int llid;
   /* stdout may be a file: a line at a time, none carried across a fork */
   setvbuf(stdout, NULL, _IOLBF, 0);
-  memset(g_main_log, 0, MAX_PATH_LEN);
+  g_step_us = point_now();
   g_uml_cloonix_started = 0;
   g_cloonix_lock_fd = 0;
   umask(0000);
+  /* the 20 MB of a list of lines: pages asked for and given back, not a heap
+     cleared at each dump commands */
+  mallopt(M_MMAP_THRESHOLD, 0x100000);
+  util_fd_limit();
   if (clock_gettime(CLOCK_MONOTONIC, &ts))
-    KOUT(" ");
+    KOUT("ERROR clock_gettime: %s", strerror(errno));
   pthexec_init();
   check_main_binaries();
   g_i_am_inside_cloonix = i_am_inside_cloonix(g_i_am_inside_cloonix_name);
   memset(g_proxymous_dir, 0, MAX_PATH_LEN);
 
-  job_for_select_init();
-  utils_init();
   recv_init();
-  g_machine_is_kvm_able = test_machine_is_kvm_able();
   if (argc != 3)
     usage(argv[0]);
   memset(g_config_path, 0, MAX_PATH_LEN);
   strncpy(g_config_path, argv[1], MAX_PATH_LEN-1);
   if (cloonix_conf_info_init(g_config_path))
-    KOUT("%s", argv[1]);
+    KOUT("ERROR config file %s unreadable", argv[1]);
   conf = get_parsed_config(argv[2]);
-  if (!conf)
-    KOUT(" ");
   pthexec_set_rank(get_conf_rank());
   cfg_init();
   cfg_set_host_conf(conf);
   /* Before the first KERR: the net of every line comes from here. */
   set_cloonix_name(cfg_get_cloonix_name());
+  /* the net of the KERR lines of its children */
+  if (setenv("CLOONIX_NET", cfg_get_cloonix_name(), 1))
+    KERR("ERROR setenv CLOONIX_NET: %s", strerror(errno));
   lan_init();
   llid_trace_init();
   event_subscriber_init();
   doors_io_basic_json_init(string_tx);
   event_trace_json_init();
-  automates_init();
 
   msg_mngt_init(cfg_get_cloonix_name(), IO_MAX_BUF_LEN);
-  wait_port_free(conf->server_port);
-  if (tst_port_is_not_used(conf->server_port))
-    {
-    printf("Port: %d is in use!!\n", conf->server_port);
-    KOUT("Port: %d is in use!!", conf->server_port);
-    }
-  else if (tst_binaries_with_cloonix_name(cfg_get_cloonix_name()))
-    {
-    printf("A cloonix binary is running with %s!!\n", cfg_get_cloonix_name());
-    KOUT("a cloonix binary is already running with this name");
-    }
+  only_one(cfg_get_cloonix_name());
+  if (wait_port_free(conf->server_port, 10000))
+    SAY_KOUT("another program has the port %d\nwhich one:\n"
+             "sudo ss -ltnp 'sport = :%d'", conf->server_port,
+             conf->server_port);
+  if (conf->web_port && wait_port_free(conf->web_port, 2000))
+    printf("WARNING no canvas until the port %d is free, which program has "
+           "it:\nsudo ss -ltnp 'sport = :%d'\n",
+           conf->web_port, conf->web_port);
+  if (binaries_still_run(cfg_get_cloonix_name()))
+    SAY_KOUT("A cloonix binary is running with %s", cfg_get_cloonix_name());
+  net_step_next("checks");
   doorways_sock_init(0);
   if (passwd_is_shipped_default(g_cloonix_conf_info->passwd))
     {
-    printf("\nWARNING: %s uses the cloonix_passwd shipped in cloonix.cfg, "
-           "known to anyone who has the tarball; the doors port and the web "
-           "port answer to it. Edit cloonix.cfg, the cloonix_config.py of "
-           "the client.\n\n",
-           cfg_get_cloonix_name());
+    printf("\nWARNING: the password of %s is the one shipped, known to "
+           "anyone; to change it, edit %s\n\n", cfg_get_cloonix_name(),
+           g_config_path);
     }
   doorways_init(cfg_get_cloonix_name(), cfg_get_root_work(),
                 g_cloonix_conf_info->passwd);
@@ -679,34 +597,24 @@ int main (int argc, char *argv[])
   slowperiodic_init();
   targz_init();
   if (check_for_work_dir_inexistance(cfg_get_cloonix_name()))
-    {
-    printf("\nERROR erasing workdir %s\n\n", cfg_get_root_work());
-    KOUT("ERROR erasing workdir %s", cfg_get_root_work());
-    }
+    SAY_KOUT("%s of the previous start is not erased", cfg_get_root_work());
+  net_step_next("erase");
   mk_and_tst_work_path();
-  pid_clone_init();
   my_mkdir(cfg_get_work(), 1);
   init_heartbeat();
   mactopo_init();
-  qmp_dialog_init();
-  qmp_init();
+  kvm_order_init();
   qga_dialog_init();
   suid_power_init();
-  cnt_init();
   date_us = cloonix_get_usec();
   srand((int) (date_us & 0xFFFF));
   llid = string_server_unix(utils_get_cloonix_switch_path(),
                             connect_from_client_unix, "main_unix");
   if (llid <= 0)
-    {
-    printf("\nSomething wrong when making or listening to %s\n\n",
-           utils_get_cloonix_switch_path());
-    printf("%s %d\n", __FUNCTION__, __LINE__);
-    KOUT(" ");
-    }
-  llid_trace_alloc(llid, "CLIENT_LISTEN_UX",0,0,
-                   type_llid_trace_listen_client_unix);
+    SAY_KOUT("no listen on %s", utils_get_cloonix_switch_path());
+  llid_trace_alloc(llid);
   launching();
+  net_step_next("launch");
 
   msg_mngt_loop();
   return 0;

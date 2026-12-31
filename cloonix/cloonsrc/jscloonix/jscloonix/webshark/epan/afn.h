@@ -12,9 +12,6 @@
 #ifndef __AFN_H__
 #define __AFN_H__
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
 
 /*
  * Address family numbers, from
@@ -68,21 +65,5 @@ extern "C" {
 #define AFNUM_TRILL_NICKNAME    16396   /* TRILL Nickname, RFC7455 */
 extern const value_string afn_vals[];
 
-#ifdef __cplusplus
-}
-#endif /* __cplusplus */
 
 #endif /* __AFN_H__ */
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 4
- * tab-width: 8
- * indent-tabs-mode: nil
- * End:
- *
- * vi: set shiftwidth=4 tabstop=8 expandtab:
- * :indentSize=4:tabSize=8:noTabs=true:
- */

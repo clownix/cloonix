@@ -1,0 +1,28 @@
+name: fix_no_answer
+about: |
+    exercise, find the fault: r1 reaches srv, pc1 behind it does not
+
+    pc1 -- r1 -- r2 -- srv
+
+    Static routes, written in the /etc/routes.sh of each router. A ping of r1
+    to srv is answered, the same ping of pc1 is not.
+
+nodes:
+    pc1:
+    r1: {run: sh /etc/routes.sh}
+    r2: {run: sh /etc/routes.sh}
+    srv:
+
+links:
+    lan1: [pc1 10.0.1.10/24 gw 10.0.1.1, r1 10.0.1.1/24]
+    wan:  [r1 10.0.12.1/30, r2 10.0.12.2/30]
+    lan2: [r2 10.0.2.1/24, srv 10.0.2.10/24 gw 10.0.2.1]
+
+tests:
+    - r1   ping -c 1 -W 1 10.0.2.10   within 5
+    - pc1  ping -c 1 -W 1 10.0.2.10   within 5
+
+try:
+    "the ping of pc1 where it leaves r1": sniff r1 eth1 --dump icmp
+    "and on the lan of srv": sniff r2 eth1 --dump icmp
+    "the answer, when you have searched": ssh pc1 cat /answer

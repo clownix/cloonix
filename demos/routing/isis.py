@@ -48,93 +48,81 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, build, check_net, choose_rootfs, count_on, erase_net, frr_setup,
-    hold, in_parallel, place, reached, run, ssh, step, story, tools_present)
+    NET, erase_net, failed, frr_setup, guarded, hold, need_image, reached,
+    run, sniffed, step, story, wait_answer, wait_said)
 
 HISTORY = """\
-IS-IS was written at Digital Equipment Corporation in the 1980s for DECnet
-Phase V, largely by Radia Perlman and Dave Oran, and became the ISO standard
-10589 for the OSI protocols. RFC 1195, by Ross Callon in 1990, taught it to
-carry IP routes. The OSI network layer it was made for disappeared; the
-routing protocol stayed, because it runs beside IP and not over it, and
-carrying a new address family, IPv6 then MPLS labels, took a new field and
-no new protocol.
+IS-IS was written at Digital Equipment Corporation in the 1980s for DECnet,
+largely by Radia Perlman and Dave Oran. Ross Callon taught it to carry IP
+routes in 1990, RFC 1195. It runs beside IP and not over it, so IPv6 took a
+new field and no new protocol.
 
-Today: IS-IS is the interior protocol of most large carriers and of many
-data centre fabrics, where OSPF holds the enterprise. The daemon here is
-isisd of frr.
+Today: it is the interior protocol of most large carriers, where OSPF is that
+of companies.
 """
 
-ROOTFS_CHOICES = ("frr_trixie",)
 
-HA, HB = "hA", "hB"
-R1, R2, R3 = "r1", "r2", "r3"
-ROUTERS = (R1, R2, R3)
-ALL = (HA, R1, R2, R3, HB)
-LA, L13, L12, L23, LB = "lanA", "lan13", "lan12", "lan23", "lanB"
+# the frr.conf of each router: the host side of r1 and r3 passive, the
+# others point-to-point with a hello a second
+R1_CONF = """\
+hostname r1
+interface eth0
+ ip router isis lab
+ isis passive
+interface eth1
+ ip router isis lab
+ isis network point-to-point
+ isis hello-interval 1
+ isis hello-multiplier 3
+interface eth2
+ ip router isis lab
+ isis network point-to-point
+ isis hello-interval 1
+ isis hello-multiplier 3
+router isis lab
+ net 49.0001.0000.0000.0001.00
+ is-type level-2-only
+ lsp-gen-interval 1
+"""
 
-WIRING = {
-    HA: [(0, LA, "10.1.0.10/24")],
-    R1: [(0, LA, "10.1.0.1/24"), (1, L13, "10.0.13.1/24"),
-         (2, L12, "10.0.12.1/24")],
-    R2: [(0, L12, "10.0.12.2/24"), (1, L23, "10.0.23.2/24")],
-    R3: [(0, LB, "10.3.0.1/24"), (1, L13, "10.0.13.3/24"),
-         (2, L23, "10.0.23.3/24")],
-    HB: [(0, LB, "10.3.0.10/24")],
-}
-GATEWAY = {HA: "10.1.0.1", HB: "10.3.0.1"}
-SYSID = {R1: "0001", R2: "0002", R3: "0003"}
-HOST_SIDE = {R1: 0, R3: 0}
+R2_CONF = """\
+hostname r2
+interface eth0
+ ip router isis lab
+ isis network point-to-point
+ isis hello-interval 1
+ isis hello-multiplier 3
+interface eth1
+ ip router isis lab
+ isis network point-to-point
+ isis hello-interval 1
+ isis hello-multiplier 3
+router isis lab
+ net 49.0001.0000.0000.0002.00
+ is-type level-2-only
+ lsp-gen-interval 1
+"""
 
-def frr_conf(node):
-    c = ["hostname %s" % node]
-    for num, _lan, _addr in WIRING[node]:
-        c.append("interface eth%d" % num)
-        c.append(" ip router isis lab")
-        if HOST_SIDE.get(node) == num:
-            c.append(" isis passive")
-        else:
-            c.append(" isis network point-to-point")
-            c.append(" isis hello-interval 1")
-            c.append(" isis hello-multiplier 3")
-    c.append("router isis lab")
-    c.append(" net 49.0001.0000.0000.%s.00" % SYSID[node])
-    c.append(" is-type level-2-only")
-    c.append(" lsp-gen-interval 1")
-    return "\n".join(c)
-
-def configure(node):
-    ssh(node, "sysctl -w net.ipv4.ip_forward=1 >/dev/null")
-    frr_setup(node, ["isisd"], frr_conf(node))
-
-def converged(via, timeout=60):
-    """hA reaches hB, and r1 forwards to hB through the address given."""
-    end = time.time() + timeout
-    while time.time() < end:
-        r = run('cloonix cli %s ssh %s "ping -c1 -W1 10.3.0.10"'
-                % (NET, HA), quiet=True)
-        if r.returncode == 0 and via in path_of(R1):
-            return True
-        time.sleep(2)
-    return False
-
-def path_of(node):
-    return ssh(node, "ip route get 10.3.0.10 2>/dev/null | head -1",
-               check=False).strip()
-
-def ping(src, dst, count=5):
-    return ssh(src, "ping -c %d %s" % (count, dst), check=False)
-
-LAYOUT = {
-    HA: (-560, 120), LA: (-430, 120), R1: (-300, 120),
-    L13: (0, 120), R3: (300, 120), LB: (430, 120), HB: (560, 120),
-    L12: (-150, -30), R2: (0, -180), L23: (150, -30),
-}
-ETHS = {
-    (HA, "eth0"): 90, (R1, "eth0"): 270, (R1, "eth1"): 90, (R1, "eth2"): 45,
-    (R2, "eth0"): 225, (R2, "eth1"): 135,
-    (R3, "eth0"): 90, (R3, "eth1"): 270, (R3, "eth2"): 315, (HB, "eth0"): 270,
-}
+R3_CONF = """\
+hostname r3
+interface eth0
+ ip router isis lab
+ isis passive
+interface eth1
+ ip router isis lab
+ isis network point-to-point
+ isis hello-interval 1
+ isis hello-multiplier 3
+interface eth2
+ ip router isis lab
+ isis network point-to-point
+ isis hello-interval 1
+ isis hello-multiplier 3
+router isis lab
+ net 49.0001.0000.0000.0003.00
+ is-type level-2-only
+ lsp-gen-interval 1
+"""
 
 CARD = r"""
                   r2
@@ -147,33 +135,99 @@ CARD = r"""
 
 def main():
     story(HISTORY)
-    step("checking the server")
-    check_net()
-    step("looking for the image")
-    rootfs = choose_rootfs()
-    erase_net()
-    place()
+    step("checking the net and the image")
+    need_image("frr_trixie")
     story(CARD)
-    story("  image: %s" % rootfs)
+
+    step("erasing the net, then placing the items")
+    erase_net()
+    run(f"""
+cloonix cli {NET} cnf hA x=-560 y=120
+cloonix cli {NET} cnf lanA x=-430 y=120
+cloonix cli {NET} cnf r1 x=-300 y=120
+cloonix cli {NET} cnf lan13 x=0 y=120
+cloonix cli {NET} cnf r3 x=300 y=120
+cloonix cli {NET} cnf lanB x=430 y=120
+cloonix cli {NET} cnf hB x=560 y=120
+cloonix cli {NET} cnf lan12 x=-150 y=-30
+cloonix cli {NET} cnf r2 x=0 y=-180
+cloonix cli {NET} cnf lan23 x=150 y=-30
+cloonix cli {NET} cnf hA eth0 angle=90
+cloonix cli {NET} cnf r1 eth0 angle=270
+cloonix cli {NET} cnf r1 eth1 angle=90
+cloonix cli {NET} cnf r1 eth2 angle=45
+cloonix cli {NET} cnf r2 eth0 angle=225
+cloonix cli {NET} cnf r2 eth1 angle=135
+cloonix cli {NET} cnf r3 eth0 angle=90
+cloonix cli {NET} cnf r3 eth1 angle=270
+cloonix cli {NET} cnf r3 eth2 angle=315
+cloonix cli {NET} cnf hB eth0 angle=270
+""")
 
     step("creating and cabling the five machines")
-    build(rootfs)
-    tools_present(R1, "vtysh")
+    run(f"""
+cloonix cli {NET} add cnt hA eth=1 frr_trixie
+cloonix cli {NET} add cnt r1 eth=3 frr_trixie
+cloonix cli {NET} add cnt r2 eth=2 frr_trixie
+cloonix cli {NET} add cnt r3 eth=3 frr_trixie
+cloonix cli {NET} add cnt hB eth=1 frr_trixie
+cloonix cli {NET} plug hA eth0 lanA
+cloonix cli {NET} plug r1 eth0 lanA
+cloonix cli {NET} plug r1 eth1 lan13
+cloonix cli {NET} plug r1 eth2 lan12
+cloonix cli {NET} plug r2 eth0 lan12
+cloonix cli {NET} plug r2 eth1 lan23
+cloonix cli {NET} plug r3 eth0 lanB
+cloonix cli {NET} plug r3 eth1 lan13
+cloonix cli {NET} plug r3 eth2 lan23
+cloonix cli {NET} plug hB eth0 lanB
+""")
+    wait_answer("hA")
+    wait_answer("r1")
+    wait_answer("r2")
+    wait_answer("r3")
+    wait_answer("hB")
+    run(f"""
+cloonix cli {NET} ssh hA "ip addr add 10.1.0.10/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh hA "ip route add default via 10.1.0.1"
+cloonix cli {NET} ssh r1 "ip addr add 10.1.0.1/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh r1 "ip addr add 10.0.13.1/24 dev eth1 && ip link set dev eth1 up"
+cloonix cli {NET} ssh r1 "ip addr add 10.0.12.1/24 dev eth2 && ip link set dev eth2 up"
+cloonix cli {NET} ssh r2 "ip addr add 10.0.12.2/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh r2 "ip addr add 10.0.23.2/24 dev eth1 && ip link set dev eth1 up"
+cloonix cli {NET} ssh r3 "ip addr add 10.3.0.1/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh r3 "ip addr add 10.0.13.3/24 dev eth1 && ip link set dev eth1 up"
+cloonix cli {NET} ssh r3 "ip addr add 10.0.23.3/24 dev eth2 && ip link set dev eth2 up"
+cloonix cli {NET} ssh hB "ip addr add 10.3.0.10/24 dev eth0 && ip link set dev eth0 up"
+cloonix cli {NET} ssh hB "ip route add default via 10.3.0.1"
+""")
 
     step("act 1: the adjacencies come up, hA reaches hB over the direct side")
     story()
-    in_parallel(configure, list(ROUTERS), "frr start")
-    if not converged("10.0.13.3"):
+    run(f"""
+cloonix cli {NET} ssh r1 "sysctl -w net.ipv4.ip_forward=1"
+cloonix cli {NET} ssh r2 "sysctl -w net.ipv4.ip_forward=1"
+cloonix cli {NET} ssh r3 "sysctl -w net.ipv4.ip_forward=1"
+""")
+    # /etc/frr of each router written, frr started with isisd, its frr.conf
+    # applied: the lines it runs are printed
+    frr_setup("r1", ["isisd"], R1_CONF)
+    frr_setup("r2", ["isisd"], R2_CONF)
+    frr_setup("r3", ["isisd"], R3_CONF)
+    found, way = wait_said(f'cloonix cli {NET} ssh r1 "ip route get 10.3.0.10 2>/dev/null | head -1"', "via 10.0.13.3", 60)
+    if not found:
         sys.exit("isis did not converge on the direct side:\n%s\n%s"
-                 % (path_of(R1), ssh(R1, "vtysh -c 'show isis neighbor'",
-                                     check=False)))
+                 % (way, run(f"""cloonix cli {NET} ssh r1 "vtysh -c 'show isis neighbor'" """, check=False).stdout))
     story("    r1, its neighbours:")
-    story(ssh(R1, "vtysh -c 'show isis neighbor'", check=False).rstrip())
+    story(run(f"""cloonix cli {NET} ssh r1 "vtysh -c 'show isis neighbor'" """, check=False).stdout.rstrip())
     story()
     story("    r1, its way to hB:")
-    story("      %s" % path_of(R1))
+    story("      %s" % way.strip())
     story()
-    r = ping(HA, "10.3.0.10")
+    # r3 has its way back to hA a moment after r1 has its own: converged once
+    # hA reaches hB
+    wait_said(f'cloonix cli {NET} ssh hA "ping -c1 -W1 10.3.0.10"', " 0% packet loss", 60)
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 5 10.3.0.10"', check=False).stdout
     story("    hA -> hB:")
     story(r.strip())
     ok_direct = reached(r)
@@ -184,20 +238,23 @@ def main():
 
     step("act 2: the direct side is cut, the traffic goes through r2")
     story()
-    got = count_on(R1, 2, "not ip and not ip6 and not arp",
-                   lambda: (ssh(R1, "ip link set eth1 down"),
-                            time.sleep(6))[0], settle=4.0)
+    run(f'cloonix cli {NET} cnf r1 eth2 sniff=on')
+    got = sniffed(f"cloonix cli {NET} sniff r1 eth2 --bytes not ip and not ip6 and not arp",
+                  lambda: (run(f'cloonix cli {NET} ssh r1 "ip link set eth1 down"').stdout,
+                           time.sleep(6))[0], settle=4.0)
     if got is not None:
         story("    %d IS-IS frame(s) on the side r1-r2 during the cut:"
               % got["count"])
         story("    hellos, and the link states that tell r2 of the change.")
         story()
-    if not converged("10.0.12.2"):
-        sys.exit("isis did not move to the way through r2:\n%s" % path_of(R1))
+    found, way = wait_said(f'cloonix cli {NET} ssh r1 "ip route get 10.3.0.10 2>/dev/null | head -1"', "via 10.0.12.2", 60)
+    if not found:
+        failed("isis did not move to the way through r2:\n%s" % way)
     story("    r1, its way to hB now:")
-    story("      %s" % path_of(R1))
+    story("      %s" % way.strip())
     story()
-    r = ping(HA, "10.3.0.10")
+    wait_said(f'cloonix cli {NET} ssh hA "ping -c1 -W1 10.3.0.10"', " 0% packet loss", 60)
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 5 10.3.0.10"', check=False).stdout
     story("    hA -> hB, through r2:")
     story(r.strip())
     ok_reroute = reached(r)
@@ -205,31 +262,32 @@ def main():
 
     step("act 3: the side is restored, the direct path is taken again")
     story()
-    ssh(R1, "ip link set eth1 up")
-    ssh(R1, "ip addr add 10.0.13.1/24 dev eth1", check=False)
-    ok_back = converged("10.0.13.3")
+    run(f'cloonix cli {NET} ssh r1 "ip link set eth1 up"')
+    run(f'cloonix cli {NET} ssh r1 "ip addr add 10.0.13.1/24 dev eth1"', check=False)
+    ok_back, way = wait_said(f'cloonix cli {NET} ssh r1 "ip route get 10.3.0.10 2>/dev/null | head -1"', "via 10.0.13.3", 60)
     story("    r1, its way to hB:")
-    story("      %s" % path_of(R1))
+    story("      %s" % way.strip())
     story()
-    r = ping(HA, "10.3.0.10", count=3)
+    wait_said(f'cloonix cli {NET} ssh hA "ping -c1 -W1 10.3.0.10"', " 0% packet loss", 60)
+    r = run(f'cloonix cli {NET} ssh hA "ping -c 3 10.3.0.10"', check=False).stdout
     story(r.strip())
     story()
 
     if not (ok_direct and ok_reroute and ok_back):
-        sys.exit("a check failed: direct=%s reroute=%s back=%s"
-                 % (ok_direct, ok_reroute, ok_back))
+        failed("a check failed: direct=%s reroute=%s back=%s"
+               % (ok_direct, ok_reroute, ok_back))
 
-    story("""
+    story(f"""
 the network is left up. Things to try:
 
   the link state database, the same on the three routers:
-    cloonix cli %s ssh r2 "vtysh -c 'show isis database'"
+cloonix cli {NET} ssh r2 "vtysh -c 'show isis database'"
 
   the routes isis gave to the kernel:
-    cloonix cli %s ssh r1 "vtysh -c 'show ip route isis'"
+cloonix cli {NET} ssh r1 "vtysh -c 'show ip route isis'"
 
   the hellos, one a second, with no IP header:
-    cloonix cli %s sniff r1 eth2 --dump "not ip and not ip6 and not arp"
-""" % (NET, NET, NET))
+cloonix cli {NET} sniff r1 eth2 --dump "not ip and not ip6 and not arp"
+""")
 
-main()
+guarded(main, ["hA", "r1", "r2", "r3", "hB"])

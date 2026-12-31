@@ -1,9 +1,8 @@
-/* Copyright (C) 2006-2026 clownix@clownix.net  SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2006-2026 authors: Vincent Perrier and Claude.ai  SPDX-License-Identifier: AGPL-3.0-or-later */
 
 enum {
     type_hop_unused = 0,
-    type_hop_ovs,
-    type_hop_ovsdb,
+    type_hop_lan,
     type_hop_endp,
     type_hop_doors,
     type_hop_suid_power,
@@ -18,7 +17,7 @@ enum {
 
 enum {
   vmcmd_min = 0,
-  vmcmd_reboot_with_qemu,
+  vmcmd_reboot,
   vmcmd_max,
 };
 
@@ -30,39 +29,19 @@ enum
   vm_evt_ping_ko,
   vm_evt_cloonix_ga_ping_ok,
   vm_evt_cloonix_ga_ping_ko,
-  vm_evt_qmp_conn_ok,
-  vm_evt_qmp_conn_ko,
+  vm_evt_order_conn_ok,
+  vm_evt_order_conn_ko,
   vm_evt_max,
 };
 
-enum
-{
-  type_llid_trace_all = 0,
-  type_llid_trace_client_unix,
-  type_llid_trace_listen_client_unix,
-  type_llid_trace_clone,
-  type_llid_trace_listen_clone,
-  type_llid_trace_doorways,
-  type_llid_trace_endp_kvm,
-  type_llid_trace_endp_tap,
-  type_llid_trace_endp_phy,
-  type_llid_trace_endp_nat,
-  type_llid_trace_endp_ovs,
-  type_llid_trace_endp_ovsdb,
-  type_llid_trace_proxymous,
-  type_llid_trace_jfs,
-  type_llid_trace_unix_proxy,
-  type_llid_trace_unix_qmp,
-  type_llid_trace_endp_suid,
-  type_llid_max,
-};
 typedef struct t_pid_lst
 {
   char name[MAX_NAME_LEN];
   int pid;
-  int unusedalign;
   int cpu_tenth;
   int rss_kb;
+  /* the cpu of the last half second, its tenths of a percent */
+  int cpu_now;
 } t_pid_lst;
 typedef struct t_list_commands
 {
@@ -94,15 +73,17 @@ typedef struct t_image_item
   char owner[MAX_NAME_LEN];
 } t_image_item;
 void doors_io_basic_json_init(t_llid_tx llid_tx);
+/* the decoders: 0 taken, -1 not of their layer, DECODE_REFUSED known but
+   not decodable, refused and said */
+#define DECODE_REFUSED -3
 int  doors_io_basic_decoder (int llid, int len, char *buf);
+int  doors_io_c2c_peer_decoder (int llid, int len, char *buf);
 typedef void (*t_json_trace)(int llid, int is_tx, char *buf, int len);
 void doors_io_basic_json_trace_set(t_json_trace json_trace);
 
-void send_work_dir_req(int llid, int tid);
 void recv_work_dir_req(int llid, int tid);
 
 void send_work_dir_resp(int llid, int tid, t_topo_clc *clc);
-void recv_work_dir_resp(int llid, int tid, t_topo_clc *clc);
 
 void send_status_ok(int llid, int tid, char *txt);
 void recv_status_ok(int llid, int tid, char *txt);
@@ -113,11 +94,8 @@ void send_cnt_add(int llid, int tid, t_topo_cnt *cnt);
 void recv_cnt_add(int llid, int tid, t_topo_cnt *cnt);
 void send_add_vm(int llid, int tid, t_topo_kvm *kvm);
 void recv_add_vm(int llid, int tid, t_topo_kvm *kvm);
-void send_ovs_cmd_req(int llid, int tid, char *tool, char *args);
-void recv_ovs_cmd_req(int llid, int tid, char *tool, char *args);
-void send_ovs_cmd_resp(int llid, int tid, char *tool, int status,
-                       int qty, t_list_commands *list);
-void recv_ovs_cmd_resp(int llid, int tid, char *tool, int status,
+void recv_tool_req(int llid, int tid, char *tool, char *args);
+void send_tool_resp(int llid, int tid, char *tool, int status,
                        int qty, t_list_commands *list);
 
 void send_sav_vm(int llid, int tid, char *name, char *sav_vm_path);
@@ -143,14 +121,12 @@ void recv_slowperiodic_qcow2(int llid, int tid, int nb, t_slowperiodic *spic);
 void send_slowperiodic_cnt(int llid, int tid, int nb, t_slowperiodic *spic); 
 void recv_slowperiodic_cnt(int llid, int tid, int nb, t_slowperiodic *spic);
 
-void send_list_pid_req(int llid, int tid);
 void recv_list_pid_req(int llid, int tid);
 
 void send_list_pid_resp(int llid, int tid, int qty, t_pid_lst *pid);
-void recv_list_pid_resp(int llid, int tid, int qty, t_pid_lst *pid);
 
-void send_list_commands_req(int llid, int tid, int is_layout);
-void recv_list_commands_req(int llid, int tid, int is_layout);
+void send_list_commands_req(int llid, int tid);
+void recv_list_commands_req(int llid, int tid);
 
 void send_list_commands_resp(int llid, int tid, int qty, t_list_commands *list);
 void recv_list_commands_resp(int llid, int tid, int qty, t_list_commands *list);
@@ -160,7 +136,6 @@ void recv_sync_wireshark_req(int llid, int tid, char *name, int num, int cmd);
 void send_sync_wireshark_resp(int llid,int tid,char *name,int num,int status);
 void recv_sync_wireshark_resp(int llid,int tid,char *name,int num,int status);
 
-void send_kill_uml_clownix(int llid, int tid);
 void recv_kill_uml_clownix(int llid, int tid);
 
 void send_del_all(int llid, int tid);
@@ -173,18 +148,19 @@ void recv_event_topo(int llid, int tid, t_topo_info *topo);
 
 enum {
   trace_kind_min = 0,
-  trace_kind_qemu,
+  trace_kind_kvm,
   trace_kind_json_cli,
-  trace_kind_crun,
+  trace_kind_box,
   trace_kind_nspace,
+  trace_kind_c2c,
+  trace_kind_snf,
+  trace_kind_lan,
   trace_kind_max,
 };
 #define MAX_TRACE_LEN 32768
 
-void send_trace_sub(int llid, int tid, int kind, int sub_on);
 void recv_trace_sub(int llid, int tid, int kind, int sub_on);
 void send_trace(int llid, int tid, int kind, char *name, char *txt);
-void recv_trace(int llid, int tid, int kind, char *name, char *txt);
 
 void send_topo_small_event_sub(int llid, int tid);
 void recv_topo_small_event_sub(int llid, int tid);
@@ -193,7 +169,6 @@ void send_topo_small_event(int llid, int tid, char *name,
 void recv_topo_small_event(int llid, int tid, char *name, 
                            char *param1, char *param2, int vm_evt);
 
-char *llid_trace_lib(int type);
 
 void send_vmcmd(int llid, int tid, char *name, int vmcmd, int param);
 void recv_vmcmd(int llid, int tid, char *name, int vmcmd, int param);
@@ -207,20 +182,31 @@ void send_tap_add(int llid, int tid, char *name);
 void recv_tap_add(int llid, int tid, char *name);
 void send_a2b_add(int llid, int tid, char *name);
 void recv_a2b_add(int llid, int tid, char *name);
+void send_sat_add(int llid, int tid, char *name, int gw, int st);
+void recv_sat_add(int llid, int tid, char *name, int gw, int st);
 void send_c2c_cnf(int llid, int tid, char *name, char *cmd);
 void recv_c2c_cnf(int llid, int tid, char *name, char *cmd);
 void send_nat_cnf(int llid, int tid, char *name, char *cmd);
 void send_cnt_cnf(int llid, int tid, char *name, char *cmd);
-void send_images_req(int llid, int tid);
 void recv_images_req(int llid, int tid);
 void send_images_resp(int llid, int tid, char *runner, int qty,
-                      t_image_item *items);
-void recv_images_resp(int llid, int tid, char *runner, int qty,
                       t_image_item *items);
 void recv_cnt_cnf(int llid, int tid, char *name, char *cmd);
 void recv_nat_cnf(int llid, int tid, char *name, char *cmd);
 void send_a2b_cnf(int llid, int tid, char *name, char *cmd);
 void recv_a2b_cnf(int llid, int tid, char *name, char *cmd);
+void send_sat_cnf(int llid, int tid, char *name, char *cmd);
+void recv_sat_cnf(int llid, int tid, char *name, char *cmd);
+void send_lte_add(int llid, int tid, char *name, int enb, int pdn, int ue,
+                  int nr, int gnb);
+void recv_lte_add(int llid, int tid, char *name, int enb, int pdn, int ue,
+                  int nr, int gnb);
+void send_lte_cnf(int llid, int tid, char *name, char *cmd);
+void send_bt_add(int llid, int tid, char *name);
+void recv_bt_add(int llid, int tid, char *name);
+void recv_lte_cnf(int llid, int tid, char *name, char *cmd);
+void send_map_cnf(int llid, int tid, char *name, char *cmd);
+void recv_map_cnf(int llid, int tid, char *name, char *cmd);
 void send_lan_cnf(int llid, int tid, char *name, char *cmd);
 void recv_lan_cnf(int llid, int tid, char *name, char *cmd);
 void send_c2c_add(int llid, int tid, char *c2c_name, uint32_t local_udp_ip, 
@@ -234,6 +220,10 @@ void recv_c2c_add(int llid, int tid, char *c2c_name, uint32_t local_udp_ip,
 void send_snf_add(int llid, int tid, char *name, int num, int val);
 
 void recv_snf_add(int llid, int tid, char *name, int num, int val);
+
+/* the cable of eth num cut (up 0) or mended (up 1) */
+void send_link_cnf(int llid, int tid, char *name, int num, int up);
+void recv_link_cnf(int llid, int tid, char *name, int num, int up);
 
 void send_c2c_peer_create(int llid, int tid, char *c2c_name, int is_ack,
                           char *local_cloon, char *distant_cloon);
@@ -273,19 +263,17 @@ void recv_item_note(int llid, int tid, char *name, char *txt);
 #define MAX_PCAP_FILTER_LEN 512
 #define PCAP_TYPE_HEADER  0
 #define PCAP_TYPE_PACKET  1
+#define PCAP_TYPE_RECORDS 2
 
-void send_pcap_open(int llid, int tid, char *name, int num,
-                    char *filter);
+/* batch: the client takes PCAP_TYPE_RECORDS, else one packet a message */
 void recv_pcap_open(int llid, int tid, char *name, int num,
-                    char *filter);
+                    char *filter, int batch);
 
-void send_pcap_close(int llid, int tid, char *name, int num);
 void recv_pcap_close(int llid, int tid, char *name, int num);
 
 void send_pcap_traffic(int llid, int tid, char *name, int num, int type,
                        uint32_t pkt_nb, uint32_t sec, uint32_t usec,
                        int caplen, int len, uint8_t *data);
-void recv_pcap_traffic(int llid, int tid, char *name, int num, int type,
-                       uint32_t pkt_nb, uint32_t sec, uint32_t usec,
-                       int caplen, int len, uint8_t *data);
-
+/* nb records of a pcap file one after the other, numbered from pkt_nb */
+void send_pcap_records(int llid, int tid, char *name, int num,
+                       uint32_t pkt_nb, int nb, int len, uint8_t *data);

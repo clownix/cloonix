@@ -50,74 +50,19 @@ sys.path[:0] = [os.path.join(_d, "lib") for _d in (
     _HERE, os.path.dirname(_HERE),
     os.environ.get("CLOONIX_DEMO_DIR", "/usr/share/cloonix/demos"))]
 from demolib import (
-    NET, cable_all, check_net, choose_rootfs, count_on, create, cut_off,
-    erase_net, hold, in_parallel, need_host_modules, place, reached, run, ssh,
-    step, story, tools_present, wait_answer)
+    NET, cut_off, erase_net, failed, guarded, hold, need_host_modules,
+    need_image, reached, run, sniffed, step, story, wait_answer, wait_said)
 
 HISTORY = """\
-B.A.T.M.A.N., Better Approach To Mobile Ad-hoc Networking, came out of the
-Freifunk community wireless movement in Germany around 2006. Its advanced
-form, batman-adv, moved the whole protocol into the linux kernel and down to
-layer 2: the mesh carries ethernet frames, so anything above runs across it
-none the wiser. It is maintained with the kernel by the Open-Mesh project.
+B.A.T.M.A.N. came out of the Freifunk community wireless networks of Germany
+around 2006. Its form batman-adv moved into the linux kernel and down to layer
+2: the mesh carries ethernet frames, so all that is above runs unchanged.
 
-Today: batman-adv carries the Freifunk city meshes of Germany, with tens of
-thousands of nodes, and is part of the mainline kernel since 2.6.38; OpenWrt
-routers run it unchanged.
+Today: it carries the Freifunk meshes, tens of thousands of nodes, and has
+been in the kernel since 2.6.38.
 """
 
-ROOTFS_CHOICES = ("batman_trixie",)
 HOST_MODULES = ("batman-adv",)
-
-N1, N2, N3, N4 = "n1", "n2", "n3", "n4"
-ALL = (N1, N2, N3, N4)
-LANA, LANB, LANC = "lanA", "lanB", "lanC"
-
-# The mesh interfaces carry no IP: batman rides raw ethernet, bat0 gets the
-# address. address() skips the empty strings and only brings the links up.
-WIRING = {
-    N1: [(0, LANA, "")],
-    N2: [(0, LANA, ""), (1, LANB, "")],
-    N3: [(0, LANB, ""), (1, LANC, "")],
-    N4: [(0, LANC, "")],
-}
-GATEWAY = {}
-BAT_IP = {N1: "10.7.0.1/24", N2: "10.7.0.2/24",
-          N3: "10.7.0.3/24", N4: "10.7.0.4/24"}
-MESH_IFACES = {N1: [0], N2: [0, 1], N3: [0, 1], N4: [0]}
-
-def mesh_up(node):
-    for num in MESH_IFACES[node]:
-        ssh(node, "ip link set eth%d up" % num)
-        ssh(node, "batctl if add eth%d" % num)
-    ssh(node, "ip link set up dev bat0")
-    ssh(node, "ip addr add %s dev bat0" % BAT_IP[node])
-
-def originators(node):
-    return ssh(node, "batctl o 2>/dev/null", check=False)
-
-def mesh_ready(timeout=45):
-    end = time.time() + timeout
-    while time.time() < end:
-        r = run('cloonix cli %s ssh %s "ping -c1 -W1 10.7.0.4"'
-                % (NET, N1), quiet=True)
-        if r.returncode == 0:
-            return True
-        time.sleep(2)
-    return False
-
-def ping(src, dst, count=5):
-    return ssh(src, "ping -c %d %s" % (count, dst), check=False)
-
-LAYOUT = {
-    N1: (-450, 0), LANA: (-300, 0), N2: (-150, 0), LANB: (0, 0),
-    N3: (150, 0), LANC: (300, 0), N4: (450, 0),
-}
-ETHS = {
-    (N1, "eth0"): 90, (N2, "eth0"): 270, (N2, "eth1"): 90, (N3, "eth0"): 270,
-    (N3, "eth1"): 90,
-    (N4, "eth0"): 270,
-}
 
 CARD = r"""
    n1 -- lanA -- n2 -- lanB -- n3 -- lanC -- n4
@@ -129,29 +74,77 @@ CARD = r"""
 
 def main():
     story(HISTORY)
-    step("checking the server")
-    check_net()
-    step("looking for the image")
-    rootfs = choose_rootfs()
-    erase_net()
-    place()
+    step("checking the net and the image")
+    need_image("batman_trixie")
     story(CARD)
-    story("  image: %s" % rootfs)
+
+    step("erasing the net, then placing the items")
+    erase_net()
+    run(f"""
+cloonix cli {NET} cnf n1 x=-450 y=0
+cloonix cli {NET} cnf lanA x=-300 y=0
+cloonix cli {NET} cnf n2 x=-150 y=0
+cloonix cli {NET} cnf lanB x=0 y=0
+cloonix cli {NET} cnf n3 x=150 y=0
+cloonix cli {NET} cnf lanC x=300 y=0
+cloonix cli {NET} cnf n4 x=450 y=0
+cloonix cli {NET} cnf n1 eth0 angle=90
+cloonix cli {NET} cnf n2 eth0 angle=270
+cloonix cli {NET} cnf n2 eth1 angle=90
+cloonix cli {NET} cnf n3 eth0 angle=270
+cloonix cli {NET} cnf n3 eth1 angle=90
+cloonix cli {NET} cnf n4 eth0 angle=270
+""")
 
     step("creating and cabling the four nodes")
-    in_parallel(lambda n: create(n, rootfs), list(ALL), "add cnt")
-    for name in ALL:
-        wait_answer(name)
-    cable_all()
-    tools_present(N1, "batctl")
+    run(f"""
+cloonix cli {NET} add cnt n1 eth=1 batman_trixie
+cloonix cli {NET} add cnt n2 eth=2 batman_trixie
+cloonix cli {NET} add cnt n3 eth=2 batman_trixie
+cloonix cli {NET} add cnt n4 eth=1 batman_trixie
+cloonix cli {NET} plug n1 eth0 lanA
+cloonix cli {NET} plug n2 eth0 lanA
+cloonix cli {NET} plug n2 eth1 lanB
+cloonix cli {NET} plug n3 eth0 lanB
+cloonix cli {NET} plug n3 eth1 lanC
+cloonix cli {NET} plug n4 eth0 lanC
+""")
+    wait_answer("n1")
+    wait_answer("n2")
+    wait_answer("n3")
+    wait_answer("n4")
 
     step("act 1: the mesh forms, n1 and n4 reach each other over it")
     story()
-    need_host_modules(N1, HOST_MODULES)
-    in_parallel(mesh_up, list(ALL), "mesh up")
-    if not mesh_ready():
-        sys.exit("the mesh did not form: n1 never reached n4 over bat0")
-    r = ping(N1, "10.7.0.4")
+    need_host_modules("n1", HOST_MODULES)
+    # the mesh interfaces carry no IP: batman rides raw ethernet, bat0
+    # gets the address
+    run(f"""
+cloonix cli {NET} ssh n1 "ip link set eth0 up"
+cloonix cli {NET} ssh n1 "batctl if add eth0"
+cloonix cli {NET} ssh n1 "ip link set up dev bat0"
+cloonix cli {NET} ssh n1 "ip addr add 10.7.0.1/24 dev bat0"
+cloonix cli {NET} ssh n2 "ip link set eth0 up"
+cloonix cli {NET} ssh n2 "batctl if add eth0"
+cloonix cli {NET} ssh n2 "ip link set eth1 up"
+cloonix cli {NET} ssh n2 "batctl if add eth1"
+cloonix cli {NET} ssh n2 "ip link set up dev bat0"
+cloonix cli {NET} ssh n2 "ip addr add 10.7.0.2/24 dev bat0"
+cloonix cli {NET} ssh n3 "ip link set eth0 up"
+cloonix cli {NET} ssh n3 "batctl if add eth0"
+cloonix cli {NET} ssh n3 "ip link set eth1 up"
+cloonix cli {NET} ssh n3 "batctl if add eth1"
+cloonix cli {NET} ssh n3 "ip link set up dev bat0"
+cloonix cli {NET} ssh n3 "ip addr add 10.7.0.3/24 dev bat0"
+cloonix cli {NET} ssh n4 "ip link set eth0 up"
+cloonix cli {NET} ssh n4 "batctl if add eth0"
+cloonix cli {NET} ssh n4 "ip link set up dev bat0"
+cloonix cli {NET} ssh n4 "ip addr add 10.7.0.4/24 dev bat0"
+""")
+    found, _ = wait_said(f'cloonix cli {NET} ssh n1 "ping -c1 -W1 10.7.0.4"', " 0% packet loss", 45)
+    if not found:
+        failed("the mesh did not form: n1 never reached n4 over bat0")
+    r = run(f'cloonix cli {NET} ssh n1 "ping -c 5 10.7.0.4"', check=False).stdout
     story("    n1 -> n4, two mesh hops apart, over bat0:")
     story(r.strip())
     ok_reach = reached(r)
@@ -164,44 +157,48 @@ def main():
     step("act 2: the mesh's own map, from batctl")
     story()
     story("    n1's originator table -- who it reaches, via which neighbour:")
-    for line in originators(N1).strip().split("\n"):
+    out = run(f'cloonix cli {NET} ssh n1 "batctl o 2>/dev/null"', check=False).stdout
+    for line in out.strip().split("\n"):
         story("      %s" % line)
     story()
 
     step("act 3: take out the middle, and the chain breaks")
     story()
-    got = count_on(N3, 0, "",
-                   lambda: (ssh(N2, "ip link set eth0 down", check=False),
-                            ssh(N2, "ip link set eth1 down", check=False),
-                            time.sleep(6))[0], settle=5.0)
+    run(f'cloonix cli {NET} cnf n3 eth0 sniff=on')
+    got = sniffed(f"cloonix cli {NET} sniff n3 eth0 --bytes",
+                  lambda: (run(f"""
+cloonix cli {NET} ssh n2 "ip link set eth0 down"
+cloonix cli {NET} ssh n2 "ip link set eth1 down"
+""", check=False).stdout, time.sleep(6))[0], settle=5.0)
     story("    n2's links to both lans are taken down, splitting the chain.")
     story("    On n3's lanB side, frames still flying while it happens")
     story("    (OGMs, ethertype 0x4305):")
     if got is not None:
         story("      %d ethernet frame(s) crossed as n2 left" % got["count"])
     story()
-    lost = ping(N1, "10.7.0.4", count=3)
+    lost = run(f'cloonix cli {NET} ssh n1 "ping -c 3 10.7.0.4"', check=False).stdout
     story("    n1 -> n4 with the middle gone:")
     story(lost.strip())
     ok_broken = cut_off(lost)
-    story()
-    story("    A chain has one path and no spare. n2 was carrying every")
-    story("    frame between the two halves; without it the mesh is split")
-    story("    in two -- proof the traffic was riding the mesh.")
-    story()
 
     if not (ok_reach and ok_broken):
-        sys.exit("a check failed: reach=%s broken=%s" % (ok_reach, ok_broken))
+        failed("a check failed: reach=%s broken=%s" % (ok_reach, ok_broken))
+    else:
+        story()
+        story("    A chain has one path and no spare. n2 was carrying every")
+        story("    frame between the two halves; without it the mesh is split")
+        story("    in two -- proof the traffic was riding the mesh.")
+        story()
 
-    story("""
+    story(f"""
 the network is left up. Things to try:
 
   the mesh tables on any node:
-    cloonix cli %s ssh n1 "batctl o"
-    cloonix cli %s ssh n1 "batctl n"
+cloonix cli {NET} ssh n1 "batctl o"
+cloonix cli {NET} ssh n1 "batctl n"
 
   watch the OGMs flooding a cell (ethertype 0x4305, no IP):
-    cloonix cli %s sniff n2 eth0 --dump
-""" % (NET, NET, NET))
+cloonix cli {NET} sniff n2 eth0 --dump
+""")
 
-main()
+guarded(main, ["n1", "n2", "n3", "n4"])

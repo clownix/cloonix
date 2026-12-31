@@ -19,8 +19,6 @@
 #include <epan/etypes.h>
 #include <epan/ppptypes.h>
 #include <epan/show_exception.h>
-#include <epan/decode_as.h>
-#include <epan/capture_dissectors.h>
 #include <epan/proto_data.h>
 #include "packet-eth.h"
 
@@ -196,16 +194,6 @@ const value_string etype_vals[] = {
 	{ 0, NULL }
 };
 
-static void eth_prompt(packet_info *pinfo, char* result)
-{
-	snprintf(result, MAX_DECODE_AS_PROMPT_LEN, "Ethertype 0x%04x as",
-		GPOINTER_TO_UINT(p_get_proto_data(pinfo->pool, pinfo, proto_ethertype, pinfo->curr_layer_num)));
-}
-
-static void *eth_value(packet_info *pinfo)
-{
-	return p_get_proto_data(pinfo->pool, pinfo, proto_ethertype, pinfo->curr_layer_num);
-}
 
 static void add_dix_trailer(packet_info *pinfo, proto_tree *tree, proto_tree *fh_tree,
 			    int trailer_id, tvbuff_t *tvb, tvbuff_t *next_tvb, int offset_after_etype,
@@ -410,10 +398,6 @@ void
 proto_register_ethertype(void)
 {
 	/* Decode As handling */
-	static build_valid_func eth_da_build_value[1] = {eth_value};
-	static decode_as_value_t eth_da_values = {eth_prompt, 1, eth_da_build_value};
-	static decode_as_t ethertype_da = {"ethertype", "ethertype", 1, 0, &eth_da_values, NULL, NULL,
-										decode_as_default_populate_list, decode_as_default_reset, decode_as_default_change, NULL};
 
 
 	proto_ethertype = proto_register_protocol("Ethertype", "Ethertype", "ethertype");
@@ -425,20 +409,5 @@ proto_register_ethertype(void)
 	/* subdissector code */
 	ethertype_dissector_table = register_dissector_table("ethertype",
 								"Ethertype", proto_ethertype, FT_UINT16, BASE_HEX);
-	register_capture_dissector_table("ethertype", "Ethertype");
 
-	register_decode_as(&ethertype_da);
 }
-
-/*
- * Editor modelines  -  https://www.wireshark.org/tools/modelines.html
- *
- * Local variables:
- * c-basic-offset: 8
- * tab-width: 8
- * indent-tabs-mode: t
- * End:
- *
- * vi: set shiftwidth=8 tabstop=8 noexpandtab:
- * :indentSize=8:tabSize=8:noTabs=false:
- */
